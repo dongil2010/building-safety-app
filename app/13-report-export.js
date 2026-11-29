@@ -2409,6 +2409,19 @@
         return plan;
     }
 
+    /**
+     * 여러 동 한글 출력: 글자 앞에 동 이름을 붙인다. 단 글자가 이미 동 이름으로 시작하면(띄어쓰기 무시)
+     * 그대로 — 동 이름과 층 이름이 같은 「지하주차장」 동이 「지하주차장 지하주차장」으로 나오던 것(2026-11-30).
+     */
+    function hwpxDongPrefixed(dongLabel, text) {
+        const d = String(dongLabel == null ? '' : dongLabel).trim();
+        const t = String(text == null ? '' : text).trim();
+        if (!d) return t;
+        if (!t) return d;
+        const squash = (s) => s.replace(/\s+/g, '');
+        return squash(t).startsWith(squash(d)) ? t : `${d} ${t}`;
+    }
+
     /** 결과표 위치 칸: 위치와 부재명을 한 칸 띄워 잇는다(「지상 5층보」 → 「지상 5층 보」, 2026-11-28) */
     function hwpxNdtLocMember(location, member) {
         return [location, member].map((s) => String(s == null ? '' : s).trim()).filter(Boolean).join(' ');
@@ -2784,7 +2797,8 @@
             });
         }
         // 층 이름 앞에 동 이름: 「A동 지하1층」
-        parts.forEach((p) => { p.getFloorLabel = (fc) => `${p.dongLabel} ${p.rawLabel(fc)}`; });
+        // (층 이름이 이미 동 이름으로 시작하면 한 번만 — 「지하주차장」 동의 「지하주차장」 층)
+        parts.forEach((p) => { p.getFloorLabel = (fc) => hwpxDongPrefixed(p.dongLabel, p.rawLabel(fc)); });
         const home = parts.find((p) => p.bldgId === homeBldg.id) || parts[0];
         const cur = { part: home };
         const getFloorLabel = (fc) => cur.part.getFloorLabel(fc);
@@ -2921,18 +2935,18 @@
         const allDispGroups = [];
         parts.forEach((p, pi) => {
             const r = buildCombinedNdtDataForReport(p.bldgId, p.bldg);
-            const pre = `${p.dongLabel} `;
+            const pre = (s) => hwpxDongPrefixed(p.dongLabel, s);
             const tag = (rec) => Object.assign(rec, {
-                _ndtFloorLabel: pre + rec._ndtFloorLabel,
+                _ndtFloorLabel: pre(rec._ndtFloorLabel),
                 _ndtRealFloorCode: rec._ndtFloorCode,
                 _ndtFloorCode: `${rec._ndtFloorCode}${HWPX_DONG_FC_SEP}${pi}`,
                 _ndtBldgId: p.bldgId
             });
-            r.allItems.forEach((it) => allItems.push(tag(Object.assign(it, { location: pre + it.location }))));
+            r.allItems.forEach((it) => allItems.push(tag(Object.assign(it, { location: pre(it.location) }))));
             r.allDispGroups.forEach((g) => {
                 const rec = tag(g);
                 // 부동침하 그래프 제목의 층(그래프 그림 안 글자)
-                rec._hwpxFloorTitle = pre + (window.getFloorLabelFromCode(rec._ndtRealFloorCode, p.bldg) || rec._ndtRealFloorCode);
+                rec._hwpxFloorTitle = pre(window.getFloorLabelFromCode(rec._ndtRealFloorCode, p.bldg) || rec._ndtRealFloorCode);
                 allDispGroups.push(rec);
             });
         });

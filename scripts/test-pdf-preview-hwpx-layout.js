@@ -20,7 +20,7 @@ assert.ok(hwpxStart > 0 && hwpxEnd > hwpxStart);
 const shared = ['function paginateSurveyDefects(', 'function formatSurveyReportNo(', 'function getReportSurveyRowValues(']
     .map((h) => extractFunction(app, h)).join('\n');
 const FP = {
-    "hwpxExport": "30514de140cfddaf", // 2026-11-28 비파괴 결과표(부재실측·내화피복·강도·탄산화) 쪽 높이로 끊어 머리 행 다시 달기(병합 행 묶음은 안 가름), 위치 칸 띄어쓰기 — 일부러 바꿈
+    "hwpxExport": "f444c0032d9347a5", // 2026-11-30 여러 동: 층 이름이 이미 동 이름으로 시작하면 동 이름을 한 번만(「지하주차장 지하주차장」 방지) — 일부러 바꿈
     "sharedRows": "0ce605cc38dd62c3", // 2026-11-11 번호 칸: 직접 준 하위번호(noManual, NO.74-2)는 꼬리 유지 — 일부러 바꿈
     "hwpx-survey-row-fit.js": "3d22dcdf170a4bc4",
     "hwpx-font-8pt.js": "792b4169159c5676",
