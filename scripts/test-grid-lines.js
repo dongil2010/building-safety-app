@@ -733,7 +733,7 @@ if (fs.existsSync(appPath)) {
     const unz = G.normalizeGrid(JSON.parse(JSON.stringify(zoned)));
     delete unz.groups[1].zoneId;
     assert.notStrictEqual(G.gridSignature(unz), sigZ, '그룹 소속 → 지문');
-    assert.strictEqual(G.GRID_LOC_ALGO, 6, '규칙 버전 6 → 구역 도입 뒤 저장된 값 자동 다시 계산');
+    assert.ok(G.GRID_LOC_ALGO >= 6, '규칙 버전 6 → 구역 도입 뒤 저장된 값 자동 다시 계산');
     // 편집 도우미
     assert.deepStrictEqual(G.hitZone(zoned, { x: 2103, y: 4 }, 8), { zoneId: 'z2', corner: 0, dist: Math.hypot(3, 4) }, '모서리');
     assert.strictEqual(G.hitZone(zoned, { x: 2104, y: 1500 }, 8).corner, null, '테두리');
@@ -921,3 +921,15 @@ if (fs.existsSync(appPath)) {
     assert.strictEqual(G.reportLocationCell({ gridLoc: 'X01~X02/Y1', detail: '거실' }), 'X1~2/Y1\n거실', '한글·PDF 위치 칸');
 }
 console.log('test-grid-lines: OK');
+
+// 2026-11-30 열·행 순서: 앞 알파벳이 빠른 쪽 먼저(번호가 숫자든 글자든 상관없음)
+{
+    assert.strictEqual(G.GRID_LOC_ALGO, 7, '규칙 버전 7 → 저장된 「Y1/X1」도 자동 다시 계산');
+    assert.strictEqual(G.joinAxisParts(['X1', 'Y2']), 'X1/Y2');
+    assert.strictEqual(G.joinAxisParts(['Y1', 'X2']), 'X2/Y1', '열이 Y·행이 X면 X 먼저');
+    assert.strictEqual(G.joinAxisParts(['Y1~Y3', '~X1']), '~X1/Y1~Y3', '범위·바깥 표시도 앞 글자로');
+    assert.strictEqual(G.joinAxisParts(['YB', 'XA']), 'XA/YB', '글자 번호도 같은 규칙');
+    assert.strictEqual(G.joinAxisParts(['1', 'A']), '1/A', '글자로 시작 안 하면 예전대로 열 먼저');
+    assert.strictEqual(G.joinAxisParts(['', 'Y1']), 'Y1');
+    console.log('ok 열·행 앞 알파벳 순서');
+}

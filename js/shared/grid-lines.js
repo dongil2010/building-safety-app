@@ -36,6 +36,21 @@
     /** 열 축과 행 축 사이 구분(2026-09-28 사용자 요청: 「An/Xn」) */
     const AXIS_SEP = '/';
     const DEFAULT_PREFIX = { col: 'X', row: 'Y' };
+
+    /**
+     * 열·행 두 칸을 「/」로 잇되 앞 알파벳 순서로(2026-11-30 사용자 요청: 늘 X1/Y1처럼 앞 글자가 빠른 쪽 먼저).
+     * 번호가 숫자든 글자든 상관없이 선 이름 맨 앞 글자(~ 건너뜀)만 비교. 둘 중 하나라도 글자로 시작 안 하거나 같으면 예전대로 열 먼저.
+     */
+    function joinAxisParts(parts) {
+        const list = (parts || []).filter(Boolean);
+        if (list.length === 2) {
+            const lead = (t) => { const m = String(t).match(/^[~s]*([A-Za-z])/); return m ? m[1].toUpperCase() : ''; };
+            const a = lead(list[0]);
+            const b = lead(list[1]);
+            if (a && b && b < a) list.reverse();
+        }
+        return list.join(AXIS_SEP);
+    }
     /**
      * 번호 방식(2026-09-30): 없음/'num' = 숫자(1, 2, 3 — 예전 그대로), 'upper' = A, B, C.
      * 글자는 엑셀 열 이름처럼 이어짐(Z 다음 AA, AB …). 시작 번호 1 = A, 2 = B.
@@ -829,7 +844,7 @@
     }
 
     /** 계산 방식이 바뀌면 올림 → 화면이 저장된 행·열 위치를 다시 계산함 */
-    const GRID_LOC_ALGO = 6; // 4: 끝 선 바깥 ~X1 / X7~, 5: 열/행 구분 「/」, 6: 구역(한 도면 여러 층)마다 따로
+    const GRID_LOC_ALGO = 7; // 4: 끝 선 바깥 ~X1 / X7~, 5: 열/행 구분 「/」, 6: 구역(한 도면 여러 층)마다 따로, 7: 앞 알파벳 순(X/Y)
 
     function roundPts(pts) {
         return pts.map((p) => `${Math.round(p.x * 10)},${Math.round(p.y * 10)}`).join(';');
@@ -880,7 +895,7 @@
             if (info.col && info.row) snap = info.col.results[0].nearest <= info.row.results[0].nearest ? 'col' : 'row';
             else snap = info.col ? 'col' : 'row';
         }
-        return AXES.map((ax) => {
+        return joinAxisParts(AXES.map((ax) => {
             const b = info[ax];
             if (!b) return '';
             if (ax === snap) {
@@ -888,7 +903,7 @@
                 return b.od.items[r.nearestIdx].name;
             }
             return locateAxis(grid, ax, pts, ctx, { forceRange: true });
-        }).filter(Boolean).join(AXIS_SEP);
+        }));
     }
 
     /**
@@ -913,11 +928,11 @@
                 normal[ax] = b ? b.label : '';
                 if (b && b.results.length && b.results.every((r) => Number.isInteger(r.pos) && r.pos === b.results[0].pos)) girderInBand = true;
             });
-            if (girderInBand) return AXES.map((ax) => normal[ax]).filter(Boolean).join(AXIS_SEP);
+            if (girderInBand) return joinAxisParts(AXES.map((ax) => normal[ax]));
             return girderLocation(grid, pts, c);
         }
         const lo = { forceRange: !!o.forceRange };
-        return AXES.map((ax) => locateAxis(grid, ax, pts, c, lo)).filter(Boolean).join(AXIS_SEP);
+        return joinAxisParts(AXES.map((ax) => locateAxis(grid, ax, pts, c, lo)));
     }
 
     /**
@@ -1708,6 +1723,7 @@
         groupNumberAt,
         groupSeqLabel,
         AXIS_SEP,
+        joinAxisParts,
         GIRDER_MEMBER_RULES,
         isGirderMember,
         memberRule,
