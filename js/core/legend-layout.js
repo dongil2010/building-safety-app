@@ -20,6 +20,8 @@
 
     /** 동마다 따로 정하는 박스 설정 — 다른 동 박스를 이어 쓸 때 넘기지 않는다 */
     var PER_BUILDING_OPTS = ['hidden', 'monoPin', 'locked'];
+    /** 2026-11-30 위 설정을 마지막으로 바꾼 시각 — 동기화 때 더 나중에 바꾼 기기 값을 따른다 */
+    var OPTS_AT = 'optsAt';
 
     function hasCustomItems(bldg) {
         return !!(bldg && Array.isArray(bldg.locationMapLegend) && bldg.locationMapLegend.length);
@@ -65,6 +67,7 @@
             // 같은 동의 박스가 동기화·새로고침으로 지워진 복구일 때(주인이 같거나 모를 때)는 그대로 둔다.
             if (result.box.ownerBldgId && bldg.id && result.box.ownerBldgId !== bldg.id) {
                 PER_BUILDING_OPTS.forEach(function (k) { delete result.box[k]; });
+                delete result.box[OPTS_AT];
             }
             if (bldg.id) result.box.ownerBldgId = bldg.id;
             result.writeBoxToBuilding = cloneBox(result.box);
@@ -80,7 +83,19 @@
             merged.locationMapLegend = cloneItems(localMatch.locationMapLegend);
         }
         if (localMatch.locationMapLegendBox) {
-            merged.locationMapLegendBox = cloneBox(localMatch.locationMapLegendBox);
+            var remoteBox = merged.locationMapLegendBox;
+            var box = cloneBox(localMatch.locationMapLegendBox);
+            // 2026-11-30 「핀 한 색(빨강)을 꺼도 안 풀림」: 위치·크기는 이 기기 값을 남기되(예전 그대로),
+            // 범례 숨기기·핀 한 색·고정은 다른 기기에서 더 나중에 바꿨으면 그 값을 따른다.
+            // 예전엔 박스 통째로 이 기기 값이 이겨서, 다른 기기에서 끈 「핀 한 색」이 이 기기에선 계속 빨강이었다.
+            if (remoteBox && typeof remoteBox === 'object'
+                && (Number(remoteBox[OPTS_AT]) || 0) > (Number(box[OPTS_AT]) || 0)) {
+                PER_BUILDING_OPTS.forEach(function (k) {
+                    if (remoteBox[k]) box[k] = true; else delete box[k];
+                });
+                box[OPTS_AT] = Number(remoteBox[OPTS_AT]);
+            }
+            merged.locationMapLegendBox = box;
         }
         return merged;
     }

@@ -3024,6 +3024,7 @@
     window.toggleLocationMapLegendLock = function() {
         const box = ensureLocationMapLegendBox();
         box.locked = !box.locked;
+        box.optsAt = Date.now(); // 동기화 때 더 나중에 바꾼 기기 값을 따르게(legend-layout overlayOnMerged)
         syncLocationMapLegendLockButton();
         persistCurrentBuildingLocationMapLegend();
         saveStateToLocalStorage();
@@ -3061,6 +3062,7 @@
     function setLocationMapLegendOption(key, on) {
         const box = ensureLocationMapLegendBox();
         if (on) box[key] = true; else delete box[key];
+        box.optsAt = Date.now(); // 다른 기기에서 끈 「핀 한 색」이 이 기기 값에 덮여 안 풀리던 것 — 나중에 바꾼 쪽이 이김
         persistCurrentBuildingLocationMapLegend();
         saveStateToLocalStorage();
         if (typeof drawCanvas === 'function') drawCanvas();

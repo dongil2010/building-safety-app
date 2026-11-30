@@ -53056,7 +53056,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             measureUndoLast();
         }
     }, true);
-// @@app-part 12-survey-table.js sha=25e8b970bdd5 — 원본은 app/12-survey-table.js (여기 말고 거기서 고칠 것)
+// @@app-part 12-survey-table.js sha=2791d2b2b2cf — 원본은 app/12-survey-table.js (여기 말고 거기서 고칠 것)
     // --- 10. SURVEY TABLE & ALBUM RENDERING ---
 
     // 상태조사표 컬럼 기본 정의 (화면/PDF/엑셀 공통). size와 crackWidth/crackLength는 상호 배타적으로
@@ -56082,6 +56082,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
     window.toggleLocationMapLegendLock = function() {
         const box = ensureLocationMapLegendBox();
         box.locked = !box.locked;
+        box.optsAt = Date.now(); // 동기화 때 더 나중에 바꾼 기기 값을 따르게(legend-layout overlayOnMerged)
         syncLocationMapLegendLockButton();
         persistCurrentBuildingLocationMapLegend();
         saveStateToLocalStorage();
@@ -56119,6 +56120,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
     function setLocationMapLegendOption(key, on) {
         const box = ensureLocationMapLegendBox();
         if (on) box[key] = true; else delete box[key];
+        box.optsAt = Date.now(); // 다른 기기에서 끈 「핀 한 색」이 이 기기 값에 덮여 안 풀리던 것 — 나중에 바꾼 쪽이 이김
         persistCurrentBuildingLocationMapLegend();
         saveStateToLocalStorage();
         if (typeof drawCanvas === 'function') drawCanvas();

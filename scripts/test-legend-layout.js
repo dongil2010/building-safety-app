@@ -138,6 +138,31 @@ function testPerBuildingOptionsDoNotLeak() {
     assert.strictEqual(r3.box.hidden, true);
 }
 
+// 2026-11-30 다른 기기에서 더 나중에 끈 「핀 한 색」은 병합 때 따라온다(위치·크기는 이 기기 값)
+function testOverlayTakesNewerRemoteOptions() {
+    const remote = { id: 'b1', locationMapLegendBox: { x: 1, y: 1, scale: 1, optsAt: 200 } };
+    const local = { id: 'b1', locationMapLegendBox: { x: 50, y: 60, scale: 4, monoPin: true, optsAt: 100 } };
+    const merged = api.overlayOnMerged({ ...remote, locationMapLegendBox: { ...remote.locationMapLegendBox } }, local);
+    assert.strictEqual(merged.locationMapLegendBox.monoPin, undefined);
+    assert.strictEqual(merged.locationMapLegendBox.x, 50);
+    assert.strictEqual(merged.locationMapLegendBox.scale, 4);
+    assert.strictEqual(merged.locationMapLegendBox.optsAt, 200);
+
+    // 이 기기가 더 나중에 바꿨거나 원격에 시각이 없으면 이 기기 값
+    const remoteOld = { id: 'b1', locationMapLegendBox: { monoPin: true, optsAt: 50 } };
+    const m2 = api.overlayOnMerged({ ...remoteOld }, { id: 'b1', locationMapLegendBox: { optsAt: 100 } });
+    assert.strictEqual(m2.locationMapLegendBox.monoPin, undefined);
+    const m3 = api.overlayOnMerged({ id: 'b1', locationMapLegendBox: { monoPin: true } }, { id: 'b1', locationMapLegendBox: { x: 3 } });
+    assert.strictEqual(m3.locationMapLegendBox.monoPin, undefined);
+    // 원격에서 더 나중에 켠 경우도 따라옴
+    const m4 = api.overlayOnMerged({ id: 'b1', locationMapLegendBox: { monoPin: true, hidden: true, optsAt: 9 } }, { id: 'b1', locationMapLegendBox: { x: 3, locked: true } });
+    assert.strictEqual(m4.locationMapLegendBox.monoPin, true);
+    assert.strictEqual(m4.locationMapLegendBox.hidden, true);
+    assert.strictEqual(m4.locationMapLegendBox.locked, undefined);
+    assert.strictEqual(m4.locationMapLegendBox.x, 3);
+}
+
+testOverlayTakesNewerRemoteOptions();
 testApplyDoesNotWipeBoxWhenItemsMissing();
 testApplyRestoresBuildingBox();
 testForceDefaultClearsBox();
