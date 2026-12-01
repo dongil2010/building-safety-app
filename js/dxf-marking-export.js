@@ -561,6 +561,21 @@
       dongs = await window.pickNdtOutputDongs(bldg);
       if (!dongs) return;
     }
+    // 2026-12-01 범위: 지금 층만 / 고른 동 전부(층마다·항목마다 한 DXF에 나란히) — 예전엔 동을 여러 개 골라도 지금 층 하나만 나왔다
+    const canMulti = typeof window.withNdtRenderBuilding === 'function' && typeof window.listNdtFloorCodesForBuilding === 'function';
+    const floorsOf = (b) => (canMulti ? (window.listNdtFloorCodesForBuilding(b.id) || []) : []);
+    const totalFloors = canMulti ? dongs.reduce((n, b) => n + floorsOf(b).length, 0) : 0;
+    let allScope = false;
+    if (canMulti && (dongs.length > 1 || totalFloors > 1) && typeof window.appChoose === 'function') {
+      const dongNames = dongs.map((b) => window.ndtDxfDongLabel(b)).join(', ');
+      const k = await window.appChoose('비파괴 DXF 범위를 고르세요.', [
+        { label: `고른 동 전부 (${dongs.length}개 동)`, detail: `${dongNames} — 층마다·항목마다 도면을 한 DXF에 나란히` },
+        { label: '지금 층만', detail: floorCode ? `${floorFileName(bldg, floorCode)}_비파괴.dxf` : '-' }
+      ], { title: '비파괴 DXF', okText: '내보내기', defaultIndex: 0 });
+      if (k === null || k === undefined) return;
+      allScope = k === 0;
+    }
+    if (allScope) return exportDongsNdtDxf(dongs);
     if (typeof window.showLoading === 'function') window.showLoading('비파괴 DXF 만드는 중...');
     try {
       if (typeof window.buildNdtOutputNoMapForDongs === 'function') {
@@ -593,6 +608,63 @@
       if (typeof window.hideLoading === 'function') window.hideLoading();
     }
   };
+
+  /** 고른 동들의 모든 층 비파괴 위치도를 한 DXF에(동 순서 → 층 순서 → 항목 순서로 나란히, 각 장 위에 「A동 지하1층 · 강도·탄산화」) */
+  async function exportDongsNdtDxf(dongs) {
+    const state = window.state;
+    const stamp = Date.now();
+    if (typeof window.showLoading === 'function') window.showLoading('비파괴 DXF 준비 중...');
+    try {
+      if (typeof window.ensureNdtDongsFreshForDxf === 'function' && !(await window.ensureNdtDongsFreshForDxf(dongs))) return;
+      if (typeof window.buildNdtOutputNoMapForDongs === 'function') {
+        window._ndtOutputNoOverride = await window.buildNdtOutputNoMapForDongs(dongs);
+      }
+      const jobs = [];
+      dongs.forEach((b) => (window.listNdtFloorCodesForBuilding(b.id) || []).forEach((fc) => jobs.push({ b, fc })));
+      const sheets = [];
+      const systems = new Set();
+      const failed = [];
+      let total = 0;
+      for (let i = 0; i < jobs.length; i++) {
+        const { b, fc } = jobs[i];
+        const dongLabel = window.ndtDxfDongLabel(b);
+        const floorName = floorFileName(b, fc);
+        if (typeof window.showLoading === 'function') window.showLoading(`비파괴 DXF 만드는 중 (${i + 1}/${jobs.length}) ${dongLabel} ${floorName}...`);
+        // 층 이름이 이미 동 이름으로 시작하면 한 번만(「지하주차장」 동의 「지하주차장」 층)
+        const place = floorName.indexOf(dongLabel) === 0 ? floorName : `${dongLabel} ${floorName}`;
+        try {
+          await window.withNdtRenderBuilding(b, async () => {
+            for (const sh of NDT_DXF_SHEETS) {
+              const info = await window.buildFloorNdtDxfInfo(b, fc, b.id, sh.filter);
+              if (!info.count) continue;
+              sheets.push(Object.assign({}, info.sheet, { title: `${place} · ${sh.name}` }));
+              systems.add(info.system);
+              total += info.count;
+            }
+          });
+        } catch (e) {
+          console.warn('[exportDongsNdtDxf] skip', dongLabel, fc, e);
+          failed.push(place);
+        }
+      }
+      if (!sheets.length) {
+        toast('고른 동에 내보낼 비파괴 마킹이 없습니다(또는 도면을 못 읽음).', 'warning', 6000);
+        return;
+      }
+      const text = window.BSA.dxfWrite.buildSheetsDxf(sheets);
+      const site = safeName(dongs.map((b) => window.ndtDxfDongLabel(b)).join('_')) || 'building';
+      window.downloadBlobFile(makeDxfBlob(text), `비파괴_${site}_${stamp}.dxf`);
+      const sys = Array.from(systems).map(systemLabel).join('·');
+      const failMsg = failed.length ? ` · 못 그린 층 ${failed.length}개: ${failed.join(', ')}` : '';
+      toast(`비파괴 DXF 완료 — ${dongs.length}개 동, 도면 ${sheets.length}장, 마킹 ${total}개 (좌표: ${sys})${failMsg}`, failed.length ? 'warning' : 'success', 8000);
+    } catch (err) {
+      console.error(err);
+      toast(`비파괴 DXF 내보내기 실패: ${err.message || err}`, 'error', 6000);
+    } finally {
+      window._ndtOutputNoOverride = null;
+      if (typeof window.hideLoading === 'function') window.hideLoading();
+    }
+  }
 
   /** 한 층 DXF 글자 */
   window.buildFloorMarkingDxfText = async function (bldg, floorCode, buildingId) {
