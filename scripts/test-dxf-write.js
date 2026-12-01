@@ -105,9 +105,18 @@ const plans = [
   }
 ];
 let d = parse(api.buildMarkingDxf(Object.assign({ plans }, W)));
-assert.deepStrictEqual(d.order, ['HEADER', 'TABLES', 'BLOCKS', 'ENTITIES']);
-assert.strictEqual(d.sections.BLOCKS.length, 0);
-assert.ok(d.sections.HEADER.some((p) => p[0] === 1 && p[1] === 'AC1009'));
+assert.deepStrictEqual(d.order, ['HEADER', 'CLASSES', 'TABLES', 'BLOCKS', 'ENTITIES', 'OBJECTS']);
+assert.ok(d.sections.BLOCKS.some((p) => p[0] === 2 && p[1] === '*Model_Space'));
+assert.ok(d.sections.HEADER.some((p) => p[0] === 1 && p[1] === 'AC1032'), 'AutoCAD 2018 DXF');
+// 2018 형식: 모든 엔티티에 핸들·주인·AcDbEntity, 핸들은 겹치지 않고 $HANDSEED 보다 작다
+{
+  const hs = d.ents.map((e) => e.get(5));
+  assert.ok(hs.every((h) => /^[0-9A-F]+$/.test(h)), '핸들');
+  assert.strictEqual(new Set(hs).size, hs.length, '핸들 안 겹침');
+  assert.ok(d.ents.every((e) => e.get(330) && e.all(100)[0] === 'AcDbEntity'));
+  const seed = parseInt(d.sections.HEADER[d.sections.HEADER.findIndex((p) => p[1] === '$HANDSEED') + 1][1], 16);
+  assert.ok(hs.every((h) => parseInt(h, 16) < seed), '$HANDSEED');
+}
 // 테이블
 const tbl = d.sections.TABLES;
 ['LTYPE', 'LAYER', 'STYLE'].forEach((n) => assert.ok(tbl.some((p) => p[0] === 2 && p[1] === n), 'TABLE ' + n));
@@ -118,7 +127,7 @@ assert.ok(tbl.some((p) => p[0] === 2 && p[1] === 'BSA_KR'));
 api.LAYERS.forEach((n) => assert.ok(tbl.some((p) => p[0] === 2 && p[1] === n), '레이어 ' + n));
 // 레이어 개수 = 70 값
 const layerCount = tbl.findIndex((p, k) => p[0] === 2 && p[1] === 'LAYER' && tbl[k - 1][1] === 'TABLE');
-assert.strictEqual(parseInt(tbl[layerCount + 1][1], 10), tbl.filter((p, k) => p[0] === 0 && p[1] === 'LAYER').length);
+assert.strictEqual(parseInt(tbl.slice(layerCount).find((p) => p[0] === 70)[1], 10), tbl.filter((p, k) => p[0] === 0 && p[1] === 'LAYER').length);
 
 // 박스 폴리선(닫힘, 사각형 4점) + 변환 좌표
 const boxes = polys(d, 'BSA_PIN_BOX');
@@ -151,22 +160,25 @@ assert.strictEqual(texts[2].get(62), '5');
 // typeCallout 글자 위치: 번호칸 가운데 150+15, 종류칸 가운데 150+30+35
 assert.strictEqual(parseFloat(texts[1].get(10)), 100 + 2 * 165);
 assert.strictEqual(parseFloat(texts[2].get(10)), 100 + 2 * 215);
-// 지시선: 폴리선 3개(열림), 화살촉 SOLID 1개(원·skip 제외), 끝 원 1개(속을 채운 도넛 폴리선)
+// 지시선: 폴리선 3개(열림), 화살촉 SOLID 1개(원·skip 제외), 끝 원 1개(CIRCLE + 솔리드 해치 — 2026-12-01, 폴리선 도넛은 반달로 보였다)
 const leaderPolys = polys(d, 'BSA_LEADER');
-const leaders = leaderPolys.filter((l) => !l.closed);
-assert.strictEqual(leaders.length, 3);
-assert.ok(leaders.every((l) => l.v.length === 2));
+assert.strictEqual(leaderPolys.length, 3, '채운 원은 폴리선이 아님');
+assert.ok(leaderPolys.every((l) => !l.closed && l.v.length === 2));
 assert.strictEqual(count(d, 'SOLID', 'BSA_LEADER'), 1);
-assert.strictEqual(count(d, 'CIRCLE', 'BSA_LEADER'), 0, '빈 원 대신 채운 원');
-const disks = leaderPolys.filter((l) => l.closed);
-assert.strictEqual(disks.length, 1);
-assert.strictEqual(disks[0].v.length, 2);
-// 가운데 (220, 90)px → 세계 (540, 320), 반지름 4.5px × 2 = 9 → 꼭짓점은 가운데 ± 4.5, 폭 9, 반원(bulge 1) 둘
-const dxs = disks[0].v.map((v) => v.x).sort((p, q) => p - q);
-assert.ok(Math.abs(dxs[0] - 535.5) < 1e-9 && Math.abs(dxs[1] - 544.5) < 1e-9, "도넛 꼭짓점 x");
-assert.ok(disks[0].v.every((v) => Math.abs(v.y - 320) < 1e-9));
-assert.strictEqual(parseFloat(disks[0].e.get(40)), 9, "폭 = 반지름");
-assert.strictEqual(parseFloat(disks[0].e.get(41)), 9);
+assert.strictEqual(count(d, 'CIRCLE', 'BSA_LEADER'), 1, '테두리 원');
+assert.strictEqual(count(d, 'HATCH', 'BSA_LEADER'), 1, '솔리드 해치');
+// 가운데 (220, 90)px → 세계 (540, 320), 반지름 4.5px × 2 = 9
+const circ = d.ents.find((e) => e.type === 'CIRCLE');
+assert.deepStrictEqual(circ.pt(10), { x: 540, y: 320 });
+assert.strictEqual(parseFloat(circ.get(40)), 9);
+const hat = d.ents.find((e) => e.type === 'HATCH');
+assert.strictEqual(hat.get(2), 'SOLID');
+assert.strictEqual(hat.get(70), '1', '솔리드 채움');
+assert.strictEqual(hat.get(62), circ.get(62), '원과 같은 색');
+assert.deepStrictEqual(hat.all(72), ['2'], '경계 = 원호 하나');
+assert.deepStrictEqual(hat.all(10).map(Number), [0, 540, 540], '경계 원 가운데·씨앗점');
+assert.deepStrictEqual(hat.all(40).map(Number), [9], '경계 원 반지름');
+assert.strictEqual(hat.get(51), '360');
 // 화살촉: 꼭짓점 = 끝점, 길이 11px×2 = 22, 30도 반각
 const solid = d.ents.find((e) => e.type === 'SOLID');
 const tip = solid.pt(10), p1 = solid.pt(11), p2 = solid.pt(12);

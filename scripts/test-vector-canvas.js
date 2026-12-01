@@ -98,8 +98,10 @@ const near = (a, b, eps, msg) => assert(Math.abs(a - b) <= (eps || 1e-6), (msg |
     assert.strictEqual(count('SOLID'), 1, '채운 삼각형 → SOLID');
     assert.strictEqual(count('TEXT'), 1, '흰 테두리 글자는 빼고 하나');
     assert(dxf.includes('\\U+C2E4\\U+CE21' + '1'), '한글 글자');
-    assert(count('POLYLINE') >= 2, '선 + 둥근 점(도넛)');
-    assert(/\r\n42\r\n1\r\n/.test(dxf), '둥근 점은 채운 원(도넛)');
+    assert.strictEqual(count('POLYLINE'), 1, '선만 폴리선');
+    assert.strictEqual(count('CIRCLE'), 1, '둥근 점 = 원');
+    assert.strictEqual(count('HATCH'), 1, '둥근 점 속 = 솔리드 해치(2026-12-01)');
+    assert(!/\r\n42\r\n1\r\n/.test(dxf), '도넛 폴리선 없음');
     console.log('DXF: ok');
 }
 console.log('test-vector-canvas: ok');

@@ -1,7 +1,8 @@
 /**
  * 마킹 DXF 쓰기 (2026-11-12) — 순수 모듈(화면·DOM 없음)
- * 벡터 PDF 내보내기와 같은 「그리기 계획」(plans, legendPlan)을 R12(AC1009) ASCII DXF 글자로 바꾼다.
- * - 쓰는 객체: LINE, POLYLINE/VERTEX/SEQEND, CIRCLE, TEXT, SOLID 만 (R12 에서 확실히 열리는 것)
+ * 벡터 PDF 내보내기와 같은 「그리기 계획」(plans, legendPlan)을 AutoCAD 2018(AC1032) ASCII DXF 글자로 바꾼다.
+ * (2026-12-01까지는 R12(AC1009) — 채운 원을 솔리드 해치로 쓰려고 올림)
+ * - 쓰는 객체: LINE, POLYLINE/VERTEX/SEQEND, CIRCLE, TEXT, SOLID, HATCH(채운 원)
  * - 한글은 \U+XXXX 로 적어 파일 전체가 ASCII → 어느 캐드에서나 안 깨짐
  * - 좌표: 호출쪽이 toWorld(ix, iy)로 「그림 픽셀 → DXF 좌표(y 위로)」를 준다. unitPerPx = 픽셀 1칸의 DXF 길이.
  */
@@ -280,23 +281,26 @@
         }
 
         /**
-         * 채운 원(도넛) — R12에는 해치가 없어서, 폭이 반지름인 닫힌 원호 폴리선 둘로 속을 채운다(캐드 DONUT 명령과 같은 모양).
+         * 채운 원 = CIRCLE + 솔리드 해치(HATCH, 경계는 원호 한 개) — 2026-12-01 사용자 요청.
+         * 예전 R12 도넛(폭 있는 원호 폴리선)은 캐드에 따라 반달로 보였다.
          */
         function addDisk(layer, aci, c, r) {
             if (!c || !(r > 0)) return;
-            head('POLYLINE', layer, aci);
-            g(66, 1);
+            head('HATCH', layer, aci);
             g(10, '0'); g(20, '0'); g(30, '0');
-            g(40, num(r)); g(41, num(r));
-            g(70, 1);
-            [-1, 1].forEach(function (sgn) {
-                g(0, 'VERTEX'); g(8, layer);
-                g(10, num(c.x + sgn * r / 2)); g(20, num(c.y)); g(30, '0');
-                g(40, num(r)); g(41, num(r));
-                g(42, '1');
-            });
-            g(0, 'SEQEND'); g(8, layer);
-            grow(c.x - r, c.y - r); grow(c.x + r, c.y + r);
+            g(210, '0'); g(220, '0'); g(230, '1');
+            g(2, 'SOLID');
+            g(70, 1); // 솔리드 채움
+            g(71, 0); // 연관 없음
+            g(91, 1); // 경계 1개
+            g(92, 1); // 바깥 경계(모서리 방식)
+            g(93, 1); // 모서리 1개
+            g(72, 2); // 원호
+            g(10, num(c.x)); g(20, num(c.y)); g(40, num(r)); g(50, '0'); g(51, '360'); g(73, 1);
+            g(97, 0);
+            g(75, 0); g(76, 1);
+            g(98, 1); g(10, num(c.x)); g(20, num(c.y));
+            addCircle(layer, aci, c, r);
         }
 
         /** 글자 폭 어림(캐드 글자 높이 h 기준, 맑은 고딕): 한글·한자 1.3h, 영문·숫자 0.78h, 좁은 글자 0.4h */
@@ -614,15 +618,31 @@
         var eMin = hasGeom ? { x: ext.minX, y: ext.minY } : { x: 0, y: 0 };
         var eMax = hasGeom ? { x: ext.maxX, y: ext.maxY } : { x: 1, y: 1 };
 
+        // 2026-12-01 AutoCAD 2018 DXF(AC1032) — 솔리드 해치(HATCH)를 쓰려고 R12에서 올림.
+        // 2000 이후 형식은 모든 객체에 핸들(5)·주인(330)·하위 표시(100)가 있어야 캐드가 받아 준다.
+        var hseq = 0x10;
+        function H() { return (hseq++).toString(16).toUpperCase(); }
+        var hT = { VPORT: H(), LTYPE: H(), LAYER: H(), STYLE: H(), VIEW: H(), UCS: H(), APPID: H(), DIMSTYLE: H(), BLOCK_RECORD: H() };
+        var hMsBr = H(), hPsBr = H(), hRootDict = H(), hGroupDict = H(), hPlotDict = H(), hPlotNormal = H();
+
         var out = [];
         function o(code, value) { out.push(String(code)); out.push(String(value)); }
+        function table(name, n, extraSub) {
+            o(0, 'TABLE'); o(2, name); o(5, hT[name]); o(330, '0'); o(100, 'AcDbSymbolTable'); o(70, n);
+            if (extraSub) o(100, extraSub);
+        }
+        function rec(type, sub, handle, handleCode) {
+            o(0, type); o(handleCode || 5, handle || H()); o(330, hT[type]);
+            o(100, 'AcDbSymbolTableRecord'); o(100, sub);
+        }
         // 점선: 한 칸 길이를 그림 픽셀 기준으로(PDF 점선과 비슷하게)
         var dash = 8 * upp, gap = 5 * upp;
 
-        o(0, 'SECTION'); o(2, 'HEADER');
-        o(9, '$ACADVER'); o(1, 'AC1009');
-        o(9, '$EXTMIN'); o(10, num(eMin.x)); o(20, num(eMin.y)); o(30, '0');
-        o(9, '$EXTMAX'); o(10, num(eMax.x)); o(20, num(eMax.y)); o(30, '0');
+        // 레이어의 플롯 스타일(390)이 가리킬 사전·자리표시 객체 — 없으면 AutoCAD가 「LAYER 테이블에 오류」로 파일을 안 연다
+        o(0, 'SECTION'); o(2, 'CLASSES');
+        [['ACDBDICTIONARYWDFLT', 'AcDbDictionaryWithDefault'], ['ACDBPLACEHOLDER', 'AcDbPlaceHolder']].forEach(function (c) {
+            o(0, 'CLASS'); o(1, c[0]); o(2, c[1]); o(3, 'ObjectDBX Classes'); o(90, 0); o(91, 1); o(280, 0); o(281, 0);
+        });
         o(0, 'ENDSEC');
 
         o(0, 'SECTION'); o(2, 'TABLES');
@@ -630,8 +650,8 @@
         var vW = Math.max(eMax.x - eMin.x, 1e-6), vH = Math.max(eMax.y - eMin.y, 1e-6);
         var vAspect = 1.6;
         var vHeight = Math.max(vH, vW / vAspect) * 1.08;
-        o(0, 'TABLE'); o(2, 'VPORT'); o(70, 1);
-        o(0, 'VPORT'); o(2, '*ACTIVE'); o(70, 0);
+        table('VPORT', 1);
+        rec('VPORT', 'AcDbViewportTableRecord'); o(2, '*ACTIVE'); o(70, 0);
         o(10, '0'); o(20, '0'); o(11, '1'); o(21, '1');
         o(12, num((eMin.x + eMax.x) / 2)); o(22, num((eMin.y + eMax.y) / 2));
         o(13, '0'); o(23, '0'); o(14, '1'); o(24, '1'); o(15, '0'); o(25, '0');
@@ -639,30 +659,128 @@
         o(40, num(vHeight)); o(41, num(vAspect)); o(42, '50'); o(43, '0'); o(44, '0');
         o(50, '0'); o(51, '0'); o(71, 0); o(72, 100); o(73, 1); o(74, 1); o(75, 0); o(76, 0); o(77, 0); o(78, 0);
         o(0, 'ENDTAB');
-        o(0, 'TABLE'); o(2, 'LTYPE'); o(70, 2);
-        o(0, 'LTYPE'); o(2, 'CONTINUOUS'); o(70, 0); o(3, 'Solid line'); o(72, 65); o(73, 0); o(40, '0');
-        o(0, 'LTYPE'); o(2, 'DASHED'); o(70, 0); o(3, 'Dashed __ __ __'); o(72, 65); o(73, 2);
-        o(40, num(dash + gap)); o(49, num(dash)); o(49, num(-gap));
+
+        table('LTYPE', 4);
+        [['ByBlock', ''], ['ByLayer', ''], ['CONTINUOUS', 'Solid line']].forEach(function (lt) {
+            rec('LTYPE', 'AcDbLinetypeTableRecord'); o(2, lt[0]); o(70, 0); o(3, lt[1]); o(72, 65); o(73, 0); o(40, '0');
+        });
+        rec('LTYPE', 'AcDbLinetypeTableRecord'); o(2, 'DASHED'); o(70, 0); o(3, 'Dashed __ __ __'); o(72, 65); o(73, 2);
+        o(40, num(dash + gap)); o(49, num(dash)); o(74, 0); o(49, num(-gap)); o(74, 0);
         o(0, 'ENDTAB');
 
-        o(0, 'TABLE'); o(2, 'LAYER'); o(70, LAYERS.length + 1);
-        o(0, 'LAYER'); o(2, '0'); o(70, 0); o(62, 7); o(6, 'CONTINUOUS');
+        table('LAYER', LAYERS.length + 1);
+        rec('LAYER', 'AcDbLayerTableRecord'); o(2, '0'); o(70, 0); o(62, 7); o(6, 'CONTINUOUS'); o(370, -3); o(390, hPlotNormal);
         LAYERS.forEach(function (ly2) {
-            o(0, 'LAYER'); o(2, ly2.name); o(70, 0); o(62, ly2.aci); o(6, 'CONTINUOUS');
+            rec('LAYER', 'AcDbLayerTableRecord'); o(2, ly2.name); o(70, 0); o(62, ly2.aci); o(6, 'CONTINUOUS'); o(370, -3); o(390, hPlotNormal);
         });
         o(0, 'ENDTAB');
 
-        o(0, 'TABLE'); o(2, 'STYLE'); o(70, 1);
-        o(0, 'STYLE'); o(2, TEXT_STYLE); o(70, 0); o(40, '0'); o(41, '1'); o(50, '0'); o(71, 0); o(42, '2.5'); o(3, FONT_FILE); o(4, ''); // 4 = 큰 글꼴(없음) — R12 STYLE 형식대로 빈 값이라도 적는다
+        table('STYLE', 2);
+        rec('STYLE', 'AcDbTextStyleTableRecord'); o(2, 'Standard'); o(70, 0); o(40, '0'); o(41, '1'); o(50, '0'); o(71, 0); o(42, '2.5'); o(3, 'txt'); o(4, '');
+        rec('STYLE', 'AcDbTextStyleTableRecord'); o(2, TEXT_STYLE); o(70, 0); o(40, '0'); o(41, '1'); o(50, '0'); o(71, 0); o(42, '2.5'); o(3, FONT_FILE); o(4, '');
+        o(0, 'ENDTAB');
+
+        table('VIEW', 0); o(0, 'ENDTAB');
+        table('UCS', 0); o(0, 'ENDTAB');
+
+        table('APPID', 1);
+        rec('APPID', 'AcDbRegAppTableRecord'); o(2, 'ACAD'); o(70, 0);
+        o(0, 'ENDTAB');
+
+        table('DIMSTYLE', 1, 'AcDbDimStyleTable');
+        rec('DIMSTYLE', 'AcDbDimStyleTableRecord', null, 105); o(2, 'Standard'); o(70, 0);
+        o(0, 'ENDTAB');
+
+        table('BLOCK_RECORD', 2);
+        rec('BLOCK_RECORD', 'AcDbBlockTableRecord', hMsBr); o(2, '*Model_Space');
+        rec('BLOCK_RECORD', 'AcDbBlockTableRecord', hPsBr); o(2, '*Paper_Space');
         o(0, 'ENDTAB');
         o(0, 'ENDSEC');
 
-        o(0, 'SECTION'); o(2, 'BLOCKS'); o(0, 'ENDSEC');
+        o(0, 'SECTION'); o(2, 'BLOCKS');
+        [['*Model_Space', hMsBr, false], ['*Paper_Space', hPsBr, true]].forEach(function (b) {
+            o(0, 'BLOCK'); o(5, H()); o(330, b[1]); o(100, 'AcDbEntity');
+            if (b[2]) o(67, 1);
+            o(8, '0'); o(100, 'AcDbBlockBegin'); o(2, b[0]); o(70, 0);
+            o(10, '0'); o(20, '0'); o(30, '0'); o(3, b[0]); o(1, '');
+            o(0, 'ENDBLK'); o(5, H()); o(330, b[1]); o(100, 'AcDbEntity');
+            if (b[2]) o(67, 1);
+            o(8, '0'); o(100, 'AcDbBlockEnd');
+        });
+        o(0, 'ENDSEC');
 
         o(0, 'SECTION'); o(2, 'ENTITIES');
-        var text = out.join('\r\n') + '\r\n' + (ents.length ? ents.join('\r\n') + '\r\n' : '');
-        text += ['0', 'ENDSEC', '0', 'EOF'].join('\r\n') + '\r\n'; // 마지막 줄도 줄바꿈으로 끝낸다(일부 캐드가 요구)
+        toModernEntities(ents, H, hMsBr, out);
+        o(0, 'ENDSEC');
+
+        o(0, 'SECTION'); o(2, 'OBJECTS');
+        o(0, 'DICTIONARY'); o(5, hRootDict); o(330, '0'); o(100, 'AcDbDictionary'); o(281, 1);
+        o(3, 'ACAD_GROUP'); o(350, hGroupDict); o(3, 'ACAD_PLOTSTYLENAME'); o(350, hPlotDict);
+        o(0, 'DICTIONARY'); o(5, hGroupDict); o(330, hRootDict); o(100, 'AcDbDictionary'); o(281, 1);
+        o(0, 'ACDBDICTIONARYWDFLT'); o(5, hPlotDict); o(330, hRootDict); o(100, 'AcDbDictionary'); o(281, 1);
+        o(3, 'Normal'); o(350, hPlotNormal); o(100, 'AcDbDictionaryWithDefault'); o(340, hPlotNormal);
+        o(0, 'ACDBPLACEHOLDER'); o(5, hPlotNormal); o(330, hPlotDict);
+        o(0, 'ENDSEC');
+
+        // 머리글은 핸들을 다 쓴 뒤에 쓴다($HANDSEED = 다음 핸들)
+        var hdr = [];
+        function hd(code, value) { hdr.push(String(code)); hdr.push(String(value)); }
+        hd(0, 'SECTION'); hd(2, 'HEADER');
+        hd(9, '$ACADVER'); hd(1, 'AC1032');
+        hd(9, '$DWGCODEPAGE'); hd(3, 'ANSI_1252');
+        hd(9, '$EXTMIN'); hd(10, num(eMin.x)); hd(20, num(eMin.y)); hd(30, '0');
+        hd(9, '$EXTMAX'); hd(10, num(eMax.x)); hd(20, num(eMax.y)); hd(30, '0');
+        hd(9, '$HANDSEED'); hd(5, H());
+        hd(0, 'ENDSEC');
+
+        var text = hdr.concat(out).join('\r\n') + '\r\n';
+        text += ['0', 'EOF'].join('\r\n') + '\r\n'; // 마지막 줄도 줄바꿈으로 끝낸다(일부 캐드가 요구)
         return text;
+    }
+
+    /**
+     * 엔티티 줄(R12 꼴: 0 종류, 8 레이어, 6 선종류, 62 색, 나머지)을 2000 이후 꼴로 바꿔 out 에 붙인다.
+     * 핸들(5)·주인(330)·AcDbEntity·종류별 하위 표시(100)를 넣는다. VERTEX·SEQEND 의 주인은 POLYLINE.
+     */
+    var SUBCLASS = {
+        LINE: ['AcDbLine'], CIRCLE: ['AcDbCircle'], SOLID: ['AcDbTrace'], HATCH: ['AcDbHatch'],
+        POLYLINE: ['AcDb2dPolyline'], VERTEX: ['AcDbVertex', 'AcDb2dVertex'], SEQEND: []
+    };
+    function toModernEntities(ents, H, owner, out) {
+        var polyH = null, polyCommon = null;
+        var i = 0, n = ents.length;
+        while (i + 1 < n) {
+            var type = ents[i + 1];
+            i += 2;
+            var common = [], rest = [];
+            while (i + 1 < n && ents[i] !== '0') {
+                var c = ents[i];
+                (c === '8' || c === '6' || c === '62' ? common : rest).push(c, ents[i + 1]);
+                i += 2;
+            }
+            var h = H();
+            var child = (type === 'VERTEX' || type === 'SEQEND') && polyH;
+            // 꼭짓점·끝은 폴리선과 같은 레이어·선종류·색이어야 한다(다르면 AUDIT 오류)
+            if (child) common = polyCommon;
+            out.push('0', type, '5', h, '330', child ? polyH : owner, '100', 'AcDbEntity');
+            for (var k = 0; k < common.length; k++) out.push(common[k]);
+            if (type === 'TEXT') {
+                // TEXT: 73(세로 맞춤)만 둘째 AcDbText 아래에
+                var v73 = null;
+                out.push('100', 'AcDbText');
+                for (var t = 0; t < rest.length; t += 2) {
+                    if (rest[t] === '73') v73 = rest[t + 1];
+                    else out.push(rest[t], rest[t + 1]);
+                }
+                out.push('100', 'AcDbText');
+                if (v73 !== null) out.push('73', v73);
+            } else {
+                (SUBCLASS[type] || []).forEach(function (s) { out.push('100', s); });
+                for (var r = 0; r < rest.length; r++) out.push(rest[r]);
+            }
+            if (type === 'POLYLINE') { polyH = h; polyCommon = common; }
+            else if (type === 'SEQEND') { polyH = null; polyCommon = null; }
+        }
     }
 
     function buildMarkingDxf(opts) {
