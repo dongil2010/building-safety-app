@@ -258,6 +258,50 @@
         return { grade3, defects };
     }
 
+    /** 블록 안 「※ 범례 : B1-지하1층 / 1-지상1층 / …」 → { B1: '지하1층', 1: '지상1층' } */
+    function readFloorLegend(texts) {
+        const map = {};
+        (texts || []).forEach((txt) => {
+            const m = String(txt || '').match(/^※\s*범례\s*:\s*(.+)$/);
+            if (!m) return;
+            m[1].split(/\s+\/\s+/).forEach((item) => {
+                const im = item.trim().match(/^([A-Za-z0-9]+)-(.+)$/);
+                if (im && !map[im[1]]) map[im[1]] = im[2].trim();
+            });
+        });
+        return map;
+    }
+
+    /** 범례가 없을 때 3종 번호 접두사 → 층 이름 */
+    function grade3PrefixLabel(prefix) {
+        const p = String(prefix || '');
+        let m = p.match(/^B(\d+)$/);
+        if (m) return `지하${m[1]}층`;
+        m = p.match(/^(\d+)$/);
+        if (m) return `지상${m[1]}층`;
+        return ({ R: '옥상층', O: '외부', A: '부대시설' })[p] || p;
+    }
+
+    /**
+     * 2026-12-01 3종은 층마다 「N) 층」 머리말이 없다(동 머리말만, 한 동이면 아예 없음) —
+     * 한 블록에 여러 층이 있으면 번호 접두사(B1-6 → B1, O-2 → O)로 층을 나눈다. 순서는 표 순서.
+     */
+    function splitGrade3ByPrefix(defects, legendMap, dongLabel) {
+        const groups = [];
+        const byPrefix = {};
+        (defects || []).forEach((d) => {
+            const m = String(d.no || '').trim().match(/^([A-Za-z0-9]+)\s*-/);
+            const prefix = m ? m[1] : '';
+            if (!byPrefix[prefix]) {
+                const label = prefix ? ((legendMap && legendMap[prefix]) || grade3PrefixLabel(prefix)) : '층 모름';
+                byPrefix[prefix] = { floorLabel: [dongLabel, label].filter(Boolean).join(' '), defects: [], grade3: true };
+                groups.push(byPrefix[prefix]);
+            }
+            byPrefix[prefix].defects.push(d);
+        });
+        return groups;
+    }
+
     /**
      * @param {ArrayBuffer} buffer HWPX 파일
      * @param {{ facilityGrade?: string }} opts
@@ -277,20 +321,29 @@
         ps.forEach((p, i) => {
             if (floorTitleRe.test(paraText(p))) starts.push(i);
         });
-        if (!starts.length) throw new Error('층 제목(예: 1) 지하1층)을 찾지 못했습니다. 신가병원/칠산타워 상태조사표 형식인지 확인해 주세요.');
-
         let preferGrade3 = !!(opts && opts.facilityGrade === '제3종시설물');
         if (opts && opts.facilityGrade && opts.facilityGrade !== '제3종시설물') {
             preferGrade3 = false;
         } else if (!opts || !opts.facilityGrade) {
             preferGrade3 = detectFileGrade3(ps);
         }
+        // 3종은 층 머리말이 없을 수 있다 — 첫 머리말 앞(없으면 문서 전체)도 한 블록으로 본다
+        if (preferGrade3 && starts[0] !== 0) starts.unshift(-1);
+        if (!starts.length) throw new Error('층 제목(예: 1) 지하1층)을 찾지 못했습니다. 신가병원/칠산타워 상태조사표 형식인지 확인해 주세요.');
         const floors = [];
         for (let idx = 0; idx < starts.length; idx++) {
             const s = starts[idx];
             const e = idx + 1 < starts.length ? starts[idx + 1] : ps.length;
-            const floorLabel = paraText(ps[s]).replace(/^\d+\)\s*/, '').trim();
+            const floorLabel = s < 0 ? '' : paraText(ps[s]).replace(/^\d+\)\s*/, '').trim();
             const block = extractStatusTablesFromBlock(ps, s, e, preferGrade3);
+            if (block.defects.length && block.grade3) {
+                const split = splitGrade3ByPrefix(block.defects, readFloorLegend(ps.slice(Math.max(0, s), e).map(paraText)),
+                    floorLabel.replace(/\s*상태조사표$/, ''));
+                if (!floorLabel || split.length > 1) {
+                    floors.push.apply(floors, split);
+                    continue;
+                }
+            }
             if (block.defects.length) {
                 floors.push({ floorLabel, defects: block.defects, grade3: block.grade3 });
             }

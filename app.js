@@ -57953,7 +57953,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         }
     }
 
-// @@app-part 13-report-export.js sha=036279e1dce0 — 원본은 app/13-report-export.js (여기 말고 거기서 고칠 것)
+// @@app-part 13-report-export.js sha=13e4de0f2583 — 원본은 app/13-report-export.js (여기 말고 거기서 고칠 것)
     // --- REPORT PREVIEW MODAL (Instant Modal Open & Pure White Paper Theme) ---
     window.openReportPreviewModalFunc = async function(opts) {
         const manageLoading = !(opts && opts.skipLoading);
@@ -61059,7 +61059,6 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             };
             // 표 안 칸(3종 구분 「층」 등)은 동 이름 없이 — 표 위 「N) A동 지하1층」 머리글에만 동
             const rowFloorLabel = (fc) => (curDongPart ? curDongPart.rawLabel(fc) : getFloorLabel(fc));
-            const dongTitlePrefix = () => (curDongPart ? `${curDongPart.dongLabel} ` : '');
             const ndtBldgOf = (rec) => {
                 const p = dongParts && rec && rec._ndtBldgId && dongParts.find((x) => x.bldgId === rec._ndtBldgId);
                 return p ? p.bldg : bldg;
@@ -62126,8 +62125,6 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                 {
                     const t = slot.titlePara.getElementsByTagNameNS(HP_NS, 't')[0];
                     if (t) {
-                        const extCombined = !!(floorsData[slotIdx] && floorsData[slotIdx].exteriorCombined);
-                        const titleFloor = extCombined ? `${dongTitlePrefix()}건축물 외부` : getFloorLabel(floorCode);
                         if (dongParts && dongParts.length > 1) {
                             // 2026-11-24 여러 동: 동 첫 층에만 「N) 동 상태조사표」(N = 동 순서), 나머지 층은 제목 글자 없이
                             // (제목 줄은 남겨 표 위치·쪽 나눔은 그대로)
@@ -62139,7 +62136,8 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                                 t.textContent = '';
                             }
                         } else {
-                            t.textContent = `${slotIdx + 1}) ${titleFloor} 상태조사표 `; // 제목 글자와 표 사이 스페이스 1
+                            // 2026-12-01 한 동: 층마다 나오던 「N) 층 상태조사표」 머리말 없음 (제목 줄은 남겨 표 위치·쪽 나눔은 그대로)
+                            t.textContent = '';
                         }
                         normalizeHwpxTitleParaFont(slot.titlePara, t, await hwpxCharPrHeightsFromZip(zip));
                     }
@@ -62410,6 +62408,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                 });
 
                 // 2026-11-24 동(건물) 마지막 표 밑에 「※ 범례 : B1-지하1층 / 1-지상1층 / … / R-옥상층 / O-외부」
+                let floorLegendPara = null;
                 if (floorLegendText) {
                     try {
                         const lastTbl = pageTbls[pageTbls.length - 1];
@@ -62423,6 +62422,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                             const legendRun = Array.from(legendP.children).find((c) => c.localName === 'run');
                             if (cellRun && legendRun) legendRun.setAttribute('charPrIDRef', cellRun.getAttribute('charPrIDRef'));
                             lastP.parentNode.insertBefore(legendP, lastP.nextSibling);
+                            floorLegendPara = legendP;
                         }
                     } catch (legendErr) {
                         console.warn(`${floorCode} 상태조사표 범례 넣기 실패(나머지는 계속 진행):`, legendErr);
@@ -62445,6 +62445,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                 }
 
                 // 중점관리 비교사진 삽입 앵커 폴백: 이 층 마지막 상태조사표 문단(전역 앨범이 덮어씀)
+                // 2026-12-01 표 밑 「※ 범례」가 있으면 범례 다음 — 표 다음에 사진첩을 끼우면 범례가 사진첩·중점관리 뒤로 밀렸다
                 {
                     let lastTblPara = null;
                     pageTbls.forEach((tbl) => {
@@ -62452,7 +62453,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                         while (p && p.localName !== 'p') p = p.parentNode;
                         if (p) lastTblPara = p;
                     });
-                    if (lastTblPara) grade3HwpxCompareAnchorPara = lastTblPara;
+                    if (lastTblPara) grade3HwpxCompareAnchorPara = floorLegendPara || lastTblPara;
                 }
 
                 // ---- 결함위치도 ----

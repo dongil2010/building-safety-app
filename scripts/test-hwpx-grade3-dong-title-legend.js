@@ -41,4 +41,25 @@ assert.ok(src.includes('t.textContent = `${surveyDongTitleNo}) ${curDongPart.don
 // 범례 자리만큼 동 마지막 쪽 표를 줄인다
 assert.ok(src.includes('fitSurveyPageRows(destTbl, fitRows, legendReserve)'));
 
+// 2026-12-01 한 동: 층마다 나오던 「N) 층 상태조사표」 머리말 없음
+const g3src = src.slice(src.indexOf('async function exportHwpxSurveyTable3('));
+assert.ok(!g3src.includes('${titleFloor} 상태조사표'), '한 동 층 머리말이 남아 있음');
+// 2026-12-01 사진첩·중점관리 비교사진은 표가 아니라 범례 다음(표 바로 밑에 범례가 남게)
+assert.ok(src.includes('floorLegendPara = legendP;'));
+assert.ok(src.includes('grade3HwpxCompareAnchorPara = floorLegendPara || lastTblPara;'));
+
+// 2026-12-01 머리말 없는 3종 한글을 다시 가져올 때: 번호 접두사 + 범례로 층 나누기
+const imp = fs.readFileSync(path.join(__dirname, '..', 'js', 'shared', 'hwpx-import.js'), 'utf8').replace(/\r\n/g, '\n');
+const is = imp.indexOf('    /** 블록 안 「※ 범례');
+const ie = imp.indexOf('    /**\n     * @param {ArrayBuffer} buffer');
+assert.ok(is > 0 && ie > is);
+const im = new Function(imp.slice(is, ie) + '\nreturn { readFloorLegend, splitGrade3ByPrefix };')();
+const lg = im.readFloorLegend(['표', '※ 범례 : 1-지상1층', '※ 범례 : B1-지하층 / 1-지상1층 / RF-지붕층 / O-외부']);
+assert.deepStrictEqual(lg, { 1: '지상1층', B1: '지하층', RF: '지붕층', O: '외부' });
+const rows = ['B1-1', 'B1-2', '1-1', '1-2-1', 'RF-1', 'O-1'].map((no) => ({ no }));
+assert.deepStrictEqual(im.splitGrade3ByPrefix(rows, lg, '').map((g) => [g.floorLabel, g.defects.length]),
+    [['지하층', 2], ['지상1층', 2], ['지붕층', 1], ['외부', 1]]);
+assert.deepStrictEqual(im.splitGrade3ByPrefix(rows, {}, '본관동').map((g) => g.floorLabel),
+    ['본관동 지하1층', '본관동 지상1층', '본관동 RF', '본관동 외부']);
+
 console.log('test-hwpx-grade3-dong-title-legend: ok');
