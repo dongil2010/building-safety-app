@@ -48,15 +48,36 @@ function parse(text) {
   return { pairs, sections, order, ents };
 }
 const count = (d, type, layer) => d.ents.filter((e) => e.type === type && (!layer || e.get(8) === layer)).length;
-const polys = (d, layer) => {
-  const out = [];
-  let cur = null;
-  d.ents.forEach((e) => {
-    if (e.type === 'POLYLINE' && (!layer || e.get(8) === layer)) { cur = { e, v: [], closed: (parseInt(e.get(70), 10) & 1) === 1 }; out.push(cur); }
-    else if (e.type === 'VERTEX' && cur) cur.v.push(e.pt(10));
-    else if (e.type === 'SEQEND') cur = null;
+const polys = (d, layer) => d.ents
+  .filter((e) => e.type === 'LWPOLYLINE' && (!layer || e.get(8) === layer))
+  .map((e) => {
+    const v = [];
+    let cur = null;
+    e.g.forEach(([c, val]) => {
+      if (c === 10) { cur = { x: parseFloat(val), y: 0 }; v.push(cur); }
+      else if (c === 20 && cur) cur.y = parseFloat(val);
+    });
+    assert.strictEqual(parseInt(e.get(90), 10), v.length, 'LWPOLYLINE 꼭짓점 개수(90)');
+    return { e, v, closed: (parseInt(e.get(70), 10) & 1) === 1 };
   });
-  return out;
+const headerVar = (d, name) => {
+  const H = d.sections.HEADER;
+  const k = H.findIndex((p) => p[0] === 9 && p[1] === name);
+  if (k < 0) return [];
+  const vals = [];
+  for (let i = k + 1; i < H.length && H[i][0] !== 9; i++) vals.push(H[i]);
+  return vals;
+};
+const collectHandles = (d) => {
+  const handles = [];
+  ['TABLES', 'BLOCKS', 'ENTITIES', 'OBJECTS'].forEach((sec) => {
+    let curType = '';
+    (d.sections[sec] || []).forEach(([c, v]) => {
+      if (c === 0) { curType = v; return; }
+      if (c === 5 || (c === 105 && curType === 'DIMSTYLE')) handles.push(v);
+    });
+  });
+  return handles;
 };
 
 // 알려진 변환: 그림 (ix, iy) → 세계 (2*ix+100, 500-2*iy), 픽셀 1칸 = 2
@@ -107,29 +128,45 @@ const plans = [
 let d = parse(api.buildMarkingDxf(Object.assign({ plans }, W)));
 assert.deepStrictEqual(d.order, ['HEADER', 'CLASSES', 'TABLES', 'BLOCKS', 'ENTITIES', 'OBJECTS']);
 assert.ok(d.sections.BLOCKS.some((p) => p[0] === 2 && p[1] === '*Model_Space'));
-assert.ok(d.sections.HEADER.some((p) => p[0] === 1 && p[1] === 'AC1032'), 'AutoCAD 2018 DXF');
-// 2018 형식: 모든 엔티티에 핸들·주인·AcDbEntity, 핸들은 겹치지 않고 $HANDSEED 보다 작다
+assert.ok(d.sections.BLOCKS.some((p) => p[0] === 2 && p[1] === '*Paper_Space'));
+assert.deepStrictEqual(headerVar(d, '$ACADVER'), [[1, 'AC1032']]);
+assert.deepStrictEqual(headerVar(d, '$ACADMAINTVER'), [[90, '4']]);
+assert.deepStrictEqual(headerVar(d, '$FILLMODE'), [[70, '1']]);
 {
-  const hs = d.ents.map((e) => e.get(5));
-  assert.ok(hs.every((h) => /^[0-9A-F]+$/.test(h)), '핸들');
-  assert.strictEqual(new Set(hs).size, hs.length, '핸들 안 겹침');
-  assert.ok(d.ents.every((e) => e.get(330) && e.all(100)[0] === 'AcDbEntity'));
-  const seed = parseInt(d.sections.HEADER[d.sections.HEADER.findIndex((p) => p[1] === '$HANDSEED') + 1][1], 16);
-  assert.ok(hs.every((h) => parseInt(h, 16) < seed), '$HANDSEED');
+  const hs = headerVar(d, '$HANDSEED');
+  assert.strictEqual(hs.length, 1);
+  assert.strictEqual(hs[0][0], 5);
+  assert.ok(/^[0-9A-F]+$/.test(hs[0][1]), 'HANDSEED hex');
+  const handles = collectHandles(d);
+  assert.strictEqual(new Set(handles).size, handles.length, '모든 핸들 중복 없음');
+  const maxHandle = Math.max(...handles.map((h) => parseInt(h, 16)));
+  assert.ok(parseInt(hs[0][1], 16) > maxHandle, 'HANDSEED > 모든 핸들');
 }
 // 테이블
 const tbl = d.sections.TABLES;
-['LTYPE', 'LAYER', 'STYLE'].forEach((n) => assert.ok(tbl.some((p) => p[0] === 2 && p[1] === n), 'TABLE ' + n));
-assert.ok(tbl.some((p) => p[0] === 2 && p[1] === 'CONTINUOUS'));
-assert.ok(tbl.some((p) => p[0] === 2 && p[1] === 'DASHED'));
+['VPORT', 'LTYPE', 'LAYER', 'STYLE', 'VIEW', 'UCS', 'APPID', 'DIMSTYLE', 'BLOCK_RECORD'].forEach((n) => assert.ok(tbl.some((p) => p[0] === 2 && p[1] === n), 'TABLE ' + n));
+['ByBlock', 'ByLayer', 'CONTINUOUS', 'DASHED'].forEach((n) => assert.ok(tbl.some((p) => p[0] === 2 && p[1] === n), 'LTYPE ' + n));
+{
+  const ds = tbl.findIndex((p) => p[0] === 2 && p[1] === 'DASHED');
+  const de = tbl.findIndex((p, k) => k > ds && p[0] === 0);
+  const dashedPairs = tbl.slice(ds, de);
+  const i49s = dashedPairs.map((p, k) => (p[0] === 49 ? k : -1)).filter((k) => k >= 0);
+  assert.strictEqual(i49s.length, 2, 'DASHED 49 2개');
+  i49s.forEach((k) => assert.deepStrictEqual(dashedPairs[k + 1], [74, '0'], 'R2018 LTYPE 49 뒤 74=0 필수'));
+}
 assert.ok(tbl.some((p) => p[0] === 3 && p[1] === 'malgun.ttf'));
+assert.ok(tbl.some((p) => p[0] === 2 && p[1] === 'Standard'));
 assert.ok(tbl.some((p) => p[0] === 2 && p[1] === 'BSA_KR'));
 api.LAYERS.forEach((n) => assert.ok(tbl.some((p) => p[0] === 2 && p[1] === n), '레이어 ' + n));
 // 레이어 개수 = 70 값
-const layerCount = tbl.findIndex((p, k) => p[0] === 2 && p[1] === 'LAYER' && tbl[k - 1][1] === 'TABLE');
-assert.strictEqual(parseInt(tbl.slice(layerCount).find((p) => p[0] === 70)[1], 10), tbl.filter((p, k) => p[0] === 0 && p[1] === 'LAYER').length);
+{
+  const layerTblStart = tbl.findIndex((p, k) => p[0] === 2 && p[1] === 'LAYER' && tbl[k - 1][1] === 'TABLE');
+  const layerTblEnd = tbl.findIndex((p, k) => k > layerTblStart && p[0] === 0 && p[1] === 'ENDTAB');
+  const layer70 = tbl.slice(layerTblStart, layerTblEnd).find((p) => p[0] === 70);
+  assert.strictEqual(parseInt(layer70[1], 10), tbl.filter((p) => p[0] === 0 && p[1] === 'LAYER').length);
+}
 
-// 박스 폴리선(닫힘, 사각형 4점) + 변환 좌표
+// 박스 폴리선(LWPOLYLINE, 닫힘, 사각형 4점) + 변환 좌표
 const boxes = polys(d, 'BSA_PIN_BOX');
 assert.strictEqual(boxes.length, 2);
 assert.ok(boxes.every((b) => b.closed && b.v.length === 4));
@@ -144,10 +181,16 @@ const dividers = d.ents.filter((e) => e.type === 'LINE' && e.get(8) === 'BSA_PIN
 assert.strictEqual(dividers.length, 1);
 assert.strictEqual(parseFloat(dividers[0].get(10)), 460);
 assert.strictEqual(parseFloat(dividers[0].get(11)), 460);
-// 텍스트: 박스1 1개 + 박스2 2개
+// 텍스트: 박스1 1개 + 박스2 2개 (R2018: AcDbText 마커 두 번, 73은 두 번째 뒤)
 const texts = d.ents.filter((e) => e.type === 'TEXT');
 assert.strictEqual(texts.length, 3);
 assert.ok(texts.every((t) => t.get(8) === 'BSA_PIN_TEXT' && t.get(72) === '1' && t.get(73) === '2' && t.get(7) === 'BSA_KR'));
+assert.ok(texts.every((t) => {
+  const markers = t.all(100);
+  const idx2 = t.g.findIndex(([c, v], idx) => c === 100 && v === 'AcDbText' && idx > t.g.findIndex(([c0, v0]) => c0 === 100 && v0 === 'AcDbText'));
+  const idx73 = t.g.findIndex(([c]) => c === 73);
+  return markers.length === 3 && markers[0] === 'AcDbEntity' && markers[1] === 'AcDbText' && markers[2] === 'AcDbText' && idx73 > idx2;
+}));
 assert.ok(texts.every((t) => t.get(11) !== undefined && t.get(21) !== undefined && t.get(10) === t.get(11)));
 assert.strictEqual(texts[0].get(1), 'NO.01');
 assert.strictEqual(texts[0].get(62), String(api.hexToAci('#ef4444')));
@@ -160,25 +203,48 @@ assert.strictEqual(texts[2].get(62), '5');
 // typeCallout 글자 위치: 번호칸 가운데 150+15, 종류칸 가운데 150+30+35
 assert.strictEqual(parseFloat(texts[1].get(10)), 100 + 2 * 165);
 assert.strictEqual(parseFloat(texts[2].get(10)), 100 + 2 * 215);
-// 지시선: 폴리선 3개(열림), 화살촉 SOLID 1개(원·skip 제외), 끝 원 1개(CIRCLE + 솔리드 해치 — 2026-12-01, 폴리선 도넛은 반달로 보였다)
+// 지시선: LWPOLYLINE 3개(열림), 화살촉 SOLID 1개(원·skip 제외), 끝 원 1개(CIRCLE + 연관 SOLID HATCH)
 const leaderPolys = polys(d, 'BSA_LEADER');
-assert.strictEqual(leaderPolys.length, 3, '채운 원은 폴리선이 아님');
-assert.ok(leaderPolys.every((l) => !l.closed && l.v.length === 2));
+const leaders = leaderPolys.filter((l) => !l.closed);
+assert.strictEqual(leaders.length, 3);
+assert.strictEqual(leaderPolys.filter((l) => l.closed).length, 0);
+assert.ok(leaders.every((l) => l.v.length === 2));
 assert.strictEqual(count(d, 'SOLID', 'BSA_LEADER'), 1);
-assert.strictEqual(count(d, 'CIRCLE', 'BSA_LEADER'), 1, '테두리 원');
-assert.strictEqual(count(d, 'HATCH', 'BSA_LEADER'), 1, '솔리드 해치');
-// 가운데 (220, 90)px → 세계 (540, 320), 반지름 4.5px × 2 = 9
-const circ = d.ents.find((e) => e.type === 'CIRCLE');
-assert.deepStrictEqual(circ.pt(10), { x: 540, y: 320 });
-assert.strictEqual(parseFloat(circ.get(40)), 9);
-const hat = d.ents.find((e) => e.type === 'HATCH');
-assert.strictEqual(hat.get(2), 'SOLID');
-assert.strictEqual(hat.get(70), '1', '솔리드 채움');
-assert.strictEqual(hat.get(62), circ.get(62), '원과 같은 색');
-assert.deepStrictEqual(hat.all(72), ['2'], '경계 = 원호 하나');
-assert.deepStrictEqual(hat.all(10).map(Number), [0, 540, 540], '경계 원 가운데·씨앗점');
-assert.deepStrictEqual(hat.all(40).map(Number), [9], '경계 원 반지름');
-assert.strictEqual(hat.get(51), '360');
+assert.strictEqual(count(d, 'CIRCLE', 'BSA_LEADER'), 1, '마킹 점 원 1개');
+assert.strictEqual(count(d, 'HATCH', 'BSA_LEADER'), 1, '마킹 점 솔리드 해치 1개');
+{
+  const circle = d.ents.find((e) => e.type === 'CIRCLE' && e.get(8) === 'BSA_LEADER');
+  const hatch = d.ents.find((e) => e.type === 'HATCH' && e.get(8) === 'BSA_LEADER');
+  const ch = circle.get(5), hh = hatch.get(5);
+  assert.ok(ch && hh && ch !== hh);
+  assert.strictEqual(circle.get(62), '5');
+  assert.strictEqual(parseFloat(circle.get(10)), 540);
+  assert.strictEqual(parseFloat(circle.get(20)), 320);
+  assert.strictEqual(parseFloat(circle.get(40)), 9);
+  const rIdx = circle.g.findIndex(([c, v]) => c === 102 && v === '{ACAD_REACTORS');
+  assert.ok(rIdx >= 0);
+  assert.deepStrictEqual(circle.g[rIdx + 1], [330, hh]);
+  assert.deepStrictEqual(circle.g[rIdx + 2], [102, '}']);
+  assert.strictEqual(hatch.get(62), '5');
+  assert.strictEqual(hatch.get(2), 'SOLID');
+  assert.strictEqual(hatch.get(70), '1');
+  assert.strictEqual(hatch.get(71), '1');
+  assert.strictEqual(hatch.get(91), '1');
+  assert.strictEqual(hatch.get(92), '1');
+  assert.strictEqual(hatch.get(93), '1');
+  assert.strictEqual(hatch.get(72), '2');
+  assert.strictEqual(hatch.get(50), '0');
+  assert.strictEqual(hatch.get(51), '360');
+  assert.strictEqual(hatch.get(73), '1');
+  assert.strictEqual(hatch.get(97), '1');
+  assert.strictEqual(hatch.get(98), '1');
+  assert.deepStrictEqual(hatch.all(330), ['17', ch]);
+  const xs10 = hatch.all(10).map(parseFloat);
+  const ys20 = hatch.all(20).map(parseFloat);
+  assert.deepStrictEqual(xs10, [0, 540, 540]);
+  assert.deepStrictEqual(ys20, [0, 320, 320]);
+  assert.strictEqual(parseFloat(hatch.get(40)), 9);
+}
 // 화살촉: 꼭짓점 = 끝점, 길이 11px×2 = 22, 30도 반각
 const solid = d.ents.find((e) => e.type === 'SOLID');
 const tip = solid.pt(10), p1 = solid.pt(11), p2 = solid.pt(12);
@@ -330,7 +396,17 @@ const H = d.sections.HEADER;
 const at = (name, code) => { const k = H.findIndex((p) => p[1] === name); return parseFloat(H.slice(k, k + 5).find((p) => p[0] === code)[1]); };
 let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
 d.ents.forEach((e) => {
-  if (e.type === 'VERTEX' || e.type === 'LINE' || e.type === 'SOLID' || e.type === 'TEXT') {
+  if (e.type === 'LWPOLYLINE') {
+    const xs10 = e.all(10).map(parseFloat), ys20 = e.all(20).map(parseFloat);
+    for (let k = 0; k < xs10.length; k++) {
+      minX = Math.min(minX, xs10[k]); maxX = Math.max(maxX, xs10[k]);
+      minY = Math.min(minY, ys20[k]); maxY = Math.max(maxY, ys20[k]);
+    }
+  } else if (e.type === 'CIRCLE') {
+    const c = e.pt(10), r = parseFloat(e.get(40));
+    minX = Math.min(minX, c.x - r); maxX = Math.max(maxX, c.x + r);
+    minY = Math.min(minY, c.y - r); maxY = Math.max(maxY, c.y + r);
+  } else if (e.type === 'LINE' || e.type === 'SOLID' || e.type === 'TEXT') {
     [10, 11, 12, 13].forEach((c) => {
       if (e.get(c) === undefined) return;
       const p = e.pt(c); minX = Math.min(minX, p.x); maxX = Math.max(maxX, p.x); minY = Math.min(minY, p.y); maxY = Math.max(maxY, p.y);
@@ -384,6 +460,25 @@ console.log('test-dxf-write: ok');
     console.log('처음 화면 + 원본 도면 넣기: ok');
 })();
 
+// 2026-12-01 원+솔리드 해치 마킹 점도 dxf-read 로 다시 읽힌다(CIRCLE + HATCH fill)
+(function () {
+    const R = require('../js/core/dxf-read.js');
+    const text = api.buildMarkingDxf({
+        plans: [{
+            boxX: 50, boxY: 40, boxW: 40, boxH: 20, label: 'NO.01', fontSize: 10, color: '#ef4444',
+            leaders: [{ route: [{ x: 50, y: 50 }, { x: 80, y: 80 }], tipX: 80, tipY: 80, useCircleTip: true, headLen: 11 }]
+        }],
+        toWorld: (ix, iy) => ({ x: ix, y: 200 - iy }),
+        unitPerPx: 1
+    });
+    const doc = R.parseDxf(text);
+    const flat = R.flattenDxf(doc);
+    assert.strictEqual(doc.header.$ACADVER, 'AC1032');
+    assert.ok(flat.polylines.some((p) => p.layer === 'BSA_LEADER' && p.closed && !p.fill), '마킹 점 테두리 원');
+    assert.ok(flat.polylines.some((p) => p.layer === 'BSA_LEADER' && p.closed && p.fill), '마킹 점 솔리드 해치 채움');
+    console.log('원+해치 마킹 점 왕복 읽기: ok');
+})();
+
 // 2026-11-12 좁은 칸에 긴 글자: 폭 비율(41)을 줄여 칸 안에 넣는다
 (function () {
     const t = api.buildMarkingDxf({
@@ -402,7 +497,10 @@ console.log('test-dxf-write: ok');
 // 2026-11-28 여러 장(층·항목)을 한 파일에 나란히 — 첫 장은 제자리, 다음 장은 오른쪽으로, 장마다 제목
 (function () {
     const sheet = (ox) => ({
-        plans: [{ color: '#ef4444', fontSize: 10, boxX: 10, boxY: 10, boxW: 40, boxH: 14, label: 'NO.01', leaders: [] }],
+        plans: [{
+            color: '#ef4444', fontSize: 10, boxX: 10, boxY: 10, boxW: 40, boxH: 14, label: 'NO.01',
+            leaders: [{ route: [{ x: 10, y: 10 }, { x: 30, y: 30 }], tipX: 30, tipY: 30, useCircleTip: true, headLen: 11 }]
+        }],
         refSegments: [{ x1: 0, y1: 0, x2: 100, y2: 0 }, { x1: 0, y1: 0, x2: 0, y2: 50 }],
         toWorld: (x, y) => ({ x: x + ox, y: 50 - y + 1000 }),
         unitPerPx: 1
@@ -410,9 +508,10 @@ console.log('test-dxf-write: ok');
     const t = api.buildSheetsDxf([Object.assign(sheet(500), { title: '지하 1층' }), Object.assign(sheet(-9000), { title: '1층' })]);
     const L = t.split(String.fromCharCode(13, 10));
     const ent = L.indexOf('ENTITIES');
+    const endEnt = L.indexOf('ENDSEC', ent);
     const xs = [];
-    for (let i = ent + 1; i < L.length - 1; i += 2) if (L[i] === '10' || L[i] === '11') xs.push(Number(L[i + 1]));
-    const real = xs.filter((x) => x !== 0); // POLYLINE 머리의 10 0 은 뺀다
+    for (let i = ent + 1; i < endEnt; i += 2) if (L[i] === '10' || L[i] === '11') xs.push(Number(L[i + 1]));
+    const real = xs.filter((x) => x !== 0); // HATCH 고도 10 0 은 뺀다
     assert.strictEqual(Math.min(...real), 490, '첫 장은 원래 좌표 그대로(박스 왼쪽 490)');
     assert.ok(real.some((x) => x > 600 + 8), '둘째 장은 첫 장 오른쪽(간격 띄움)');
     assert.ok(!real.some((x) => x < 0), '둘째 장의 원래 좌표(-9000)는 옮겨짐');
@@ -420,6 +519,17 @@ console.log('test-dxf-write: ok');
     assert.ok(L.includes(enc('지하 1층')) && L.includes(enc('1층')), '장마다 제목');
     assert.ok(L.includes('BSA_TITLE'), '제목 레이어');
     assert.strictEqual(L.filter((v) => v === enc('NO.01')).length, 2, '두 장 마킹 다 들어감');
+    // 여러 장에서도 핸들 중복 없고 HATCH 가 각자의 CIRCLE 을 가리킴
+    const mp = parse(t);
+    const allHandles = collectHandles(mp);
+    assert.strictEqual(new Set(allHandles).size, allHandles.length, '여러 장 핸들 중복 없음');
+    const circles = mp.ents.filter((e) => e.type === 'CIRCLE');
+    const hatches = mp.ents.filter((e) => e.type === 'HATCH');
+    assert.strictEqual(circles.length, 2);
+    assert.strictEqual(hatches.length, 2);
+    hatches.forEach((h, idx) => {
+      assert.deepStrictEqual(h.all(330), ['17', circles[idx].get(5)]);
+    });
     // 한 장만이면 buildMarkingDxf 와 같은 엔티티
     const one = api.buildSheetsDxf([sheet(0)]);
     assert.strictEqual(one, api.buildMarkingDxf(sheet(0)), '한 장은 그대로');

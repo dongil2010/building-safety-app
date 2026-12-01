@@ -94,14 +94,19 @@ const near = (a, b, eps, msg) => assert(Math.abs(a - b) <= (eps || 1e-6), (msg |
     const dxf = DW.buildMarkingDxf({ plans: [], vectorOps: ctx.ops, toWorld: (x, y) => ({ x, y: 100 - y }), unitPerPx: 1 });
     const lines = dxf.split('\r\n');
     const count = (type) => lines.filter((l, i) => l === type && lines[i - 1] === '0').length;
+    assert(dxf.includes('AC1032'), 'AutoCAD 2018(AC1032)');
     assert(dxf.includes('BSA_NDT'), 'BSA_NDT 레이어');
     assert.strictEqual(count('SOLID'), 1, '채운 삼각형 → SOLID');
     assert.strictEqual(count('TEXT'), 1, '흰 테두리 글자는 빼고 하나');
     assert(dxf.includes('\\U+C2E4\\U+CE21' + '1'), '한글 글자');
-    assert.strictEqual(count('POLYLINE'), 1, '선만 폴리선');
-    assert.strictEqual(count('CIRCLE'), 1, '둥근 점 = 원');
-    assert.strictEqual(count('HATCH'), 1, '둥근 점 속 = 솔리드 해치(2026-12-01)');
-    assert(!/\r\n42\r\n1\r\n/.test(dxf), '도넛 폴리선 없음');
+    const entStart = dxf.indexOf('ENTITIES');
+    const entEnd = dxf.indexOf('\r\n0\r\nENDSEC', entStart);
+    const entBody = dxf.slice(entStart, entEnd);
+    assert.strictEqual(count('LWPOLYLINE'), 1, '선 → LWPOLYLINE');
+    assert.strictEqual(count('CIRCLE'), 1, '둥근 점 경계 → CIRCLE');
+    assert.strictEqual(count('HATCH'), 1, '둥근 점 채움 → HATCH');
+    assert(lines.includes('SOLID'), '해치 패턴 SOLID');
+    assert(!/\r\n42\r\n1\r\n/.test(entBody), '도넛 폴리선 없음');
     console.log('DXF: ok');
 }
 console.log('test-vector-canvas: ok');

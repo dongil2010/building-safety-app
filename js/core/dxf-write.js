@@ -1,8 +1,7 @@
 /**
  * 마킹 DXF 쓰기 (2026-11-12) — 순수 모듈(화면·DOM 없음)
  * 벡터 PDF 내보내기와 같은 「그리기 계획」(plans, legendPlan)을 AutoCAD 2018(AC1032) ASCII DXF 글자로 바꾼다.
- * (2026-12-01까지는 R12(AC1009) — 채운 원을 솔리드 해치로 쓰려고 올림)
- * - 쓰는 객체: LINE, POLYLINE/VERTEX/SEQEND, CIRCLE, TEXT, SOLID, HATCH(채운 원)
+ * - 쓰는 객체: LINE, LWPOLYLINE, CIRCLE, HATCH, TEXT, SOLID
  * - 한글은 \U+XXXX 로 적어 파일 전체가 ASCII → 어느 캐드에서나 안 깨짐
  * - 좌표: 호출쪽이 toWorld(ix, iy)로 「그림 픽셀 → DXF 좌표(y 위로)」를 준다. unitPerPx = 픽셀 1칸의 DXF 길이.
  */
@@ -23,6 +22,13 @@
     var FONT_FILE = 'malgun.ttf';
     var TEXT_STYLE = 'BSA_KR';
     var CAP_RATIO = 0.72; // 화면 글꼴 크기(em) → 캐드 글자 높이(대문자 높이)
+
+    // AutoCAD 2018(AC1032) 뼈대 고정 핸들
+    var MODEL_SPACE_HANDLE = '17';
+    var PLOTSTYLE_NORMAL_HANDLE = '13';
+    var MATERIAL_BYLAYER_HANDLE = '20';
+    var MATERIAL_GLOBAL_HANDLE = '21';
+    var FIRST_DYNAMIC_HANDLE = 0x100;
 
     /* ---------- 색: 16진수 → 가장 가까운 AutoCAD 색 번호(ACI) ---------- */
 
@@ -200,7 +206,11 @@
     /* ---------- 본체 ---------- */
 
     function newSink() {
-        return { ents: [], ext: { minX: Infinity, minY: Infinity, maxX: -Infinity, maxY: -Infinity } };
+        return {
+            ents: [],
+            ext: { minX: Infinity, minY: Infinity, maxX: -Infinity, maxY: -Infinity },
+            nextHandle: FIRST_DYNAMIC_HANDLE
+        };
     }
 
     /** 한 장(층·항목)의 엔티티를 sink 에 쓴다. dx·dy = 그 장 전체를 옮길 거리(여러 장 나란히). 반환: unitPerPx */
@@ -218,6 +228,12 @@
         var ents = sink.ents; // 엔티티 줄(문자열 배열)
         var ext = sink.ext;
 
+        function allocHandle() {
+            var h = sink.nextHandle.toString(16).toUpperCase();
+            sink.nextHandle += 1;
+            return h;
+        }
+
         function grow(x, y) {
             if (x < ext.minX) ext.minX = x;
             if (x > ext.maxX) ext.maxX = x;
@@ -234,11 +250,15 @@
 
         function g(code, value) { ents.push(String(code)); ents.push(String(value)); }
 
-        function head(type, layer, aci, ltype) {
+        function head(type, layer, aci, ltype, subclass) {
             g(0, type);
+            g(5, allocHandle());
+            g(330, MODEL_SPACE_HANDLE);
+            g(100, 'AcDbEntity');
             g(8, layer);
             if (ltype) g(6, ltype);
             if (aci) g(62, aci);
+            if (subclass) g(100, subclass);
         }
 
         function pt(code0, p) { // 10/20/30 형태
@@ -248,27 +268,25 @@
 
         function addLine(layer, aci, a, b, ltype) {
             if (!a || !b) return;
-            head('LINE', layer, aci, ltype);
+            head('LINE', layer, aci, ltype, 'AcDbLine');
             pt(10, a); pt(11, b);
         }
 
         function addPoly(layer, aci, pts, closed, ltype) {
             if (!pts || pts.length < 2) return;
             for (var i = 0; i < pts.length; i++) if (!pts[i]) return;
-            head('POLYLINE', layer, aci, ltype);
-            g(66, 1);
-            g(10, '0'); g(20, '0'); g(30, '0');
+            head('LWPOLYLINE', layer, aci, ltype, 'AcDbPolyline');
+            g(90, pts.length);
             g(70, closed ? 1 : 0);
             pts.forEach(function (p) {
-                g(0, 'VERTEX'); g(8, layer);
-                pt(10, p);
+                g(10, num(p.x)); g(20, num(p.y));
+                grow(p.x, p.y);
             });
-            g(0, 'SEQEND'); g(8, layer);
         }
 
         function addCircle(layer, aci, c, r) {
             if (!c || !(r > 0)) return;
-            head('CIRCLE', layer, aci);
+            head('CIRCLE', layer, aci, null, 'AcDbCircle');
             pt(10, c);
             g(40, num(r));
             grow(c.x - r, c.y - r); grow(c.x + r, c.y + r);
@@ -276,31 +294,67 @@
 
         function addTriangle(layer, aci, a, b, c) {
             if (!a || !b || !c) return;
-            head('SOLID', layer, aci);
+            head('SOLID', layer, aci, null, 'AcDbTrace');
             pt(10, a); pt(11, b); pt(12, c); pt(13, c);
         }
 
+        function addSolidQuad(layer, aci, a, b, c, d) {
+            if (!a || !b || !c || !d) return;
+            head('SOLID', layer, aci, null, 'AcDbTrace');
+            pt(10, a); pt(11, b); pt(12, d); pt(13, c);
+        }
+
         /**
-         * 채운 원 = CIRCLE + 솔리드 해치(HATCH, 경계는 원호 한 개) — 2026-12-01 사용자 요청.
-         * 예전 R12 도넛(폭 있는 원호 폴리선)은 캐드에 따라 반달로 보였다.
+         * 채운 원(원 + 연관 SOLID 해치) — AutoCAD 2018(AC1032) 기준 원 경계와 솔리드 해치 채움을 짝으로 넣는다.
          */
         function addDisk(layer, aci, c, r) {
             if (!c || !(r > 0)) return;
-            head('HATCH', layer, aci);
+            var cx = num(c.x), cy = num(c.y), rr = num(r);
+            if (cx === null || cy === null || rr === null) return;
+            var circleH = allocHandle();
+            var hatchH = allocHandle();
+
+            g(0, 'CIRCLE');
+            g(5, circleH);
+            g(102, '{ACAD_REACTORS');
+            g(330, hatchH);
+            g(102, '}');
+            g(330, MODEL_SPACE_HANDLE);
+            g(100, 'AcDbEntity');
+            g(8, layer);
+            if (aci) g(62, aci);
+            g(100, 'AcDbCircle');
+            g(10, cx); g(20, cy); g(30, '0');
+            g(40, rr);
+
+            g(0, 'HATCH');
+            g(5, hatchH);
+            g(330, MODEL_SPACE_HANDLE);
+            g(100, 'AcDbEntity');
+            g(8, layer);
+            if (aci) g(62, aci);
+            g(100, 'AcDbHatch');
             g(10, '0'); g(20, '0'); g(30, '0');
             g(210, '0'); g(220, '0'); g(230, '1');
             g(2, 'SOLID');
-            g(70, 1); // 솔리드 채움
-            g(71, 0); // 연관 없음
-            g(91, 1); // 경계 1개
-            g(92, 1); // 바깥 경계(모서리 방식)
-            g(93, 1); // 모서리 1개
-            g(72, 2); // 원호
-            g(10, num(c.x)); g(20, num(c.y)); g(40, num(r)); g(50, '0'); g(51, '360'); g(73, 1);
-            g(97, 0);
-            g(75, 0); g(76, 1);
-            g(98, 1); g(10, num(c.x)); g(20, num(c.y));
-            addCircle(layer, aci, c, r);
+            g(70, 1);
+            g(71, 1);
+            g(91, 1);
+            g(92, 1);
+            g(93, 1);
+            g(72, 2);
+            g(10, cx); g(20, cy);
+            g(40, rr);
+            g(50, '0'); g(51, '360');
+            g(73, 1);
+            g(97, 1);
+            g(330, circleH);
+            g(75, 0);
+            g(76, 1);
+            g(98, 1);
+            g(10, cx); g(20, cy);
+
+            grow(c.x - r, c.y - r); grow(c.x + r, c.y + r);
         }
 
         /** 글자 폭 어림(캐드 글자 높이 h 기준, 맑은 고딕): 한글·한자 1.3h, 영문·숫자 0.78h, 좁은 글자 0.4h */
@@ -336,15 +390,16 @@
                     if (wf < 0.6) { h = h * (wf / 0.6); wf = 0.6; } // 너무 납작해지면 높이도 줄인다
                 }
             }
-            head('TEXT', layer, aci);
+            head('TEXT', layer, aci, null, 'AcDbText');
             pt(10, c);
             g(40, num(h));
             g(1, s);
             if (wf < 0.999) g(41, num(wf));
             g(7, TEXT_STYLE);
             g(72, 1);
-            g(73, 2);
             pt(11, c);
+            g(100, 'AcDbText');
+            g(73, 2);
         }
 
         /* ----- 원본 도면(DXF로 올린 층) — 선·글자를 BSA_DRAWING 레이어에 같이 넣는다(2026-11-12) -----
@@ -367,18 +422,15 @@
                 if (dc === 2 && !dclosed) {
                     var la = dW(dm.coords[ds], dm.coords[ds + 1]), lb = dW(dm.coords[ds + 2], dm.coords[ds + 3]);
                     if (!la || !lb || !finite(la.x, la.y, lb.x, lb.y)) continue;
-                    ents.push('0', 'LINE', '8', DL, '10', num(la.x), '20', num(la.y), '30', '0', '11', num(lb.x), '21', num(lb.y), '31', '0');
-                    grow(la.x, la.y); grow(lb.x, lb.y);
+                    addLine(DL, 0, la, lb);
                     continue;
                 }
-                ents.push('0', 'POLYLINE', '8', DL, '66', '1', '10', '0', '20', '0', '30', '0', '70', dclosed ? '1' : '0');
+                var dpts = [];
                 for (var dq = 0; dq < dc; dq++) {
                     var dv = dW(dm.coords[ds + dq * 2], dm.coords[ds + dq * 2 + 1]);
-                    if (!dv || !finite(dv.x, dv.y)) continue;
-                    ents.push('0', 'VERTEX', '8', DL, '10', num(dv.x), '20', num(dv.y), '30', '0');
-                    grow(dv.x, dv.y);
+                    if (dv && finite(dv.x, dv.y)) dpts.push(dv);
                 }
-                ents.push('0', 'SEQEND', '8', DL);
+                if (dpts.length >= 2) addPoly(DL, 0, dpts, dclosed);
             }
             (dm.texts || []).forEach(function (t) {
                 var tp = dW(t[0], t[1]);
@@ -387,11 +439,16 @@
                 if (!tp || !finite(tp.x, tp.y) || !(th > 0) || !ts) return;
                 var ha = t[4] === 1 || t[4] === 2 ? t[4] : 0;
                 var va = t[5] >= 1 && t[5] <= 3 ? t[5] : 0;
-                ents.push('0', 'TEXT', '8', DL, '10', num(tp.x), '20', num(tp.y), '30', '0', '40', num(th), '1', ts);
-                if (t[3]) ents.push('50', num(t[3]));
-                ents.push('7', TEXT_STYLE);
-                if (ha || va) ents.push('72', String(ha), '73', String(va), '11', num(tp.x), '21', num(tp.y), '31', '0');
-                grow(tp.x, tp.y);
+                head('TEXT', DL, 0, null, 'AcDbText');
+                pt(10, tp);
+                g(40, num(th));
+                g(1, ts);
+                if (t[3]) g(50, num(t[3]));
+                g(7, TEXT_STYLE);
+                if (ha) g(72, ha);
+                if (ha || va) pt(11, tp);
+                g(100, 'AcDbText');
+                if (va) g(73, va);
             });
         }
 
@@ -527,9 +584,7 @@
                         if (n > 3 && Math.abs(pts[n - 1].x - pts[0].x) < 1e-6 && Math.abs(pts[n - 1].y - pts[0].y) < 1e-6) { pts.pop(); n--; }
                         if (n === 3) { addTriangle(NL, aci, W(pts[0].x, pts[0].y), W(pts[1].x, pts[1].y), W(pts[2].x, pts[2].y)); return; }
                         if (n === 4) { // SOLID 꼭짓점 순서 1·2·4·3
-                            var a = W(pts[0].x, pts[0].y), b = W(pts[1].x, pts[1].y), c = W(pts[2].x, pts[2].y), d = W(pts[3].x, pts[3].y);
-                            if (!a || !b || !c || !d) return;
-                            head('SOLID', NL, aci); pt(10, a); pt(11, b); pt(12, d); pt(13, c);
+                            addSolidQuad(NL, aci, W(pts[0].x, pts[0].y), W(pts[1].x, pts[1].y), W(pts[2].x, pts[2].y), W(pts[3].x, pts[3].y));
                             return;
                         }
                         // 둥근 점(원) → 채운 원
@@ -556,13 +611,14 @@
                 var dirPt = W(op.x + Math.cos(op.angle * Math.PI / 180), op.y + Math.sin(op.angle * Math.PI / 180));
                 var ang = dirPt ? Math.atan2(dirPt.y - tp.y, dirPt.x - tp.x) * 180 / Math.PI : 0;
                 var ha = op.anchor === 'middle' ? 1 : (op.anchor === 'end' ? 2 : 0);
-                head('TEXT', NL, hexToAci(col));
+                head('TEXT', NL, hexToAci(col), null, 'AcDbText');
                 pt(10, tp);
                 g(40, num(th));
                 g(1, ts);
                 if (Math.abs(ang) > 0.01) g(50, num(ang));
                 g(7, TEXT_STYLE);
                 if (ha) { g(72, ha); pt(11, tp); }
+                g(100, 'AcDbText');
             }
         });
 
@@ -599,17 +655,18 @@
         if (opts.sheetTitle && opts.sheetTitleAt && finite(opts.sheetTitleAt.x, opts.sheetTitleAt.y, opts.sheetTitleH)) {
             var stS = encodeText(opts.sheetTitle);
             if (stS && opts.sheetTitleH > 0) {
-                head('TEXT', 'BSA_TITLE', 7);
+                head('TEXT', 'BSA_TITLE', 7, null, 'AcDbText');
                 pt(10, { x: opts.sheetTitleAt.x, y: opts.sheetTitleAt.y });
                 g(40, num(opts.sheetTitleH));
                 g(1, stS);
                 g(7, TEXT_STYLE);
+                g(100, 'AcDbText');
             }
         }
         return upp;
     }
 
-    /** 엔티티를 DXF 파일 글자로 조립 */
+    /** 엔티티를 AutoCAD 2018(AC1032) DXF 파일 글자로 조립 */
     function assembleDxf(sink, upp) {
         var ents = sink.ents;
         var ext = sink.ext;
@@ -618,30 +675,57 @@
         var eMin = hasGeom ? { x: ext.minX, y: ext.minY } : { x: 0, y: 0 };
         var eMax = hasGeom ? { x: ext.maxX, y: ext.maxY } : { x: 1, y: 1 };
 
-        // 2026-12-01 AutoCAD 2018 DXF(AC1032) — 솔리드 해치(HATCH)를 쓰려고 R12에서 올림.
-        // 2000 이후 형식은 모든 객체에 핸들(5)·주인(330)·하위 표시(100)가 있어야 캐드가 받아 준다.
-        var hseq = 0x10;
-        function H() { return (hseq++).toString(16).toUpperCase(); }
-        var hT = { VPORT: H(), LTYPE: H(), LAYER: H(), STYLE: H(), VIEW: H(), UCS: H(), APPID: H(), DIMSTYLE: H(), BLOCK_RECORD: H() };
-        var hMsBr = H(), hPsBr = H(), hRootDict = H(), hGroupDict = H(), hPlotDict = H(), hPlotNormal = H();
+        var nextHandle = sink.nextHandle || FIRST_DYNAMIC_HANDLE;
+        var layerHandles = LAYERS.map(function () {
+            var h = nextHandle.toString(16).toUpperCase();
+            nextHandle += 1;
+            return h;
+        });
+        var handseed = nextHandle.toString(16).toUpperCase();
 
         var out = [];
         function o(code, value) { out.push(String(code)); out.push(String(value)); }
-        function table(name, n, extraSub) {
-            o(0, 'TABLE'); o(2, name); o(5, hT[name]); o(330, '0'); o(100, 'AcDbSymbolTable'); o(70, n);
-            if (extraSub) o(100, extraSub);
-        }
-        function rec(type, sub, handle, handleCode) {
-            o(0, type); o(handleCode || 5, handle || H()); o(330, hT[type]);
-            o(100, 'AcDbSymbolTableRecord'); o(100, sub);
-        }
         // 점선: 한 칸 길이를 그림 픽셀 기준으로(PDF 점선과 비슷하게)
         var dash = 8 * upp, gap = 5 * upp;
 
-        // 레이어의 플롯 스타일(390)이 가리킬 사전·자리표시 객체 — 없으면 AutoCAD가 「LAYER 테이블에 오류」로 파일을 안 연다
+        o(0, 'SECTION'); o(2, 'HEADER');
+        o(9, '$ACADVER'); o(1, 'AC1032');
+        o(9, '$ACADMAINTVER'); o(90, 4);
+        o(9, '$DWGCODEPAGE'); o(3, 'ANSI_1252');
+        o(9, '$INSBASE'); o(10, '0'); o(20, '0'); o(30, '0');
+        o(9, '$EXTMIN'); o(10, num(eMin.x)); o(20, num(eMin.y)); o(30, '0');
+        o(9, '$EXTMAX'); o(10, num(eMax.x)); o(20, num(eMax.y)); o(30, '0');
+        o(9, '$LIMMIN'); o(10, num(eMin.x)); o(20, num(eMin.y));
+        o(9, '$LIMMAX'); o(10, num(eMax.x)); o(20, num(eMax.y));
+        o(9, '$FILLMODE'); o(70, 1);
+        o(9, '$LTSCALE'); o(40, '1');
+        o(9, '$TEXTSIZE'); o(40, '2.5');
+        o(9, '$TEXTSTYLE'); o(7, TEXT_STYLE);
+        o(9, '$CLAYER'); o(8, '0');
+        o(9, '$CELTYPE'); o(6, 'ByLayer');
+        o(9, '$CECOLOR'); o(62, 256);
+        o(9, '$CELTSCALE'); o(40, '1');
+        o(9, '$DIMSTYLE'); o(2, 'Standard');
+        o(9, '$DIMTXSTY'); o(7, 'Standard');
+        o(9, '$CMLSTYLE'); o(2, 'Standard');
+        o(9, '$HANDSEED'); o(5, handseed);
+        o(9, '$TILEMODE'); o(70, 1);
+        o(9, '$MEASUREMENT'); o(70, 1);
+        o(9, '$INSUNITS'); o(70, 0);
+        o(9, '$PSTYLEMODE'); o(290, 1);
+        o(9, '$EXTNAMES'); o(290, 1);
+        o(9, '$CMATERIAL'); o(347, MATERIAL_BYLAYER_HANDLE);
+        o(0, 'ENDSEC');
+
         o(0, 'SECTION'); o(2, 'CLASSES');
-        [['ACDBDICTIONARYWDFLT', 'AcDbDictionaryWithDefault'], ['ACDBPLACEHOLDER', 'AcDbPlaceHolder']].forEach(function (c) {
-            o(0, 'CLASS'); o(1, c[0]); o(2, c[1]); o(3, 'ObjectDBX Classes'); o(90, 0); o(91, 1); o(280, 0); o(281, 0);
+        [
+            ['ACDBDICTIONARYWDFLT', 'AcDbDictionaryWithDefault', 'ObjectDBX Classes', 0],
+            ['MATERIAL', 'AcDbMaterial', 'ObjectDBX Classes', 1153],
+            ['MLEADERSTYLE', 'AcDbMLeaderStyle', 'ACDB_MLEADERSTYLE_CLASS', 4095],
+            ['ACDBPLACEHOLDER', 'AcDbPlaceHolder', 'ObjectDBX Classes', 0],
+            ['LAYOUT', 'AcDbLayout', 'ObjectDBX Classes', 0]
+        ].forEach(function (c) {
+            o(0, 'CLASS'); o(1, c[0]); o(2, c[1]); o(3, c[2]); o(90, c[3]); o(91, 0); o(280, 0); o(281, 0);
         });
         o(0, 'ENDSEC');
 
@@ -650,137 +734,143 @@
         var vW = Math.max(eMax.x - eMin.x, 1e-6), vH = Math.max(eMax.y - eMin.y, 1e-6);
         var vAspect = 1.6;
         var vHeight = Math.max(vH, vW / vAspect) * 1.08;
-        table('VPORT', 1);
-        rec('VPORT', 'AcDbViewportTableRecord'); o(2, '*ACTIVE'); o(70, 0);
+        o(0, 'TABLE'); o(2, 'VPORT'); o(5, '8'); o(330, '0'); o(100, 'AcDbSymbolTable'); o(70, 1);
+        o(0, 'VPORT'); o(5, '23'); o(330, '8'); o(100, 'AcDbSymbolTableRecord'); o(100, 'AcDbViewportTableRecord');
+        o(2, '*ACTIVE'); o(70, 0);
         o(10, '0'); o(20, '0'); o(11, '1'); o(21, '1');
         o(12, num((eMin.x + eMax.x) / 2)); o(22, num((eMin.y + eMax.y) / 2));
         o(13, '0'); o(23, '0'); o(14, '1'); o(24, '1'); o(15, '0'); o(25, '0');
         o(16, '0'); o(26, '0'); o(36, '1'); o(17, '0'); o(27, '0'); o(37, '0');
         o(40, num(vHeight)); o(41, num(vAspect)); o(42, '50'); o(43, '0'); o(44, '0');
-        o(50, '0'); o(51, '0'); o(71, 0); o(72, 100); o(73, 1); o(74, 1); o(75, 0); o(76, 0); o(77, 0); o(78, 0);
+        o(50, '0'); o(51, '0'); o(71, 0); o(72, 1000); o(73, 1); o(74, 3); o(75, 0); o(76, 0); o(77, 0); o(78, 0);
+        o(281, 0); o(65, 0); o(146, '0');
         o(0, 'ENDTAB');
 
-        table('LTYPE', 4);
-        [['ByBlock', ''], ['ByLayer', ''], ['CONTINUOUS', 'Solid line']].forEach(function (lt) {
-            rec('LTYPE', 'AcDbLinetypeTableRecord'); o(2, lt[0]); o(70, 0); o(3, lt[1]); o(72, 65); o(73, 0); o(40, '0');
+        o(0, 'TABLE'); o(2, 'LTYPE'); o(5, '2'); o(330, '0'); o(100, 'AcDbSymbolTable'); o(70, 4);
+        [['24', 'ByBlock', ''], ['25', 'ByLayer', ''], ['26', 'CONTINUOUS', 'Solid line']].forEach(function (lt) {
+            o(0, 'LTYPE'); o(5, lt[0]); o(330, '2'); o(100, 'AcDbSymbolTableRecord'); o(100, 'AcDbLinetypeTableRecord');
+            o(2, lt[1]); o(70, 0); o(3, lt[2]); o(72, 65); o(73, 0); o(40, '0');
         });
-        rec('LTYPE', 'AcDbLinetypeTableRecord'); o(2, 'DASHED'); o(70, 0); o(3, 'Dashed __ __ __'); o(72, 65); o(73, 2);
+        o(0, 'LTYPE'); o(5, '2D'); o(330, '2'); o(100, 'AcDbSymbolTableRecord'); o(100, 'AcDbLinetypeTableRecord');
+        o(2, 'DASHED'); o(70, 0); o(3, 'Dashed __ __ __'); o(72, 65); o(73, 2);
         o(40, num(dash + gap)); o(49, num(dash)); o(74, 0); o(49, num(-gap)); o(74, 0);
         o(0, 'ENDTAB');
 
-        table('LAYER', LAYERS.length + 1);
-        rec('LAYER', 'AcDbLayerTableRecord'); o(2, '0'); o(70, 0); o(62, 7); o(6, 'CONTINUOUS'); o(370, -3); o(390, hPlotNormal);
-        LAYERS.forEach(function (ly2) {
-            rec('LAYER', 'AcDbLayerTableRecord'); o(2, ly2.name); o(70, 0); o(62, ly2.aci); o(6, 'CONTINUOUS'); o(370, -3); o(390, hPlotNormal);
+        o(0, 'TABLE'); o(2, 'LAYER'); o(5, '1'); o(330, '0'); o(100, 'AcDbSymbolTable'); o(70, LAYERS.length + 2);
+        o(0, 'LAYER'); o(5, '27'); o(330, '1'); o(100, 'AcDbSymbolTableRecord'); o(100, 'AcDbLayerTableRecord');
+        o(2, '0'); o(70, 0); o(62, 7); o(6, 'CONTINUOUS'); o(370, -3); o(390, PLOTSTYLE_NORMAL_HANDLE); o(347, MATERIAL_GLOBAL_HANDLE);
+        o(0, 'LAYER'); o(5, '28'); o(330, '1'); o(100, 'AcDbSymbolTableRecord'); o(100, 'AcDbLayerTableRecord');
+        o(2, 'Defpoints'); o(70, 0); o(62, 7); o(6, 'CONTINUOUS'); o(290, 0); o(370, -3); o(390, PLOTSTYLE_NORMAL_HANDLE); o(347, MATERIAL_GLOBAL_HANDLE);
+        LAYERS.forEach(function (ly2, idx) {
+            o(0, 'LAYER'); o(5, layerHandles[idx]); o(330, '1'); o(100, 'AcDbSymbolTableRecord'); o(100, 'AcDbLayerTableRecord');
+            o(2, ly2.name); o(70, 0); o(62, ly2.aci); o(6, 'CONTINUOUS'); o(370, -3); o(390, PLOTSTYLE_NORMAL_HANDLE); o(347, MATERIAL_GLOBAL_HANDLE);
         });
         o(0, 'ENDTAB');
 
-        table('STYLE', 2);
-        rec('STYLE', 'AcDbTextStyleTableRecord'); o(2, 'Standard'); o(70, 0); o(40, '0'); o(41, '1'); o(50, '0'); o(71, 0); o(42, '2.5'); o(3, 'txt'); o(4, '');
-        rec('STYLE', 'AcDbTextStyleTableRecord'); o(2, TEXT_STYLE); o(70, 0); o(40, '0'); o(41, '1'); o(50, '0'); o(71, 0); o(42, '2.5'); o(3, FONT_FILE); o(4, '');
+        o(0, 'TABLE'); o(2, 'STYLE'); o(5, '5'); o(330, '0'); o(100, 'AcDbSymbolTable'); o(70, 2);
+        o(0, 'STYLE'); o(5, '29'); o(330, '5'); o(100, 'AcDbSymbolTableRecord'); o(100, 'AcDbTextStyleTableRecord');
+        o(2, 'Standard'); o(70, 0); o(40, '0'); o(41, '1'); o(50, '0'); o(71, 0); o(42, '2.5'); o(3, 'txt'); o(4, '');
+        o(0, 'STYLE'); o(5, '2E'); o(330, '5'); o(100, 'AcDbSymbolTableRecord'); o(100, 'AcDbTextStyleTableRecord');
+        o(2, TEXT_STYLE); o(70, 0); o(40, '0'); o(41, '1'); o(50, '0'); o(71, 0); o(42, '2.5'); o(3, FONT_FILE); o(4, '');
         o(0, 'ENDTAB');
 
-        table('VIEW', 0); o(0, 'ENDTAB');
-        table('UCS', 0); o(0, 'ENDTAB');
+        o(0, 'TABLE'); o(2, 'VIEW'); o(5, '7'); o(330, '0'); o(100, 'AcDbSymbolTable'); o(70, 0); o(0, 'ENDTAB');
+        o(0, 'TABLE'); o(2, 'UCS'); o(5, '6'); o(330, '0'); o(100, 'AcDbSymbolTable'); o(70, 0); o(0, 'ENDTAB');
 
-        table('APPID', 1);
-        rec('APPID', 'AcDbRegAppTableRecord'); o(2, 'ACAD'); o(70, 0);
+        o(0, 'TABLE'); o(2, 'APPID'); o(5, '3'); o(330, '0'); o(100, 'AcDbSymbolTable'); o(70, 1);
+        o(0, 'APPID'); o(5, '2A'); o(330, '3'); o(100, 'AcDbSymbolTableRecord'); o(100, 'AcDbRegAppTableRecord'); o(2, 'ACAD'); o(70, 0);
         o(0, 'ENDTAB');
 
-        table('DIMSTYLE', 1, 'AcDbDimStyleTable');
-        rec('DIMSTYLE', 'AcDbDimStyleTableRecord', null, 105); o(2, 'Standard'); o(70, 0);
+        o(0, 'TABLE'); o(2, 'DIMSTYLE'); o(5, '4'); o(330, '0'); o(100, 'AcDbSymbolTable'); o(70, 1); o(100, 'AcDbDimStyleTable');
+        o(0, 'DIMSTYLE'); o(105, '2B'); o(330, '4'); o(100, 'AcDbSymbolTableRecord'); o(100, 'AcDbDimStyleTableRecord');
+        o(2, 'Standard'); o(70, 0); o(40, '1'); o(41, '2.5'); o(42, '0.625'); o(43, '3.75'); o(44, '1.25'); o(140, '2.5'); o(147, '0.625'); o(340, '29');
         o(0, 'ENDTAB');
 
-        table('BLOCK_RECORD', 2);
-        rec('BLOCK_RECORD', 'AcDbBlockTableRecord', hMsBr); o(2, '*Model_Space');
-        rec('BLOCK_RECORD', 'AcDbBlockTableRecord', hPsBr); o(2, '*Paper_Space');
+        o(0, 'TABLE'); o(2, 'BLOCK_RECORD'); o(5, '9'); o(330, '0'); o(100, 'AcDbSymbolTable'); o(70, 2);
+        o(0, 'BLOCK_RECORD'); o(5, MODEL_SPACE_HANDLE); o(330, '9'); o(100, 'AcDbSymbolTableRecord'); o(100, 'AcDbBlockTableRecord');
+        o(2, '*Model_Space'); o(340, '1A'); o(70, 0); o(280, 1); o(281, 0);
+        o(0, 'BLOCK_RECORD'); o(5, '1B'); o(330, '9'); o(100, 'AcDbSymbolTableRecord'); o(100, 'AcDbBlockTableRecord');
+        o(2, '*Paper_Space'); o(340, '1E'); o(70, 0); o(280, 1); o(281, 0);
         o(0, 'ENDTAB');
         o(0, 'ENDSEC');
 
         o(0, 'SECTION'); o(2, 'BLOCKS');
-        [['*Model_Space', hMsBr, false], ['*Paper_Space', hPsBr, true]].forEach(function (b) {
-            o(0, 'BLOCK'); o(5, H()); o(330, b[1]); o(100, 'AcDbEntity');
-            if (b[2]) o(67, 1);
-            o(8, '0'); o(100, 'AcDbBlockBegin'); o(2, b[0]); o(70, 0);
-            o(10, '0'); o(20, '0'); o(30, '0'); o(3, b[0]); o(1, '');
-            o(0, 'ENDBLK'); o(5, H()); o(330, b[1]); o(100, 'AcDbEntity');
-            if (b[2]) o(67, 1);
-            o(8, '0'); o(100, 'AcDbBlockEnd');
+        [['18', '19', MODEL_SPACE_HANDLE, '*Model_Space'], ['1C', '1D', '1B', '*Paper_Space']].forEach(function (blk) {
+            o(0, 'BLOCK'); o(5, blk[0]); o(330, blk[2]); o(100, 'AcDbEntity'); o(8, '0'); o(100, 'AcDbBlockBegin');
+            o(2, blk[3]); o(70, 0); o(10, '0'); o(20, '0'); o(30, '0'); o(3, blk[3]); o(1, '');
+            o(0, 'ENDBLK'); o(5, blk[1]); o(330, blk[2]); o(100, 'AcDbEntity'); o(8, '0'); o(100, 'AcDbBlockEnd');
         });
         o(0, 'ENDSEC');
 
         o(0, 'SECTION'); o(2, 'ENTITIES');
-        toModernEntities(ents, H, hMsBr, out);
-        o(0, 'ENDSEC');
+        var body = ents.length ? ents.join('\r\n') + '\r\n' : '';
+        var obj = [];
+        function ob(code, value) { obj.push(String(code)); obj.push(String(value)); }
+        ob(0, 'ENDSEC');
 
-        o(0, 'SECTION'); o(2, 'OBJECTS');
-        o(0, 'DICTIONARY'); o(5, hRootDict); o(330, '0'); o(100, 'AcDbDictionary'); o(281, 1);
-        o(3, 'ACAD_GROUP'); o(350, hGroupDict); o(3, 'ACAD_PLOTSTYLENAME'); o(350, hPlotDict);
-        o(0, 'DICTIONARY'); o(5, hGroupDict); o(330, hRootDict); o(100, 'AcDbDictionary'); o(281, 1);
-        o(0, 'ACDBDICTIONARYWDFLT'); o(5, hPlotDict); o(330, hRootDict); o(100, 'AcDbDictionary'); o(281, 1);
-        o(3, 'Normal'); o(350, hPlotNormal); o(100, 'AcDbDictionaryWithDefault'); o(340, hPlotNormal);
-        o(0, 'ACDBPLACEHOLDER'); o(5, hPlotNormal); o(330, hPlotDict);
-        o(0, 'ENDSEC');
+        ob(0, 'SECTION'); ob(2, 'OBJECTS');
+        ob(0, 'DICTIONARY'); ob(5, 'A'); ob(330, '0'); ob(100, 'AcDbDictionary'); ob(281, 1);
+        [
+            ['ACAD_COLOR', 'B'], ['ACAD_GROUP', 'C'], ['ACAD_LAYOUT', 'D'], ['ACAD_MATERIAL', 'E'],
+            ['ACAD_MLEADERSTYLE', 'F'], ['ACAD_MLINESTYLE', '10'], ['ACAD_PLOTSETTINGS', '11'],
+            ['ACAD_PLOTSTYLENAME', '12'], ['ACAD_SCALELIST', '14'], ['ACAD_TABLESTYLE', '15'], ['ACAD_VISUALSTYLE', '16']
+        ].forEach(function (kv) { ob(3, kv[0]); ob(350, kv[1]); });
+        ['B', 'C', '11', '14', '15', '16'].forEach(function (dh) {
+            ob(0, 'DICTIONARY'); ob(5, dh); ob(330, 'A'); ob(100, 'AcDbDictionary'); ob(281, 1);
+        });
+        ob(0, 'DICTIONARY'); ob(5, 'D'); ob(330, 'A'); ob(100, 'AcDbDictionary'); ob(281, 1);
+        ob(3, 'Model'); ob(350, '1A'); ob(3, 'Layout1'); ob(350, '1E');
+        ob(0, 'DICTIONARY'); ob(5, 'E'); ob(330, 'A'); ob(100, 'AcDbDictionary'); ob(281, 1);
+        ob(3, 'ByBlock'); ob(350, '1F'); ob(3, 'ByLayer'); ob(350, MATERIAL_BYLAYER_HANDLE); ob(3, 'Global'); ob(350, MATERIAL_GLOBAL_HANDLE);
+        ob(0, 'DICTIONARY'); ob(5, 'F'); ob(330, 'A'); ob(100, 'AcDbDictionary'); ob(281, 1);
+        ob(3, 'Standard'); ob(350, '2C');
+        ob(0, 'DICTIONARY'); ob(5, '10'); ob(330, 'A'); ob(100, 'AcDbDictionary'); ob(281, 1);
+        ob(3, 'Standard'); ob(350, '22');
+        ob(0, 'ACDBDICTIONARYWDFLT'); ob(5, '12'); ob(330, 'A'); ob(100, 'AcDbDictionary'); ob(281, 1);
+        ob(3, 'Normal'); ob(350, PLOTSTYLE_NORMAL_HANDLE); ob(100, 'AcDbDictionaryWithDefault'); ob(340, PLOTSTYLE_NORMAL_HANDLE);
+        ob(0, 'ACDBPLACEHOLDER'); ob(5, PLOTSTYLE_NORMAL_HANDLE); ob(330, '12');
 
-        // 머리글은 핸들을 다 쓴 뒤에 쓴다($HANDSEED = 다음 핸들)
-        var hdr = [];
-        function hd(code, value) { hdr.push(String(code)); hdr.push(String(value)); }
-        hd(0, 'SECTION'); hd(2, 'HEADER');
-        hd(9, '$ACADVER'); hd(1, 'AC1032');
-        hd(9, '$DWGCODEPAGE'); hd(3, 'ANSI_1252');
-        hd(9, '$EXTMIN'); hd(10, num(eMin.x)); hd(20, num(eMin.y)); hd(30, '0');
-        hd(9, '$EXTMAX'); hd(10, num(eMax.x)); hd(20, num(eMax.y)); hd(30, '0');
-        hd(9, '$HANDSEED'); hd(5, H());
-        hd(0, 'ENDSEC');
+        [
+            ['1A', 'Model', 0, 1024, MODEL_SPACE_HANDLE, num(eMin.x), num(eMin.y), num(eMax.x), num(eMax.y)],
+            ['1E', 'Layout1', 1, 0, '1B', '0', '0', '420', '297']
+        ].forEach(function (ly) {
+            ob(0, 'LAYOUT'); ob(5, ly[0]); ob(330, 'D'); ob(100, 'AcDbPlotSettings');
+            ob(1, ''); ob(4, 'A3'); ob(6, ''); ob(40, '7.5'); ob(41, '20'); ob(42, '7.5'); ob(43, '20'); ob(44, '420'); ob(45, '297');
+            ob(46, '0'); ob(47, '0'); ob(48, '0'); ob(49, '0'); ob(140, '0'); ob(141, '0'); ob(142, '1'); ob(143, '1');
+            ob(70, ly[3]); ob(72, 1); ob(73, 0); ob(74, 5); ob(7, ''); ob(75, 16); ob(76, 0); ob(77, 2); ob(78, 300);
+            ob(147, '1'); ob(148, '0'); ob(149, '0');
+            ob(100, 'AcDbLayout'); ob(1, ly[1]); ob(70, 1); ob(71, ly[2]);
+            ob(10, '0'); ob(20, '0'); ob(11, '420'); ob(21, '297'); ob(12, '0'); ob(22, '0'); ob(32, '0');
+            ob(14, ly[5]); ob(24, ly[6]); ob(34, '0'); ob(15, ly[7]); ob(25, ly[8]); ob(35, '0');
+            ob(146, '0'); ob(13, '0'); ob(23, '0'); ob(33, '0'); ob(16, '1'); ob(26, '0'); ob(36, '0');
+            ob(17, '0'); ob(27, '1'); ob(37, '0'); ob(76, 1); ob(330, ly[4]);
+        });
 
-        var text = hdr.concat(out).join('\r\n') + '\r\n';
-        text += ['0', 'EOF'].join('\r\n') + '\r\n'; // 마지막 줄도 줄바꿈으로 끝낸다(일부 캐드가 요구)
-        return text;
-    }
+        [['1F', 'ByBlock'], [MATERIAL_BYLAYER_HANDLE, 'ByLayer'], [MATERIAL_GLOBAL_HANDLE, 'Global']].forEach(function (m) {
+            ob(0, 'MATERIAL'); ob(5, m[0]); ob(102, '{ACAD_REACTORS'); ob(330, 'E'); ob(102, '}'); ob(330, 'E');
+            ob(100, 'AcDbMaterial'); ob(1, m[1]); ob(2, ''); ob(70, 0); ob(40, '1'); ob(71, 1); ob(41, '1');
+            ob(91, -1023410177); ob(42, '1'); ob(72, 1); ob(3, ''); ob(73, 1); ob(74, 1); ob(75, 1);
+            ob(44, '0.5'); ob(73, 0); ob(45, '1'); ob(46, '1'); ob(77, 1); ob(4, ''); ob(78, 1); ob(79, 1);
+            ob(170, 1); ob(48, '1'); ob(171, 1); ob(6, ''); ob(172, 1); ob(173, 1); ob(174, 1); ob(140, '1'); ob(141, '1'); ob(175, 1);
+            ob(7, ''); ob(176, 1); ob(177, 1); ob(178, 1); ob(143, '1'); ob(179, 1); ob(8, ''); ob(270, 1); ob(271, 1); ob(272, 1);
+            ob(145, '1'); ob(146, '1'); ob(273, 1); ob(9, ''); ob(274, 1); ob(275, 1); ob(276, 1); ob(42, '1'); ob(72, 1); ob(3, '');
+            ob(73, 1); ob(74, 1); ob(75, 1); ob(94, 63);
+        });
 
-    /**
-     * 엔티티 줄(R12 꼴: 0 종류, 8 레이어, 6 선종류, 62 색, 나머지)을 2000 이후 꼴로 바꿔 out 에 붙인다.
-     * 핸들(5)·주인(330)·AcDbEntity·종류별 하위 표시(100)를 넣는다. VERTEX·SEQEND 의 주인은 POLYLINE.
-     */
-    var SUBCLASS = {
-        LINE: ['AcDbLine'], CIRCLE: ['AcDbCircle'], SOLID: ['AcDbTrace'], HATCH: ['AcDbHatch'],
-        POLYLINE: ['AcDb2dPolyline'], VERTEX: ['AcDbVertex', 'AcDb2dVertex'], SEQEND: []
-    };
-    function toModernEntities(ents, H, owner, out) {
-        var polyH = null, polyCommon = null;
-        var i = 0, n = ents.length;
-        while (i + 1 < n) {
-            var type = ents[i + 1];
-            i += 2;
-            var common = [], rest = [];
-            while (i + 1 < n && ents[i] !== '0') {
-                var c = ents[i];
-                (c === '8' || c === '6' || c === '62' ? common : rest).push(c, ents[i + 1]);
-                i += 2;
-            }
-            var h = H();
-            var child = (type === 'VERTEX' || type === 'SEQEND') && polyH;
-            // 꼭짓점·끝은 폴리선과 같은 레이어·선종류·색이어야 한다(다르면 AUDIT 오류)
-            if (child) common = polyCommon;
-            out.push('0', type, '5', h, '330', child ? polyH : owner, '100', 'AcDbEntity');
-            for (var k = 0; k < common.length; k++) out.push(common[k]);
-            if (type === 'TEXT') {
-                // TEXT: 73(세로 맞춤)만 둘째 AcDbText 아래에
-                var v73 = null;
-                out.push('100', 'AcDbText');
-                for (var t = 0; t < rest.length; t += 2) {
-                    if (rest[t] === '73') v73 = rest[t + 1];
-                    else out.push(rest[t], rest[t + 1]);
-                }
-                out.push('100', 'AcDbText');
-                if (v73 !== null) out.push('73', v73);
-            } else {
-                (SUBCLASS[type] || []).forEach(function (s) { out.push('100', s); });
-                for (var r = 0; r < rest.length; r++) out.push(rest[r]);
-            }
-            if (type === 'POLYLINE') { polyH = h; polyCommon = common; }
-            else if (type === 'SEQEND') { polyH = null; polyCommon = null; }
-        }
+        ob(0, 'MLINESTYLE'); ob(5, '22'); ob(102, '{ACAD_REACTORS'); ob(330, '10'); ob(102, '}'); ob(330, '10');
+        ob(100, 'AcDbMlineStyle'); ob(2, 'Standard'); ob(70, 0); ob(3, ''); ob(62, 256); ob(51, '90'); ob(52, '90'); ob(71, 2);
+        ob(49, '0.5'); ob(62, 256); ob(6, 'BYLAYER'); ob(49, '-0.5'); ob(62, 256); ob(6, 'BYLAYER');
+
+        ob(0, 'MLEADERSTYLE'); ob(5, '2C'); ob(102, '{ACAD_REACTORS'); ob(330, 'F'); ob(102, '}'); ob(330, 'F');
+        ob(100, 'AcDbMLeaderStyle'); ob(179, 2); ob(170, 2); ob(171, 1); ob(172, 0); ob(90, 2); ob(40, '0'); ob(41, '0');
+        ob(173, 1); ob(91, -1056964608); ob(92, -2); ob(290, 1); ob(42, '2'); ob(291, 1); ob(43, '8'); ob(3, 'Standard');
+        ob(44, '4'); ob(300, ''); ob(342, '29'); ob(174, 1); ob(175, 1); ob(176, 0); ob(178, 1); ob(93, -1056964608);
+        ob(45, '4'); ob(292, 0); ob(297, 0); ob(46, '4'); ob(94, -1056964608); ob(47, '1'); ob(49, '1'); ob(140, '1');
+        ob(294, 1); ob(141, '0'); ob(177, 0); ob(142, '1'); ob(295, 0); ob(296, 0); ob(143, '3.75'); ob(271, 0); ob(272, 9); ob(273, 9);
+
+        ob(0, 'ENDSEC');
+        ob(0, 'EOF');
+        return out.join('\r\n') + '\r\n' + body + obj.join('\r\n') + '\r\n'; // 마지막 줄도 줄바꿈으로 끝낸다(일부 캐드가 요구)
     }
 
     function buildMarkingDxf(opts) {
