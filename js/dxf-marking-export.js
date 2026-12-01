@@ -712,7 +712,7 @@
    * 각 층 도면 위에 층 이름. 마킹 없는 층은 건너뜀.
    * @returns {Promise<{text:string, ok:number, skipped:string[], systems:Set<string>}>}
    */
-  async function buildFloorsMarkingDxfSheets(bldg, floorCodes, buildingId, loadingLabel) {
+  async function buildFloorsMarkingDxfSheets(bldg, floorCodes, buildingId, loadingLabel, titlePrefix) {
     const sheets = [];
     const skipped = [];
     const systems = new Set();
@@ -722,7 +722,10 @@
       try {
         const info = await window.buildFloorMarkingDxfInfo(bldg, floorCode, buildingId);
         if (!info.count) { skipped.push(floorCode); continue; }
-        sheets.push(Object.assign({}, info.sheet, { title: floorFileName(bldg, floorCode) }));
+        const fName = floorFileName(bldg, floorCode);
+        // 여러 동: 「A동 1층」(층 이름이 이미 동 이름으로 시작하면 한 번만)
+        const title = titlePrefix && fName.indexOf(titlePrefix) !== 0 ? `${titlePrefix} ${fName}` : fName;
+        sheets.push(Object.assign({}, info.sheet, { title }));
         systems.add(info.system);
       } catch (e) {
         console.warn('[buildFloorsMarkingDxfSheets] skip', floorCode, e);
@@ -730,7 +733,7 @@
       }
     }
     const text = sheets.length ? window.BSA.dxfWrite.buildSheetsDxf(sheets) : '';
-    return { text, ok: sheets.length, skipped, systems };
+    return { text, ok: sheets.length, skipped, systems, sheets };
   }
 
   /** 각 층 마킹을 DXF 한 파일로(층 순서대로 나란히) */
@@ -952,12 +955,94 @@
     }
   };
 
-  /** 「DXF·PDF 출력」 버튼: 현재 층 / 각 층 전부 */
+  /**
+   * 2026-12-01 여러 동 결함위치도 — 고른 동의 모든 층을 동 순서대로.
+   * DXF 층은 전부 DXF 한 파일에 나란히(각 장 위에 「A동 1층」), PDF 층은 동마다 벡터 PDF 한 파일.
+   * 파일이 하나면 그대로, 여럿이면 zip 하나.
+   */
+  async function exportDongsDrawing(dongs) {
+    const stamp = Date.now();
+    const show = (msg) => { if (typeof window.showLoading === 'function') window.showLoading(msg); };
+    const dongLabel = (b) => (typeof window.ndtDxfDongLabel === 'function' ? window.ndtDxfDongLabel(b) : String(b.name || b.id));
+    const withBldg = (b, fn) => (typeof window.withNdtRenderBuilding === 'function' ? window.withNdtRenderBuilding(b, fn) : fn());
+    const siteName = safeName(dongs.map(dongLabel).join('_')) || 'building';
+    show('결함위치도 준비 중...');
+    try {
+      if (typeof window.ensureNdtDongsFreshForDxf === 'function' && !(await window.ensureNdtDongsFreshForDxf(dongs, '결함위치도'))) return;
+      const dxfSheets = [];
+      const pdfFiles = [];
+      let skip = 0;
+      let dxfFloors = 0;
+      let pdfFloors = 0;
+      for (const b of dongs) {
+        const label = dongLabel(b);
+        const floorCodes = typeof window.listFloorsForVectorPdfExport === 'function' ? (window.listFloorsForVectorPdfExport(b) || []) : [];
+        if (!floorCodes.length) continue;
+        await withBldg(b, async () => {
+          const kinds = [];
+          for (let i = 0; i < floorCodes.length; i++) {
+            show(`${label} 도면 종류 확인 (${i + 1}/${floorCodes.length})...`);
+            kinds.push({ floorCode: floorCodes[i], kind: await window.detectFloorDrawingKind(b, floorCodes[i]) });
+          }
+          const split = splitFloorsByDrawingKind(kinds);
+          skip += split.none.length;
+          if (split.dxf.length) {
+            const res = await buildFloorsMarkingDxfSheets(b, split.dxf, b.id, `${label} 마킹 DXF`, label);
+            res.sheets.forEach((s) => dxfSheets.push(s));
+            dxfFloors += res.ok;
+            skip += res.skipped.length;
+          }
+          if (split.pdf.length) {
+            if (typeof PDFLib === 'undefined') throw new Error('pdf-lib가 로드되지 않았습니다. Ctrl+F5로 새로고침 후 다시 시도하세요.');
+            const res = await window.buildMergedFloorsVectorPdfBlob(b, split.pdf, b.id, `${label} 벡터 PDF`);
+            if (res.blob) pdfFiles.push({ name: `결함위치도_벡터_${safeName(label)}_${stamp}.pdf`, blob: res.blob });
+            pdfFloors += res.ok;
+            skip += res.skipped.length;
+          }
+        });
+      }
+      const files = [];
+      if (dxfSheets.length) {
+        files.push({ name: `결함위치도_마킹_${siteName}_${stamp}.dxf`, blob: makeDxfBlob(window.BSA.dxfWrite.buildSheetsDxf(dxfSheets)) });
+      }
+      pdfFiles.forEach((f) => files.push(f));
+      if (!files.length) {
+        toast('고른 동에 내보낼 마킹·도면이 없습니다. 동기화·로그인 상태를 확인하세요.', 'warning', 6000);
+        return;
+      }
+      if (files.length === 1) {
+        window.downloadBlobFile(files[0].blob, files[0].name);
+      } else {
+        if (typeof JSZip === 'undefined') throw new Error('zip 도구가 없습니다. Ctrl+F5로 새로고침 후 다시 시도하세요.');
+        const zip = new JSZip();
+        files.forEach((f) => zip.file(f.name, f.blob));
+        show('zip 묶는 중...');
+        window.downloadBlobFile(await zip.generateAsync({ type: 'blob' }), `결함위치도_${siteName}_${stamp}.zip`);
+      }
+      const parts = [];
+      if (dxfFloors) parts.push(`DXF ${dxfFloors}층(한 파일)`);
+      if (pdfFloors) parts.push(`벡터 PDF ${pdfFloors}층(동마다 한 파일)`);
+      toast(`${dongs.length}개 동 결함위치도 완료 — ${parts.join(' + ')}${files.length > 1 ? ' zip 묶음' : ''}${skip ? ` (제외 ${skip}층: 마킹·도면 없음 등)` : ''}`, 'success', 8000);
+    } catch (err) {
+      console.error(err);
+      toast(`결함위치도 출력 실패: ${err.message || err}`, 'error', 6000);
+    } finally {
+      if (typeof window.hideLoading === 'function') window.hideLoading();
+    }
+  }
+  window.exportDongsDrawing = exportDongsDrawing;
+
+  /** 「DXF·PDF 출력」 버튼: (여러 동 현장이면 동 선택 →) 현재 층 / 각 층 전부 */
   window.exportFloorDrawingWithScopeChoice = async function () {
     const state = window.state;
     if (!state || !state.currentBuildingId) {
       toast('건물을 먼저 선택하세요.', 'warning');
       return;
+    }
+    if (typeof window.pickDrawingOutputDongs === 'function' && state.currentBuilding) {
+      const dongs = await window.pickDrawingOutputDongs(state.currentBuilding);
+      if (!dongs) return;
+      if (dongs.length > 1 || (dongs[0] && dongs[0].id !== state.currentBuildingId)) return exportDongsDrawing(dongs);
     }
     const floors = typeof window.listFloorsForVectorPdfExport === 'function'
       ? window.listFloorsForVectorPdfExport(state.currentBuilding)

@@ -53056,7 +53056,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             measureUndoLast();
         }
     }, true);
-// @@app-part 12-survey-table.js sha=ab8041e82418 — 원본은 app/12-survey-table.js (여기 말고 거기서 고칠 것)
+// @@app-part 12-survey-table.js sha=668d655f3177 — 원본은 app/12-survey-table.js (여기 말고 거기서 고칠 것)
     // --- 10. SURVEY TABLE & ALBUM RENDERING ---
 
     // 상태조사표 컬럼 기본 정의 (화면/PDF/엑셀 공통). size와 crackWidth/crackLength는 상호 배타적으로
@@ -56829,12 +56829,18 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         try { return await fn(); } finally { _hwpxRenderBldgOverride = prev; }
     };
     window.ndtDxfDongLabel = (b) => getBuildingDongLabel(b) || String((b && b.name) || '').trim() || formatDongRowLabel(b);
-    window.ensureNdtDongsFreshForDxf = async (dongs) => {
+    window.ensureNdtDongsFreshForDxf = async (dongs, label) => {
         for (const b of (dongs || [])) {
-            if (!(await ensureBuildingFloorsFreshForReport(b, `비파괴 DXF(${formatDongRowLabel(b)})`))) return false;
+            if (!(await ensureBuildingFloorsFreshForReport(b, `${label || '비파괴 DXF'}(${formatDongRowLabel(b)})`))) return false;
         }
         return true;
     };
+    // 2026-12-01 결함위치도 「DXF·PDF 출력」도 여러 동을 한 번에(동 하나뿐인 현장이면 창 없이 지금 동)
+    window.pickDrawingOutputDongs = (bldg) => pickHwpxDongBuildings(bldg, {
+        message: '결함위치도를 내보낼 동을 고르세요.\n고른 동의 모든 층이 아래 순서대로 나옵니다.\n(지금 연 동 하나만 고르면 「현재 층만 / 각 층 전부」를 다시 묻습니다)',
+        title: '결함위치도 DXF·PDF — 동 선택',
+        okText: '다음'
+    });
     function hwpxRenderIsScreenFloor(floorCode) {
         if (_hwpxRenderBldgOverride && _hwpxRenderBldgOverride.id !== state.currentBuildingId) return false;
         return state.currentFloor === floorCode;
