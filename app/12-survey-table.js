@@ -1943,6 +1943,181 @@
         else if (typeof mq.addListener === 'function') mq.addListener(refresh);
     })();
 
+    // --- 상태조사표 단어 찾기 (Ctrl+F) — 2026-12-01 ---
+    // 표 칸 대부분이 입력칸(input/textarea/select)이라 브라우저 기본 찾기로는 글자가 안 잡힌다.
+    // 상태조사표 탭에서 Ctrl+F를 누르면 이 찾기 창을 띄워 칸 값까지 뒤진다(띄어쓰기·대소문자 무시).
+    // Enter 다음 · Shift+Enter 이전 · Esc 닫기. 칸에 포커스를 주지 않아 표 다시 그리기·키보드는 건드리지 않는다.
+    (function setupSurveyFindBar() {
+        const find = { bar: null, input: null, count: null, hits: [], idx: -1, observer: null, timer: null };
+
+        const norm = (s) => String(s == null ? '' : s).replace(/\s+/g, '').toLowerCase();
+
+        function cellText(node) {
+            if (!node) return '';
+            if (node.nodeType === 3) return node.nodeValue || '';
+            if (node.nodeType !== 1) return '';
+            const tag = node.tagName;
+            if (tag === 'INPUT' || tag === 'TEXTAREA') return ' ' + (node.value || '') + ' ';
+            if (tag === 'SELECT') {
+                const opt = node.options && node.options[node.selectedIndex];
+                return ' ' + (opt ? opt.text : '') + ' ';
+            }
+            let out = '';
+            node.childNodes.forEach((c) => { out += cellText(c); });
+            return out;
+        }
+
+        function clearMarks() {
+            const body = elements.surveyTableBody || document.getElementById('surveyTableBody');
+            if (!body) return;
+            body.querySelectorAll('.survey-find-hit, .survey-find-current').forEach((td) => {
+                td.classList.remove('survey-find-hit', 'survey-find-current');
+            });
+        }
+
+        function updateCount() {
+            if (!find.count) return;
+            const q = find.input ? find.input.value.trim() : '';
+            if (!q) { find.count.textContent = ''; find.bar.classList.remove('survey-find-none'); return; }
+            find.count.textContent = find.hits.length ? `${find.idx + 1}/${find.hits.length}` : '없음';
+            find.bar.classList.toggle('survey-find-none', !find.hits.length);
+        }
+
+        function focusHit(scroll) {
+            find.hits.forEach((td, i) => td.classList.toggle('survey-find-current', i === find.idx));
+            const cur = find.hits[find.idx];
+            if (cur && scroll) {
+                try { cur.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'smooth' }); } catch (_e) { cur.scrollIntoView(); }
+            }
+            updateCount();
+        }
+
+        // keepPos: 표가 다시 그려지거나 칸 값을 고친 뒤 — 같은 칸(행 id·열) 근처를 그대로 가리킨다
+        function runSearch(keepPos) {
+            const prev = find.hits[find.idx];
+            const prevKey = prev ? (prev.parentElement && prev.parentElement.rowIndex) + ':' + prev.getAttribute('data-col') : '';
+            clearMarks();
+            find.hits = [];
+            const q = norm(find.input && find.input.value);
+            const body = elements.surveyTableBody || document.getElementById('surveyTableBody');
+            if (q && body) {
+                body.querySelectorAll('tr > td').forEach((td) => {
+                    if (td.getAttribute('data-col') === 'actions' || td.hasAttribute('colspan')) return;
+                    if (norm(cellText(td)).indexOf(q) >= 0) {
+                        td.classList.add('survey-find-hit');
+                        find.hits.push(td);
+                    }
+                });
+            }
+            if (!find.hits.length) { find.idx = -1; updateCount(); return; }
+            let idx = 0;
+            if (keepPos && prevKey) {
+                const same = find.hits.findIndex((td) => ((td.parentElement && td.parentElement.rowIndex) + ':' + td.getAttribute('data-col')) === prevKey);
+                idx = same >= 0 ? same : Math.min(Math.max(find.idx, 0), find.hits.length - 1);
+            }
+            find.idx = idx;
+            focusHit(!keepPos);
+        }
+
+        function step(dir) {
+            if (!find.hits.length) { runSearch(false); return; }
+            find.idx = (find.idx + dir + find.hits.length) % find.hits.length;
+            focusHit(true);
+        }
+
+        function scheduleRefresh() {
+            if (!find.bar || find.bar.hidden) return;
+            clearTimeout(find.timer);
+            find.timer = setTimeout(() => runSearch(true), 150);
+        }
+
+        function ensureBar() {
+            if (find.bar) return find.bar;
+            const host = document.getElementById('tab-survey');
+            if (!host) return null;
+            const bar = document.createElement('div');
+            bar.className = 'survey-find-bar';
+            bar.hidden = true;
+            bar.innerHTML =
+                '<i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i>' +
+                '<input type="search" class="survey-find-input" placeholder="상태조사표에서 찾기" autocomplete="off" spellcheck="false" aria-label="상태조사표에서 찾기">' +
+                '<span class="survey-find-count" aria-live="polite"></span>' +
+                '<button type="button" class="survey-find-btn" data-find="prev" title="이전 (Shift+Enter)" aria-label="이전"><i class="fa-solid fa-chevron-up"></i></button>' +
+                '<button type="button" class="survey-find-btn" data-find="next" title="다음 (Enter)" aria-label="다음"><i class="fa-solid fa-chevron-down"></i></button>' +
+                '<button type="button" class="survey-find-btn" data-find="close" title="닫기 (Esc)" aria-label="닫기"><i class="fa-solid fa-xmark"></i></button>';
+            host.appendChild(bar);
+            find.bar = bar;
+            find.input = bar.querySelector('.survey-find-input');
+            find.count = bar.querySelector('.survey-find-count');
+            find.input.addEventListener('input', () => runSearch(false));
+            find.input.addEventListener('keydown', (e) => {
+                if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); step(e.shiftKey ? -1 : 1); }
+                else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeBar(); }
+            });
+            bar.addEventListener('click', (e) => {
+                const b = e.target.closest && e.target.closest('[data-find]');
+                if (!b) return;
+                const act = b.getAttribute('data-find');
+                if (act === 'prev') step(-1);
+                else if (act === 'next') step(1);
+                else closeBar();
+            });
+            // 표가 다시 그려지거나(동기화·수정) 칸 값을 고치면 찾은 칸을 다시 맞춘다
+            const body = elements.surveyTableBody || document.getElementById('surveyTableBody');
+            if (body) {
+                find.observer = new MutationObserver(scheduleRefresh);
+                find.observer.observe(body, { childList: true });
+                body.addEventListener('input', scheduleRefresh);
+                body.addEventListener('change', scheduleRefresh);
+            }
+            return bar;
+        }
+
+        function openBar() {
+            const bar = ensureBar();
+            if (!bar) return;
+            bar.hidden = false;
+            find.input.focus();
+            find.input.select();
+            if (find.input.value.trim()) runSearch(true);
+        }
+
+        function closeBar() {
+            if (!find.bar) return;
+            find.bar.hidden = true;
+            clearTimeout(find.timer);
+            clearMarks();
+            find.hits = [];
+            find.idx = -1;
+        }
+
+        function anyModalOpen() {
+            return Array.from(document.querySelectorAll('.modal-overlay')).some((m) => m.offsetWidth > 0 && m.offsetHeight > 0);
+        }
+
+        document.addEventListener('keydown', (e) => {
+            if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
+            // 한글 입력 상태면 e.key가 'ㄹ'이라 e.code도 같이 본다
+            const isF = e.key === 'f' || e.key === 'F' || e.code === 'KeyF';
+            const isG = e.key === 'g' || e.key === 'G' || e.code === 'KeyG';
+            if (!isF && !isG) return;
+            if (!window.state || window.state.currentTab !== 'tab-survey' || anyModalOpen()) return;
+            e.preventDefault();
+            if (isG && find.bar && !find.bar.hidden) step(e.shiftKey ? -1 : 1);
+            else openBar();
+        }, true);
+
+        document.addEventListener('keydown', (e) => {
+            if (e.key !== 'F3' || !find.bar || find.bar.hidden) return;
+            if (!window.state || window.state.currentTab !== 'tab-survey') return;
+            e.preventDefault();
+            step(e.shiftKey ? -1 : 1);
+        }, true);
+
+        window.openSurveyFindBar = openBar;
+        window.closeSurveyFindBar = closeBar;
+    })();
+
     // --- 상태조사표 컬럼 설정 모달 ---
     // 종별(1,2종/3종)에 따라 서로 다른 state 슬롯(surveyColumns/surveyColumnsGrade3)을 쓴다 —
     // 전역 컬럼 커스터마이징이 두 서식 사이에서 뒤섞이지 않도록 분리.

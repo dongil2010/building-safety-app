@@ -4515,6 +4515,69 @@ html.layout-tablet #tab-survey .survey-album-grid {
     box-shadow: inset 0 0 0 2px #f59e0b;
 }
 
+/* 상태조사표 단어 찾기 (Ctrl+F) */
+#tab-survey .survey-find-bar {
+    position: fixed;
+    top: 72px;
+    right: 16px;
+    z-index: 900;
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    padding: 6px 6px 6px 10px;
+    background: #ffffff;
+    border: 1px solid #cbd5e1;
+    border-radius: 8px;
+    box-shadow: 0 6px 20px rgba(15, 23, 42, 0.18);
+    color: #475569;
+}
+#tab-survey .survey-find-bar[hidden] {
+    display: none;
+}
+#tab-survey .survey-find-input {
+    width: 200px;
+    max-width: 50vw;
+    padding: 5px 8px;
+    border: 1px solid #cbd5e1;
+    border-radius: 6px;
+    font-size: 0.95rem;
+    outline: none;
+}
+#tab-survey .survey-find-input:focus {
+    border-color: #2563eb;
+}
+#tab-survey .survey-find-bar.survey-find-none .survey-find-input {
+    border-color: #ef4444;
+    background: #fef2f2;
+}
+#tab-survey .survey-find-count {
+    min-width: 44px;
+    text-align: center;
+    font-size: 0.85rem;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+}
+#tab-survey .survey-find-btn {
+    width: 30px;
+    height: 30px;
+    border: none;
+    border-radius: 6px;
+    background: transparent;
+    color: #334155;
+    cursor: pointer;
+}
+#tab-survey .survey-find-btn:hover {
+    background: #f1f5f9;
+}
+#tab-survey .survey-table tbody td.survey-find-hit {
+    box-shadow: inset 0 0 0 2px #facc15;
+    background: #fef9c3;
+}
+#tab-survey .survey-table tbody td.survey-find-current {
+    box-shadow: inset 0 0 0 3px #f97316;
+    background: #fed7aa;
+}
+
 /* Badges & Tag styling */
 .badge {
     display: inline-block;

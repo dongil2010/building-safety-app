@@ -838,7 +838,8 @@
                 <h2>📋 <span id="surveyFloorTitle">지상 1층 (1F)</span> 상태조사표</h2>
                 <div class="actions">
                     <button id="btnAddDefectDirect" class="btn btn-primary btn-sm"><i class="fa-solid fa-plus"></i> ➕ 결함 직접 등록</button>
-                    <button id="btnOpenSurveyColumnModal" class="btn btn-outline btn-sm"><i class="fa-solid fa-table-columns"></i> ⚙️ 표 컬럼 설정</button>
+                    <button id="btnOpenSurveyFind" type="button" class="btn btn-outline btn-sm" onclick="window.openSurveyFindBar && window.openSurveyFindBar()" title="표에서 단어 찾기 (Ctrl+F)"><i class="fa-solid fa-magnifying-glass"></i> 🔍 찾기</button>
+                    <button id="btnOpenSurveyColumnModal"class="btn btn-outline btn-sm"><i class="fa-solid fa-table-columns"></i> ⚙️ 표 컬럼 설정</button>
                     <button id="btnOpenReportPreview" class="btn btn-primary btn-sm pc-only-chrome" onclick="window.openReportPreviewModalFunc()" style="background:#2a2a2a; border-color:#2a2a2a;"><i class="fa-solid fa-file-contract"></i> 📋 6개 사진배치 보고서 출력/미리보기</button>
                     <button id="btnExportExcel" class="btn btn-sm pc-only-chrome" style="background: #15803d; color: #ffffff; border: 1px solid #22c55e; font-weight: 700;"><i class="fa-solid fa-file-excel"></i> 🟢 엑셀 저장 (.xls)</button>
                     <button id="btnExportExcelAll" class="btn btn-sm pc-only-chrome" style="background: #166534; color: #ffffff; border: 1px solid #22c55e; font-weight: 700;" title="모든 층을 한 엑셀 파일에 층마다 탭으로 저장"><i class="fa-solid fa-file-excel"></i> 🟢 엑셀 저장 (전체층 · 탭)</button>
