@@ -369,13 +369,15 @@
     }
 
     var BASIC_TOOLS = [
-        { id: 'select', label: '선택·이동', ic: '↖' },
-        { id: 'erase', label: '지우개', ic: '⌫' },
+        { id: 'select', label: '선택·이동', ic: '↖', key: 'Esc' },
+        { id: 'erase', label: '지우개', ic: '⌫', key: 'E' },
         { id: 'wipe', label: '영역 지우기', ic: '▭' },
-        { id: 'wall', label: '벽체', ic: '▬' },
-        { id: 'line', label: '선', ic: '╱' },
-        { id: 'text', label: '글자', ic: 'T' }
+        { id: 'wall', label: '벽체', ic: '▬', key: 'W' },
+        { id: 'line', label: '선', ic: '╱', key: 'L' },
+        { id: 'text', label: '글자', ic: 'T', key: 'T' }
     ];
+    // 도구 단축키 — e.code(자판 위치)로 봐서 한글 입력 상태(ㄷ·ㅈ·ㅣ·ㅅ)여도 똑같이 바뀐다
+    var TOOL_KEYS = { KeyE: 'erase', KeyW: 'wall', KeyL: 'line', KeyT: 'text' };
 
     function buildDom() {
         injectCss();
@@ -415,7 +417,7 @@
         var side = root.querySelector('.bde-side');
         var html = '<div class="bde-gt">기본</div><div class="bde-grid">';
         BASIC_TOOLS.forEach(function (t) {
-            html += '<button type="button" class="bde-tool" data-tool="' + t.id + '" title="' + t.label + '"><span class="bde-ic">' + t.ic + '</span>' + t.label + '</button>';
+            html += '<button type="button" class="bde-tool" data-tool="' + t.id + '" title="' + t.label + (t.key ? ' (' + t.key + ')' : '') + '"><span class="bde-ic">' + t.ic + '</span>' + t.label + '</button>';
         });
         html += '</div>';
         GROUP_ORDER.forEach(function (g) {
@@ -798,7 +800,7 @@
         root.querySelectorAll('.bde-tool').forEach(function (b) { b.classList.toggle('on', b.getAttribute('data-tool') === t); });
         canvas.style.cursor = t === 'select' ? 'default' : (t === 'erase' ? 'none' : 'crosshair');
         var tips = {
-            select: '개체를 눌러 고르고 끌어서 옮깁니다. 빈 곳을 끌면 화면 이동, 휠·두 손가락으로 확대. Delete 삭제, R 회전, F 뒤집기, Ctrl+D 복제',
+            select: '개체를 눌러 고르고 끌어서 옮깁니다. 빈 곳을 끌면 화면 이동, 휠·두 손가락으로 확대. Delete 삭제, R 회전, F 뒤집기, Ctrl+D 복제. 도구: E 지우개, W 벽체, L 선, T 글자, Esc 선택·이동',
             erase: '끌어서 기존 도면 선을 흰색으로 지웁니다 (굵기는 위 「지우개」)',
             wipe: '사각형으로 끌어 그 안의 기존 선(벽·문 등)을 한 번에 지웁니다',
             wall: '시작점에서 끝점까지 끌어 벽체를 그립니다 (두께·벽 속은 위 설정, 끝점은 다른 벽 끝에 붙음)',
@@ -1260,10 +1262,11 @@
         else if (!mod && (k === 'r' || k === 'R')) act(e.shiftKey ? 'rotL' : 'rotR');
         else if (!mod && (k === 'f' || k === 'F')) act('flip');
         else if (k === 'Escape') {
+            // ESC: 선택을 풀고 「선택·이동」 도구로 — 편집 창은 닫지 않는다(닫기는 「닫기」 버튼으로만)
             if (S.sel >= 0) { S.sel = -1; renderProps(); requestDraw(); }
-            else if (S.tool !== 'select') setTool('select');
-            else close();
-        } else if (k === ' ') { S.spaceDown = true; canvas.style.cursor = 'grab'; }
+            if (S.tool !== 'select') setTool('select');
+        } else if (!mod && !e.altKey && TOOL_KEYS[e.code]) setTool(TOOL_KEYS[e.code]); // 한글 입력 상태여도 같은 자판 위치로 동작
+        else if (k === ' ') { S.spaceDown = true; canvas.style.cursor = 'grab'; }
         else if (k === '0' && !mod) fitView();
         else handled = false;
         e.stopImmediatePropagation(); // 편집기가 열려 있는 동안 도면 점검 화면 단축키는 쉬게 한다
