@@ -1,5 +1,5 @@
 // @@app-parts 자동 생성 파일 — 여기를 고치지 말고 app/ 조각을 고친 뒤 `node scripts/app-parts.js join` (CLAUDE.md 「app.js 조각」)
-// @@app-part 01-base.js sha=2e5254c4793a — 원본은 app/01-base.js (여기 말고 거기서 고칠 것)
+// @@app-part 01-base.js sha=f906fa1dca4e — 원본은 app/01-base.js (여기 말고 거기서 고칠 것)
 /* ==========================================================================
    스마트 건축물 안전점검 현장점검 시스템 — UI 부트스트랩
    전역 상태·IndexedDB·이미지 헬퍼: js/core/state.js
@@ -3834,7 +3834,7 @@ document.addEventListener('DOMContentLoaded', () => {
         'floorsOrderManual',
         'siteName', 'dong', 'multiDong', 'dongOrder', 'name', 'address', 'inspector', 'contactPhone',
         'floors', 'date', 'structureType', 'facilityGrade', 'completionDate', 'notes',
-        'enabledStrengthFormulas', 'strengthAnvilAvg', 'strengthAgeOverride', 'floorPdfRemovedAt', 'floorPdfUpdatedAt', 'floorDxfAt', 'roundDone'
+        'enabledStrengthFormulas', 'strengthAnvilAvg', 'strengthAgeOverride', 'floorPdfRemovedAt', 'floorPdfUpdatedAt', 'floorDxfAt', 'roundDone', 'floorScopeDong'
     ];
 
     function buildingMetaUpdatedAt(bldg) {
@@ -6065,7 +6065,7 @@ document.addEventListener('DOMContentLoaded', () => {
         }
     }
 
-// @@app-part 02-buildings.js sha=1f360a23e41f — 원본은 app/02-buildings.js (여기 말고 거기서 고칠 것)
+// @@app-part 02-buildings.js sha=f2b558613163 — 원본은 app/02-buildings.js (여기 말고 거기서 고칠 것)
     // --- 5. TAB MANAGER (진입 로직은 js/tabs/*.js) ---
     // ---- 마지막 작업 위치 기억·복원 (js/core/last-location.js, 2026-10-28) ----
     // 로그인 직후 복원 시도가 끝나기 전에는 기록·삭제를 하지 않는다(부팅 중 switchTab('tab-home')이 기록을 지우지 않게).
@@ -6665,6 +6665,8 @@ document.addEventListener('DOMContentLoaded', () => {
 
         const allBldgs = filterActiveBuildings(window.state.buildings, window.state.deletedBuildingIds);
         allBldgs.forEach(ensureBuildingSiteFields);
+        // 2026-12-02 같은 칸을 쓰는 건물(같은 이름 중복 등)의 서버 층 칸을 지우기 전에 고정 — 하나를 지워도 다른 쪽 결함이 안 사라지게
+        if (typeof window.pinDuplicateFloorScopes === 'function') window.pinDuplicateFloorScopes();
         const term = (window.state.buildingSearchTerm || '').trim().toLowerCase();
         const siteNav = document.getElementById('dashboardSiteNav');
         const siteNavTitle = document.getElementById('dashboardSiteNavTitle');
@@ -7034,14 +7036,28 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                         </div>
                     `;
                 }
-                const b0 = members[0];
-                if (!b0) return '';
+                if (!members[0]) return '';
+                // 2026-12-02 한 동짜리 현장인데 같은 회차에 건물이 여럿(같은 이름으로 두 번 만든 경우 등) — 예전엔 첫 건물 하나만
+                // 그려서, 먼저 만든 빈 건물만 열리고 실제 작업한 건물은 목록에서 보이지 않았다(광주학생교육문화회관). 전부 보여 준다.
+                const dupCount = members.length;
+                return members.map((b0, mi) => {
                 const safeId = escapeHtml(b0.id);
+                let rowLabel = roundLabel;
+                let rowHint = metaHint;
+                if (dupCount > 1) {
+                    const fc = (b0.floorsList && b0.floorsList.length) ? `도면 ${b0.floorsList.length}개 층` : '도면 미등록';
+                    const nDef = Object.keys(window.state.defects || {})
+                        .filter((k) => k.indexOf(String(b0.id) + '_') === 0)
+                        .reduce((s, k) => s + ((window.state.defects[k] || []).length), 0);
+                    rowLabel = `${roundLabel} (${mi + 1}/${dupCount})`;
+                    rowHint = `같은 회차 건물 ${dupCount}개 · ${b0.address || '주소 미등록'} · ${fc}${nDef ? ` · 이 기기 결함 ${nDef}건` : ''}`;
+                    if (roundDate) rowHint = `점검일 ${roundDate} · ${rowHint}`;
+                }
                 return `
                     <div class="building-row building-row-round building-row-round-single${roundRowMobileCls}" data-round-key="${safeRound}" data-id="${safeId}">
                         <div class="building-row-info" data-action="inspect" data-bldg-id="${safeId}">
-                            <span class="building-row-name">${escapeHtml(roundLabel)}</span>
-                            <span class="building-row-meta">${escapeHtml(metaHint)}</span>
+                            <span class="building-row-name">${escapeHtml(rowLabel)}</span>
+                            <span class="building-row-meta">${escapeHtml(rowHint)}</span>
                         </div>
                         <div class="building-row-actions building-row-actions-compact">
                             ${dateInput}
@@ -7058,13 +7074,20 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                                 <i class="fa-solid fa-cloud-arrow-down"></i>
                                 <span class="icon-btn-label">${roundMobile ? '오프라인' : '오프라인 저장'}</span>
                             </button>
-                            ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" title="이 회차 삭제(휴지통)" data-action="delete-round" data-site-key="${safeSite}" data-round-key="${safeRound}" aria-label="회차 삭제">
+                            ${roundMobile ? '' : (dupCount > 1
+                                // 같은 회차 건물이 여럿이면 회차 통째 삭제 대신 이 건물만 휴지통으로
+                                ? `<button type="button" class="icon-btn icon-btn-trash" title="이 건물만 삭제(휴지통) — 같은 회차의 다른 건물은 그대로" data-action="dong-delete" data-bldg-id="${safeId}" aria-label="이 건물 삭제">
                                 <i class="fa-solid fa-trash"></i>
                                 <span class="icon-btn-label">삭제</span>
-                            </button>`}
+                            </button>`
+                                : `<button type="button" class="icon-btn icon-btn-trash" title="이 회차 삭제(휴지통)" data-action="delete-round" data-site-key="${safeSite}" data-round-key="${safeRound}" aria-label="회차 삭제">
+                                <i class="fa-solid fa-trash"></i>
+                                <span class="icon-btn-label">삭제</span>
+                            </button>`)}
                         </div>
                     </div>
                 `;
+                }).join('');
             }).join('');
             bindBuildingRowActions();
             if (typeof window.updateHomeFabForDashboardMode === 'function') window.updateHomeFabForDashboardMode();
@@ -19331,7 +19354,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         if (btn) btn.focus();
     };
     window.closeNdtFloorSurveyModal = closeNdtFloorSurveyModal;
-// @@app-part 05-ndt-strength.js sha=4c97568ed51a — 원본은 app/05-ndt-strength.js (여기 말고 거기서 고칠 것)
+// @@app-part 05-ndt-strength.js sha=6e32d75130ff — 원본은 app/05-ndt-strength.js (여기 말고 거기서 고칠 것)
     // --- 콘크리트 강도(반발경도) 추정 엔진 ---
     // 회사에서 쓰던 엑셀(반발경도-고강도포함) 자료를 그대로 옮겼다.
     // 각 행: [R, 0도 보정값, +90도 보정값, +45도 보정값, -45도 보정값, -90도 보정값]
@@ -25082,7 +25105,8 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         if (!await window.confirmDelete(
             `동 「${label}」을(를) 휴지통으로 보낼까요?\n\n` +
             `· 현장: ${siteKey} · ${formatSurveyRoundLabel(roundKey)}\n` +
-            `· 결함 ${defectCount}건 · 도면·사진은 휴지통 보관 중에는 그대로 남습니다.\n` +
+            // 2026-12-02 이 기기에 받아 둔 층만 센다 — 다른 기기에서 작업한 건물도 0건으로 보일 수 있다
+            `· 도면 ${(bldg.floorsList || []).length}개 층 · 결함 ${defectCount}건(이 기기에 받아 둔 층 기준 — 다른 기기에서 넣은 결함은 안 셀 수 있음) · 도면·사진은 휴지통 보관 중에는 그대로 남습니다.\n` +
             `· 약 30일간 보관되며 그 안에 복원할 수 있고, 지나면 도면·결함·사진과 함께 영구 삭제됩니다.` +
             (sameRoundLeft === 0 ? '\n\n※ 이 회차의 마지막 동입니다. 삭제하면 이 회차가 목록에서 사라집니다.' : '')
         )) return false;
@@ -69171,7 +69195,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         btnDownloadImportTemplate.addEventListener('click', window.downloadImportDefectExcelTemplate);
     }
 
-// @@app-part 15-firebase-sync.js sha=361dab169205 — 원본은 app/15-firebase-sync.js (여기 말고 거기서 고칠 것)
+// @@app-part 15-firebase-sync.js sha=7f337e349d50 — 원본은 app/15-firebase-sync.js (여기 말고 거기서 고칠 것)
     // ==========================================================================
     // 🌐 FIREBASE REALTIME SYNC ENGINE (구글 파이어베이스 실시간 1초 동기화)
     // ==========================================================================
@@ -73338,10 +73362,18 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             .collection('sites').doc(getFirestoreSiteKey(bldg))
             .collection('rounds').doc(getFirestoreRoundKey(bldg));
         let dongKey = getFirestoreDongKey(bldg);
-        // 같은 현장·회차에서 동 칸이 겹치는(동 이름 없음·같은 이름) 다른 건물이 있으면, 가장 먼저 만든 건물만
-        // 예전 칸을 쓰고 나머지는 건물 id 칸을 쓴다 — 두 동이 한 층 문서를 같이 써서 옆 동 도면이 보였다(2026-10-20)
-        const owner = floorScopeOwnerId(bldg, dongKey);
-        if (owner && owner !== bldg.id) dongKey = siteVaultDocId(`b_${bldg.id}`);
+        if (bldg.floorScopeDong) {
+            // 2026-12-02 한 번 정한 건물 id 칸은 건물에 적어 두고 그대로 쓴다(아래 설명)
+            dongKey = String(bldg.floorScopeDong);
+        } else {
+            // 같은 현장·회차에서 동 칸이 겹치는(동 이름 없음·같은 이름) 다른 건물이 있으면, 가장 먼저 만든 건물만
+            // 예전 칸을 쓰고 나머지는 건물 id 칸을 쓴다 — 두 동이 한 층 문서를 같이 써서 옆 동 도면이 보였다(2026-10-20)
+            const owner = floorScopeOwnerId(bldg, dongKey);
+            if (owner && owner !== bldg.id) {
+                dongKey = siteVaultDocId(`b_${bldg.id}`);
+                pinDuplicateFloorScopes();
+            }
+        }
         if (dongKey) ref = ref.collection('dongs').doc(dongKey);
         return ref.collection('floors').doc(String(floorCode));
     }
@@ -73362,6 +73394,46 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             return '';
         }
     }
+    /**
+     * 2026-12-02 광주학생교육문화회관: 같은 이름 건물이 둘(먼저 만든 빈 건물 + 실제 작업한 건물)이라 작업한 쪽은
+     * 건물 id 칸(dongs/b_{id})에 173건이 있었다. 먼저 만든 빈 건물을 지우면 작업한 건물이 혼자가 되어 칸 계산이
+     * 동 없는 칸(비어 있음)으로 바뀌고, 결함이 안 보이며 새 작업도 그 빈 칸에 쌓인다.
+     * → 칸이 겹치는 묶음에서 건물 id 칸을 쓰는 건물에 그 칸(floorScopeDong)을 적어 둔다. 적힌 칸은 다른 건물이
+     *   지워지거나 바뀌어도 그대로 쓴다. 건물 정보와 함께 다른 기기로도 간다(building-meta-merge KEYS).
+     * 반환: 새로 적은 건물 수
+     */
+    function pinDuplicateFloorScopes() {
+        let pinned = 0;
+        try {
+            const groups = new Map();
+            filterActiveBuildings(window.state.buildings || [], window.state.deletedBuildingIds).forEach((b) => {
+                if (!b || !b.id) return;
+                const key = [getFirestoreSiteKey(b), getFirestoreRoundKey(b), getFirestoreDongKey(b)].join('\u0001');
+                if (!groups.has(key)) groups.set(key, []);
+                groups.get(key).push(b);
+            });
+            groups.forEach((list) => {
+                if (list.length < 2) return;
+                const ownerId = list.map((b) => String(b.id)).sort()[0];
+                list.forEach((b) => {
+                    if (String(b.id) === ownerId || b.floorScopeDong) return;
+                    b.floorScopeDong = siteVaultDocId(`b_${b.id}`);
+                    if (typeof markBuildingMetaDirty === 'function') markBuildingMetaDirty(b);
+                    pinned++;
+                });
+            });
+            if (pinned) {
+                console.info('[층 칸] 같은 칸을 쓰는 건물의 칸을 고정했습니다:', pinned);
+                setTimeout(() => {
+                    try { if (typeof saveStateToLocalStorage === 'function') saveStateToLocalStorage(); } catch (_e) { /* ignore */ }
+                }, 0);
+            }
+        } catch (e) {
+            console.warn('[층 칸] 고정 실패:', e);
+        }
+        return pinned;
+    }
+    window.pinDuplicateFloorScopes = pinDuplicateFloorScopes;
     window.getFloorScopeRef = getFloorScopeRef;
     window.getFirestoreSiteKey = getFirestoreSiteKey;
     window.getFirestoreRoundKey = getFirestoreRoundKey;

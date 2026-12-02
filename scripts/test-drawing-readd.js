@@ -53,7 +53,8 @@ assert(/purgeFloorMarkings\?\.\(window\.state, floorKey/.test(app), '층 삭제 
 assert(/buildingId: bldg\.id,\n\s*\/\/ 도면 메모/.test(app) || /buildingId: bldg\.id,/.test(app), '층 묶음에 buildingId');
 assert(/bundle\.buildingId && bundle\.buildingId !== bldg\.id\) \{[\s\S]{0,200}return;/.test(app), '다른 동 묶음 무시');
 assert(/readRes\.bundle\.buildingId !== floorBldg\.id[\s\S]{0,200}floorsSkipWrite\.add/.test(app), '다른 동 칸 덮어쓰기 금지');
-assert(/owner !== bldg\.id\) dongKey = siteVaultDocId\(`b_\$\{bldg\.id\}`\)/.test(app), '겹치는 동 칸 분리');
+// 2026-12-02 건물 id 칸은 건물에 고정(floorScopeDong) — scripts/test-floor-scope-pin.js
+assert(/owner !== bldg\.id\) \{\s*dongKey = siteVaultDocId\(`b_\$\{bldg\.id\}`\)/.test(app), '겹치는 동 칸 분리');
 assert(!/normalizeSiteVaultKey\(bldg\.name\)/.test(app.replace(/function siteVaultKeyForBuilding[\s\S]*?\n    \}/, '')), '보관함 키는 동 포함 함수로');
 assert(/refreshDue \? Promise\.resolve\(null\) : fetchSiteVaultPdf/.test(app), '새 도면은 보관함 옛 PDF로 덮지 않음');
 

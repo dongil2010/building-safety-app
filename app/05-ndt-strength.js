@@ -5749,7 +5749,8 @@
         if (!await window.confirmDelete(
             `동 「${label}」을(를) 휴지통으로 보낼까요?\n\n` +
             `· 현장: ${siteKey} · ${formatSurveyRoundLabel(roundKey)}\n` +
-            `· 결함 ${defectCount}건 · 도면·사진은 휴지통 보관 중에는 그대로 남습니다.\n` +
+            // 2026-12-02 이 기기에 받아 둔 층만 센다 — 다른 기기에서 작업한 건물도 0건으로 보일 수 있다
+            `· 도면 ${(bldg.floorsList || []).length}개 층 · 결함 ${defectCount}건(이 기기에 받아 둔 층 기준 — 다른 기기에서 넣은 결함은 안 셀 수 있음) · 도면·사진은 휴지통 보관 중에는 그대로 남습니다.\n` +
             `· 약 30일간 보관되며 그 안에 복원할 수 있고, 지나면 도면·결함·사진과 함께 영구 삭제됩니다.` +
             (sameRoundLeft === 0 ? '\n\n※ 이 회차의 마지막 동입니다. 삭제하면 이 회차가 목록에서 사라집니다.' : '')
         )) return false;

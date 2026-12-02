@@ -598,6 +598,8 @@
 
         const allBldgs = filterActiveBuildings(window.state.buildings, window.state.deletedBuildingIds);
         allBldgs.forEach(ensureBuildingSiteFields);
+        // 2026-12-02 같은 칸을 쓰는 건물(같은 이름 중복 등)의 서버 층 칸을 지우기 전에 고정 — 하나를 지워도 다른 쪽 결함이 안 사라지게
+        if (typeof window.pinDuplicateFloorScopes === 'function') window.pinDuplicateFloorScopes();
         const term = (window.state.buildingSearchTerm || '').trim().toLowerCase();
         const siteNav = document.getElementById('dashboardSiteNav');
         const siteNavTitle = document.getElementById('dashboardSiteNavTitle');
@@ -967,14 +969,28 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                         </div>
                     `;
                 }
-                const b0 = members[0];
-                if (!b0) return '';
+                if (!members[0]) return '';
+                // 2026-12-02 한 동짜리 현장인데 같은 회차에 건물이 여럿(같은 이름으로 두 번 만든 경우 등) — 예전엔 첫 건물 하나만
+                // 그려서, 먼저 만든 빈 건물만 열리고 실제 작업한 건물은 목록에서 보이지 않았다(광주학생교육문화회관). 전부 보여 준다.
+                const dupCount = members.length;
+                return members.map((b0, mi) => {
                 const safeId = escapeHtml(b0.id);
+                let rowLabel = roundLabel;
+                let rowHint = metaHint;
+                if (dupCount > 1) {
+                    const fc = (b0.floorsList && b0.floorsList.length) ? `도면 ${b0.floorsList.length}개 층` : '도면 미등록';
+                    const nDef = Object.keys(window.state.defects || {})
+                        .filter((k) => k.indexOf(String(b0.id) + '_') === 0)
+                        .reduce((s, k) => s + ((window.state.defects[k] || []).length), 0);
+                    rowLabel = `${roundLabel} (${mi + 1}/${dupCount})`;
+                    rowHint = `같은 회차 건물 ${dupCount}개 · ${b0.address || '주소 미등록'} · ${fc}${nDef ? ` · 이 기기 결함 ${nDef}건` : ''}`;
+                    if (roundDate) rowHint = `점검일 ${roundDate} · ${rowHint}`;
+                }
                 return `
                     <div class="building-row building-row-round building-row-round-single${roundRowMobileCls}" data-round-key="${safeRound}" data-id="${safeId}">
                         <div class="building-row-info" data-action="inspect" data-bldg-id="${safeId}">
-                            <span class="building-row-name">${escapeHtml(roundLabel)}</span>
-                            <span class="building-row-meta">${escapeHtml(metaHint)}</span>
+                            <span class="building-row-name">${escapeHtml(rowLabel)}</span>
+                            <span class="building-row-meta">${escapeHtml(rowHint)}</span>
                         </div>
                         <div class="building-row-actions building-row-actions-compact">
                             ${dateInput}
@@ -991,13 +1007,20 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                                 <i class="fa-solid fa-cloud-arrow-down"></i>
                                 <span class="icon-btn-label">${roundMobile ? '오프라인' : '오프라인 저장'}</span>
                             </button>
-                            ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" title="이 회차 삭제(휴지통)" data-action="delete-round" data-site-key="${safeSite}" data-round-key="${safeRound}" aria-label="회차 삭제">
+                            ${roundMobile ? '' : (dupCount > 1
+                                // 같은 회차 건물이 여럿이면 회차 통째 삭제 대신 이 건물만 휴지통으로
+                                ? `<button type="button" class="icon-btn icon-btn-trash" title="이 건물만 삭제(휴지통) — 같은 회차의 다른 건물은 그대로" data-action="dong-delete" data-bldg-id="${safeId}" aria-label="이 건물 삭제">
                                 <i class="fa-solid fa-trash"></i>
                                 <span class="icon-btn-label">삭제</span>
-                            </button>`}
+                            </button>`
+                                : `<button type="button" class="icon-btn icon-btn-trash" title="이 회차 삭제(휴지통)" data-action="delete-round" data-site-key="${safeSite}" data-round-key="${safeRound}" aria-label="회차 삭제">
+                                <i class="fa-solid fa-trash"></i>
+                                <span class="icon-btn-label">삭제</span>
+                            </button>`)}
                         </div>
                     </div>
                 `;
+                }).join('');
             }).join('');
             bindBuildingRowActions();
             if (typeof window.updateHomeFabForDashboardMode === 'function') window.updateHomeFabForDashboardMode();

@@ -4165,10 +4165,18 @@
             .collection('sites').doc(getFirestoreSiteKey(bldg))
             .collection('rounds').doc(getFirestoreRoundKey(bldg));
         let dongKey = getFirestoreDongKey(bldg);
-        // 같은 현장·회차에서 동 칸이 겹치는(동 이름 없음·같은 이름) 다른 건물이 있으면, 가장 먼저 만든 건물만
-        // 예전 칸을 쓰고 나머지는 건물 id 칸을 쓴다 — 두 동이 한 층 문서를 같이 써서 옆 동 도면이 보였다(2026-10-20)
-        const owner = floorScopeOwnerId(bldg, dongKey);
-        if (owner && owner !== bldg.id) dongKey = siteVaultDocId(`b_${bldg.id}`);
+        if (bldg.floorScopeDong) {
+            // 2026-12-02 한 번 정한 건물 id 칸은 건물에 적어 두고 그대로 쓴다(아래 설명)
+            dongKey = String(bldg.floorScopeDong);
+        } else {
+            // 같은 현장·회차에서 동 칸이 겹치는(동 이름 없음·같은 이름) 다른 건물이 있으면, 가장 먼저 만든 건물만
+            // 예전 칸을 쓰고 나머지는 건물 id 칸을 쓴다 — 두 동이 한 층 문서를 같이 써서 옆 동 도면이 보였다(2026-10-20)
+            const owner = floorScopeOwnerId(bldg, dongKey);
+            if (owner && owner !== bldg.id) {
+                dongKey = siteVaultDocId(`b_${bldg.id}`);
+                pinDuplicateFloorScopes();
+            }
+        }
         if (dongKey) ref = ref.collection('dongs').doc(dongKey);
         return ref.collection('floors').doc(String(floorCode));
     }
@@ -4189,6 +4197,46 @@
             return '';
         }
     }
+    /**
+     * 2026-12-02 광주학생교육문화회관: 같은 이름 건물이 둘(먼저 만든 빈 건물 + 실제 작업한 건물)이라 작업한 쪽은
+     * 건물 id 칸(dongs/b_{id})에 173건이 있었다. 먼저 만든 빈 건물을 지우면 작업한 건물이 혼자가 되어 칸 계산이
+     * 동 없는 칸(비어 있음)으로 바뀌고, 결함이 안 보이며 새 작업도 그 빈 칸에 쌓인다.
+     * → 칸이 겹치는 묶음에서 건물 id 칸을 쓰는 건물에 그 칸(floorScopeDong)을 적어 둔다. 적힌 칸은 다른 건물이
+     *   지워지거나 바뀌어도 그대로 쓴다. 건물 정보와 함께 다른 기기로도 간다(building-meta-merge KEYS).
+     * 반환: 새로 적은 건물 수
+     */
+    function pinDuplicateFloorScopes() {
+        let pinned = 0;
+        try {
+            const groups = new Map();
+            filterActiveBuildings(window.state.buildings || [], window.state.deletedBuildingIds).forEach((b) => {
+                if (!b || !b.id) return;
+                const key = [getFirestoreSiteKey(b), getFirestoreRoundKey(b), getFirestoreDongKey(b)].join('\u0001');
+                if (!groups.has(key)) groups.set(key, []);
+                groups.get(key).push(b);
+            });
+            groups.forEach((list) => {
+                if (list.length < 2) return;
+                const ownerId = list.map((b) => String(b.id)).sort()[0];
+                list.forEach((b) => {
+                    if (String(b.id) === ownerId || b.floorScopeDong) return;
+                    b.floorScopeDong = siteVaultDocId(`b_${b.id}`);
+                    if (typeof markBuildingMetaDirty === 'function') markBuildingMetaDirty(b);
+                    pinned++;
+                });
+            });
+            if (pinned) {
+                console.info('[층 칸] 같은 칸을 쓰는 건물의 칸을 고정했습니다:', pinned);
+                setTimeout(() => {
+                    try { if (typeof saveStateToLocalStorage === 'function') saveStateToLocalStorage(); } catch (_e) { /* ignore */ }
+                }, 0);
+            }
+        } catch (e) {
+            console.warn('[층 칸] 고정 실패:', e);
+        }
+        return pinned;
+    }
+    window.pinDuplicateFloorScopes = pinDuplicateFloorScopes;
     window.getFloorScopeRef = getFloorScopeRef;
     window.getFirestoreSiteKey = getFirestoreSiteKey;
     window.getFirestoreRoundKey = getFirestoreRoundKey;
