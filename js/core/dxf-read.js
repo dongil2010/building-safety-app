@@ -1518,13 +1518,17 @@
         var cw = core.maxX - core.minX, ch = core.maxY - core.minY;
         if (!(cw > 0) || !(ch > 0)) return null;
         var hs = [], vs = [];
+        function seg(x1, y1, x2, y2) {
+            var dx = Math.abs(x2 - x1), dy = Math.abs(y2 - y1);
+            if (dx >= cw && dy <= dx * 1e-6) hs.push({ y: (y1 + y2) / 2, a: Math.min(x1, x2), b: Math.max(x1, x2) });
+            else if (dy >= ch && dx <= dy * 1e-6) vs.push({ x: (x1 + x2) / 2, a: Math.min(y1, y2), b: Math.max(y1, y2) });
+        }
         polylines.forEach(function (p) {
-            for (var i = 0; i + 3 < p.pts.length; i += 2) {
-                var x1 = p.pts[i], y1 = p.pts[i + 1], x2 = p.pts[i + 2], y2 = p.pts[i + 3];
-                var dx = Math.abs(x2 - x1), dy = Math.abs(y2 - y1);
-                if (dx >= cw && dy <= dx * 1e-6) hs.push({ y: (y1 + y2) / 2, a: Math.min(x1, x2), b: Math.max(x1, x2) });
-                else if (dy >= ch && dx <= dy * 1e-6) vs.push({ x: (x1 + x2) / 2, a: Math.min(y1, y2), b: Math.max(y1, y2) });
-            }
+            var n = p.pts.length;
+            for (var i = 0; i + 3 < n; i += 2) seg(p.pts[i], p.pts[i + 1], p.pts[i + 2], p.pts[i + 3]);
+            // 닫힌 폴리선(도곽을 꼭짓점 4개 사각형으로 그린 경우)은 마지막→첫 점 변이 점 목록에 없다(2026-12-02).
+            // 이 변이 빠지면 도곽 왼쪽 세로선을 못 찾아 우하단 부스러기 때문에 도면이 작게 쏠렸다.
+            if (p.closed && n >= 6) seg(p.pts[n - 2], p.pts[n - 1], p.pts[0], p.pts[1]);
         });
         if (hs.length < 2 || vs.length < 2) return null;
         function pick(arr, key, low) {

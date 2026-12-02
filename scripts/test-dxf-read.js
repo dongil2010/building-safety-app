@@ -236,6 +236,14 @@ function bbox(pts) {
     const g = flatOf([{ name: 'ENTITIES', items: items.concat(L(790, 10, 850, 10)) }]);
     assert.strictEqual(g.stats.droppedPolylines, 3);
     near(g.bounds.maxX, 850);
+    // 도곽이 닫힌 LWPOLYLINE(꼭짓점 4개)이고 부스러기가 우하단에 있어도 걸러냄
+    const lw = ent('LWPOLYLINE', [[8, 'A'], [90, 4], [70, 1], [10, 0], [20, 0], [10, 800], [20, 0], [10, 800], [20, 560], [10, 0], [20, 560]]);
+    const items2 = lw.slice();
+    for (let i = 0; i < 1000; i++) items2.push(...L(100 + i * 0.6, 50, 100 + i * 0.6, 500));
+    items2.push(...L(2400, -1500, 2401, -1501));
+    const h = flatOf([{ name: 'ENTITIES', items: items2 }]);
+    assert(h.stats.trimmedByFrame, '닫힌 폴리선 도곽 걸러냄');
+    near(h.bounds.maxX, 800); near(h.bounds.minY, 0);
     console.log('도곽 밖 부스러기 걸러내기: ok');
 }
 
