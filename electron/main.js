@@ -9,6 +9,42 @@
 const { app, BrowserWindow, dialog, shell, net, session, ipcMain } = require('electron');
 
 const REMOTE_URL = 'https://dongil2010.github.io/building-safety-app/';
+// 2026-12-02 A-6: 내장 서버 포트를 고정 — 브라우저 저장소(localStorage·IndexedDB)는 주소+포트 단위라, 예전처럼
+// 실행할 때마다 아무 포트(0)를 쓰면 오프라인으로 켤 때마다 빈 저장소가 열려 그동안 한 작업이 안 보였다.
+// 이 포트를 다른 프로그램이 쓰고 있으면 그때만 아무 포트로.
+const LOCAL_PORT = 37645;
+
+/* ---- 보안 확인(2026-12-02 A-6) — 순수 함수, scripts/test-electron-guards.js 가 따로 돌린다 ---- */
+/** 요청 경로 → 내줄 파일 경로. 폴더 밖·점(.)으로 시작하는 경로·잘못된 % 는 null */
+function resolveServedPath(rootDir, rawPathname) {
+    let pathname;
+    try { pathname = decodeURIComponent(rawPathname || '/'); } catch (_) { return null; }
+    if (pathname === '/' || pathname === '') pathname = '/index.html';
+    if (pathname.indexOf(String.fromCharCode(0)) >= 0) return null;
+    const root = path.resolve(rootDir);
+    const filePath = path.resolve(root, '.' + path.sep + pathname.replace(/^[\/]+/, ''));
+    const rel = path.relative(root, filePath);
+    if (!rel || rel.startsWith('..') || path.isAbsolute(rel)) return null;
+    if (rel.split(/[\/]/).some(function (seg) { return seg.charAt(0) === '.'; })) return null;
+    return filePath;
+}
+/** 바깥 브라우저로 열어도 되는 주소(웹 주소만 — file:·smb: 등은 OS가 프로그램을 실행할 수 있다) */
+function isExternalOpenable(url) {
+    try { const u = new URL(url); return u.protocol === 'https:' || u.protocol === 'http:'; } catch (_) { return false; }
+}
+/** 우리 앱 화면 주소인가 — 배포 주소(그 저장소 경로만)·실제로 연 주소(appStartUrl)와 같은 출처만 */
+function isTrustedAppUrl(urlStr, startUrl) {
+    try {
+        const u = new URL(urlStr);
+        const remote = new URL(REMOTE_URL);
+        if (u.origin === remote.origin) return u.pathname.indexOf(remote.pathname) === 0;
+        if (startUrl) {
+            const st = new URL(startUrl);
+            if (st.origin !== remote.origin && u.origin === st.origin) return true;
+        }
+        return false;
+    } catch (_) { return false; }
+}
 
 /** 배포된 웹 최신판에 닿는지 확인(오프라인이면 내장 파일로 실행). */
 function remoteReachable(timeoutMs) {
@@ -57,13 +93,11 @@ let quitConfirmed = false;
 function startLocalServer(rootDir) {
     return new Promise((resolve, reject) => {
         const server = http.createServer((req, res) => {
-            const parsedUrl = new URL(req.url, 'http://127.0.0.1');
-            let pathname = decodeURIComponent(parsedUrl.pathname);
-            if (pathname === '/' || pathname === '') pathname = '/index.html';
-
-            const filePath = path.normalize(path.join(rootDir, pathname));
-            const normRoot = path.normalize(rootDir);
-            if (!filePath.startsWith(normRoot)) {
+            let parsedUrl;
+            try { parsedUrl = new URL(req.url, 'http://127.0.0.1'); } catch (_) { parsedUrl = null; }
+            // 2026-12-02 A-6: 잘못된 %·폴더 밖(옆 폴더 포함)·점 경로는 403 — 예전엔 잘못된 %로 앱 전체가 죽었다
+            const filePath = parsedUrl ? resolveServedPath(rootDir, parsedUrl.pathname) : null;
+            if (!filePath) {
                 res.statusCode = 403;
                 res.end('Forbidden');
                 return;
@@ -82,11 +116,20 @@ function startLocalServer(rootDir) {
             });
         });
 
-        server.listen(0, '127.0.0.1', () => {
+        let triedFixed = false;
+        const onListening = () => {
             const port = server.address().port;
             resolve({ server, port, url: `http://127.0.0.1:${port}/index.html` });
+        };
+        server.on('error', (err) => {
+            if (!triedFixed && err && err.code === 'EADDRINUSE') {
+                triedFixed = true;
+                server.listen(0, '127.0.0.1', onListening);
+                return;
+            }
+            reject(err);
         });
-        server.on('error', reject);
+        server.listen(LOCAL_PORT, '127.0.0.1', onListening);
     });
 }
 
@@ -170,8 +213,16 @@ function createWindow(startUrl) {
     });
     win.loadURL(startUrl);
     win.webContents.setWindowOpenHandler(function (details) {
-        shell.openExternal(details.url);
+        // 같은 앱 화면(보고서 요약·구조도 페이지 등)은 앱 안 새 창으로, 웹 주소는 바깥 브라우저로, 그 밖(file: 등)은 막는다
+        if (isTrustedAppUrl(details.url, appStartUrl)) return { action: 'allow' };
+        if (isExternalOpenable(details.url)) shell.openExternal(details.url);
         return { action: 'deny' };
+    });
+    // 앱 창이 다른 사이트로 넘어가지 않게(넘어가면 그 사이트가 앱 권한(CAD 파일 읽기 등)을 얻는다)
+    win.webContents.on('will-navigate', function (e, url) {
+        if (isTrustedAppUrl(url, appStartUrl)) return;
+        e.preventDefault();
+        if (isExternalOpenable(url)) shell.openExternal(url);
     });
 }
 
@@ -211,11 +262,9 @@ function registryDesktopDirs() {
 function trustedSender(event) {
     try {
         if (event.senderFrame && event.sender && event.sender.mainFrame && event.senderFrame !== event.sender.mainFrame) return false;
-        const u = new URL(event.senderFrame ? event.senderFrame.url : event.sender.getURL());
-        const ok = [REMOTE_URL, appStartUrl].filter(Boolean).map(function (x) { try { return new URL(x).origin; } catch (_) { return null; } });
-        if (ok.indexOf(u.origin) >= 0) return true;
-        if (/^https:$/.test(u.protocol) && /(^|\.)github\.io$/i.test(u.hostname) && u.pathname.indexOf('/building-safety-app') === 0) return true;
-        return u.protocol === 'http:' && (u.hostname === '127.0.0.1' || u.hostname === 'localhost');
+        // 2026-12-02 A-6: 예전엔 *.github.io 아무 사이트(attacker.github.io/building-safety-app/)와 이 PC의 아무
+        // localhost 페이지도 믿어서 바탕화면 파일을 읽을 수 있었다 — 우리 배포 주소·실제로 연 주소만
+        return isTrustedAppUrl(event.senderFrame ? event.senderFrame.url : event.sender.getURL(), appStartUrl);
     } catch (_) { return false; }
 }
 ipcMain.handle('bsa:read-cad-import-json', async function (event) {

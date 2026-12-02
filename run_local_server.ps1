@@ -4,6 +4,9 @@ $OutputEncoding = [System.Text.Encoding]::UTF8
 
 $port = 8000
 $appDir = $PSScriptRoot
+# 2026-12-02 (audit A-4): never serve files outside this folder or dot-paths (.git, .env, .claude)
+$sepChar = [System.IO.Path]::DirectorySeparatorChar
+$rootFull = [System.IO.Path]::GetFullPath($appDir).TrimEnd($sepChar) + $sepChar
 
 $listener = New-Object System.Net.HttpListener
 $listener.Prefixes.Add("http://127.0.0.1:$port/")
@@ -32,9 +35,12 @@ while ($listener.IsListening) {
         $urlPath = $request.Url.LocalPath.TrimStart('/')
         if ([string]::IsNullOrWhiteSpace($urlPath)) { $urlPath = "index.html" }
 
-        $filePath = Join-Path $appDir $urlPath
+        $filePath = $null
+        try { $filePath = [System.IO.Path]::GetFullPath((Join-Path $appDir $urlPath)) } catch { $filePath = $null }
+        $hiddenSeg = @(($urlPath -replace [regex]::Escape([string]$sepChar), '/') -split '/' | Where-Object { $_.StartsWith('.') }).Count -gt 0
+        $blocked = (-not $filePath) -or $hiddenSeg -or (-not $filePath.StartsWith($rootFull, [System.StringComparison]::OrdinalIgnoreCase))
 
-        if (Test-Path $filePath -PathType Leaf) {
+        if (-not $blocked -and (Test-Path -LiteralPath $filePath -PathType Leaf)) {
             $ext = [System.IO.Path]::GetExtension($filePath).ToLower()
             $contentType = if ($mimeTypes.ContainsKey($ext)) { $mimeTypes[$ext] } else { "application/octet-stream" }
             $response.ContentType = $contentType

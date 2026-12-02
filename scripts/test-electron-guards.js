@@ -1,0 +1,62 @@
+'use strict';
+// 2026-12-02 진단 A-6 — PC 프로그램(Electron) 내장 서버·바깥 열기·믿는 화면 확인
+const assert = require('assert');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const vm = require('vm');
+
+const src = fs.readFileSync(path.join(__dirname, '..', 'electron', 'main.js'), 'utf8').replace(/\r\n/g, '\n');
+function sliceTop(header) {
+    const at = src.indexOf(header);
+    assert.ok(at >= 0, header + ' 없음');
+    const end = src.indexOf('\n}\n', at);
+    return src.slice(at, end + 3);
+}
+const remoteLine = src.match(/^const REMOTE_URL = .*$/m)[0];
+const ctx = { path, URL, String };
+vm.createContext(ctx);
+vm.runInContext([remoteLine.replace('const ', 'var '), sliceTop('function resolveServedPath('), sliceTop('function isExternalOpenable('), sliceTop('function isTrustedAppUrl(')].join('\n'), ctx);
+
+// ---- 내장 서버 경로 ----
+const root = path.join(os.tmpdir(), 'bsa-app');
+const ok = (p, rel) => assert.strictEqual(ctx.resolveServedPath(root, p), path.join(root, rel), p);
+const no = (p) => assert.strictEqual(ctx.resolveServedPath(root, p), null, p + ' 는 막아야 함');
+ok('/', 'index.html');
+ok('/index.html', 'index.html');
+ok('/js/shared/gemini-proxy.js', path.join('js', 'shared', 'gemini-proxy.js'));
+ok('/%ED%95%9C%EA%B8%80.html', '한글.html');
+no('/../secret.txt');
+no('/%2e%2e/%2e%2e/Windows/win.ini');
+no('/..%2f..%2fsecret');
+no('/..%5c..%5csecret');
+no('/../bsa-app-evil/x.js');          // 옆 폴더(이름이 같은 말로 시작) — 예전 startsWith 검사로는 통과
+no('/.git/config');
+no('/.claude/launch.json');
+no('/%E0%A4%A');                       // 잘못된 % — 예전엔 예외로 앱 전체가 죽음
+no('/a%00b');
+
+// ---- 바깥 열기 ----
+['https://example.com', 'http://example.com/x'].forEach((u) => assert.strictEqual(ctx.isExternalOpenable(u), true, u));
+['file:///C:/Windows/System32/calc.exe', 'smb://evil/share', 'javascript:alert(1)', 'ms-settings:', 'not a url'].forEach((u) => assert.strictEqual(ctx.isExternalOpenable(u), false, u));
+
+// ---- 믿는 화면 ----
+const local = 'http://127.0.0.1:37645/index.html';
+assert.strictEqual(ctx.isTrustedAppUrl('https://dongil2010.github.io/building-safety-app/', null), true);
+assert.strictEqual(ctx.isTrustedAppUrl('https://dongil2010.github.io/building-safety-app/report-summary.html', local), true);
+assert.strictEqual(ctx.isTrustedAppUrl('http://127.0.0.1:37645/struct-plan.html', local), true);
+assert.strictEqual(ctx.isTrustedAppUrl('https://attacker.github.io/building-safety-app/', local), false, '다른 github.io');
+assert.strictEqual(ctx.isTrustedAppUrl('https://dongil2010.github.io/other-repo/', local), false, '같은 계정 다른 저장소');
+assert.strictEqual(ctx.isTrustedAppUrl('http://127.0.0.1:8000/', local), false, '이 PC의 다른 서버');
+assert.strictEqual(ctx.isTrustedAppUrl('http://localhost:37645/', local), false, '호스트 이름이 다르면 다른 출처');
+assert.strictEqual(ctx.isTrustedAppUrl('http://127.0.0.1:8000/', null), false, '시작 주소 없으면 로컬 안 믿음');
+
+// ---- 연결 ----
+assert.ok(src.includes('const filePath = parsedUrl ? resolveServedPath(rootDir, parsedUrl.pathname) : null;'));
+assert.ok(/setWindowOpenHandler[\s\S]{0,400}isExternalOpenable\(details\.url\)/.test(src), '바깥 열기 전에 주소 확인');
+assert.ok(/on\('will-navigate'/.test(src), '다른 사이트로 넘어가기 막음');
+assert.ok(/function trustedSender[\s\S]{0,600}return isTrustedAppUrl\(/.test(src));
+assert.ok(!/github\\\.io\$\/i\.test/.test(src), '*.github.io 아무 사이트를 믿지 않음');
+assert.ok(src.includes('server.listen(LOCAL_PORT, \'127.0.0.1\''), '고정 포트로 오프라인 저장소 유지');
+
+console.log('test-electron-guards: ok');

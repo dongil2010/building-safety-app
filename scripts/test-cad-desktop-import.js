@@ -51,6 +51,7 @@ const C = require('../js/core/cad-desktop-import.js');
     assert(/ipcMain\.handle\('bsa:read-cad-import-json'[\s\S]{0,120}trustedSender\(event\)/.test(main));
     assert(!/writeFile/.test(pre) && /readCadImportJson/.test(pre));
     assert(/registryDesktopDirs\(\)/.test(main) && /User Shell Folders/.test(main) && /app\.getPath\('desktop'\)/.test(main), '바탕화면: getPath + 레지스트리 + OneDrive');
-    assert(/\[REMOTE_URL, appStartUrl\]/.test(main), '실제로 연 주소의 출처도 믿는다');
+    // 2026-12-02 A-6: 배포 주소(그 저장소 경로)·실제로 연 주소의 출처만 믿는다(isTrustedAppUrl, scripts/test-electron-guards.js)
+    assert(/return isTrustedAppUrl\(event\.senderFrame \? event\.senderFrame\.url : event\.sender\.getURL\(\), appStartUrl\)/.test(main), '실제로 연 주소의 출처도 믿는다');
     console.log('test-cad-desktop-import: ok');
 })().catch((e) => { console.error(e); process.exit(1); });

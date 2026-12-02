@@ -10,6 +10,6 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         super().__init__(*args, directory=DIRECTORY, **kwargs)
 
 socketserver.TCPServer.allow_reuse_address = True
-with socketserver.TCPServer(("0.0.0.0", PORT), Handler) as httpd:
+with socketserver.TCPServer(("127.0.0.1", PORT), Handler)  # 2026-12-02 A-4: 이 PC에서만 as httpd:
     print(f"Python Zero-Host-Validation Server started on port {PORT}")
     httpd.serve_forever()
