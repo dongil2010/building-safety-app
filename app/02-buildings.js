@@ -2317,7 +2317,19 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             try {
                 const snap = await fetchPhotosDocIfAllowed(pid);
                 if (!snap) return null;
-                const url = await photoUrlFromCloudSnap(snap, pid);
+                let url = await photoUrlFromCloudSnap(snap, pid);
+                // 2026-12-03 주소만 받았으면 한 번 더 그림으로 받아 본다(직접 내려받기 포함).
+                // 끝내 주소뿐이면 그대로 두되, 올릴 때 「다른 사진 주소」로 알아보고 새 위치로 복사해 올린다(ensurePhotoPersistedToStorage).
+                if (url && String(url).indexOf('data:') !== 0) {
+                    const SA = window.BSA && window.BSA.storageAssets;
+                    try {
+                        const parsed = SA && typeof SA.assetUrlToUploadBlob === 'function' ? await SA.assetUrlToUploadBlob(url) : null;
+                        const dataUrl = parsed && parsed.blob && typeof SA.blobToDataUrl === 'function' ? await SA.blobToDataUrl(parsed.blob) : null;
+                        if (typeof dataUrl === 'string' && dataUrl.indexOf('data:') === 0 && dataUrl.length > 32) url = dataUrl;
+                    } catch (e) {
+                        console.warn('[다음 회차] 원본 사진을 그림으로 못 받음 — 올릴 때 복사합니다:', pid, e);
+                    }
+                }
                 if (url) {
                     if (!window._photoCache) window._photoCache = {};
                     window._photoCache[pid] = url;

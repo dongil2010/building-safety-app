@@ -2342,7 +2342,10 @@
         const extra = Object.assign({}, extraFields || {});
         let previousPath = extra.previousStoragePath || null;
         delete extra.previousStoragePath;
-        if (!previousPath && isFirebaseStorageHttpUrl(sourceUrl)) {
+        // 2026-12-03 다른 사진의 파일을 복사해 올릴 때는 그 원본(옛 회차 사진)을 「옛 경로」로 보고 지우면 안 된다
+        const keepSourceObject = !!extra.keepSourceObject;
+        delete extra.keepSourceObject;
+        if (!previousPath && !keepSourceObject && isFirebaseStorageHttpUrl(sourceUrl)) {
             previousPath = storagePathFromDownloadURL(sourceUrl);
         }
         let targetPath = String(storagePath || '').replace(/^\/+/, '');
@@ -2559,7 +2562,9 @@
 
     const _photoPersistInflight = {};
 
-    async function persistPhotoToCloud(photoId, sourceUrl, existingData) {
+    async function persistPhotoToCloud(photoId, sourceUrl, existingData, opts) {
+        // 다른 사진의 파일 주소로 부르면 늘 복사(원본 파일을 「옛 경로」로 보고 지우지 않게) — 결함 저장 경로도 여기로 온다
+        const copyForeign = !!(opts && opts.copyForeign) || isForeignPhotoStorageRef(sourceUrl, photoId);
         if (!photoId || !sourceUrl) return false;
         const companyPhotos = getCompanyPhotosCollection();
         if (!companyPhotos) return false;
@@ -2582,16 +2587,23 @@
                         const contentType = (parsedHint && parsedHint.contentType) || 'image/jpeg';
                         const scope = storageScopeForPhotoId(photoId);
                         const path = storagePathPhoto(getCompanyDocId(), photoId, contentType, scope);
-                        await uploadAssetToFirebaseStorageAndMeta(docRef, path, sourceUrl, {
+                        const uploaded = await uploadAssetToFirebaseStorageAndMeta(docRef, path, sourceUrl, Object.assign({
                             kind: 'photo',
                             site: scope.site,
                             round: scope.round,
                             previousStoragePath: storagePathFromSnapData(data)
-                        });
+                        }, copyForeign ? { keepSourceObject: true, copiedFrom: storagePathFromDownloadURL(sourceUrl) || null } : {}));
+                        // 복사해 올렸으면 이제부터 이 사진 자신의 주소를 쓴다(층 문서 photoUrls도 다음 동기화에 바뀜)
+                        if (copyForeign && uploaded && uploaded.downloadURL) {
+                            if (!window._photoCache) window._photoCache = {};
+                            window._photoCache[photoId] = uploaded.downloadURL;
+                            if (typeof idbSetPhotoPreferDataUrl === 'function') idbSetPhotoPreferDataUrl(photoId, uploaded.downloadURL);
+                        }
                     });
                     markPhotoOnStorage(photoId);
                     return true;
                 }
+                if (copyForeign) return false;   // Storage를 못 쓰면 다른 사진 주소를 이 사진 것으로 적지 않는다
                 await enqueueFirestoreWrite(() => docRef.set({ dataUrl: sourceUrl }));
                 return true;
             } catch (e) {
@@ -2677,10 +2689,78 @@
         return null;
     }
 
+    function isForeignPhotoStorageRef(url, photoId) {
+        const M = window.BSA && window.BSA.syncMerge;
+        return !!(M && typeof M.isForeignPhotoStorageRef === 'function' && M.isForeignPhotoStorageRef(url, photoId));
+    }
+
+    /**
+     * 2026-12-03 다음 회차 복제 때 원본을 못 받아 다른 사진(옛 회차)의 Storage 주소만 붙은 사진을 제 위치로 복사해 올린다.
+     * 예전엔 그 주소를 보고 「이미 올라감」으로 표시해, 옛 회차를 지우면 새 회차 사진이 깨졌고
+     * 이 사진 번호의 사진 문서도 없어 다른 기기에서 찾을 수 없었다. 옛 파일은 지우지 않는다(복사만).
+     */
+    async function copyForeignStoragePhoto(photoId, foreignUrl) {
+        unmarkPhotoOnStorage(photoId);
+        // 다른 기기가 이미 복사해 올렸으면 그 주소를 쓴다
+        try {
+            const snap = typeof fetchPhotosDocIfAllowed === 'function' ? await fetchPhotosDocIfAllowed(photoId) : null;
+            const data = snap && snap.exists ? (snap.data() || {}) : null;
+            if (data && hasFirebaseStorageMeta(data)) {
+                const own = await resolveCloudAssetUrlFromSnapData(data);
+                if (own && !isForeignPhotoStorageRef(own, photoId)) {
+                    if (!window._photoCache) window._photoCache = {};
+                    if (!String(window._photoCache[photoId] || '').startsWith('data:')) window._photoCache[photoId] = own;
+                    markPhotoOnStorage(photoId);
+                    return true;
+                }
+            }
+        } catch (e) {
+            console.warn('[사진] 복제 사진 문서 확인 실패 — 다음에 다시:', photoId, e);
+            return false;
+        }
+        console.info('[사진] 다른 사진 파일을 가리키던 복제 사진을 제 위치로 복사:', photoId);
+        return persistPhotoToCloud(photoId, foreignUrl, {}, { copyForeign: true });
+    }
+
+    /** 점검용(콘솔): 이 기기에 열린 결함 사진 중 다른 사진의 파일을 가리키는 것 — 동기화가 자동으로 복사해 올린다 */
+    function findForeignClonedPhotos() {
+        const out = [];
+        const cache = window._photoCache || {};
+        const defs = (window.state && window.state.defects) || {};
+        Object.keys(defs).forEach((fk) => {
+            (defs[fk] || []).forEach((d) => {
+                if (!d) return;
+                [['photoIds', 'photos', 'photoUrls'], ['prevRoundPhotoIds', 'prevRoundPhotos', 'prevRoundPhotoUrls']].forEach(([ik, pk, uk]) => {
+                    (d[ik] || []).forEach((pid, i) => {
+                        const own = [d[pk] && d[pk][i], cache[pid], d[uk] && d[uk][i]];
+                        const foreign = own.find((u) => typeof u === 'string' && isForeignPhotoStorageRef(u, pid));
+                        const hasOwn = own.some((u) => typeof u === 'string' && u && !isForeignPhotoStorageRef(u, pid));
+                        if (foreign && !hasOwn) out.push({ floorKey: fk, defectId: d.id, photoId: pid, url: foreign });
+                    });
+                });
+            });
+        });
+        return out;
+    }
+    window.bsaFindForeignClonedPhotos = findForeignClonedPhotos;
+
     async function ensurePhotoPersistedToStorage(photoId, inlineUrl) {
-        if (!photoId || isPhotoMarkedOnStorage(photoId)) return true;
+        if (!photoId) return true;
+        if (isPhotoMarkedOnStorage(photoId)) {
+            // 예전 코드가 다른 사진 주소만 보고 올라간 것으로 표시한 경우(이미 생긴 것) — 메모리에 있는 주소만 본다
+            const quick = (typeof inlineUrl === 'string' && inlineUrl) || (window._photoCache && window._photoCache[photoId]);
+            if (!(typeof quick === 'string' && isForeignPhotoStorageRef(quick, photoId))) return true;
+            return copyForeignStoragePhoto(photoId, quick);
+        }
         let url = (typeof inlineUrl === 'string' && inlineUrl.length > 32) ? inlineUrl : null;
         if (!url) url = await resolveLocalPhotoUrl(photoId);
+        // 이 기기에 실제 그림이 있으면 그걸 올린다(주소보다 우선)
+        if (typeof url === 'string' && isForeignPhotoStorageRef(url, photoId)) {
+            let local = null;
+            try { local = await idbGet('photos', photoId); } catch (_e) { local = null; }
+            if (typeof local === 'string' && local.indexOf('data:') === 0 && local.length > 32) return persistPhotoToCloud(photoId, local);
+            return copyForeignStoragePhoto(photoId, url);
+        }
         if (typeof url === 'string' && isFirebaseStorageHttpUrl(url)) {
             markPhotoOnStorage(photoId);
             if (!window._photoCache) window._photoCache = {};

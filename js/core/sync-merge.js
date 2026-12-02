@@ -278,6 +278,39 @@
         return /^https?:\/\//i.test(t) || /^gs:\/\//i.test(t);
     }
 
+    /** firebase-storage-assets.js sanitizeStoragePathSegment 와 같은 규칙(사진 파일 이름 비교용) */
+    function photoIdStorageStem(pid) {
+        var s = String(pid == null ? '' : pid).trim();
+        s = s.replace(/^\uD83C\uDFE2\s*/, '');
+        s = s.replace(/[\\/]/g, '_').replace(/[#?[\]*]/g, '_').replace(/\s+/g, '_');
+        s = s.replace(/\.\.+/g, '.').replace(/_+/g, '_').replace(/^_+|_+$/g, '');
+        return s.slice(0, 180);
+    }
+
+    /**
+     * 2026-12-03 다음 회차 복제 사진: 사진 ID와 다른 사진의 Storage 파일(…/photos/<다른 ID>.jpg)을 가리키는 주소인가.
+     * 원본 사진을 못 받았을 때 옛 회차 주소가 새 사진 ID에 그대로 붙어, 옛 회차를 지우면 새 회차 사진이 깨졌다.
+     * 주소를 못 읽거나 사진 폴더가 아니면 판단하지 않는다(false).
+     */
+    function isForeignPhotoStorageRef(url, pid) {
+        if (!pid || !isLightweightCloudPhotoRef(url)) return false;
+        var t = String(url).trim();
+        var at = t.indexOf('/o/');
+        if (at < 0) return false;
+        var path;
+        try {
+            path = decodeURIComponent(t.slice(at + 3).split(/[?#]/)[0]);
+        } catch (e) {
+            return false;
+        }
+        var parts = path.split('/');
+        if (parts.length < 2 || parts[parts.length - 2] !== 'photos') return false;
+        var file = parts[parts.length - 1];
+        var dot = file.lastIndexOf('.');
+        var stem = dot > 0 ? file.slice(0, dot) : file;
+        return stem !== String(pid) && stem !== photoIdStorageStem(pid);
+    }
+
     function collectPackedPhotoUrlMap(ids, urls, photos, photoCache) {
         var map = {};
         var n = Math.max(
@@ -293,12 +326,19 @@
                 pid && photoCache && photoCache[pid]
             ];
             var picked = '';
+            var foreign = '';
             for (var c = 0; c < cands.length; c++) {
                 if (isLightweightCloudPhotoRef(cands[c])) {
+                    // 다른 사진의 파일 주소는 이 사진 자신의 주소가 없을 때만(복사해 올리기 전까지 보이게)
+                    if (isForeignPhotoStorageRef(cands[c], pid)) {
+                        if (!foreign) foreign = String(cands[c]).trim();
+                        continue;
+                    }
                     picked = String(cands[c]).trim();
                     break;
                 }
             }
+            if (!picked) picked = foreign;
             if (pid && picked) map[String(pid)] = picked;
         }
         return map;
@@ -988,6 +1028,7 @@
         alignPhotoSrcArrayToIds: alignPhotoSrcArrayToIds,
         isLightweightCloudPhotoRef: isLightweightCloudPhotoRef,
         collectPackedPhotoUrlMap: collectPackedPhotoUrlMap,
+        isForeignPhotoStorageRef: isForeignPhotoStorageRef,
         extractInlinePhotos: extractInlinePhotos,
         mergeDefectRecord: mergeDefectRecord,
         mergeNdtRecord: mergeNdtRecord,
