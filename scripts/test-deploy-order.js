@@ -22,7 +22,8 @@ const test = jobBlock('test');
 const rules = jobBlock('rules');
 const deploy = jobBlock('deploy');
 assert.ok(/run: npm test/.test(test), 'test 작업이 npm test를 돌린다');
-assert.ok(/(^|\n)    needs: test\n/.test(rules), '규칙 게시는 테스트가 통과해야 한다');
+// 2026-12-02: 규칙 에뮬레이터 테스트(rules-test)도 통과해야 규칙을 게시한다
+assert.ok(/(^|\n)    needs: \[test, rules-test\]\n/.test(rules), '규칙 게시는 단위 테스트·규칙 테스트가 통과해야 한다');
 assert.ok(/(^|\n)    needs: \[test, rules\]\n/.test(deploy), '사이트 배포는 테스트·규칙 게시 뒤');
 assert.ok(/firebase-tools@\d+ deploy/.test(rules) && !/firebase-tools@\d+ deploy/.test(test + deploy), '규칙 게시는 rules 작업에서만');
 
