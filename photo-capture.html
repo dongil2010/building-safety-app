@@ -170,10 +170,15 @@
 
     let db = null;
 
-    firebase.initializeApp(firebaseConfig);
-    db = firebase.firestore();
+    // 2026-12-02 B-6: 본 앱과 같은 주소(github.io)라 기본 앱에 익명 로그인하면 이 폰 브라우저의 직원 로그인이
+    // 익명 계정으로 덮어써져 로그아웃됐다 — 이름 붙인 별도 앱 + 저장 안 하는 로그인(NONE)으로 따로 쓴다.
+    const relayApp = firebase.initializeApp(firebaseConfig, 'photoRelay');
+    db = relayApp.firestore();
+    const relayAuth = relayApp.auth();
 
-    firebase.auth().signInAnonymously().then(() => {
+    relayAuth.setPersistence(firebase.auth.Auth.Persistence.NONE)
+        .then(() => relayAuth.signInAnonymously())
+        .then(() => {
         statusEl.textContent = '태블릿과 연결됐습니다. 아래 버튼을 눌러 촬영하세요.';
         statusEl.className = 'ok';
         btnShoot.disabled = false;
