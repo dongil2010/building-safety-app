@@ -30,12 +30,35 @@ jobs:
       - name: Run unit tests
         run: npm test
 
+  # 보안 규칙 에뮬레이터 테스트(2026-12-02, 진단 E). 남의 회사에 자기 자신을 관리자로 넣기·OTA 게시 권한
+  # 스스로 주기·관리자 팀원 내보내기 등 33건. 통과해야 규칙을 게시한다(규칙은 느슨해져도 앱이 멀쩡해 티가 안 난다).
+  # 저장소 package.json(Electron 등)을 안 깔려고 따로 폴더에 설치해 돌린다 — 로컬에서 쓴 방법과 같다.
+  rules-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Firestore 규칙 에뮬레이터 테스트
+        run: |
+          mkdir -p "$RUNNER_TEMP/rules-test" && cd "$RUNNER_TEMP/rules-test"
+          npm init -y > /dev/null
+          npm install --no-audit --no-fund @firebase/rules-unit-testing@6.0.0 firebase@13.4.0 firebase-tools@13.35.1
+          cp "$GITHUB_WORKSPACE/scripts/rules/test-company-admin-rules.mjs" t.mjs
+          echo '{"firestore":{"rules":"unused.rules"}}' > firebase.json
+          RULES="$GITHUB_WORKSPACE/firestore.rules" npx firebase emulators:exec --only firestore --project demo-bsa "node t.mjs"
+
   # firestore.rules / storage.rules 는 GitHub Pages로 배포되지 않는다.
   # 2026-09-11·09-17 두 번 모두 "코드는 올라갔는데 규칙은 콘솔에 옛 버전"이라 현장이
   # permission-denied로 멈췄다. CI는 초록불인데 앱만 죽는 게 문제였다.
   # 그래서 규칙 배포를 사이트 배포보다 **먼저** 세우고, 실패하면 사이트도 안 나가게 한다.
   rules:
-    needs: test
+    needs: [test, rules-test]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

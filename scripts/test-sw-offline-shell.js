@@ -383,11 +383,41 @@ function testOtherPagesNotShell() {
     console.log('  별도 페이지: 가로채지 않음 (셸 보호)');
 }
 
+/* 2026-12-02 D-2: 새 셸을 받다가 한 파일이라도 실패하면 옛 셸(HTML·스크립트 짝)을 그대로 둔다 */
+async function testPartialWarmKeepsOldShell() {
+    // 버전마다 index.html의 ?v= 를 모두 바꿔 주는 서버
+    const versioned = (version, failApp) => {
+        const base = onlineServer(version);
+        return async (url) => {
+            const u = new URL(url, SW_URL);
+            if (failApp && /\/app\.js$/.test(u.pathname) && u.search === '?v=' + version) throw new TypeError('Failed to fetch');
+            const rel = u.pathname.replace('/building-safety-app/', '');
+            if (u.origin === 'https://dongil2010.github.io' && (rel === 'index.html' || rel === '')) {
+                return new FakeResponse(INDEX_HTML.replace(/\?v=[^"']+(["'])/g, '?v=' + version + '$1'), { type: 'basic' });
+            }
+            return base(url);
+        };
+    };
+    const sw = loadServiceWorker(versioned('V1', false));
+    await fireInstall(sw);
+    const sw2 = loadServiceWorker(versioned('V2', true)); // 새 배포를 받다가 app.js에서 끊김
+    sw2.caches.caches = sw.caches.caches;
+    await fireInstall(sw2);
+    const shell = sw.caches.caches.get('building-safety-shell');
+    const html = await (await shell.match('./index.html')).text();
+    assert.ok(html.indexOf('V1') >= 0 && html.indexOf('V2') < 0, '새 셸을 다 못 받았는데 HTML이 새 것으로 바뀌었다(새 HTML + 옛 스크립트)');
+    const keys = Array.from(shell.map.keys());
+    assert.ok(keys.some((k) => /app\.js\?v=V1/.test(k)), '옛 app.js가 지워졌다');
+    assert.ok(!keys.some((k) => /\?v=V2/.test(k)), '반쯤 받은 새 파일이 섞였다');
+    console.log('  install: 새 셸을 다 못 받으면 옛 셸 그대로');
+}
+
 /* ------------------------------------------------------------------ */
 
 (async function main() {
     testCdnListMatchesIndex();
     await testInstallWarmsShell();
+    await testPartialWarmKeepsOldShell();
     await testOfflineBoot();
     await testOnlineAlwaysFresh();
     await testVersionCheckNeverCached();

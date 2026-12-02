@@ -338,6 +338,13 @@ const _pdfPageCache = new Map();
 const _pdfRenderInflight = new Map();
 const PDF_PAGE_CACHE_MAX = 8;
 
+// 2026-12-02 D-3: 캐시에서 빠진 PDF 문서는 pdf.js 워커 메모리를 놓아 줘야 한다(예전엔 안 놓아 태블릿에서 계속 불었다).
+// 막 빠진 문서로 그리는 중일 수 있어 30초 뒤에 놓는다.
+function disposePdfEntryLater(entry) {
+    if (!entry || !entry.pdf || typeof entry.pdf.destroy !== 'function') return;
+    setTimeout(() => { try { entry.pdf.destroy(); } catch (_e) { /* ignore */ } }, 30000);
+}
+
 function pdfBytesFromDataUrl(pdfDataUrl) {
     if (typeof window.dataUrlToUint8Array === 'function') {
         return window.dataUrlToUint8Array(pdfDataUrl);
@@ -357,6 +364,7 @@ async function acquirePdfPageFromDataUrl(pdfDataUrl, cacheKey) {
         const hit = _pdfPageCache.get(cacheKey);
         if (!hit.sig || hit.sig === sig) return hit;
         _pdfPageCache.delete(cacheKey);
+        disposePdfEntryLater(hit);
     }
     if (typeof pdfjsLib === 'undefined') {
         throw new Error('PDF 렌더링 라이브러리를 불러오지 못했습니다.');
@@ -370,6 +378,7 @@ async function acquirePdfPageFromDataUrl(pdfDataUrl, cacheKey) {
     if (cacheKey) {
         if (_pdfPageCache.size >= PDF_PAGE_CACHE_MAX) {
             const oldest = _pdfPageCache.keys().next().value;
+            disposePdfEntryLater(_pdfPageCache.get(oldest));
             _pdfPageCache.delete(oldest);
         }
         _pdfPageCache.set(cacheKey, entry);
@@ -378,8 +387,13 @@ async function acquirePdfPageFromDataUrl(pdfDataUrl, cacheKey) {
 }
 
 window.invalidatePdfPageCache = function(cacheKey) {
-    if (cacheKey) _pdfPageCache.delete(cacheKey);
-    else _pdfPageCache.clear();
+    if (cacheKey) {
+        disposePdfEntryLater(_pdfPageCache.get(cacheKey));
+        _pdfPageCache.delete(cacheKey);
+    } else {
+        _pdfPageCache.forEach((entry) => disposePdfEntryLater(entry));
+        _pdfPageCache.clear();
+    }
 };
 
 function withPdfRenderDedupe(key, fn) {
@@ -668,8 +682,9 @@ window.renderPdfFileToImage = function(file, targetLongSide = 4200, maxDataUrlBy
         }
         const reader = new FileReader();
         reader.onload = async (e) => {
+            let pdf = null;
             try {
-                const pdf = await pdfjsLib.getDocument({ data: new Uint8Array(e.target.result) }).promise;
+                pdf = await pdfjsLib.getDocument({ data: new Uint8Array(e.target.result) }).promise;
                 const page = await pdf.getPage(1);
                 const baseViewport = page.getViewport({ scale: 1 });
                 let scale = targetLongSide / Math.max(baseViewport.width, baseViewport.height);
@@ -685,6 +700,9 @@ window.renderPdfFileToImage = function(file, targetLongSide = 4200, maxDataUrlBy
                 resolve(dataUrl);
             } catch (err) {
                 reject(err);
+            } finally {
+                // 한 번 그리고 끝나는 문서 — 바로 놓는다(D-3)
+                if (pdf && typeof pdf.destroy === 'function') { try { pdf.destroy(); } catch (_e) { /* ignore */ } }
             }
         };
         reader.onerror = () => reject(new Error('PDF 파일을 읽는 중 오류가 발생했습니다.'));

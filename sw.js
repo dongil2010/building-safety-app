@@ -168,23 +168,53 @@ async function warmShell() {
     const res = await fetch(SHELL_HTML_KEY, { cache: 'no-store' });
     if (!res || !res.ok) return;
     const html = await res.clone().text();
-    await putShell(SHELL_HTML_KEY, res);
 
     const urls = new Set();
     const re = /(?:src|href)="((?:\.\/)?(?:app\.js|styles\.css|js\/[^"?]+)(?:\?[^"]*)?)"/g;
     let m;
-    while ((m = re.exec(html)) !== null) urls.add(m[1]);
+    while ((m = re.exec(html)) !== null) urls.add(new URL(m[1], self.location.href).href);
 
-    for (const url of urls) {
-        try {
-            // 버전이 붙은 주소라 내용이 고정이다. no-store를 안 걸어 HTTP 캐시를
-            // 재사용하게 두면 방금 페이지가 받은 걸 그대로 쓰므로 중복 다운로드가 없다.
-            const r = await fetch(url);
-            if (r && r.ok) await putShell(new URL(url, self.location.href).href, r);
-        } catch (e) {
-            /* 한 파일 실패가 나머지를 막지 않게 한다 */
+    // 2026-12-02 D-2: 전부 받은 뒤에만 한꺼번에 바꾼다. 예전엔 새 HTML을 먼저 넣고 파일을 하나씩 받다가
+    // 중간에 끊기면 「새 HTML + 옛 스크립트」 셸이 남아 오프라인에서 백지가 될 수 있었다.
+    // 버전이 붙은 주소라 내용이 고정이다 — HTTP 캐시를 재사용(no-store 안 씀)해 방금 페이지가 받은 걸 그대로 쓴다.
+    const list = Array.from(urls);
+    const got = [];
+    let failed = false;
+    let next = 0;
+    await Promise.all(Array.from({ length: Math.min(6, list.length) }, async () => {
+        while (!failed && next < list.length) {
+            const url = list[next++];
+            try {
+                const r = await fetch(url);
+                if (!r || !r.ok) { failed = true; return; }
+                got.push([url, r]);
+            } catch (e) {
+                failed = true;
+                return;
+            }
         }
+    }));
+    if (failed) {
+        console.warn('[ServiceWorker] 셸 일부를 못 받아 이전 셸을 그대로 둡니다.');
+        return;
     }
+
+    const cache = await caches.open(SHELL_CACHE);
+    const want = new Map(); // 경로 → 이번 ?v=
+    got.forEach(([url]) => { const u = new URL(url); want.set(u.pathname, u.search); });
+    try {
+        const keys = await cache.keys(); // 한 번만 읽는다(예전엔 파일마다 전체를 다시 읽었다)
+        await Promise.all(keys.map((old) => {
+            let oldUrl;
+            try { oldUrl = new URL(old.url); } catch (e) { return null; }
+            if (want.has(oldUrl.pathname) && want.get(oldUrl.pathname) !== oldUrl.search) return cache.delete(old);
+            return null;
+        }));
+    } catch (e) {
+        /* 정리는 실패해도 저장 자체는 진행한다 */
+    }
+    for (const [url, r] of got) await cache.put(url, r);
+    await cache.put(SHELL_HTML_KEY, res); // HTML은 맨 마지막
 }
 
 self.addEventListener('install', (event) => {
@@ -195,12 +225,13 @@ self.addEventListener('install', (event) => {
         } catch (err) {
             console.warn('[ServiceWorker] precache fail:', err);
         }
-        await self.skipWaiting();
         try {
             await warmShell();
         } catch (err) {
             console.warn('[ServiceWorker] shell warm fail:', err);
         }
+        // 2026-12-02 D-2: 셸을 다 채운 뒤에 넘긴다(채우는 도중 새 SW가 먼저 일하지 않게)
+        await self.skipWaiting();
     })());
 });
 

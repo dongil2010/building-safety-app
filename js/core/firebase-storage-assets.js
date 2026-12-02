@@ -611,18 +611,31 @@
         }
     }
 
-    async function tryProxyFetchDataUrl(url) {
+    // 2026-12-02 B-6: 한 요청이 끝없이 매달리면 동시 내려받기 자리(ASSET_DOWNLOAD_MAX)가 영영 안 풀렸다
+    const PROXY_FETCH_TIMEOUT_MS = 15000;
+    const MATERIALIZE_TIMEOUT_MS = 60000;
+    function raceTimeout(promise, ms, label) {
+        let t = 0;
+        return Promise.race([
+            Promise.resolve(promise),
+            new Promise(function (_, reject) { t = setTimeout(function () { reject(new Error(label || 'timeout')); }, ms); })
+        ]).finally(function () { clearTimeout(t); });
+    }
+
+    /** info.failed = 프록시가 오류·시간 초과로 실패했는지(파일이 없어서 빈손인 것과 구분) */
+    async function tryProxyFetchDataUrl(url, info) {
         if (_proxyStorageUnavailable) return null;
         const fn = (typeof api.proxyFetch === 'function')
             ? api.proxyFetch
             : (typeof root.fetchStorageImageViaProxy === 'function' ? root.fetchStorageImageViaProxy : null);
         if (typeof fn !== 'function') return null;
         try {
-            const proxied = await fn(url);
+            const proxied = await raceTimeout(fn(url), PROXY_FETCH_TIMEOUT_MS, 'proxy timeout');
             if (proxied && String(proxied).indexOf('data:') === 0 && String(proxied).length > 32) {
                 return proxied;
             }
         } catch (e) {
+            if (info) info.failed = true;
             const msg = String((e && e.message) || e || '');
             if (/image 필드가 없거나|아직 배포되지/.test(msg)) {
                 _proxyStorageUnavailable = true;
@@ -636,7 +649,15 @@
     async function materializeCloudAssetPayload(url, snapData) {
         if (!url || typeof url !== 'string') return null;
         if (url.indexOf('data:') === 0) return url;
-        return withAssetDownloadLock(async function () {
+        return withAssetDownloadLock(function () {
+            // 전체도 60초까지만 자리를 잡는다(늦게 끝난 내려받기는 버림)
+            return raceTimeout(materializeCloudAssetPayloadInner(url, snapData), MATERIALIZE_TIMEOUT_MS, 'materialize timeout')
+                .catch(function (e) { console.warn('클라우드 파일 내려받기 시간 초과/실패:', e && e.message); return null; });
+        });
+    }
+
+    async function materializeCloudAssetPayloadInner(url, snapData) {
+        {
             const ctype = String((snapData && snapData.contentType) || '');
             const parsed = parseFirebaseStorageHttpUrl(url);
             const path = (snapData && snapData.storagePath)
@@ -644,9 +665,12 @@
                 || storagePathFromDownloadURL(url);
 
             // Pages 출처는 Storage GET 본문을 못 읽는다. Worker(POST)가 CORS를 붙인다.
-            const proxiedFirst = await tryProxyFetchDataUrl(url);
+            const proxyInfo = {};
+            const proxiedFirst = await tryProxyFetchDataUrl(url, proxyInfo);
             if (proxiedFirst) return proxiedFirst;
-            if (typeof api.proxyFetch === 'function' && !_proxyStorageUnavailable) {
+            // 2026-12-02 B-6: 프록시가 「없음」이라 답했으면 거기서 끝. 프록시가 고장·시간 초과면 직접 내려받기를 시도한다
+            // (예전엔 Worker가 502여도 바로 null이라 Worker 장애 동안 사진·도면을 하나도 못 받았다)
+            if (typeof api.proxyFetch === 'function' && !_proxyStorageUnavailable && !proxyInfo.failed) {
                 return null;
             }
 
@@ -675,8 +699,8 @@
                 }
             }
 
-            return tryProxyFetchDataUrl(url);
-        });
+            return proxyInfo.failed ? null : tryProxyFetchDataUrl(url);
+        }
     }
 
     function setAssetProxy(fn) {

@@ -164,6 +164,45 @@ async function testMaterializeUsesProxyNotRawHttps() {
     }
 }
 
+// 2026-12-02 B-6: Worker 프록시가 고장(오류)이면 직접 내려받기로 넘어가고, 「없음」이면 거기서 끝
+async function withFakeBrowser(fetchImpl, fn) {
+    const saved = { fetch: global.fetch, FileReader: global.FileReader, warn: console.warn };
+    global.fetch = fetchImpl;
+    global.FileReader = class {
+        readAsDataURL(blob) {
+            blob.arrayBuffer().then((buf) => {
+                this.result = 'data:' + (blob.type || 'application/octet-stream') + ';base64,' + Buffer.from(buf).toString('base64');
+                this.onload();
+            });
+        }
+    };
+    console.warn = function () {};
+    try { return await fn(); } finally {
+        global.fetch = saved.fetch; global.FileReader = saved.FileReader; console.warn = saved.warn;
+        api.setAssetProxy(null);
+    }
+}
+async function testMaterializeFallsBackWhenProxyFails() {
+    const remote = 'https://firebasestorage.googleapis.com/v0/b/building-safety-app-46821.firebasestorage.app/o/companies%2Fy.jpg?alt=media&token=t';
+    let direct = 0;
+    await withFakeBrowser(async () => { direct++; return { ok: true, status: 200, blob: async () => new Blob([Buffer.from('JPEGDATA-'.repeat(8))], { type: 'image/jpeg' }) }; }, async () => {
+        api.setAssetProxy(async function () { throw new Error('Worker HTTP 502'); });
+        const out = await api.materializeCloudAssetPayload(remote, { storagePath: 'companies/y.jpg', contentType: 'image/jpeg' });
+        assert.ok(out && out.indexOf('data:image/jpeg;base64,') === 0, '프록시 고장이면 직접 받아야 함: ' + out);
+        assert.strictEqual(direct, 1);
+    });
+}
+async function testMaterializeStopsWhenProxySaysMissing() {
+    const remote = 'https://firebasestorage.googleapis.com/v0/b/building-safety-app-46821.firebasestorage.app/o/companies%2Fz.jpg?alt=media&token=t';
+    let direct = 0;
+    await withFakeBrowser(async () => { direct++; return { ok: false, status: 500 }; }, async () => {
+        api.setAssetProxy(async function () { return null; });
+        const out = await api.materializeCloudAssetPayload(remote, { storagePath: 'companies/z.jpg' });
+        assert.strictEqual(out, null);
+        assert.strictEqual(direct, 0, '프록시가 정상 응답(없음)이면 직접 받기를 하지 않음');
+    });
+}
+
 const tests = [
     testParseDataUrlJpeg,
     testParseDataUrlPdf,
@@ -178,7 +217,9 @@ const tests = [
     testSiteRoundPathDetection,
     testFlag,
     testMaterializeKeepsDataUrl,
-    testMaterializeUsesProxyNotRawHttps
+    testMaterializeUsesProxyNotRawHttps,
+    testMaterializeFallsBackWhenProxyFails,
+    testMaterializeStopsWhenProxySaysMissing
 ];
 
 async function run() {
