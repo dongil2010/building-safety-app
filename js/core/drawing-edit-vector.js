@@ -349,6 +349,12 @@
             if (model.flags[p] & 2) fills.push({ i: p, group: model.group[p] });
             else if (model.count[p] >= 2) lines.push({ i: p });
         }
+        // 2026-12-02 채움 밝기(솔리드 해치 연한 회색)·캐드 선 가중치를 다시 저장할 때도 그대로
+        function fillGrayOf(F) {
+            if (F.i == null || !model.shade) return undefined;
+            return model.shade[F.i] / 255;
+        }
+        function lineLwt(L) { return L.lwt != null ? L.lwt : (L.i != null && model.lwt ? model.lwt[L.i] : 0); }
         function linePts(L) {
             if (L.pts) return L.pts;
             var st = model.start[L.i] * 2, cnt = model.count[L.i];
@@ -387,8 +393,8 @@
                     var pieces = cutPolyline(linePts(L), lineClosed(L), polys);
                     if (!pieces) { next.push(L); continue; }
                     stats.cutLines++;
-                    var w = lineWidthPt(L);
-                    pieces.forEach(function (pc) { next.push({ pts: pc, closed: false, w: w }); });
+                    var w = lineWidthPt(L), lt0 = lineLwt(L);
+                    pieces.forEach(function (pc) { next.push({ pts: pc, closed: false, w: w, lwt: lt0 }); });
                 }
                 lines = next;
                 fills = fills.filter(function (F) {
@@ -430,11 +436,18 @@
                 var st = model.start[F.i] * 2, cnt = model.count[F.i];
                 return Array.prototype.slice.call(model.coords.subarray(st, st + cnt * 2));
             })();
-            polylines.push({ pts: toWorld(pts), closed: true, fill: true, fillId: F.group, width: 0 });
+            var fpl = { pts: toWorld(pts), closed: true, fill: true, fillId: F.group, width: 0 };
+            var fg = fillGrayOf(F);
+            if (fg != null) fpl.fillGray = Math.round(fg * 100) / 100;
+            polylines.push(fpl);
         });
         lines.forEach(function (L) {
-            var w = lineWidthPt(L);
-            polylines.push({ pts: toWorld(linePts(L)), closed: lineClosed(L), fill: false, width: (w > lw * 1.01) ? w / s : 0 });
+            var w = lineWidthPt(L), lt1 = lineLwt(L);
+            // 선 가중치 선은 PDF 굵기가 가중치에서 나오므로 폭은 따로 안 준다(굵기 두 번 안 쌓이게)
+            var wl = lt1 > 25 ? lw * lt1 / 25 : lw;
+            var pl = { pts: toWorld(linePts(L)), closed: lineClosed(L), fill: false, width: (w > wl * 1.01) ? w / s : 0 };
+            if (lt1 > 25) pl.lwt = lt1;
+            polylines.push(pl);
         });
         var flatTexts = [];
         texts.forEach(function (T) {

@@ -106,6 +106,8 @@
         var pcap = 1 << 12, n = 0;
         var start = new Uint32Array(pcap), count = new Uint32Array(pcap), flags = new Uint8Array(pcap);
         var width = new Float32Array(pcap), group = new Uint32Array(pcap);
+        // 2026-12-02 채움 밝기(0~255, g 연산자)와 캐드 선 가중치(1/100mm, %BSA lwt 주석)
+        var shade = new Uint8Array(pcap), lwt = new Uint16Array(pcap);
         function growPolys() {
             pcap *= 2;
             var s2 = new Uint32Array(pcap); s2.set(start); start = s2;
@@ -113,15 +115,29 @@
             var f2 = new Uint8Array(pcap); f2.set(flags); flags = f2;
             var w2 = new Float32Array(pcap); w2.set(width); width = w2;
             var g2 = new Uint32Array(pcap); g2.set(group); group = g2;
+            var h2 = new Uint8Array(pcap); h2.set(shade); shade = h2;
+            var l2 = new Uint16Array(pcap); l2.set(lwt); lwt = l2;
         }
         var nums = [0, 0, 0, 0, 0, 0], nn = 0;
         var curW = 0, baseW = -1, groupId = 0;
+        var curGray = 128, curLwt = 0, anyLwt = false;
         var pendFrom = 0; // 아직 S/f*로 끝나지 않은 폴리선의 첫 번호
         var open = false; // 지금 이어 그리는 폴리선이 있는가
         var len = u8.length, i = 0;
         while (i < len) {
             var c = u8[i];
             if (c === 0x20 || c === 0x0a || c === 0x0d || c === 0x09) { i++; continue; }
+            if (c === 0x25) { // % 주석(줄 끝까지) — "%BSA lwt N" 이면 선 가중치
+                var ce = i;
+                while (ce < len && u8[ce] !== 0x0a && u8[ce] !== 0x0d) ce++;
+                if (ce - i >= 9 && u8[i + 1] === 0x42 && u8[i + 2] === 0x53 && u8[i + 3] === 0x41 && u8[i + 5] === 0x6c && u8[i + 6] === 0x77 && u8[i + 7] === 0x74) {
+                    var lv = 0;
+                    for (var cj = i + 9; cj < ce; cj++) { var cc = u8[cj]; if (cc >= 0x30 && cc <= 0x39) lv = lv * 10 + (cc - 0x30); }
+                    curLwt = Math.min(65535, lv);
+                }
+                i = ce;
+                continue;
+            }
             if ((c >= 0x30 && c <= 0x39) || c === 0x2d || c === 0x2e || c === 0x2b) {
                 var neg = false;
                 if (c === 0x2d) { neg = true; i++; } else if (c === 0x2b) { i++; }
@@ -153,12 +169,15 @@
             } else if (o0 === 0x68 && !o1) { // h
                 if (open) flags[n - 1] |= 1;
             } else if (o0 === 0x53 && !o1) { // S
-                for (var k = pendFrom; k < n; k++) width[k] = curW;
+                for (var k = pendFrom; k < n; k++) { width[k] = curW; lwt[k] = curLwt; }
+                if (curLwt && n > pendFrom) anyLwt = true;
                 pendFrom = n; open = false;
             } else if (o0 === 0x66) { // f, f*
                 groupId++;
-                for (var k2 = pendFrom; k2 < n; k2++) { flags[k2] |= 2; group[k2] = groupId; }
+                for (var k2 = pendFrom; k2 < n; k2++) { flags[k2] |= 2; group[k2] = groupId; shade[k2] = curGray; }
                 pendFrom = n; open = false;
+            } else if (o0 === 0x67 && !o1) { // g (채움 밝기)
+                curGray = Math.max(0, Math.min(255, Math.round(nums[0] * 255)));
             } else if (o0 === 0x77 && !o1) { // w
                 curW = nums[0];
                 if (baseW < 0) baseW = curW;
@@ -182,6 +201,7 @@
         return {
             n: n, coords: coords.subarray(0, nc), start: start.subarray(0, n), count: count.subarray(0, n),
             flags: flags.subarray(0, n), width: width.subarray(0, n), group: group.subarray(0, n), bbox: bbox,
+            shade: shade.subarray(0, n), lwt: anyLwt ? lwt.subarray(0, n) : null,
             lw: baseW > 0 ? baseW : 0.15
         };
     }
@@ -218,6 +238,19 @@
     }
 
     // ───────────────────────── 그리기 ─────────────────────────
+
+    /** 채움 밝기(0~255) → 색 글자 */
+    function shadeColor(v) {
+        var h = (v | 0).toString(16);
+        if (h.length < 2) h = '0' + h;
+        return '#' + h + h + h;
+    }
+
+    /** 캐드 선 가중치(1/100mm) → 화면 픽셀 굵기. 0.25 이하 1, 0.35 2, 0.5 3, 0.7 4, 1.0 5 … 최대 8 */
+    function lwtToPx(lwt, basePx) {
+        if (!(lwt > 25)) return basePx;
+        return Math.max(basePx, Math.min(8, Math.round(lwt / 20)) * basePx);
+    }
 
     /**
      * 모델을 캔버스에 그린다. M = [a,b,c,d,e,f]: PDF 점 → 캔버스 픽셀 (X = a*x + c*y + e, Y = b*x + d*y + f).
@@ -264,14 +297,17 @@
         var tinyPt = 0.6 / k; // 화면에서 0.6픽셀보다 작은 것
         var p, s, cnt, q, x, y, X, Y, LX, LY, last;
 
-        // 1) 채움(회색) — 같은 묶음끼리 짝홀 규칙
+        // 1) 채움(회색 — 묶음마다 밝기, 솔리드 해치는 연한 회색) — 같은 묶음끼리 짝홀 규칙
+        var shades = model.shade;
         ctx.fillStyle = FILL_COLOR;
-        var curGroup = -1, groupOpen = false;
+        var curGroup = -1, groupOpen = false, curShade = -1;
         for (p = 0; p < n; p++) {
             if (!(flags[p] & 2)) continue;
             if (groups[p] !== curGroup) {
                 if (groupOpen) { ctx.fill('evenodd'); groupOpen = false; }
                 curGroup = groups[p];
+                var sh = shades ? shades[p] : 128;
+                if (sh !== curShade) { ctx.fillStyle = shadeColor(sh); curShade = sh; }
             }
             if (bbox[p * 4 + 2] < vx0 || bbox[p * 4] > vx1 || bbox[p * 4 + 3] < vy0 || bbox[p * 4 + 1] > vy1) continue;
             if (bbox[p * 4 + 2] - bbox[p * 4] < tinyPt && bbox[p * 4 + 3] - bbox[p * 4 + 1] < tinyPt) continue;
@@ -292,6 +328,7 @@
         // 기본 선은 캐드 화면처럼 확대해도 늘 1픽셀(2026-11-12 사용자: 선이 두껍다).
         // 폭을 준 폴리선도 1픽셀(ALL_LINES_HAIRLINE, 2026-11-25 사용자: 폴리선도 1픽셀로).
         var basePx = minPx;
+        var lwts = model.lwt;
         var wide = null; // 굵기(픽셀, 0.5 단위) → 폴리선 번호 목록
         ctx.strokeStyle = '#000000';
         ctx.lineWidth = basePx;
@@ -329,8 +366,10 @@
                 continue;
             }
             var wPt = widths[p];
-            if (!ALL_LINES_HAIRLINE && wPt > baseLw + 1e-3 && wPt * k > basePx + 0.25) {
-                var key = Math.round(wPt * k * 2) / 2;
+            // 캐드 선 가중치는 확대와 상관없이 픽셀 굵기로(캐드 화면 LWDISPLAY처럼)
+            var lwPx = lwts && lwts[p] ? lwtToPx(lwts[p], basePx) : 0;
+            if (lwPx > basePx || (!ALL_LINES_HAIRLINE && wPt > baseLw + 1e-3 && wPt * k > basePx + 0.25)) {
+                var key = lwPx > basePx ? lwPx : Math.round(wPt * k * 2) / 2;
                 if (!wide) wide = new Map();
                 var arr = wide.get(key);
                 if (!arr) { arr = []; wide.set(key, arr); }
@@ -458,7 +497,7 @@
         '  vec2 s = floor(toPx(a_p)) + 0.5 * u_ps; gl_Position = toClip(s); }';
     var VS_WIDE = 'attribute vec4 a_seg; attribute vec3 a_x; uniform float u_k; uniform float u_minpx;\n' + VS_COMMON +
         'void main() { vec2 p0 = toPx(a_seg.xy); vec2 p1 = toPx(a_seg.zw); vec2 dv = p1 - p0; float l = length(dv);\n' +
-        '  vec2 dir = l > 1e-6 ? dv / l : vec2(1.0, 0.0); vec2 n = vec2(-dir.y, dir.x); float w = max(u_minpx, a_x.z * u_k) * 0.5;\n' +
+        '  vec2 dir = l > 1e-6 ? dv / l : vec2(1.0, 0.0); vec2 n = vec2(-dir.y, dir.x); float w = (a_x.z < 0.0 ? -a_x.z : max(u_minpx, a_x.z * u_k)) * 0.5;\n' +
         '  vec2 s = mix(p0, p1, a_x.y) + n * a_x.x * w + dir * (a_x.y * 2.0 - 1.0) * w; gl_Position = toClip(s); }';
     var FS_COLOR = 'precision mediump float; uniform vec4 u_c; void main() { gl_FragColor = u_c; }';
 
@@ -529,7 +568,14 @@
     function glBuildData(gl, model) {
         var n = model.n, coords = model.coords, start = model.start, count = model.count, flags = model.flags;
         var widths = model.width, groups = model.group, bbox = model.bbox, baseLw = model.lw;
+        var lwts = model.lwt, shades = model.shade;
         var p, cnt, s, q;
+        // 굵게 그릴 선: 캐드 선 가중치(픽셀 굵기 → 음수로 표시) 또는 폴리선 폭(점)
+        function wideOf(pp) {
+            if (lwts && lwts[pp] > 25) { var px = lwtToPx(lwts[pp], 1); if (px > 1) return -px; }
+            if (!ALL_LINES_HAIRLINE && widths[pp] > baseLw + 1e-3) return widths[pp];
+            return 0;
+        }
         // 1) 크기 세기
         var nLineV = 0, nWideSeg = 0, nPts = 0, nFillV = 0;
         for (p = 0; p < n; p++) {
@@ -539,7 +585,7 @@
             nPts++;
             if (cnt < 2) continue;
             var segs0 = cnt - 1 + ((flags[p] & 1) ? 1 : 0);
-            if (!ALL_LINES_HAIRLINE && widths[p] > baseLw + 1e-3) nWideSeg += segs0; else nLineV += segs0 * 2;
+            if (wideOf(p)) nWideSeg += segs0; else nLineV += segs0 * 2;
         }
         var lines = new Float32Array(nLineV * 2), pts = new Float32Array(nPts * 3);
         var wide = new Float32Array(nWideSeg * 6 * 7), fill = new Float32Array(nFillV * 2);
@@ -558,7 +604,7 @@
             var bw = bbox[p * 4 + 2] - bbox[p * 4], bh = bbox[p * 4 + 3] - bbox[p * 4 + 1];
             pts[pi++] = coords[s]; pts[pi++] = coords[s + 1]; pts[pi++] = Math.max(bw, bh);
             if (cnt < 2) continue;
-            var isWide = !ALL_LINES_HAIRLINE && widths[p] > baseLw + 1e-3;
+            var wv = wideOf(p), isWide = wv !== 0;
             var last = cnt - 1 + ((flags[p] & 1) ? 1 : 0);
             for (q = 0; q < last; q++) {
                 var q1 = (q + 1) % cnt;
@@ -566,7 +612,7 @@
                 if (!isWide) { lines[li++] = x0; lines[li++] = y0; lines[li++] = x1; lines[li++] = y1; continue; }
                 for (var v = 0; v < 6; v++) {
                     wide[wi++] = x0; wide[wi++] = y0; wide[wi++] = x1; wide[wi++] = y1;
-                    wide[wi++] = WV[v][1]; wide[wi++] = WV[v][0]; wide[wi++] = widths[p];
+                    wide[wi++] = WV[v][1]; wide[wi++] = WV[v][0]; wide[wi++] = wv;
                 }
             }
         }
@@ -577,7 +623,7 @@
             var g = groups[p], p0 = p;
             while (p < n && (flags[p] & 2) && groups[p] === g) p++;
             var single = (p - p0 === 1) && count[p0] >= 3 && isConvexRing(coords, start[p0] * 2, count[p0]);
-            fillTmp.push({ from: p0, to: p, convex: single });
+            fillTmp.push({ from: p0, to: p, convex: single, shade: shades ? shades[p0] : 128 });
         }
         var emitFan = function (pp) {
             var c0 = count[pp], s0 = start[pp] * 2;
@@ -587,15 +633,25 @@
                 fill[fi++] = coords[s0 + k2 * 2 + 2]; fill[fi++] = coords[s0 + k2 * 2 + 3];
             }
         };
-        for (var a1 = 0; a1 < fillTmp.length; a1++) if (fillTmp[a1].convex) emitFan(fillTmp[a1].from);
-        convexEnd = fi / 2;
-        for (var a2 = 0; a2 < fillTmp.length; a2++) {
-            var r = fillTmp[a2];
-            if (r.convex) continue;
-            var first = fi / 2;
-            for (var pp2 = r.from; pp2 < r.to; pp2++) if (count[pp2] >= 3) emitFan(pp2);
-            if (fi / 2 > first) stencilRanges.push(first, fi / 2 - first);
-        }
+        // 밝기별로 나눠 담는다(밝은 것 먼저 = 연한 해치 위에 진한 채움). 밝기마다 { 밝기, 볼록 범위, 스텐실 범위 }
+        var shadeList = [];
+        fillTmp.forEach(function (r0) { if (shadeList.indexOf(r0.shade) < 0) shadeList.push(r0.shade); });
+        shadeList.sort(function (x, y) { return y - x; });
+        var fillParts = [];
+        shadeList.forEach(function (shv) {
+            var part = { shade: shv, convexFrom: fi / 2, convexCount: 0, stencil: [] };
+            for (var a1 = 0; a1 < fillTmp.length; a1++) if (fillTmp[a1].convex && fillTmp[a1].shade === shv) emitFan(fillTmp[a1].from);
+            part.convexCount = fi / 2 - part.convexFrom;
+            for (var a2 = 0; a2 < fillTmp.length; a2++) {
+                var r = fillTmp[a2];
+                if (r.convex || r.shade !== shv) continue;
+                var first = fi / 2;
+                for (var pp2 = r.from; pp2 < r.to; pp2++) if (count[pp2] >= 3) emitFan(pp2);
+                if (fi / 2 > first) part.stencil.push(first, fi / 2 - first);
+            }
+            fillParts.push(part);
+        });
+        convexEnd = 0;
         var mk = function (arr) {
             if (!arr.length) return null;
             var b = gl.createBuffer();
@@ -608,7 +664,7 @@
             lines: mk(lines), nLines: li / 2,
             pts: mk(pts), nPts: pi / 3,
             wide: mk(wide), nWide: wi / 7,
-            fill: mk(fill.subarray(0, fi)), nConvex: convexEnd, stencil: stencilRanges
+            fill: mk(fill.subarray(0, fi)), nConvex: convexEnd, stencil: stencilRanges, fillParts: fillParts
         };
     }
 
@@ -676,23 +732,26 @@
             if (D.fill) {
                 gl.bindBuffer(gl.ARRAY_BUFFER, D.fill);
                 glAttrib(gl, P.plain.a_p, 2, 0, 0);
-                gl.uniform4f(P.plain.u.u_c, 128 / 255, 128 / 255, 128 / 255, 1);
-                if (D.nConvex) gl.drawArrays(gl.TRIANGLES, 0, D.nConvex);
-                var SR = D.stencil;
-                if (SR.length) {
-                    gl.enable(gl.STENCIL_TEST);
-                    for (var si = 0; si < SR.length; si += 2) {
-                        gl.colorMask(false, false, false, false);
-                        gl.stencilFunc(gl.ALWAYS, 0, 1);
-                        gl.stencilOp(gl.KEEP, gl.KEEP, gl.INVERT);
-                        gl.drawArrays(gl.TRIANGLES, SR[si], SR[si + 1]);
-                        gl.colorMask(true, true, true, true);
-                        gl.stencilFunc(gl.NOTEQUAL, 0, 1);
-                        gl.stencilOp(gl.KEEP, gl.KEEP, gl.ZERO);
-                        gl.drawArrays(gl.TRIANGLES, SR[si], SR[si + 1]);
+                D.fillParts.forEach(function (FP) {
+                    var cv = FP.shade / 255;
+                    gl.uniform4f(P.plain.u.u_c, cv, cv, cv, 1);
+                    if (FP.convexCount) gl.drawArrays(gl.TRIANGLES, FP.convexFrom, FP.convexCount);
+                    var SR = FP.stencil;
+                    if (SR.length) {
+                        gl.enable(gl.STENCIL_TEST);
+                        for (var si = 0; si < SR.length; si += 2) {
+                            gl.colorMask(false, false, false, false);
+                            gl.stencilFunc(gl.ALWAYS, 0, 1);
+                            gl.stencilOp(gl.KEEP, gl.KEEP, gl.INVERT);
+                            gl.drawArrays(gl.TRIANGLES, SR[si], SR[si + 1]);
+                            gl.colorMask(true, true, true, true);
+                            gl.stencilFunc(gl.NOTEQUAL, 0, 1);
+                            gl.stencilOp(gl.KEEP, gl.KEEP, gl.ZERO);
+                            gl.drawArrays(gl.TRIANGLES, SR[si], SR[si + 1]);
+                        }
+                        gl.disable(gl.STENCIL_TEST);
                     }
-                    gl.disable(gl.STENCIL_TEST);
-                }
+                });
             }
             // 2) 기본 선 — 1픽셀
             if (D.lines) {

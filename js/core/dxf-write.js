@@ -258,8 +258,10 @@
             g(8, layer);
             if (ltype) g(6, ltype);
             if (aci) g(62, aci);
+            if (curLweight > 0) g(370, curLweight); // 원본 도면 선의 선 가중치(1/100mm) — 2026-12-02
             if (subclass) g(100, subclass);
         }
+        var curLweight = 0;
 
         function pt(code0, p) { // 10/20/30 형태
             g(code0, num(p.x)); g(code0 + 10, num(p.y)); g(code0 + 20, '0');
@@ -415,9 +417,18 @@
             var upt = Number(drawing.unitPerPt);
             if (!(upt > 0) || !isFinite(upt)) upt = 1;
             var DL = 'BSA_DRAWING';
+            var dLwt = dm.lwt || null;
+            // AutoCAD 선 가중치는 정해진 값만 쓴다 — 가장 가까운 값으로
+            var LW_STD = [0, 5, 9, 13, 15, 18, 20, 25, 30, 35, 40, 50, 53, 60, 70, 80, 90, 100, 106, 120, 140, 158, 200, 211];
+            var stdLw = function (v) {
+                var best = 0;
+                for (var li = 0; li < LW_STD.length; li++) if (Math.abs(LW_STD[li] - v) < Math.abs(best - v)) best = LW_STD[li];
+                return best;
+            };
             for (var di = 0; di < dm.n; di++) {
                 var dc = dm.count[di], ds = dm.start[di] * 2;
                 if (dc < 2) continue;
+                curLweight = dLwt && dLwt[di] > 25 && !(dm.flags[di] & 2) ? stdLw(dLwt[di]) : 0;
                 var dclosed = !!(dm.flags[di] & 1) || !!(dm.flags[di] & 2);
                 if (dc === 2 && !dclosed) {
                     var la = dW(dm.coords[ds], dm.coords[ds + 1]), lb = dW(dm.coords[ds + 2], dm.coords[ds + 3]);
@@ -432,6 +443,7 @@
                 }
                 if (dpts.length >= 2) addPoly(DL, 0, dpts, dclosed);
             }
+            curLweight = 0;
             (dm.texts || []).forEach(function (t) {
                 var tp = dW(t[0], t[1]);
                 var th = Number(t[2]) * upt;

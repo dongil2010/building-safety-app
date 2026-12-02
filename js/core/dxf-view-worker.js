@@ -21,7 +21,7 @@ self.onmessage = function (ev) {
             if (!model) { self.postMessage({ id: m.id, ok: true, model: null }); return; }
             // 넉넉히 잡아 둔 버퍼의 앞부분만 쓰고 있으므로 딱 맞게 잘라서(복사 1번) 버퍼째 넘긴다
             var transfer = [];
-            ['coords', 'start', 'count', 'flags', 'width', 'group', 'bbox'].forEach(function (k) {
+            ['coords', 'start', 'count', 'flags', 'width', 'group', 'bbox', 'shade', 'lwt'].forEach(function (k) {
                 if (model[k] && model[k].buffer) { model[k] = model[k].slice(); transfer.push(model[k].buffer); }
             });
             self.postMessage({ id: m.id, ok: true, model: model }, transfer);

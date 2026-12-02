@@ -348,15 +348,22 @@
         }
 
         // 1) 채움 — 묶음(group)마다 path 하나(짝홀 규칙)
-        var fillD = new Map();
+        // 2026-12-02 묶음마다 밝기(model.shade: 솔리드 해치는 연한 회색)
+        var fillD = new Map(), fillShade = new Map();
+        var shades = model.shade || null;
         for (var p = 0; p < model.n; p++) {
             if (!(flags[p] & 2) || count[p] < 2) continue;
             var gk = groups[p] || 0;
             fillD.set(gk, (fillD.get(gk) || '') + trace(p) + (flags[p] & 1 ? '' : 'Z'));
+            if (!fillShade.has(gk)) fillShade.set(gk, shades ? shades[p] : -1);
         }
         if (fillD.size) {
             var fp = [];
-            fillD.forEach(function (d) { fp.push('<path d="' + d + '" fill-rule="evenodd"/>'); });
+            fillD.forEach(function (d, gk2) {
+                var sv = fillShade.get(gk2);
+                var col = sv >= 0 && sv !== 128 ? ' fill="rgb(' + sv + ',' + sv + ',' + sv + ')"' : '';
+                fp.push('<path d="' + d + '" fill-rule="evenodd"' + col + '/>');
+            });
             parts.push('<g fill="' + DRAW_FILL + '" stroke="none">' + fp.join('') + '</g>');
         }
 

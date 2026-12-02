@@ -8,6 +8,9 @@
 (function (root) {
     'use strict';
 
+    // 솔리드 해치 채움 밝기(0 검정 ~ 1 흰색) — 연한 회색 (2026-12-02)
+    var SOLID_HATCH_GRAY = 0.82;
+
     var SAVE_AS_ASCII = '캐드에서 「다른 이름으로 저장」→ 파일 형식 DXF(ASCII)로 저장한 뒤 다시 올려 주세요.';
 
     function userError(msg) {
@@ -144,7 +147,7 @@
     /** 글자 → { header, layers, blocks, entities } */
     function parseDxf(text) {
         var pairs = readPairs(text);
-        var doc = { header: {}, layers: {}, blocks: {}, entities: [] };
+        var doc = { header: {}, layers: {}, ltypes: {}, blocks: {}, entities: [] };
         var i = 0;
         var n = pairs.length;
         while (i < n) {
@@ -154,7 +157,7 @@
                 var endIdx = i;
                 while (endIdx < n && !(pairs[endIdx][0] === 0 && pairs[endIdx][1] === 'ENDSEC')) endIdx++;
                 if (name === 'HEADER') parseHeader(pairs, i, endIdx, doc.header);
-                else if (name === 'TABLES') parseTables(pairs, i, endIdx, doc.layers);
+                else if (name === 'TABLES') parseTables(pairs, i, endIdx, doc.layers, doc.ltypes);
                 else if (name === 'BLOCKS') parseBlocks(pairs, i, endIdx, doc.blocks);
                 else if (name === 'ENTITIES') doc.entities = groupEntities(collectEntities(pairs, i, endIdx));
                 i = endIdx + 1;
@@ -177,30 +180,45 @@
         }
     }
 
-    function parseTables(pairs, a, b, layers) {
-        var inLayer = false;
-        var cur = null;
+    /**
+     * 표(TABLES): 레이어(색·꺼짐/동결·선 종류 6·선 가중치 370)와 선 종류(LTYPE: 점선 무늬 49)
+     * 2026-12-02 선 가중치·점선을 도면에 넣으려고 레이어 6·370, LTYPE 표를 읽는다.
+     */
+    function parseTables(pairs, a, b, layers, ltypes) {
+        var table = '';
+        var cur = null, kind = '';
         function flush() {
-            if (cur && cur.name != null) layers[String(cur.name).toUpperCase()] = cur;
-            cur = null;
+            if (cur && cur.name != null) {
+                if (kind === 'LAYER') layers[String(cur.name).toUpperCase()] = cur;
+                else if (kind === 'LTYPE' && ltypes) ltypes[String(cur.name).toUpperCase()] = cur;
+            }
+            cur = null; kind = '';
         }
         for (var i = a; i < b; i++) {
             var p = pairs[i];
             if (p[0] === 0) {
                 flush();
                 if (p[1] === 'TABLE') {
-                    inLayer = (i + 1 < b && pairs[i + 1][0] === 2 && String(pairs[i + 1][1]).toUpperCase() === 'LAYER');
+                    table = (i + 1 < b && pairs[i + 1][0] === 2) ? String(pairs[i + 1][1]).toUpperCase() : '';
                 } else if (p[1] === 'ENDTAB') {
-                    inLayer = false;
-                } else if (p[1] === 'LAYER' && inLayer) {
-                    cur = { name: null, color: 7, flags: 0 };
+                    table = '';
+                } else if (p[1] === 'LAYER' && table === 'LAYER') {
+                    cur = { name: null, color: 7, flags: 0, ltype: 'CONTINUOUS', lweight: -3 }; kind = 'LAYER';
+                } else if (p[1] === 'LTYPE' && table === 'LTYPE') {
+                    cur = { name: null, pattern: [] }; kind = 'LTYPE';
                 }
                 continue;
             }
             if (!cur) continue;
             if (p[0] === 2) cur.name = p[1];
-            else if (p[0] === 62) cur.color = parseInt(p[1], 10) || 0;
-            else if (p[0] === 70) cur.flags = parseInt(p[1], 10) || 0;
+            else if (kind === 'LAYER') {
+                if (p[0] === 62) cur.color = parseInt(p[1], 10) || 0;
+                else if (p[0] === 70) cur.flags = parseInt(p[1], 10) || 0;
+                else if (p[0] === 6) cur.ltype = String(p[1] || 'CONTINUOUS').trim();
+                else if (p[0] === 370) { var lw = parseInt(p[1], 10); if (isFinite(lw)) cur.lweight = lw; }
+            } else if (kind === 'LTYPE') {
+                if (p[0] === 49) { var d = parseFloat(p[1]); cur.pattern.push(isFinite(d) ? d : 0); }
+            }
         }
         flush();
     }
@@ -519,6 +537,30 @@
     }
 
     /**
+     * 도면 크기 어림(2026-12-02): 모형 공간 객체 좌표(10·20) 2~98% 범위의 큰 변. 블록 안은 보지 않는다.
+     */
+    function roughSpan(doc) {
+        var xs = [], ys = [];
+        var list = (doc && doc.entities) || [];
+        var stride = Math.max(1, Math.floor(list.length / 20000));
+        for (var i = 0; i < list.length; i += stride) {
+            var ps = list[i].pairs;
+            if (gi(list[i], 67, 0) === 1) continue;
+            for (var k = 0; k < ps.length; k++) {
+                if (ps[k][0] === 10) { var x = parseFloat(ps[k][1]); if (isFinite(x)) xs.push(x); }
+                else if (ps[k][0] === 20) { var y = parseFloat(ps[k][1]); if (isFinite(y)) ys.push(y); }
+            }
+        }
+        if (xs.length < 2 || ys.length < 2) return 0;
+        xs.sort(function (a, b) { return a - b; });
+        ys.sort(function (a, b) { return a - b; });
+        function q(a, f) { return a[Math.min(a.length - 1, Math.max(0, Math.round((a.length - 1) * f)))]; }
+        var lo = xs.length >= 50 ? 0.02 : 0, hi = 1 - lo;
+        var span = Math.max(q(xs, hi) - q(xs, lo), q(ys, hi) - q(ys, lo));
+        return isFinite(span) && span > 0 ? span : 0;
+    }
+
+    /**
      * 펼치기 → { polylines, texts, bounds, layers, stats } (DXF 실좌표)
      * opts: { maxVertices, maxDepth, tol(호 허용 오차, 도면 단위), trimOutliers(기본 true) }
      */
@@ -548,6 +590,124 @@
         var visits = 0;
         var fillSeq = 0;
 
+        // ---- 선 가중치·선 종류(점선) (2026-12-02) ----
+        // cur = 지금 그리는 객체의 모양 { lw(1/100mm), pat(점선 무늬, 블록 안 좌표), ltName, ltScale }
+        // byBlock = 「블록 따라」(BYBLOCK)가 물려받을 모양(지금 펼치는 INSERT의 모양)
+        var ltypeTable = doc.ltypes || {};
+        var LTSCALE = headerNum(header, '$LTSCALE', 1) || 1;
+        var LWDEFAULT = headerNum(header, '$LWDEFAULT', 25);
+        if (!(LWDEFAULT > 0)) LWDEFAULT = 25;
+        var cur = null, byBlock = null;
+        // 점선 조각·해치 무늬 선으로 새로 만드는 점 수 상한 — 넘으면 남은 점선은 실선, 무늬 해치는 생략
+        var GEN_BUDGET = Math.min(1500000, Math.floor(maxVertices * 0.4));
+        var genVerts = 0;
+        // 너무 촘촘한 무늬 기준 길이: 도면 크기 / 4000(A1에 펼치면 0.2mm 남짓 — 보이지 않음).
+        // 머리말 $EXTMIN·$EXTMAX는 낡은 값인 경우가 많아(1천만 등) 실제 객체 좌표로 어림한다.
+        var denseLen = roughSpan(doc) / 4000;
+        stats.dashedLines = 0;
+        stats.patternHatches = 0;
+        stats.solidHatches = 0;
+        stats.lineweights = 0;
+
+        function resolveStyle(e, layer) {
+            var L = layerTable[String(layer || '0').toUpperCase()];
+            var lw = gi(e, 370, -1);
+            if (lw === -1) lw = L && L.lweight != null ? L.lweight : -3;
+            else if (lw === -2) lw = byBlock ? byBlock.lw : -3;
+            if (lw === -1 || lw === -2) lw = -3; // 레이어 값이 이상하면 기본값
+            if (lw === -3) lw = LWDEFAULT;
+            var ltName = String(gs(e, 6, 'BYLAYER') || 'BYLAYER').trim().toUpperCase();
+            var ltScale = LTSCALE;
+            if (ltName === 'BYLAYER') ltName = String((L && L.ltype) || 'CONTINUOUS').toUpperCase();
+            else if (ltName === 'BYBLOCK') {
+                ltName = byBlock ? byBlock.ltName : 'CONTINUOUS';
+                if (byBlock) ltScale = byBlock.ltScale;
+            }
+            ltScale *= (gn(e, 48, 1) || 1);
+            var pat = null;
+            var lt = ltypeTable[ltName];
+            if (lt && lt.pattern && lt.pattern.length >= 2 && lt.pattern.some(function (v) { return v < 0; })) {
+                pat = lt.pattern.map(function (v) { return v * ltScale; });
+            }
+            return { lw: lw, pat: pat, ltName: ltName, ltScale: ltScale };
+        }
+
+        /**
+         * 1차원 길이 len 위에 점선 무늬를 깐다(무늬는 phase 위치에서 시작). emit(t0, t1) — 점(0)은 t0 = t1.
+         * 반환: 조각 수, 너무 많으면(limit 넘음) -1
+         */
+        function dashRun(len, pat, phase, limit, out) {
+            var P = 0;
+            for (var k = 0; k < pat.length; k++) P += Math.abs(pat[k]);
+            if (!(P > 0)) { out.push(0, len); return 1; }
+            var pos = phase % P;
+            if (pos < 0) pos += P;
+            var t = -pos, i = 0, n = 0, nPat = pat.length;
+            var eps = P * 1e-9;
+            while (t < len - eps) {
+                var el = pat[i], L = Math.abs(el);
+                if (el > 0) {
+                    var a = t, b = t + L;
+                    if (b > eps && a < len - eps) { out.push(Math.max(a, 0), Math.min(b, len)); n++; }
+                } else if (el === 0) {
+                    if (t >= -eps && t <= len + eps) { out.push(t, t); n++; }
+                }
+                if (n > limit) return -1;
+                t += L;
+                i = (i + 1) % nPat;
+            }
+            return n;
+        }
+
+        /** 폴리선(점 배열)을 점선 무늬로 자른 조각 배열 | null(실선으로) */
+        function dashPolyline(pts, closed, pat, m) {
+            var n = pts.length;
+            var path = closed && n >= 4 ? pts.concat([pts[0], pts[1]]) : pts;
+            var cum = [0];
+            var total = 0;
+            for (var i = 2; i < path.length; i += 2) {
+                total += Math.hypot(path[i] - path[i - 2], path[i + 1] - path[i - 1]);
+                cum.push(total);
+            }
+            if (!(total > 0)) return null;
+            var P = 0;
+            for (var k = 0; k < pat.length; k++) P += Math.abs(pat[k]);
+            if (!(P > 0)) return null;
+            // 출력에서 못 볼 만큼 촘촘하면 실선(캐드도 멀리서는 실선처럼 보인다)
+            var sc = Math.sqrt(Math.abs(m[0] * m[3] - m[1] * m[2])) || 1;
+            if (denseLen > 0 && P * sc < denseLen) return null;
+            var limit = Math.min(20000, Math.floor((GEN_BUDGET - genVerts) / 2));
+            if (limit <= 0 || total / P > limit) return null;
+            var iv = [];
+            if (dashRun(total, pat, 0, limit, iv) < 0) return null;
+            var pieces = [];
+            var seg = 0; // cum[seg] <= t
+            function pointAt(t) {
+                while (seg < cum.length - 2 && cum[seg + 1] < t) seg++;
+                var L = cum[seg + 1] - cum[seg];
+                var f = L > 0 ? (t - cum[seg]) / L : 0;
+                if (f < 0) f = 0; else if (f > 1) f = 1;
+                var x0 = path[seg * 2], y0 = path[seg * 2 + 1];
+                return [x0 + (path[seg * 2 + 2] - x0) * f, y0 + (path[seg * 2 + 3] - y0) * f];
+            }
+            for (var j = 0; j < iv.length; j += 2) {
+                var t0 = iv[j], t1 = iv[j + 1];
+                var p0 = pointAt(t0);
+                var piece = [p0[0], p0[1]];
+                if (t1 <= t0) { piece.push(p0[0], p0[1]); pieces.push(piece); continue; }
+                // 사이 꼭짓점
+                var s2 = seg;
+                while (s2 + 1 < cum.length && cum[s2 + 1] < t1) {
+                    if (cum[s2 + 1] > t0) piece.push(path[s2 * 2 + 2], path[s2 * 2 + 3]);
+                    s2++;
+                }
+                var p1 = pointAt(t1);
+                piece.push(p1[0], p1[1]);
+                pieces.push(piece);
+            }
+            return pieces;
+        }
+
         function layerHidden(name) {
             var key = String(name || '0').toUpperCase();
             if (key === 'DEFPOINTS') return true;
@@ -567,6 +727,21 @@
         function addPoly(localPts, m, closed, layer, extra) {
             var n = localPts.length;
             if (n < 4 && !(n === 2 && extra && extra.dot)) return;
+            var isFill = !!(extra && extra.fill);
+            // 점선: 블록 안 좌표에서 무늬로 잘라(블록 배율만큼 무늬도 커진다 — 캐드와 같음) 조각마다 넣는다
+            if (!isFill && cur && cur.pat && !(extra && extra.noLt)) {
+                var pieces = dashPolyline(localPts, closed, cur.pat, m);
+                if (pieces) {
+                    stats.dashedLines++;
+                    var ex2 = { noLt: true };
+                    if (extra && extra.width > 0) ex2.width = extra.width;
+                    for (var pi = 0; pi < pieces.length; pi++) {
+                        genVerts += pieces[pi].length / 2;
+                        addPoly(pieces[pi], m, false, layer, ex2);
+                    }
+                    return;
+                }
+            }
             vertexTotal += n / 2;
             if (vertexTotal > maxVertices) {
                 throw userError('도면이 너무 큽니다(선 점 ' + Number(maxVertices).toLocaleString('ko-KR') + '개 넘음). 캐드에서 필요 없는 레이어·객체를 지우고 다시 저장해 주세요.');
@@ -584,8 +759,14 @@
                     // 폭도 행렬 배율만큼
                     item.width = extra.width * Math.sqrt(Math.abs(a * d - b * c));
                 }
-                if (extra.fill) { item.fill = true; item.fillId = extra.fillId; }
+                if (extra.fill) {
+                    item.fill = true; item.fillId = extra.fillId;
+                    // 솔리드 해치는 연한 회색(선·글자를 가리지 않게), 그 밖의 채움(SOLID·화살촉)은 예전 회색
+                    if (extra.fillGray != null) item.fillGray = extra.fillGray;
+                }
             }
+            // 선 가중치: 기본(0.25mm) 이하는 기본 굵기 그대로 — 굵은 것만 표시(1/100mm)
+            if (!isFill && cur && cur.lw > 25) { item.lwt = cur.lw; stats.lineweights++; }
             polylines.push(item);
             count(layer);
         }
@@ -770,6 +951,127 @@
             return loops;
         }
 
+        /** 무늬 해치의 무늬 선 정의(78 뒤 53·43·44·45·46·79·49…). DXF에 이미 배율·각도가 적용돼 있다 */
+        function hatchPatternDefs(e) {
+            var ps = e.pairs;
+            var i = 0;
+            while (i < ps.length && ps[i][0] !== 78) i++;
+            if (i >= ps.length) return [];
+            var nDefs = parseInt(ps[i][1], 10) || 0;
+            i++;
+            var defs = [];
+            for (var d = 0; d < nDefs && i < ps.length; d++) {
+                while (i < ps.length && ps[i][0] !== 53) i++;
+                if (i >= ps.length) break;
+                var def = { ang: parseFloat(ps[i][1]) || 0, bx: 0, by: 0, ox: 0, oy: 0, dashes: [] };
+                i++;
+                var nDash = -1;
+                for (; i < ps.length; i++) {
+                    var c = ps[i][0];
+                    if (c === 53) break;
+                    var v = parseFloat(ps[i][1]);
+                    if (c === 43) def.bx = v || 0;
+                    else if (c === 44) def.by = v || 0;
+                    else if (c === 45) def.ox = v || 0;
+                    else if (c === 46) def.oy = v || 0;
+                    else if (c === 79) { nDash = parseInt(ps[i][1], 10) || 0; if (!nDash) { i++; break; } }
+                    else if (c === 49) { def.dashes.push(isFinite(v) ? v : 0); if (def.dashes.length >= nDash) { i++; break; } }
+                    else break; // 무늬 정의가 끝남(씨앗점 98 등)
+                }
+                defs.push(def);
+            }
+            return defs;
+        }
+
+        /**
+         * 무늬 해치: 무늬 선 줄들을 경계 고리(짝홀 규칙) 안쪽만 잘라 선으로 넣는다(2026-12-02).
+         * 반환: 무엇이든 그렸으면 true
+         */
+        function patternHatch(e, loops, mm, layer) {
+            if (!loops.length) return false;
+            var defs = hatchPatternDefs(e);
+            if (!defs.length) return false;
+            var sc = Math.sqrt(Math.abs(mm[0] * mm[3] - mm[1] * mm[2])) || 1;
+            var drew = false, dense = false;
+            var ex = { noLt: true };
+            for (var di = 0; di < defs.length; di++) {
+                var D = defs[di];
+                var a = D.ang * Math.PI / 180;
+                var ux = Math.cos(a), uy = Math.sin(a), nx = -uy, ny = ux;
+                var offX = D.ox, offY = D.oy;
+                var sp = offX * nx + offY * ny; // 줄 간격(수직)
+                if (sp < 0) { sp = -sp; offX = -offX; offY = -offY; } // 같은 줄 무리 — 번호 방향만 뒤집기
+                var sh = offX * ux + offY * uy; // 줄마다 무늬 밀림
+                if (!(sp > 0)) continue;
+                if (denseLen > 0 && sp * sc < denseLen * 0.25) { dense = true; continue; }
+                // 줄 번호 k → 교차 t 목록
+                var lo = Infinity, hi = -Infinity;
+                var rings = loops.map(function (lp) {
+                    var r = new Float64Array(lp.length);
+                    for (var q = 0; q < lp.length; q += 2) {
+                        var dx = lp[q] - D.bx, dy = lp[q + 1] - D.by;
+                        r[q] = dx * nx + dy * ny; // 수직 거리
+                        r[q + 1] = dx * ux + dy * uy; // 줄 방향 위치
+                        if (r[q] < lo) lo = r[q]; if (r[q] > hi) hi = r[q];
+                    }
+                    return r;
+                });
+                var k0 = Math.floor(lo / sp) + 1, k1 = Math.floor(hi / sp);
+                if (k1 < k0) continue;
+                if (k1 - k0 > 20000) { dense = true; continue; }
+                var buckets = new Array(k1 - k0 + 1);
+                rings.forEach(function (r) {
+                    var cnt = r.length / 2;
+                    for (var q = 0; q < cnt; q++) {
+                        var q2 = (q + 1) % cnt;
+                        var n1 = r[q * 2], n2 = r[q2 * 2];
+                        if (n1 === n2) continue;
+                        var u1 = r[q * 2 + 1], u2 = r[q2 * 2 + 1];
+                        var eLo = Math.min(n1, n2), eHi = Math.max(n1, n2);
+                        var ka = Math.max(k0, Math.floor(eLo / sp) + 1), kb = Math.min(k1, Math.floor(eHi / sp));
+                        for (var k = ka; k <= kb; k++) {
+                            var f = (n1 - k * sp) / (n1 - n2);
+                            var t = u1 + (u2 - u1) * f - k * sh;
+                            var bk = buckets[k - k0] || (buckets[k - k0] = []);
+                            bk.push(t);
+                        }
+                    }
+                });
+                for (var k2 = k0; k2 <= k1; k2++) {
+                    var ts = buckets[k2 - k0];
+                    if (!ts || ts.length < 2) continue;
+                    ts.sort(function (x, y) { return x - y; });
+                    // 줄 원점 = 기준점 + k·간격
+                    var Ox = D.bx + k2 * offX, Oy = D.by + k2 * offY;
+                    for (var j = 0; j + 1 < ts.length; j += 2) {
+                        var ta = ts[j], tb = ts[j + 1];
+                        if (!(tb > ta)) continue;
+                        var iv = [];
+                        if (D.dashes.length) {
+                            var left = Math.floor((GEN_BUDGET - genVerts) / 2);
+                            if (left <= 0 || dashRun(tb - ta, D.dashes, ta, Math.min(left, 200000), iv) < 0) { stats.skipped.patternBudget = (stats.skipped.patternBudget || 0) + 1; return drew; }
+                        } else iv.push(0, tb - ta);
+                        for (var v = 0; v < iv.length; v += 2) {
+                            var s0 = ta + iv[v], s1 = ta + iv[v + 1];
+                            if (genVerts + 2 > GEN_BUDGET) { stats.skipped.patternBudget = (stats.skipped.patternBudget || 0) + 1; return drew; }
+                            genVerts += 2;
+                            addPoly([Ox + ux * s0, Oy + uy * s0, Ox + ux * s1, Oy + uy * s1], mm, false, layer, ex);
+                            drew = true;
+                        }
+                    }
+                }
+            }
+            if (drew) stats.patternHatches++;
+            else if (dense) {
+                // 줄이 너무 촘촘해 선으로는 못 보임 → 연한 회색 채움으로 대신
+                stats.skipped.patternDense = (stats.skipped.patternDense || 0) + 1;
+                var fid = ++fillSeq;
+                loops.forEach(function (lp) { addPoly(lp, mm, true, layer, { fill: true, fillId: fid, fillGray: SOLID_HATCH_GRAY }); });
+                return true;
+            }
+            return drew;
+        }
+
         function gnAt(ps, from, code) {
             for (var k = from; k < ps.length && k < from + 40; k++) {
                 if (ps[k][0] === code) return parseFloat(ps[k][1]) || 0;
@@ -865,6 +1167,10 @@
             }
             tally(type);
             var pts, mm;
+            var prevCur = cur, prevBy = byBlock;
+            cur = resolveStyle(e, layer);
+            byBlock = cur; // 이 객체가 블록을 펼치면 그 안의 BYBLOCK이 이 모양을 받는다
+            try {
             switch (type) {
                 case 'LINE':
                     addPoly([gn(e, 10, 0), gn(e, 20, 0), gn(e, 11, 0), gn(e, 21, 0)], m, false, layer);
@@ -940,12 +1246,17 @@
                     break;
                 }
                 case 'HATCH': {
+                    // 2026-12-02 솔리드 해치 = 연한 회색 채움, 무늬(선) 해치 = 무늬 선을 경계 안에 잘라 그대로 선으로
                     var solid = gi(e, 70, 0) === 1 || String(gs(e, 2, '')).toUpperCase() === 'SOLID';
-                    if (!solid) { stats.skipped.patternHatch++; break; }
                     var loops = hatchLoops(e);
-                    var id = ++fillSeq;
                     mm = ocsMatrix(e, m);
-                    loops.forEach(function (lp) { addPoly(lp, mm, true, layer, { fill: true, fillId: id }); });
+                    if (solid) {
+                        var id = ++fillSeq;
+                        stats.solidHatches++;
+                        loops.forEach(function (lp) { addPoly(lp, mm, true, layer, { fill: true, fillId: id, fillGray: SOLID_HATCH_GRAY }); });
+                    } else if (!patternHatch(e, loops, mm, layer)) {
+                        stats.skipped.patternHatch++;
+                    }
                     break;
                 }
                 case 'TEXT':
@@ -993,6 +1304,9 @@
                     break;
                 default:
                     stats.skipped.unsupported[type] = (stats.skipped.unsupported[type] || 0) + 1;
+            }
+            } finally {
+                cur = prevCur; byBlock = prevBy;
             }
         }
 
@@ -1351,7 +1665,8 @@
         decodeTextValue: decodeTextValue,
         evalBSpline: evalBSpline,
         userError: userError,
-        SAVE_AS_ASCII: SAVE_AS_ASCII
+        SAVE_AS_ASCII: SAVE_AS_ASCII,
+        SOLID_HATCH_GRAY: SOLID_HATCH_GRAY
     };
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
     if (root) { root.BSA = root.BSA || {}; root.BSA.dxfRead = api; }
