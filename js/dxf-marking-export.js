@@ -229,8 +229,8 @@
     return { w: Math.max(1, Number(w) || 1), h: Math.max(1, Number(h) || 1) };
   }
 
-  /** PDF 첫 쪽 → JPEG data URL (긴 변 longPx). pdf.js 가 없거나 실패하면 null */
-  async function renderPdfPageDataUrl(pdfDataUrl, longPx) {
+  /** PDF 첫 쪽 → 오프스크린 캔버스 (긴 변 longPx). pdf.js 가 없거나 실패하면 null */
+  async function renderPdfPageCanvas(pdfDataUrl, longPx) {
     if (typeof pdfjsLib === 'undefined') return null;
     let pdf = null;
     try {
@@ -242,21 +242,30 @@
       const scale = longPx / Math.max(vp1.width, vp1.height);
       const vp = page.getViewport({ scale });
       const c = document.createElement('canvas');
-      c.width = Math.round(vp.width);
-      c.height = Math.round(vp.height);
+      c.width = Math.max(1, Math.round(vp.width));
+      c.height = Math.max(1, Math.round(vp.height));
       const ctx = c.getContext('2d');
       ctx.fillStyle = '#fff';
       ctx.fillRect(0, 0, c.width, c.height);
       await page.render({ canvasContext: ctx, viewport: vp }).promise;
-      const url = c.toDataURL('image/jpeg', 0.9);
-      c.width = 1;
-      c.height = 1;
-      return url;
+      return c;
     } catch (e) {
       console.warn('[BSA_SVG] PDF 그림 만들기 실패', e);
       return null;
     } finally {
       try { if (pdf) pdf.destroy(); } catch (_e) { /* ignore */ }
+    }
+  }
+
+  /** PDF 첫 쪽 → JPEG data URL (긴 변 longPx). pdf.js 가 없거나 실패하면 null */
+  async function renderPdfPageDataUrl(pdfDataUrl, longPx) {
+    const c = await renderPdfPageCanvas(pdfDataUrl, longPx);
+    if (!c) return null;
+    try {
+      return c.toDataURL('image/jpeg', 0.9);
+    } finally {
+      c.width = 1;
+      c.height = 1;
     }
   }
 
@@ -281,11 +290,65 @@
     }
   }
 
+  /** 지금 화면(또는 캐시)의 도면 그림 요소. 못 찾으면 null */
+  function currentBgImageElement(bldg, floorCode, key) {
+    const usable = (im) => !!(im && im.complete && im.naturalWidth > 0);
+    const st = window.state;
+    if (st && usable(st.bgImage) && st.currentFloor === floorCode && (!st.currentBuilding || !bldg || st.currentBuilding.id === bldg.id)) {
+      return st.bgImage;
+    }
+    if (st && st.floorImageCache && key && usable(st.floorImageCache[key])) {
+      return st.floorImageCache[key];
+    }
+    return null;
+  }
+
   /** 지금 화면의 도면 그림(그림만 있는 층) → data URL. 다른 층이거나 못 읽으면 null */
   function currentBgImageDataUrl(bldg, floorCode) {
     const st = window.state;
     if (!st || !st.bgImage || st.currentFloor !== floorCode || (st.currentBuilding && bldg && st.currentBuilding.id !== bldg.id)) return null;
     return imageToDataUrl(st.bgImage);
+  }
+
+  /** SVG · EMF 공통 입력(좌표 크기·핀·범례·DXF 벡터 도면) 준비 */
+  async function prepareFloorMarkingBase(bldg, floorCode, buildingId, opts, measureWrap, logTag) {
+    const id = buildingId || bldg.id || (window.state && window.state.currentBuildingId) || '';
+    const key = `${id}_${floorCode}`;
+    const defects = ((window.state && window.state.defects && window.state.defects[key]) || []).map((d) => (
+      d && (!d.floorCode || !d.buildingId) ? Object.assign({}, d, { floorCode: d.floorCode || floorCode, buildingId: d.buildingId || id }) : d
+    ));
+    let pdfDataUrl = null;
+    try {
+      pdfDataUrl = await window.resolveFloorPdfDataUrlAsync(bldg, floorCode);
+    } catch (e) {
+      console.warn(logTag + ' PDF 원본 확인 실패(그림 기준으로 진행)', e);
+    }
+    const size = (opts.size && opts.size.w > 0 && opts.size.h > 0)
+      ? { w: Number(opts.size.w), h: Number(opts.size.h) }
+      : await floorRefImageSize(bldg, floorCode, key, pdfDataUrl);
+    const plainCtx = document.createElement('canvas').getContext('2d');
+    const measureCtx = typeof measureWrap === 'function' ? measureWrap(plainCtx) : plainCtx;
+    const plans = window.buildVectorPinPlansForDefects(defects, measureCtx);
+    const legendPlan = opts.legendPlan !== undefined
+      ? opts.legendPlan
+      : ((typeof window.buildVectorLegendDrawPlan === 'function')
+        ? window.buildVectorLegendDrawPlan(measureCtx, size.w, size.h, floorCode)
+        : null);
+
+    let drawing = null;
+    if (pdfDataUrl) {
+      const meta = await readDxfMeta(pdfDataUrl);
+      if (meta) {
+        try {
+          const view = window.BSA && window.BSA.dxfView;
+          const model = (view && typeof view.ensureModel === 'function') ? await view.ensureModel(key, pdfDataUrl) : null;
+          if (model) drawing = { model };
+        } catch (e) {
+          console.warn(logTag + ' 원본 도면 벡터 읽기 실패(그림으로 넣음)', e);
+        }
+      }
+    }
+    return { id, key, pdfDataUrl, size, plans, legendPlan, drawing };
   }
 
   /**
@@ -300,66 +363,29 @@
     if (!api || typeof api.buildMarkingSvg !== 'function') {
       throw new Error('SVG 쓰기 모듈이 없습니다. Ctrl+F5로 새로고침 후 다시 시도하세요.');
     }
-    const id = buildingId || bldg.id || (window.state && window.state.currentBuildingId) || '';
-    const key = `${id}_${floorCode}`;
-    const defects = ((window.state && window.state.defects && window.state.defects[key]) || []).map((d) => (
-      d && (!d.floorCode || !d.buildingId) ? Object.assign({}, d, { floorCode: d.floorCode || floorCode, buildingId: d.buildingId || id }) : d
-    ));
-    let pdfDataUrl = null;
-    try {
-      pdfDataUrl = await window.resolveFloorPdfDataUrlAsync(bldg, floorCode);
-    } catch (e) {
-      console.warn('[BSA_SVG] PDF 원본 확인 실패(그림 기준으로 진행)', e);
-    }
-    const size = (opts.size && opts.size.w > 0 && opts.size.h > 0)
-      ? { w: Number(opts.size.w), h: Number(opts.size.h) }
-      : await floorRefImageSize(bldg, floorCode, key, pdfDataUrl);
-    // 박스·범례 폭은 SVG 글꼴(맑은 고딕)로 잰다 — 화면 글꼴로 재면 NO.11 처럼 1 이 든 번호만 박스가 좁았다
-    const plainCtx = document.createElement('canvas').getContext('2d');
-    const measureCtx = typeof api.svgMeasureCtx === 'function' ? api.svgMeasureCtx(plainCtx) : plainCtx;
-    const plans = window.buildVectorPinPlansForDefects(defects, measureCtx);
-    const legendPlan = opts.legendPlan !== undefined
-      ? opts.legendPlan
-      : ((typeof window.buildVectorLegendDrawPlan === 'function')
-        ? window.buildVectorLegendDrawPlan(measureCtx, size.w, size.h, floorCode)
-        : null);
-
-    let drawing = null;
+    const base = await prepareFloorMarkingBase(bldg, floorCode, buildingId, opts, api.svgMeasureCtx, '[BSA_SVG]');
     let background = null;
-    let kind = 'none';
-    if (pdfDataUrl) {
-      const meta = await readDxfMeta(pdfDataUrl);
-      if (meta) {
-        try {
-          const view = window.BSA && window.BSA.dxfView;
-          const model = (view && typeof view.ensureModel === 'function') ? await view.ensureModel(key, pdfDataUrl) : null;
-          if (model) { drawing = { model }; kind = 'vector'; }
-        } catch (e) {
-          console.warn('[BSA_SVG] 원본 도면 벡터 읽기 실패(그림으로 넣음)', e);
-        }
-      }
-      if (!drawing) {
-        // 기준 그림의 1.5배(최대 긴 변 8000) — 확대해도 읽을 만하게
-        const longPx = Math.min(8000, Math.max(3000, Math.round(Math.max(size.w, size.h) * 1.5)));
-        const href = await renderPdfPageDataUrl(pdfDataUrl, longPx);
-        if (href) { background = { href, x: 0, y: 0, w: size.w, h: size.h }; kind = 'pdf-image'; }
-      }
+    let kind = base.drawing ? 'vector' : 'none';
+    if (!base.drawing && base.pdfDataUrl) {
+      const longPx = Math.min(8000, Math.max(3000, Math.round(Math.max(base.size.w, base.size.h) * 1.5)));
+      const href = await renderPdfPageDataUrl(base.pdfDataUrl, longPx);
+      if (href) { background = { href, x: 0, y: 0, w: base.size.w, h: base.size.h }; kind = 'pdf-image'; }
     }
-    if (!drawing && !background) {
+    if (!base.drawing && !background) {
       const href = (opts.backgroundImage && imageToDataUrl(opts.backgroundImage)) || currentBgImageDataUrl(bldg, floorCode);
-      if (href) { background = { href, x: 0, y: 0, w: size.w, h: size.h }; kind = 'image'; }
+      if (href) { background = { href, x: 0, y: 0, w: base.size.w, h: base.size.h }; kind = 'image'; }
     }
     const text = api.buildMarkingSvg({
-      width: size.w,
-      height: size.h,
-      plans,
-      legendPlan,
-      drawing,
+      width: base.size.w,
+      height: base.size.h,
+      plans: base.plans,
+      legendPlan: base.legendPlan,
+      drawing: base.drawing,
       background,
       page: opts.page || null,
       title: `${floorFileName(bldg, floorCode)} 결함위치도`
     });
-    return { text, count: plans.length, floorCode: String(floorCode), background: kind };
+    return { text, count: base.plans.length, floorCode: String(floorCode), background: kind };
   };
 
   function makeSvgBlob(text) {
@@ -473,6 +499,218 @@
     ], { title: 'SVG 출력', okText: '내보내기', defaultIndex: 0 });
     if (k === null || k === undefined) return;
     return k === 1 ? exportAllFloorsMarkingSvg() : window.exportCurrentFloorMarkingSvg();
+  };
+
+  // ---- 2026-12-03 「EMF 파일로 도면 출력」 (js/core/emf-write.js) ----
+
+  /** 도면 그림(img/canvas) → 종이 좌표계 24-bit BGR DIB. 긴 변은 maxLongSide 이하로 맞춤 */
+  function imageToPageDib(img, imgW, imgH, page, maxLongSide) {
+    const ew = window.BSA && window.BSA.emfWrite;
+    if (!ew || typeof ew.canvasToDib24 !== 'function' || !img) return null;
+    const sw = img.naturalWidth || img.width;
+    const sh = img.naturalHeight || img.height;
+    if (!(sw > 0) || !(sh > 0)) return null;
+    const limit = maxLongSide || 2200;
+    try {
+      if (page && Array.isArray(page.matrix) && page.matrix.length === 6 && page.w > 0 && page.h > 0) {
+        const M = page.matrix;
+        const pw = Number(page.w), ph = Number(page.h);
+        const corners = [[0, 0], [imgW, 0], [imgW, imgH], [0, imgH]].map(
+          ([x, y]) => [M[0] * x + M[2] * y + M[4], M[1] * x + M[3] * y + M[5]]
+        );
+        const xs = corners.map((p) => p[0]);
+        const ys = corners.map((p) => p[1]);
+        const vx0 = Math.max(0, Math.floor(Math.min.apply(null, xs)));
+        const vy0 = Math.max(0, Math.floor(Math.min.apply(null, ys)));
+        const vx1 = Math.min(pw, Math.ceil(Math.max.apply(null, xs)));
+        const vy1 = Math.min(ph, Math.ceil(Math.max.apply(null, ys)));
+        const vw = vx1 - vx0, vh = vy1 - vy0;
+        if (!(vw > 0) || !(vh > 0)) return null;
+        const ds = Math.min(1, limit / Math.max(vw, vh));
+        const c = document.createElement('canvas');
+        c.width = Math.max(1, Math.round(vw * ds));
+        c.height = Math.max(1, Math.round(vh * ds));
+        const ctx = c.getContext('2d');
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, c.width, c.height);
+        ctx.save();
+        ctx.scale(c.width / vw, c.height / vh);
+        ctx.translate(-vx0, -vy0);
+        ctx.transform(M[0], M[1], M[2], M[3], M[4], M[5]);
+        ctx.drawImage(img, 0, 0, imgW, imgH);
+        ctx.restore();
+        const dib = ew.canvasToDib24(c);
+        c.width = 1; c.height = 1;
+        return dib ? { dib, x: vx0, y: vy0, w: vw, h: vh, pageSpace: true } : null;
+      }
+      const ds = Math.min(1, limit / Math.max(sw, sh));
+      const c = document.createElement('canvas');
+      c.width = Math.max(1, Math.round(sw * ds));
+      c.height = Math.max(1, Math.round(sh * ds));
+      const ctx = c.getContext('2d');
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, c.width, c.height);
+      ctx.drawImage(img, 0, 0, c.width, c.height);
+      const dib = ew.canvasToDib24(c);
+      c.width = 1; c.height = 1;
+      return dib ? { dib, x: 0, y: 0, w: imgW, h: imgH, pageSpace: false } : null;
+    } catch (e) {
+      console.warn('[BSA_EMF] 도면 그림 DIB 변환 실패', e);
+      return null;
+    }
+  }
+  window.bsaImageToPageDib = imageToPageDib;
+
+  /**
+   * 한 층 EMF 바이트와 정보.
+   * @returns {Promise<{bytes:Uint8Array, count:number, floorCode:string, background:'vector'|'pdf-image'|'image'|'none'}>}
+   */
+  window.buildFloorMarkingEmfInfo = async function (bldg, floorCode, buildingId, opts) {
+    opts = opts || {};
+    if (!bldg || !floorCode) throw new Error('층 정보가 없습니다.');
+    const api = window.BSA && window.BSA.emfWrite;
+    if (!api || typeof api.buildMarkingEmf !== 'function') {
+      throw new Error('EMF 쓰기 모듈이 없습니다. Ctrl+F5로 새로고침 후 다시 시도하세요.');
+    }
+    const base = await prepareFloorMarkingBase(bldg, floorCode, buildingId, opts, api.emfMeasureCtx, '[BSA_EMF]');
+    let background = null;
+    let kind = base.drawing ? 'vector' : 'none';
+    if (!base.drawing && base.pdfDataUrl) {
+      const longPx = Math.min(2200, Math.max(1600, Math.round(Math.max(base.size.w, base.size.h))));
+      const canvas = await renderPdfPageCanvas(base.pdfDataUrl, longPx);
+      if (canvas) {
+        try {
+          background = imageToPageDib(canvas, base.size.w, base.size.h, opts.page || null, 2200);
+          if (background) kind = 'pdf-image';
+        } finally {
+          canvas.width = 1; canvas.height = 1;
+        }
+      }
+    }
+    if (!base.drawing && !background) {
+      const img = opts.backgroundImage || currentBgImageElement(bldg, floorCode, base.key);
+      if (img) {
+        background = imageToPageDib(img, base.size.w, base.size.h, opts.page || null, 2200);
+        if (background) kind = 'image';
+      }
+    }
+    const bytes = api.buildMarkingEmf({
+      width: base.size.w,
+      height: base.size.h,
+      plans: base.plans,
+      legendPlan: base.legendPlan,
+      drawing: base.drawing,
+      background,
+      page: opts.page || null,
+      title: `${floorFileName(bldg, floorCode)} 결함위치도`
+    });
+    return { bytes, count: base.plans.length, floorCode: String(floorCode), background: kind };
+  };
+
+  function makeEmfBlob(bytes) {
+    return new Blob([bytes], { type: 'image/emf' });
+  }
+
+  window.exportCurrentFloorMarkingEmf = async function () {
+    const state = window.state;
+    if (!state || !state.currentBuildingId) {
+      toast('건물을 먼저 선택하세요.', 'warning');
+      return;
+    }
+    const bldg = state.currentBuilding;
+    const floorCode = state.currentFloor;
+    if (typeof window.showLoading === 'function') window.showLoading('EMF 만드는 중...');
+    try {
+      const info = await window.buildFloorMarkingEmfInfo(bldg, floorCode, state.currentBuildingId);
+      if (!info.count && info.background === 'none') {
+        toast('이 층에는 도면도 마킹도 없어 EMF를 만들지 않았습니다.', 'warning', 5000);
+        return;
+      }
+      window.downloadBlobFile(makeEmfBlob(info.bytes), `${floorFileName(bldg, floorCode)}.emf`);
+      toast(`EMF 출력 완료 — 마킹 ${info.count}개 (${svgBackgroundLabel(info.background)})`, 'success', 6000);
+    } catch (err) {
+      console.error(err);
+      toast(`EMF 출력 실패: ${err.message || err}`, 'error', 6000);
+    } finally {
+      if (typeof window.hideLoading === 'function') window.hideLoading();
+    }
+  };
+
+  /** 각 층 EMF → zip (층마다 파일 하나). 도면도 마킹도 없는 층은 건너뜀 */
+  async function exportAllFloorsMarkingEmf() {
+    const state = window.state;
+    const bldg = state.currentBuilding;
+    const id = state.currentBuildingId;
+    const floorCodes = typeof window.listFloorsForVectorPdfExport === 'function'
+      ? window.listFloorsForVectorPdfExport(bldg)
+      : [];
+    if (!floorCodes.length) {
+      toast('내보낼 층이 없습니다.', 'warning');
+      return;
+    }
+    if (typeof JSZip === 'undefined') {
+      toast('zip 도구가 없어 현재 층만 내보냅니다.', 'warning');
+      return window.exportCurrentFloorMarkingEmf();
+    }
+    const zip = new JSZip();
+    const used = new Set();
+    const skipped = [];
+    let ok = 0;
+    try {
+      for (let i = 0; i < floorCodes.length; i++) {
+        const fc = floorCodes[i];
+        if (typeof window.showLoading === 'function') window.showLoading(`전층 EMF (${i + 1}/${floorCodes.length}) ${floorFileName(bldg, fc)}...`);
+        try {
+          const info = await window.buildFloorMarkingEmfInfo(bldg, fc, id);
+          if (!info.count && info.background === 'none') { skipped.push(fc); continue; }
+          const base = floorFileName(bldg, fc);
+          let name = base;
+          for (let n = 2; used.has(`${name}.emf`.toLowerCase()); n++) name = `${base} (${n})`;
+          used.add(`${name}.emf`.toLowerCase());
+          zip.file(`${name}.emf`, info.bytes);
+          ok += 1;
+        } catch (e) {
+          console.warn('[exportAllFloorsMarkingEmf] skip', fc, e);
+          skipped.push(fc);
+        }
+      }
+      if (!ok) {
+        toast('EMF로 만들 층이 없습니다(도면·마킹 없음).', 'warning', 6000);
+        return;
+      }
+      if (typeof window.showLoading === 'function') window.showLoading('zip 묶는 중...');
+      const blob = await zip.generateAsync({ type: 'blob' });
+      const bldgName = safeName((bldg && (bldg.name || bldg.buildingName)) || id || 'building');
+      window.downloadBlobFile(blob, `결함위치도_EMF_전층_${bldgName}_${Date.now()}.zip`);
+      toast(`전층 EMF 완료 — ${ok}층 zip 묶음${skipped.length ? ` (제외 ${skipped.length}층: 도면·마킹 없음 등)` : ''}`, 'success', 6000);
+    } catch (err) {
+      console.error(err);
+      toast(`전층 EMF 실패: ${err.message || err}`, 'error', 6000);
+    } finally {
+      if (typeof window.hideLoading === 'function') window.hideLoading();
+    }
+  }
+  window.exportAllFloorsMarkingEmf = exportAllFloorsMarkingEmf;
+
+  /** 「EMF 출력」 버튼: 현재 층 / 각 층 전부(zip) */
+  window.exportMarkingEmfWithScopeChoice = async function () {
+    const state = window.state;
+    if (!state || !state.currentBuildingId) {
+      toast('건물을 먼저 선택하세요.', 'warning');
+      return;
+    }
+    const floors = typeof window.listFloorsForVectorPdfExport === 'function'
+      ? window.listFloorsForVectorPdfExport(state.currentBuilding)
+      : [];
+    if (floors.length <= 1 || typeof JSZip === 'undefined' || typeof window.appChoose !== 'function') {
+      return window.exportCurrentFloorMarkingEmf();
+    }
+    const k = await window.appChoose('결함위치도를 EMF(한글 호환 벡터 그림)로 내보냅니다.\nDXF로 올린 층은 도면까지 벡터, PDF·그림으로 올린 층은 도면을 그림으로 넣고 마킹만 벡터입니다.', [
+      { label: '현재 층만', detail: state.currentFloor ? floorFileName(state.currentBuilding, state.currentFloor) + '.emf' : '-' },
+      { label: '각 층 전부 (층마다 EMF, zip 묶음)', detail: floors.length + '층' }
+    ], { title: 'EMF 출력', okText: '내보내기', defaultIndex: 0 });
+    if (k === null || k === undefined) return;
+    return k === 1 ? exportAllFloorsMarkingEmf() : window.exportCurrentFloorMarkingEmf();
   };
 
   /** DXF 로 올린 층의 원본 도면 모델(js/core/dxf-view.js). DXF 층이 아니거나 못 읽으면 null — 비파괴 SVG·DXF 가 쓴다 */

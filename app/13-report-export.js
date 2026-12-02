@@ -2669,40 +2669,41 @@
     // 같은 현장·같은 회차에 동이 둘 이상이면 동을 고르게 한다. 고른 동의 층을 동 순서대로 이어 붙여
     // 「1) A동 지하1층 … 6) B동 지하1층」처럼 층 머리글 번호·[도면 N-M]·사진 번호가 동을 넘어 이어진다.
     // 한 동만 고르면(지금 연 동) 예전 출력 그대로.
-    // ---- 2026-11-19 한글 위치도 넣는 방식: 그림(PNG) / SVG(벡터) ----
-    // 사용자: 「한글에서 도면 출력할때 svg로 출력 할건지 그냥 이미지로 출력할건지 물어봐서 둘다 출력 가능하게 해」
-    // SVG 는 한글 2020 이상에서 열린다(한글이 직접 넣을 때와 같은 모양: BinData/*.svg, media-type image/svg).
+    // ---- 2026-12-03 한글 위치도 넣는 방식: 그림(PNG) / EMF(벡터, 굴림) ----
     let _hwpxMapImageMode = 'png';
     const HWPX_MAP_MODE_KEY = 'bsa_hwpx_map_image_mode_v1';
 
-    /** 위치도 형식을 묻는다. 'png' | 'svg' | null(취소). 지난번 고른 것을 먼저 보여 준다 */
+    /** 위치도 형식을 묻는다. 'png' | 'emf' | null(취소). 지난번 고른 것을 먼저 보여 준다 */
     async function askHwpxMapImageMode() {
         let last = 'png';
-        try { if (localStorage.getItem(HWPX_MAP_MODE_KEY) === 'svg') last = 'svg'; } catch (_e) { /* 저장소 없음 */ }
+        try {
+            const saved = localStorage.getItem(HWPX_MAP_MODE_KEY);
+            if (saved === 'emf' || saved === 'svg') last = 'emf';
+        } catch (_e) { /* 저장소 없음 */ }
         if (typeof window.appChoose !== 'function') return last;
         const idx = await window.appChoose(
             '위치도(결함·비파괴 도면)를 한글에 어떤 형식으로 넣을까요?',
             [
                 { label: '그림(PNG) — 지금까지와 같음', detail: '어느 한글 버전에서나 열림' },
-                { label: 'SVG(벡터) — 확대해도 선명', detail: '한글 2020 이상 · 결함·비파괴 위치도 모두 · DXF로 올린 층은 도면 선·글자까지 벡터(PDF·그림 층은 도면만 그림)' }
+                { label: 'EMF(벡터) — 확대해도 선명', detail: '한글 전 버전 호환 · 굴림 글꼴 · 결함·비파괴 위치도 모두 · DXF로 올린 층은 도면 선·글자까지 벡터(PDF·그림 층은 도면만 그림)' }
             ],
-            { title: '한글로 저장 — 위치도 형식', okText: '다음', defaultIndex: last === 'svg' ? 1 : 0 }
+            { title: '한글로 저장 — 위치도 형식', okText: '다음', defaultIndex: last === 'emf' ? 1 : 0 }
         );
         if (idx == null) return null;
-        const mode = idx === 1 ? 'svg' : 'png';
+        const mode = idx === 1 ? 'emf' : 'png';
         try { localStorage.setItem(HWPX_MAP_MODE_KEY, mode); } catch (_e) { /* 저장소 없음 */ }
         return mode;
     }
 
-    /** SVG 를 고른 출력에서 한 층 위치도 → { bytes, mime, ext, w, h } | null(그림 그대로 쓰기) */
+    /** EMF 를 고른 출력에서 한 층 위치도 → { bytes, mime, ext, w, h } | null(그림 그대로 쓰기) */
     async function hwpxLocationMapSvgPicture(floorCode) {
-        if (_hwpxMapImageMode !== 'svg') return null;
+        if (_hwpxMapImageMode !== 'emf') return null;
         try {
-            const r = await renderFloorPlanSvgForReport(floorCode);
-            if (!r || !r.text) return null;
-            return { bytes: new TextEncoder().encode(r.text), mime: 'image/svg', ext: 'svg', w: r.w, h: r.h };
+            const r = await renderFloorPlanEmfForReport(floorCode);
+            if (!r || !r.bytes) return null;
+            return { bytes: r.bytes, mime: 'image/emf', ext: 'emf', w: r.w, h: r.h };
         } catch (e) {
-            console.warn('[한글 위치도 SVG] 그림으로 대신 넣음:', floorCode, e);
+            console.warn('[한글 위치도 EMF] 그림으로 대신 넣음:', floorCode, e);
             return null;
         }
     }
@@ -3120,17 +3121,17 @@
                     _hwpxRenderBldgOverride = null;
                 }
             };
-            // 2026-11-19 「SVG(벡터)」를 골랐을 때 비파괴 위치도 SVG(그림 위치도를 먼저 만들어 도면을 읽어 둔 뒤에 부른다)
+            // 2026-12-03 「EMF(벡터)」를 골랐을 때 비파괴 위치도 EMF(그림 위치도를 먼저 만들어 도면을 읽어 둔 뒤에 부른다)
             const hwpxNdtMapSvgPicture = async (fc, category) => {
-                if (_hwpxMapImageMode !== 'svg') return null;
+                if (_hwpxMapImageMode !== 'emf') return null;
                 const sp = splitHwpxDongFloorCode(fc, dongParts);
                 if (sp.part) _hwpxRenderBldgOverride = sp.part.bldg;
                 try {
-                    const r = await renderNdtFloorPlanSvgForReport(sp.part ? sp.floorCode : fc, category);
-                    if (!r || !r.text) return null;
-                    return { bytes: new TextEncoder().encode(r.text), mime: 'image/svg', ext: 'svg', w: r.w, h: r.h };
+                    const r = await renderNdtFloorPlanEmfForReport(sp.part ? sp.floorCode : fc, category);
+                    if (!r || !r.bytes) return null;
+                    return { bytes: r.bytes, mime: 'image/emf', ext: 'emf', w: r.w, h: r.h };
                 } catch (e) {
-                    console.warn('[한글 비파괴 위치도 SVG] 그림으로 대신 넣음:', fc, category, e);
+                    console.warn('[한글 비파괴 위치도 EMF] 그림으로 대신 넣음:', fc, category, e);
                     return null;
                 } finally {
                     if (sp.part) _hwpxRenderBldgOverride = null;
@@ -6293,17 +6294,17 @@
                     _hwpxRenderBldgOverride = null;
                 }
             };
-            // 2026-11-19 「SVG(벡터)」를 골랐을 때 비파괴 위치도 SVG(그림 위치도를 먼저 만들어 도면을 읽어 둔 뒤에 부른다)
+            // 2026-12-03 「EMF(벡터)」를 골랐을 때 비파괴 위치도 EMF(그림 위치도를 먼저 만들어 도면을 읽어 둔 뒤에 부른다)
             const hwpxNdtMapSvgPicture = async (fc, category) => {
-                if (_hwpxMapImageMode !== 'svg') return null;
+                if (_hwpxMapImageMode !== 'emf') return null;
                 const sp = splitHwpxDongFloorCode(fc, dongParts);
                 if (sp.part) _hwpxRenderBldgOverride = sp.part.bldg;
                 try {
-                    const r = await renderNdtFloorPlanSvgForReport(sp.part ? sp.floorCode : fc, category);
-                    if (!r || !r.text) return null;
-                    return { bytes: new TextEncoder().encode(r.text), mime: 'image/svg', ext: 'svg', w: r.w, h: r.h };
+                    const r = await renderNdtFloorPlanEmfForReport(sp.part ? sp.floorCode : fc, category);
+                    if (!r || !r.bytes) return null;
+                    return { bytes: r.bytes, mime: 'image/emf', ext: 'emf', w: r.w, h: r.h };
                 } catch (e) {
-                    console.warn('[한글 비파괴 위치도 SVG] 그림으로 대신 넣음:', fc, category, e);
+                    console.warn('[한글 비파괴 위치도 EMF] 그림으로 대신 넣음:', fc, category, e);
                     return null;
                 } finally {
                     if (sp.part) _hwpxRenderBldgOverride = null;

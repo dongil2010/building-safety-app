@@ -2216,6 +2216,18 @@
             }
 
             const { boxW, boxH, col1W, fontNo, fontType } = dims;
+            const fontNoCss = `bold ${fontNo}px "Pretendard", "Malgun Gothic", "맑은 고딕", sans-serif`;
+            const fontTypeCss = `bold ${fontType}px "Pretendard", "Malgun Gothic", "맑은 고딕", sans-serif`;
+
+            // 흰 halo 를 박스 내부로 잘라 그린 뒤 테두리·본 글자 순서로 그려 테두리 훼손 방지
+            ctx.save();
+            ctx.beginPath();
+            ctx.rect(-boxW / 2, -boxH / 2, boxW, boxH);
+            ctx.clip();
+            drawOutlinedPinText(ctx, noStr, -boxW / 2 + col1W / 2, 0, color, fontNoCss, '#ffffff', { haloOnly: true });
+            drawOutlinedPinText(ctx, typeLabel, -boxW / 2 + col1W + (boxW - col1W) / 2, 0, color, fontTypeCss, '#ffffff', { haloOnly: true });
+            ctx.restore();
+
             ctx.strokeStyle = color;
             ctx.lineWidth = getNdtLeaderLineWidth(pinScale, false, ndtStyleKey);
             ctx.beginPath();
@@ -2230,8 +2242,8 @@
             ctx.fillStyle = color;
             ctx.textAlign = 'center';
             ctx.textBaseline = 'middle';
-            drawOutlinedPinText(ctx, noStr, -boxW / 2 + col1W / 2, 0, color, `bold ${fontNo}px "Pretendard", "Malgun Gothic", "맑은 고딕", sans-serif`, '#ffffff');
-            drawOutlinedPinText(ctx, typeLabel, -boxW / 2 + col1W + (boxW - col1W) / 2, 0, color, `bold ${fontType}px "Pretendard", "Malgun Gothic", "맑은 고딕", sans-serif`, '#ffffff');
+            drawOutlinedPinText(ctx, noStr, -boxW / 2 + col1W / 2, 0, color, fontNoCss, '#ffffff', { outlineWidth: 0 });
+            drawOutlinedPinText(ctx, typeLabel, -boxW / 2 + col1W + (boxW - col1W) / 2, 0, color, fontTypeCss, '#ffffff', { outlineWidth: 0 });
             ctx.restore();
             return;
         }
@@ -2293,9 +2305,20 @@
             ctx.rotate((-270 * Math.PI) / 180);
         }
 
-        // 비파괴 실측: 투명 배경 + 색 테두리/글자 (결함위치도와 동일)
-        paintPinBox(ctx, w, h, ndtShapeCfg, color, pinScale, 1, isBeingDragged, getNdtLeaderLineScale(ndtStyleKey));
-        drawPinBoxLabel(ctx, noStr, getPinBoxTextColor(color, ndtShapeCfg, isBeingDragged), pinScale, ndtShapeCfg, ndtSize.font);
+        // 비파괴 실측: 속빈 핀은 흰 halo 를 핀 모양 안으로 자른 뒤 테두리·본 글자 순서로 그린다
+        const pinTextColor = getPinBoxTextColor(color, ndtShapeCfg, isBeingDragged);
+        if (!ndtShapeCfg.fill) {
+            ctx.save();
+            traceStyledBoxPath(ctx, w, h, ndtShapeCfg.shape, getPinBoxCornerRadius(w, h, pinScale));
+            ctx.clip();
+            drawPinBoxLabel(ctx, noStr, pinTextColor, pinScale, ndtShapeCfg, ndtSize.font, { haloOnly: true });
+            ctx.restore();
+            paintPinBox(ctx, w, h, ndtShapeCfg, color, pinScale, 1, isBeingDragged, getNdtLeaderLineScale(ndtStyleKey));
+            drawPinBoxLabel(ctx, noStr, pinTextColor, pinScale, ndtShapeCfg, ndtSize.font, { outlineWidth: 0 });
+        } else {
+            paintPinBox(ctx, w, h, ndtShapeCfg, color, pinScale, 1, isBeingDragged, getNdtLeaderLineScale(ndtStyleKey));
+            drawPinBoxLabel(ctx, noStr, pinTextColor, pinScale, ndtShapeCfg, ndtSize.font);
+        }
         ctx.restore();
     }
 
@@ -2362,7 +2385,15 @@
         ctx.translate(boxX, boxY);
         if (groupCounterRotate) ctx.rotate((groupCounterRotate * Math.PI) / 180);
         const boxColor = isGroupDragged ? '#facc15' : (isActiveZone ? '#ea580c' : color);
-        // 투명 배경 + 색 테두리/글자
+        // 투명 배경 + 색 테두리/글자: 흰 halo 를 박스 내부로 자른 뒤 테두리·본 글자 순으로 그림
+        const groupTextColor = getPinBoxTextColor(boxColor, groupShapeCfg, isGroupDragged || isActiveZone);
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(-groupDim.w / 2, -groupDim.h / 2, groupDim.w, groupDim.h);
+        ctx.clip();
+        drawPinBoxLabel(ctx, groupNoStr, groupTextColor, pinScale, groupShapeCfg, undefined, { haloOnly: true });
+        ctx.restore();
+
         ctx.strokeStyle = boxColor;
         ctx.lineWidth = getNdtLeaderLineWidth(pinScale, !!isActiveZone, groupStyleKey);
         ctx.beginPath();
@@ -2378,9 +2409,11 @@
         drawPinBoxLabel(
             ctx,
             groupNoStr,
-            getPinBoxTextColor(boxColor, groupShapeCfg, isGroupDragged || isActiveZone),
+            groupTextColor,
             pinScale,
-            groupShapeCfg
+            groupShapeCfg,
+            undefined,
+            { outlineWidth: 0 }
         );
         ctx.restore();
     }

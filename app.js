@@ -11293,7 +11293,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         });
     }
 
-// @@app-part 03-canvas.js sha=ad22c4f49442 — 원본은 app/03-canvas.js (여기 말고 거기서 고칠 것)
+// @@app-part 03-canvas.js sha=2b818a7e41cd — 원본은 app/03-canvas.js (여기 말고 거기서 고칠 것)
     // --- 8. DRAWING CANVAS ENGINE (PAN/ZOOM/ROTATE & PINS) ---
 
     function setupCanvas() {
@@ -14335,17 +14335,18 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         const fontSize = fontSizeMatch ? parseFloat(fontSizeMatch[1]) : 11;
         const outlineW = opts.outlineWidth !== undefined
             ? opts.outlineWidth
-            : Math.max(1.1, Math.min(2.8, fontSize * 0.2));
+            : Math.max(1.8, Math.min(12, fontSize * 0.28));
         if (outlineW > 0) {
             ctx.strokeStyle = outlineColor || '#ffffff';
             ctx.lineWidth = outlineW;
             ctx.strokeText(label, x, y);
         }
+        if (opts.haloOnly) return;
         ctx.fillStyle = fillColor;
         ctx.fillText(label, x, y);
     }
 
-    function drawPinBoxLabel(ctx, text, fillColor, scale, shapeCfg, fontMul) {
+    function drawPinBoxLabel(ctx, text, fillColor, scale, shapeCfg, fontMul, opts) {
         const lightText = String(fillColor).toLowerCase() === '#ffffff' || String(fillColor).toLowerCase() === '#fff';
         const outline = (shapeCfg && shapeCfg.fill && lightText) ? 'rgba(0,0,0,0.45)' : '#ffffff';
         drawOutlinedPinText(
@@ -14355,7 +14356,8 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             0,
             fillColor,
             `bold ${getPinBoxFontSizeWithMul(scale, fontMul)}px "Pretendard", "Malgun Gothic", "맑은 고딕", sans-serif`,
-            outline
+            outline,
+            opts
         );
     }
 
@@ -14920,7 +14922,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         return 'ndtStrength';
     }
 
-// @@app-part 04-ndt-disp.js sha=15ae4454e0f8 — 원본은 app/04-ndt-disp.js (여기 말고 거기서 고칠 것)
+// @@app-part 04-ndt-disp.js sha=d93e74773c30 — 원본은 app/04-ndt-disp.js (여기 말고 거기서 고칠 것)
     // --- 바닥 수직변위: 그룹(NO.박스) + 다중 레벨 포인트 데이터 ---
     const NDT_DISPLACEMENT_COLORS = ['#ef4444', '#525252', '#f97316', '#22c55e', '#a855f7', '#eab308', '#06b6d4', '#ec4899'];
     const NDT_GRADE_BADGES = {
@@ -17138,6 +17140,18 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             }
 
             const { boxW, boxH, col1W, fontNo, fontType } = dims;
+            const fontNoCss = `bold ${fontNo}px "Pretendard", "Malgun Gothic", "맑은 고딕", sans-serif`;
+            const fontTypeCss = `bold ${fontType}px "Pretendard", "Malgun Gothic", "맑은 고딕", sans-serif`;
+
+            // 흰 halo 를 박스 내부로 잘라 그린 뒤 테두리·본 글자 순서로 그려 테두리 훼손 방지
+            ctx.save();
+            ctx.beginPath();
+            ctx.rect(-boxW / 2, -boxH / 2, boxW, boxH);
+            ctx.clip();
+            drawOutlinedPinText(ctx, noStr, -boxW / 2 + col1W / 2, 0, color, fontNoCss, '#ffffff', { haloOnly: true });
+            drawOutlinedPinText(ctx, typeLabel, -boxW / 2 + col1W + (boxW - col1W) / 2, 0, color, fontTypeCss, '#ffffff', { haloOnly: true });
+            ctx.restore();
+
             ctx.strokeStyle = color;
             ctx.lineWidth = getNdtLeaderLineWidth(pinScale, false, ndtStyleKey);
             ctx.beginPath();
@@ -17152,8 +17166,8 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             ctx.fillStyle = color;
             ctx.textAlign = 'center';
             ctx.textBaseline = 'middle';
-            drawOutlinedPinText(ctx, noStr, -boxW / 2 + col1W / 2, 0, color, `bold ${fontNo}px "Pretendard", "Malgun Gothic", "맑은 고딕", sans-serif`, '#ffffff');
-            drawOutlinedPinText(ctx, typeLabel, -boxW / 2 + col1W + (boxW - col1W) / 2, 0, color, `bold ${fontType}px "Pretendard", "Malgun Gothic", "맑은 고딕", sans-serif`, '#ffffff');
+            drawOutlinedPinText(ctx, noStr, -boxW / 2 + col1W / 2, 0, color, fontNoCss, '#ffffff', { outlineWidth: 0 });
+            drawOutlinedPinText(ctx, typeLabel, -boxW / 2 + col1W + (boxW - col1W) / 2, 0, color, fontTypeCss, '#ffffff', { outlineWidth: 0 });
             ctx.restore();
             return;
         }
@@ -17215,9 +17229,20 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             ctx.rotate((-270 * Math.PI) / 180);
         }
 
-        // 비파괴 실측: 투명 배경 + 색 테두리/글자 (결함위치도와 동일)
-        paintPinBox(ctx, w, h, ndtShapeCfg, color, pinScale, 1, isBeingDragged, getNdtLeaderLineScale(ndtStyleKey));
-        drawPinBoxLabel(ctx, noStr, getPinBoxTextColor(color, ndtShapeCfg, isBeingDragged), pinScale, ndtShapeCfg, ndtSize.font);
+        // 비파괴 실측: 속빈 핀은 흰 halo 를 핀 모양 안으로 자른 뒤 테두리·본 글자 순서로 그린다
+        const pinTextColor = getPinBoxTextColor(color, ndtShapeCfg, isBeingDragged);
+        if (!ndtShapeCfg.fill) {
+            ctx.save();
+            traceStyledBoxPath(ctx, w, h, ndtShapeCfg.shape, getPinBoxCornerRadius(w, h, pinScale));
+            ctx.clip();
+            drawPinBoxLabel(ctx, noStr, pinTextColor, pinScale, ndtShapeCfg, ndtSize.font, { haloOnly: true });
+            ctx.restore();
+            paintPinBox(ctx, w, h, ndtShapeCfg, color, pinScale, 1, isBeingDragged, getNdtLeaderLineScale(ndtStyleKey));
+            drawPinBoxLabel(ctx, noStr, pinTextColor, pinScale, ndtShapeCfg, ndtSize.font, { outlineWidth: 0 });
+        } else {
+            paintPinBox(ctx, w, h, ndtShapeCfg, color, pinScale, 1, isBeingDragged, getNdtLeaderLineScale(ndtStyleKey));
+            drawPinBoxLabel(ctx, noStr, pinTextColor, pinScale, ndtShapeCfg, ndtSize.font);
+        }
         ctx.restore();
     }
 
@@ -17284,7 +17309,15 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         ctx.translate(boxX, boxY);
         if (groupCounterRotate) ctx.rotate((groupCounterRotate * Math.PI) / 180);
         const boxColor = isGroupDragged ? '#facc15' : (isActiveZone ? '#ea580c' : color);
-        // 투명 배경 + 색 테두리/글자
+        // 투명 배경 + 색 테두리/글자: 흰 halo 를 박스 내부로 자른 뒤 테두리·본 글자 순으로 그림
+        const groupTextColor = getPinBoxTextColor(boxColor, groupShapeCfg, isGroupDragged || isActiveZone);
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(-groupDim.w / 2, -groupDim.h / 2, groupDim.w, groupDim.h);
+        ctx.clip();
+        drawPinBoxLabel(ctx, groupNoStr, groupTextColor, pinScale, groupShapeCfg, undefined, { haloOnly: true });
+        ctx.restore();
+
         ctx.strokeStyle = boxColor;
         ctx.lineWidth = getNdtLeaderLineWidth(pinScale, !!isActiveZone, groupStyleKey);
         ctx.beginPath();
@@ -17300,9 +17333,11 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         drawPinBoxLabel(
             ctx,
             groupNoStr,
-            getPinBoxTextColor(boxColor, groupShapeCfg, isGroupDragged || isActiveZone),
+            groupTextColor,
             pinScale,
-            groupShapeCfg
+            groupShapeCfg,
+            undefined,
+            { outlineWidth: 0 }
         );
         ctx.restore();
     }
@@ -53297,7 +53332,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             measureUndoLast();
         }
     }, true);
-// @@app-part 12-survey-table.js sha=5d145ef6e942 — 원본은 app/12-survey-table.js (여기 말고 거기서 고칠 것)
+// @@app-part 12-survey-table.js sha=5c8665db1014 — 원본은 app/12-survey-table.js (여기 말고 거기서 고칠 것)
     // --- 10. SURVEY TABLE & ALBUM RENDERING ---
 
     // 상태조사표 컬럼 기본 정의 (화면/PDF/엑셀 공통). size와 crackWidth/crackLength는 상호 배타적으로
@@ -57185,6 +57220,8 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                     const tempImg = new Image();
                     tempImg.src = floorDrawingSrc;
                     if (tempImg.complete && tempImg.naturalWidth > 0) {
+                        if (!state.floorImageCache) state.floorImageCache = {};
+                        state.floorImageCache[cacheKey] = tempImg;
                         return drawImageOnPureWhiteCanvas(tempImg);
                     }
                 }
@@ -57198,25 +57235,29 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         }
     }
 
-    /**
-     * 2026-11-19 한글 위치도를 SVG(벡터)로 — renderFloorPlanCanvasDataUrl 과 같은 종이(1800×2540 세로, 출력 범위면 그 크기)·
-     * 같은 돌림/배율/자르기·같은 범례 자리로 만든다(그림 대신 넣어도 칸에 똑같이 앉게).
-     * 도면 바탕: DXF 로 올린 층 = 선·글자 벡터 / PDF 층 = PDF 를 선명한 그림으로 / 그림 층 = 그 그림.
-     * 메모 출력·도면 어둡게는 SVG 에 안 들어간다. 못 만들면 null(부르는 쪽이 그림으로 넣는다).
-     * 반환 { text, w, h, background }
-     */
-    async function renderFloorPlanSvgForReport(floorCode) {
-        if (typeof window.buildFloorMarkingSvgInfo !== 'function') return null;
+    /** 보고서 위치도(1800×2540 세로, 출력 범위면 그 크기) 변환·범례 배치 계산 */
+    async function planReportFloorMapLayout(floorCode, measureCtx) {
         const bldg = hwpxRenderBuilding();
         const bId = bldg.id || state.currentBuildingId || 'default';
         const cacheKey = `${bId}_${floorCode}`;
         const usable = (im) => !!(im && im.complete && im.naturalWidth > 0);
         let img = state.floorImageCache ? state.floorImageCache[cacheKey] : null;
         if (!usable(img) && hwpxRenderIsScreenFloor(floorCode) && usable(state.bgImage)) img = state.bgImage;
+        const exactSrc = (bldg && bldg.floorDrawings && bldg.floorDrawings[floorCode]) || null;
+        const fallbackSrc = (typeof isUsableRasterDrawingUrl === 'function' && isUsableRasterDrawingUrl(exactSrc)) ? exactSrc : null;
+        if (usable(img) && fallbackSrc && /^https?:/i.test(String(img.src || '')) && !img.crossOrigin) {
+            img = null;
+        }
+        if (!usable(img) && fallbackSrc && typeof loadImageElementFromSrc === 'function') {
+            img = await loadImageElementFromSrc(fallbackSrc);
+            if (usable(img)) {
+                if (!state.floorImageCache) state.floorImageCache = {};
+                state.floorImageCache[cacheKey] = img;
+            }
+        }
         if (!usable(img)) return null;
         const imgW = img.naturalWidth;
         const imgH = img.naturalHeight;
-        const measureCtx = svgTextMeasureCtx();
         const crop = getFloorPrintCrop(bId, floorCode, imgW, imgH);
         let page;
         let legendPlan;
@@ -57245,13 +57286,43 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             page = { w: cw, h: ch, matrix };
             legendPlan = window.buildVectorLegendDrawPlan(measureCtx, imgW, imgH, floorCode);
         }
-        const info = await window.buildFloorMarkingSvgInfo(bldg, floorCode, bId, {
-            size: { w: imgW, h: imgH }, page, legendPlan, backgroundImage: img
+        return { bldg, bId, img, imgW, imgH, page, legendPlan };
+    }
+
+    /**
+     * 2026-11-19 한글 위치도를 SVG(벡터)로 — renderFloorPlanCanvasDataUrl 과 같은 종이(1800×2540 세로, 출력 범위면 그 크기)·
+     * 같은 돌림/배율/자르기·같은 범례 자리로 만든다(그림 대신 넣어도 칸에 똑같이 앉게).
+     * 도면 바탕: DXF 로 올린 층 = 선·글자 벡터 / PDF 층 = PDF 를 선명한 그림으로 / 그림 층 = 그 그림.
+     * 메모 출력·도면 어둡게는 SVG 에 안 들어간다. 못 만들면 null(부르는 쪽이 그림으로 넣는다).
+     * 반환 { text, w, h, background }
+     */
+    async function renderFloorPlanSvgForReport(floorCode) {
+        if (typeof window.buildFloorMarkingSvgInfo !== 'function') return null;
+        const layout = await planReportFloorMapLayout(floorCode, svgTextMeasureCtx());
+        if (!layout) return null;
+        const info = await window.buildFloorMarkingSvgInfo(layout.bldg, floorCode, layout.bId, {
+            size: { w: layout.imgW, h: layout.imgH }, page: layout.page, legendPlan: layout.legendPlan, backgroundImage: layout.img
         });
         if (!info || !info.text) return null;
-        return { text: info.text, w: page.w, h: page.h, background: info.background };
+        return { text: info.text, w: layout.page.w, h: layout.page.h, background: info.background };
     }
     window.renderFloorPlanSvgForReport = renderFloorPlanSvgForReport; // 점검·테스트용
+
+    /**
+     * 2026-12-03 한글 위치도를 EMF(벡터, 굴림)로 — renderFloorPlanCanvasDataUrl 과 같은 종이·돌림·배율·자르기·범례.
+     * 반환 { bytes, w, h, background }
+     */
+    async function renderFloorPlanEmfForReport(floorCode) {
+        if (typeof window.buildFloorMarkingEmfInfo !== 'function') return null;
+        const layout = await planReportFloorMapLayout(floorCode, emfTextMeasureCtx());
+        if (!layout) return null;
+        const info = await window.buildFloorMarkingEmfInfo(layout.bldg, floorCode, layout.bId, {
+            size: { w: layout.imgW, h: layout.imgH }, page: layout.page, legendPlan: layout.legendPlan, backgroundImage: layout.img
+        });
+        if (!info || !info.bytes) return null;
+        return { bytes: info.bytes, w: layout.page.w, h: layout.page.h, background: info.background };
+    }
+    window.renderFloorPlanEmfForReport = renderFloorPlanEmfForReport;
 
     /**
      * 2026-11-19 SVG 글자 글꼴(맑은 고딕)로 폭을 재는 측정 캔버스(js/core/svg-write.js svgMeasureCtx).
@@ -57262,6 +57333,13 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         const ctx = document.createElement('canvas').getContext('2d');
         const SW = window.BSA && window.BSA.svgWrite;
         return (SW && typeof SW.svgMeasureCtx === 'function') ? SW.svgMeasureCtx(ctx, family) : ctx;
+    }
+
+    /** 2026-12-03 EMF 글자 글꼴(굴림)로 폭을 재는 측정 캔버스 */
+    function emfTextMeasureCtx(family) {
+        const ctx = document.createElement('canvas').getContext('2d');
+        const EW = window.BSA && window.BSA.emfWrite;
+        return (EW && typeof EW.emfMeasureCtx === 'function') ? EW.emfMeasureCtx(ctx, family) : ctx;
     }
 
     // --- 위치도 출력 범위 (2026-10-07) ---
@@ -58138,7 +58216,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
      * DXF 로 올린 층·DXF 로 올린 비파괴 전용 도면은 바탕을 캐드 선·글자 벡터로, 그 밖은 그림으로.
      * 반환 { ops, w, h, imgW, imgH, img, model, custom, count } | null
      */
-    async function recordNdtFloorMap(floorCode, categoryFilter, mode) {
+    async function recordNdtFloorMap(floorCode, categoryFilter, mode, fontOverride) {
         const VC = window.BSA && window.BSA.vectorCanvas;
         if (!VC) return null;
         const bldg = hwpxRenderBuilding();
@@ -58166,10 +58244,10 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             // 2026-11-26 DXF로 올린 비파괴 전용 도면도 바탕을 캐드 선·글자 벡터로
             try { model = await window.getNdtCustomDxfModel(key); } catch (_e) { model = null; }
         }
-        // 'image'(비파괴 DXF)는 화면 글꼴 그대로, 그 밖(한글 위치도 SVG)은 SVG 글꼴로 글자 폭을 잰다
+        // 'image'(비파괴 DXF)는 화면 글꼴 그대로, 그 밖(한글 위치도 SVG·EMF)은 출력 글꼴로 글자 폭을 잰다
         const measureCtx = mode === 'image'
             ? document.createElement('canvas').getContext('2d')
-            : svgTextMeasureCtx(VC.SVG_FONT);
+            : (fontOverride ? emfTextMeasureCtx(fontOverride) : svgTextMeasureCtx(VC.SVG_FONT));
         const drawMarks = (ctx) => {
             pinDefects.forEach((d) => drawPin(ctx, d));
             ndtItems.forEach((item) => drawNdtPin(ctx, item, ndtItems));
@@ -58261,6 +58339,61 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         return { text, w: r.w, h: r.h, vector: !!r.model };
     }
     window.renderNdtFloorPlanSvgForReport = renderNdtFloorPlanSvgForReport; // 점검·테스트용
+
+    /** 한글 비파괴 위치도 EMF(굴림) — { bytes, w, h } | null(그림으로 대신) */
+    async function renderNdtFloorPlanEmfForReport(floorCode, categoryFilter) {
+        const EW = window.BSA && window.BSA.emfWrite;
+        if (!EW || typeof EW.opsToEmf !== 'function') return null;
+        const r = await recordNdtFloorMap(floorCode, categoryFilter, 'report', EW.FONT);
+        if (!r) return null;
+        const opToPageDib = (op) => {
+            try {
+                const img = op && op.img;
+                if (!img) return null;
+                const iw = img.naturalWidth || img.width || 0;
+                const ih = img.naturalHeight || img.height || 0;
+                if (!(iw > 0) || !(ih > 0)) return null;
+                const m = Array.isArray(op.m) && op.m.length === 6 ? op.m : [1, 0, 0, 1, 0, 0];
+                const corners = [[0, 0], [op.w, 0], [op.w, op.h], [0, op.h]].map(
+                    ([x, y]) => [m[0] * x + m[2] * y + m[4], m[1] * x + m[3] * y + m[5]]
+                );
+                const xs = corners.map((p) => p[0]);
+                const ys = corners.map((p) => p[1]);
+                const vx0 = Math.max(0, Math.floor(Math.min.apply(null, xs)));
+                const vy0 = Math.max(0, Math.floor(Math.min.apply(null, ys)));
+                const vx1 = Math.min(r.w, Math.ceil(Math.max.apply(null, xs)));
+                const vy1 = Math.min(r.h, Math.ceil(Math.max.apply(null, ys)));
+                const vw = vx1 - vx0, vh = vy1 - vy0;
+                if (!(vw > 0) || !(vh > 0)) return null;
+                const ds = Math.min(1, 2200 / Math.max(vw, vh));
+                const c = document.createElement('canvas');
+                c.width = Math.max(1, Math.round(vw * ds));
+                c.height = Math.max(1, Math.round(vh * ds));
+                const cx = c.getContext('2d');
+                cx.fillStyle = '#ffffff';
+                cx.fillRect(0, 0, c.width, c.height);
+                cx.save();
+                if (op.alpha != null && op.alpha < 0.999) cx.globalAlpha = op.alpha;
+                cx.scale(c.width / vw, c.height / vh);
+                cx.translate(-vx0, -vy0);
+                cx.transform(m[0], m[1], m[2], m[3], m[4], m[5]);
+                cx.drawImage(img, op.sx || 0, op.sy || 0, op.sw || iw, op.sh || ih, 0, 0, op.w, op.h);
+                cx.restore();
+                const dib = EW.canvasToDib24(c);
+                c.width = 1; c.height = 1;
+                return dib ? { dib, x: vx0, y: vy0, w: vw, h: vh } : null;
+            } catch (_e) {
+                return null;
+            }
+        };
+        const bytes = EW.opsToEmf(r.ops, {
+            width: r.w,
+            height: r.h,
+            imageToDib: opToPageDib
+        });
+        return { bytes, w: r.w, h: r.h, vector: !!r.model };
+    }
+    window.renderNdtFloorPlanEmfForReport = renderNdtFloorPlanEmfForReport;
 
     /** 지금 비파괴 탭에 띄운 도면(다 불러온 것). 없으면 null. */
     function getCurrentNdtDrawingImage() {
@@ -58389,7 +58522,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         }
     }
 
-// @@app-part 13-report-export.js sha=3a42b28bf47b — 원본은 app/13-report-export.js (여기 말고 거기서 고칠 것)
+// @@app-part 13-report-export.js sha=5fdd5f35513a — 원본은 app/13-report-export.js (여기 말고 거기서 고칠 것)
     // --- REPORT PREVIEW MODAL (Instant Modal Open & Pure White Paper Theme) ---
     window.openReportPreviewModalFunc = async function(opts) {
         const manageLoading = !(opts && opts.skipLoading);
@@ -61060,40 +61193,41 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
     // 같은 현장·같은 회차에 동이 둘 이상이면 동을 고르게 한다. 고른 동의 층을 동 순서대로 이어 붙여
     // 「1) A동 지하1층 … 6) B동 지하1층」처럼 층 머리글 번호·[도면 N-M]·사진 번호가 동을 넘어 이어진다.
     // 한 동만 고르면(지금 연 동) 예전 출력 그대로.
-    // ---- 2026-11-19 한글 위치도 넣는 방식: 그림(PNG) / SVG(벡터) ----
-    // 사용자: 「한글에서 도면 출력할때 svg로 출력 할건지 그냥 이미지로 출력할건지 물어봐서 둘다 출력 가능하게 해」
-    // SVG 는 한글 2020 이상에서 열린다(한글이 직접 넣을 때와 같은 모양: BinData/*.svg, media-type image/svg).
+    // ---- 2026-12-03 한글 위치도 넣는 방식: 그림(PNG) / EMF(벡터, 굴림) ----
     let _hwpxMapImageMode = 'png';
     const HWPX_MAP_MODE_KEY = 'bsa_hwpx_map_image_mode_v1';
 
-    /** 위치도 형식을 묻는다. 'png' | 'svg' | null(취소). 지난번 고른 것을 먼저 보여 준다 */
+    /** 위치도 형식을 묻는다. 'png' | 'emf' | null(취소). 지난번 고른 것을 먼저 보여 준다 */
     async function askHwpxMapImageMode() {
         let last = 'png';
-        try { if (localStorage.getItem(HWPX_MAP_MODE_KEY) === 'svg') last = 'svg'; } catch (_e) { /* 저장소 없음 */ }
+        try {
+            const saved = localStorage.getItem(HWPX_MAP_MODE_KEY);
+            if (saved === 'emf' || saved === 'svg') last = 'emf';
+        } catch (_e) { /* 저장소 없음 */ }
         if (typeof window.appChoose !== 'function') return last;
         const idx = await window.appChoose(
             '위치도(결함·비파괴 도면)를 한글에 어떤 형식으로 넣을까요?',
             [
                 { label: '그림(PNG) — 지금까지와 같음', detail: '어느 한글 버전에서나 열림' },
-                { label: 'SVG(벡터) — 확대해도 선명', detail: '한글 2020 이상 · 결함·비파괴 위치도 모두 · DXF로 올린 층은 도면 선·글자까지 벡터(PDF·그림 층은 도면만 그림)' }
+                { label: 'EMF(벡터) — 확대해도 선명', detail: '한글 전 버전 호환 · 굴림 글꼴 · 결함·비파괴 위치도 모두 · DXF로 올린 층은 도면 선·글자까지 벡터(PDF·그림 층은 도면만 그림)' }
             ],
-            { title: '한글로 저장 — 위치도 형식', okText: '다음', defaultIndex: last === 'svg' ? 1 : 0 }
+            { title: '한글로 저장 — 위치도 형식', okText: '다음', defaultIndex: last === 'emf' ? 1 : 0 }
         );
         if (idx == null) return null;
-        const mode = idx === 1 ? 'svg' : 'png';
+        const mode = idx === 1 ? 'emf' : 'png';
         try { localStorage.setItem(HWPX_MAP_MODE_KEY, mode); } catch (_e) { /* 저장소 없음 */ }
         return mode;
     }
 
-    /** SVG 를 고른 출력에서 한 층 위치도 → { bytes, mime, ext, w, h } | null(그림 그대로 쓰기) */
+    /** EMF 를 고른 출력에서 한 층 위치도 → { bytes, mime, ext, w, h } | null(그림 그대로 쓰기) */
     async function hwpxLocationMapSvgPicture(floorCode) {
-        if (_hwpxMapImageMode !== 'svg') return null;
+        if (_hwpxMapImageMode !== 'emf') return null;
         try {
-            const r = await renderFloorPlanSvgForReport(floorCode);
-            if (!r || !r.text) return null;
-            return { bytes: new TextEncoder().encode(r.text), mime: 'image/svg', ext: 'svg', w: r.w, h: r.h };
+            const r = await renderFloorPlanEmfForReport(floorCode);
+            if (!r || !r.bytes) return null;
+            return { bytes: r.bytes, mime: 'image/emf', ext: 'emf', w: r.w, h: r.h };
         } catch (e) {
-            console.warn('[한글 위치도 SVG] 그림으로 대신 넣음:', floorCode, e);
+            console.warn('[한글 위치도 EMF] 그림으로 대신 넣음:', floorCode, e);
             return null;
         }
     }
@@ -61511,17 +61645,17 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                     _hwpxRenderBldgOverride = null;
                 }
             };
-            // 2026-11-19 「SVG(벡터)」를 골랐을 때 비파괴 위치도 SVG(그림 위치도를 먼저 만들어 도면을 읽어 둔 뒤에 부른다)
+            // 2026-12-03 「EMF(벡터)」를 골랐을 때 비파괴 위치도 EMF(그림 위치도를 먼저 만들어 도면을 읽어 둔 뒤에 부른다)
             const hwpxNdtMapSvgPicture = async (fc, category) => {
-                if (_hwpxMapImageMode !== 'svg') return null;
+                if (_hwpxMapImageMode !== 'emf') return null;
                 const sp = splitHwpxDongFloorCode(fc, dongParts);
                 if (sp.part) _hwpxRenderBldgOverride = sp.part.bldg;
                 try {
-                    const r = await renderNdtFloorPlanSvgForReport(sp.part ? sp.floorCode : fc, category);
-                    if (!r || !r.text) return null;
-                    return { bytes: new TextEncoder().encode(r.text), mime: 'image/svg', ext: 'svg', w: r.w, h: r.h };
+                    const r = await renderNdtFloorPlanEmfForReport(sp.part ? sp.floorCode : fc, category);
+                    if (!r || !r.bytes) return null;
+                    return { bytes: r.bytes, mime: 'image/emf', ext: 'emf', w: r.w, h: r.h };
                 } catch (e) {
-                    console.warn('[한글 비파괴 위치도 SVG] 그림으로 대신 넣음:', fc, category, e);
+                    console.warn('[한글 비파괴 위치도 EMF] 그림으로 대신 넣음:', fc, category, e);
                     return null;
                 } finally {
                     if (sp.part) _hwpxRenderBldgOverride = null;
@@ -64684,17 +64818,17 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                     _hwpxRenderBldgOverride = null;
                 }
             };
-            // 2026-11-19 「SVG(벡터)」를 골랐을 때 비파괴 위치도 SVG(그림 위치도를 먼저 만들어 도면을 읽어 둔 뒤에 부른다)
+            // 2026-12-03 「EMF(벡터)」를 골랐을 때 비파괴 위치도 EMF(그림 위치도를 먼저 만들어 도면을 읽어 둔 뒤에 부른다)
             const hwpxNdtMapSvgPicture = async (fc, category) => {
-                if (_hwpxMapImageMode !== 'svg') return null;
+                if (_hwpxMapImageMode !== 'emf') return null;
                 const sp = splitHwpxDongFloorCode(fc, dongParts);
                 if (sp.part) _hwpxRenderBldgOverride = sp.part.bldg;
                 try {
-                    const r = await renderNdtFloorPlanSvgForReport(sp.part ? sp.floorCode : fc, category);
-                    if (!r || !r.text) return null;
-                    return { bytes: new TextEncoder().encode(r.text), mime: 'image/svg', ext: 'svg', w: r.w, h: r.h };
+                    const r = await renderNdtFloorPlanEmfForReport(sp.part ? sp.floorCode : fc, category);
+                    if (!r || !r.bytes) return null;
+                    return { bytes: r.bytes, mime: 'image/emf', ext: 'emf', w: r.w, h: r.h };
                 } catch (e) {
-                    console.warn('[한글 비파괴 위치도 SVG] 그림으로 대신 넣음:', fc, category, e);
+                    console.warn('[한글 비파괴 위치도 EMF] 그림으로 대신 넣음:', fc, category, e);
                     return null;
                 } finally {
                     if (sp.part) _hwpxRenderBldgOverride = null;

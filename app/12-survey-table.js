@@ -3886,6 +3886,8 @@
                     const tempImg = new Image();
                     tempImg.src = floorDrawingSrc;
                     if (tempImg.complete && tempImg.naturalWidth > 0) {
+                        if (!state.floorImageCache) state.floorImageCache = {};
+                        state.floorImageCache[cacheKey] = tempImg;
                         return drawImageOnPureWhiteCanvas(tempImg);
                     }
                 }
@@ -3899,25 +3901,29 @@
         }
     }
 
-    /**
-     * 2026-11-19 한글 위치도를 SVG(벡터)로 — renderFloorPlanCanvasDataUrl 과 같은 종이(1800×2540 세로, 출력 범위면 그 크기)·
-     * 같은 돌림/배율/자르기·같은 범례 자리로 만든다(그림 대신 넣어도 칸에 똑같이 앉게).
-     * 도면 바탕: DXF 로 올린 층 = 선·글자 벡터 / PDF 층 = PDF 를 선명한 그림으로 / 그림 층 = 그 그림.
-     * 메모 출력·도면 어둡게는 SVG 에 안 들어간다. 못 만들면 null(부르는 쪽이 그림으로 넣는다).
-     * 반환 { text, w, h, background }
-     */
-    async function renderFloorPlanSvgForReport(floorCode) {
-        if (typeof window.buildFloorMarkingSvgInfo !== 'function') return null;
+    /** 보고서 위치도(1800×2540 세로, 출력 범위면 그 크기) 변환·범례 배치 계산 */
+    async function planReportFloorMapLayout(floorCode, measureCtx) {
         const bldg = hwpxRenderBuilding();
         const bId = bldg.id || state.currentBuildingId || 'default';
         const cacheKey = `${bId}_${floorCode}`;
         const usable = (im) => !!(im && im.complete && im.naturalWidth > 0);
         let img = state.floorImageCache ? state.floorImageCache[cacheKey] : null;
         if (!usable(img) && hwpxRenderIsScreenFloor(floorCode) && usable(state.bgImage)) img = state.bgImage;
+        const exactSrc = (bldg && bldg.floorDrawings && bldg.floorDrawings[floorCode]) || null;
+        const fallbackSrc = (typeof isUsableRasterDrawingUrl === 'function' && isUsableRasterDrawingUrl(exactSrc)) ? exactSrc : null;
+        if (usable(img) && fallbackSrc && /^https?:/i.test(String(img.src || '')) && !img.crossOrigin) {
+            img = null;
+        }
+        if (!usable(img) && fallbackSrc && typeof loadImageElementFromSrc === 'function') {
+            img = await loadImageElementFromSrc(fallbackSrc);
+            if (usable(img)) {
+                if (!state.floorImageCache) state.floorImageCache = {};
+                state.floorImageCache[cacheKey] = img;
+            }
+        }
         if (!usable(img)) return null;
         const imgW = img.naturalWidth;
         const imgH = img.naturalHeight;
-        const measureCtx = svgTextMeasureCtx();
         const crop = getFloorPrintCrop(bId, floorCode, imgW, imgH);
         let page;
         let legendPlan;
@@ -3946,13 +3952,43 @@
             page = { w: cw, h: ch, matrix };
             legendPlan = window.buildVectorLegendDrawPlan(measureCtx, imgW, imgH, floorCode);
         }
-        const info = await window.buildFloorMarkingSvgInfo(bldg, floorCode, bId, {
-            size: { w: imgW, h: imgH }, page, legendPlan, backgroundImage: img
+        return { bldg, bId, img, imgW, imgH, page, legendPlan };
+    }
+
+    /**
+     * 2026-11-19 한글 위치도를 SVG(벡터)로 — renderFloorPlanCanvasDataUrl 과 같은 종이(1800×2540 세로, 출력 범위면 그 크기)·
+     * 같은 돌림/배율/자르기·같은 범례 자리로 만든다(그림 대신 넣어도 칸에 똑같이 앉게).
+     * 도면 바탕: DXF 로 올린 층 = 선·글자 벡터 / PDF 층 = PDF 를 선명한 그림으로 / 그림 층 = 그 그림.
+     * 메모 출력·도면 어둡게는 SVG 에 안 들어간다. 못 만들면 null(부르는 쪽이 그림으로 넣는다).
+     * 반환 { text, w, h, background }
+     */
+    async function renderFloorPlanSvgForReport(floorCode) {
+        if (typeof window.buildFloorMarkingSvgInfo !== 'function') return null;
+        const layout = await planReportFloorMapLayout(floorCode, svgTextMeasureCtx());
+        if (!layout) return null;
+        const info = await window.buildFloorMarkingSvgInfo(layout.bldg, floorCode, layout.bId, {
+            size: { w: layout.imgW, h: layout.imgH }, page: layout.page, legendPlan: layout.legendPlan, backgroundImage: layout.img
         });
         if (!info || !info.text) return null;
-        return { text: info.text, w: page.w, h: page.h, background: info.background };
+        return { text: info.text, w: layout.page.w, h: layout.page.h, background: info.background };
     }
     window.renderFloorPlanSvgForReport = renderFloorPlanSvgForReport; // 점검·테스트용
+
+    /**
+     * 2026-12-03 한글 위치도를 EMF(벡터, 굴림)로 — renderFloorPlanCanvasDataUrl 과 같은 종이·돌림·배율·자르기·범례.
+     * 반환 { bytes, w, h, background }
+     */
+    async function renderFloorPlanEmfForReport(floorCode) {
+        if (typeof window.buildFloorMarkingEmfInfo !== 'function') return null;
+        const layout = await planReportFloorMapLayout(floorCode, emfTextMeasureCtx());
+        if (!layout) return null;
+        const info = await window.buildFloorMarkingEmfInfo(layout.bldg, floorCode, layout.bId, {
+            size: { w: layout.imgW, h: layout.imgH }, page: layout.page, legendPlan: layout.legendPlan, backgroundImage: layout.img
+        });
+        if (!info || !info.bytes) return null;
+        return { bytes: info.bytes, w: layout.page.w, h: layout.page.h, background: info.background };
+    }
+    window.renderFloorPlanEmfForReport = renderFloorPlanEmfForReport;
 
     /**
      * 2026-11-19 SVG 글자 글꼴(맑은 고딕)로 폭을 재는 측정 캔버스(js/core/svg-write.js svgMeasureCtx).
@@ -3963,6 +3999,13 @@
         const ctx = document.createElement('canvas').getContext('2d');
         const SW = window.BSA && window.BSA.svgWrite;
         return (SW && typeof SW.svgMeasureCtx === 'function') ? SW.svgMeasureCtx(ctx, family) : ctx;
+    }
+
+    /** 2026-12-03 EMF 글자 글꼴(굴림)로 폭을 재는 측정 캔버스 */
+    function emfTextMeasureCtx(family) {
+        const ctx = document.createElement('canvas').getContext('2d');
+        const EW = window.BSA && window.BSA.emfWrite;
+        return (EW && typeof EW.emfMeasureCtx === 'function') ? EW.emfMeasureCtx(ctx, family) : ctx;
     }
 
     // --- 위치도 출력 범위 (2026-10-07) ---
@@ -4839,7 +4882,7 @@
      * DXF 로 올린 층·DXF 로 올린 비파괴 전용 도면은 바탕을 캐드 선·글자 벡터로, 그 밖은 그림으로.
      * 반환 { ops, w, h, imgW, imgH, img, model, custom, count } | null
      */
-    async function recordNdtFloorMap(floorCode, categoryFilter, mode) {
+    async function recordNdtFloorMap(floorCode, categoryFilter, mode, fontOverride) {
         const VC = window.BSA && window.BSA.vectorCanvas;
         if (!VC) return null;
         const bldg = hwpxRenderBuilding();
@@ -4867,10 +4910,10 @@
             // 2026-11-26 DXF로 올린 비파괴 전용 도면도 바탕을 캐드 선·글자 벡터로
             try { model = await window.getNdtCustomDxfModel(key); } catch (_e) { model = null; }
         }
-        // 'image'(비파괴 DXF)는 화면 글꼴 그대로, 그 밖(한글 위치도 SVG)은 SVG 글꼴로 글자 폭을 잰다
+        // 'image'(비파괴 DXF)는 화면 글꼴 그대로, 그 밖(한글 위치도 SVG·EMF)은 출력 글꼴로 글자 폭을 잰다
         const measureCtx = mode === 'image'
             ? document.createElement('canvas').getContext('2d')
-            : svgTextMeasureCtx(VC.SVG_FONT);
+            : (fontOverride ? emfTextMeasureCtx(fontOverride) : svgTextMeasureCtx(VC.SVG_FONT));
         const drawMarks = (ctx) => {
             pinDefects.forEach((d) => drawPin(ctx, d));
             ndtItems.forEach((item) => drawNdtPin(ctx, item, ndtItems));
@@ -4962,6 +5005,61 @@
         return { text, w: r.w, h: r.h, vector: !!r.model };
     }
     window.renderNdtFloorPlanSvgForReport = renderNdtFloorPlanSvgForReport; // 점검·테스트용
+
+    /** 한글 비파괴 위치도 EMF(굴림) — { bytes, w, h } | null(그림으로 대신) */
+    async function renderNdtFloorPlanEmfForReport(floorCode, categoryFilter) {
+        const EW = window.BSA && window.BSA.emfWrite;
+        if (!EW || typeof EW.opsToEmf !== 'function') return null;
+        const r = await recordNdtFloorMap(floorCode, categoryFilter, 'report', EW.FONT);
+        if (!r) return null;
+        const opToPageDib = (op) => {
+            try {
+                const img = op && op.img;
+                if (!img) return null;
+                const iw = img.naturalWidth || img.width || 0;
+                const ih = img.naturalHeight || img.height || 0;
+                if (!(iw > 0) || !(ih > 0)) return null;
+                const m = Array.isArray(op.m) && op.m.length === 6 ? op.m : [1, 0, 0, 1, 0, 0];
+                const corners = [[0, 0], [op.w, 0], [op.w, op.h], [0, op.h]].map(
+                    ([x, y]) => [m[0] * x + m[2] * y + m[4], m[1] * x + m[3] * y + m[5]]
+                );
+                const xs = corners.map((p) => p[0]);
+                const ys = corners.map((p) => p[1]);
+                const vx0 = Math.max(0, Math.floor(Math.min.apply(null, xs)));
+                const vy0 = Math.max(0, Math.floor(Math.min.apply(null, ys)));
+                const vx1 = Math.min(r.w, Math.ceil(Math.max.apply(null, xs)));
+                const vy1 = Math.min(r.h, Math.ceil(Math.max.apply(null, ys)));
+                const vw = vx1 - vx0, vh = vy1 - vy0;
+                if (!(vw > 0) || !(vh > 0)) return null;
+                const ds = Math.min(1, 2200 / Math.max(vw, vh));
+                const c = document.createElement('canvas');
+                c.width = Math.max(1, Math.round(vw * ds));
+                c.height = Math.max(1, Math.round(vh * ds));
+                const cx = c.getContext('2d');
+                cx.fillStyle = '#ffffff';
+                cx.fillRect(0, 0, c.width, c.height);
+                cx.save();
+                if (op.alpha != null && op.alpha < 0.999) cx.globalAlpha = op.alpha;
+                cx.scale(c.width / vw, c.height / vh);
+                cx.translate(-vx0, -vy0);
+                cx.transform(m[0], m[1], m[2], m[3], m[4], m[5]);
+                cx.drawImage(img, op.sx || 0, op.sy || 0, op.sw || iw, op.sh || ih, 0, 0, op.w, op.h);
+                cx.restore();
+                const dib = EW.canvasToDib24(c);
+                c.width = 1; c.height = 1;
+                return dib ? { dib, x: vx0, y: vy0, w: vw, h: vh } : null;
+            } catch (_e) {
+                return null;
+            }
+        };
+        const bytes = EW.opsToEmf(r.ops, {
+            width: r.w,
+            height: r.h,
+            imageToDib: opToPageDib
+        });
+        return { bytes, w: r.w, h: r.h, vector: !!r.model };
+    }
+    window.renderNdtFloorPlanEmfForReport = renderNdtFloorPlanEmfForReport;
 
     /** 지금 비파괴 탭에 띄운 도면(다 불러온 것). 없으면 null. */
     function getCurrentNdtDrawingImage() {

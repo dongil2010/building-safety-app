@@ -3040,17 +3040,18 @@
         const fontSize = fontSizeMatch ? parseFloat(fontSizeMatch[1]) : 11;
         const outlineW = opts.outlineWidth !== undefined
             ? opts.outlineWidth
-            : Math.max(1.1, Math.min(2.8, fontSize * 0.2));
+            : Math.max(1.8, Math.min(12, fontSize * 0.28));
         if (outlineW > 0) {
             ctx.strokeStyle = outlineColor || '#ffffff';
             ctx.lineWidth = outlineW;
             ctx.strokeText(label, x, y);
         }
+        if (opts.haloOnly) return;
         ctx.fillStyle = fillColor;
         ctx.fillText(label, x, y);
     }
 
-    function drawPinBoxLabel(ctx, text, fillColor, scale, shapeCfg, fontMul) {
+    function drawPinBoxLabel(ctx, text, fillColor, scale, shapeCfg, fontMul, opts) {
         const lightText = String(fillColor).toLowerCase() === '#ffffff' || String(fillColor).toLowerCase() === '#fff';
         const outline = (shapeCfg && shapeCfg.fill && lightText) ? 'rgba(0,0,0,0.45)' : '#ffffff';
         drawOutlinedPinText(
@@ -3060,7 +3061,8 @@
             0,
             fillColor,
             `bold ${getPinBoxFontSizeWithMul(scale, fontMul)}px "Pretendard", "Malgun Gothic", "맑은 고딕", sans-serif`,
-            outline
+            outline,
+            opts
         );
     }
 
