@@ -1347,6 +1347,60 @@ document.addEventListener('DOMContentLoaded', () => {
     const LOCAL_STATE_KEY_COMPANY_PREFIX = 'building_safety_app_state_v2_c_';
     let _activeLocalStateCompanyId = null;
 
+    /** 메모리에 든 점검 데이터가 지금 회사(window.state.companyId)의 것인가.
+     *  회사가 바뀌는 사이(로그인·회사 나가기·계정 삭제 뒤 다른 계정)에는 잠깐 어긋난다 — 그동안은
+     *  메모리 내용을 클라우드에 올리지 않는다(다른 회사 데이터가 새 회사로 올라가던 문제, 2026-12-02 B-1). */
+    function isLocalDataContextFor(companyId) {
+        return (_activeLocalStateCompanyId || null) === (companyId || null);
+    }
+    function isLocalDataContextCurrent() {
+        return isLocalDataContextFor(window.state && window.state.companyId);
+    }
+
+    // 회사마다 따로 저장되는 설정 칸(saveStateToLocalStorage의 dataToSave 중 점검 데이터 아닌 것).
+    // 회사를 바꿀 때 기본값으로 되돌린 뒤 새 회사 저장본을 읽는다 — 안 그러면 새 회사에 이 기기
+    // 저장본이 없을 때 앞 회사의 결함 목록·색·범례가 남아 새 회사 설정으로 저장·업로드됐다.
+    // scripts/test-company-switch-isolation.js 가 dataToSave 칸이 빠짐없이 여기나 clearInspectionStateInMemory에 있는지 본다.
+    const COMPANY_SCOPED_SETTING_KEYS = Object.freeze([
+        'ndtDrawingRefs',
+        'customDefectTypes', 'customDefectCauses', 'customDefectComponents',
+        'hiddenDefectComponents', 'hiddenDefectTypes', 'hiddenDefectCauses',
+        'customNdtFinishStates', 'hiddenNdtFinishStates', 'customNdtComponents',
+        'defectComponentOrder', 'defectTypeOrder', 'defectCauseOrder',
+        'favoriteDefectComponents', 'favoriteDefectTypes', 'favoriteDefectCauses',
+        'defectPickUsage', 'defectCauseAutoCheck',
+        'styleColors', 'styleColorsPaletteVersion', 'styleSizes',
+        'defectLeaderLineScale', 'ndtLeaderLineScale', 'styleSizeBarLockedMap', 'styleSizeBarLockedNdt',
+        'floorMapStyleSettings', 'floorDrawingRotations', 'floorGridLines', 'floorPrintCrops', 'floorDrawingDarken',
+        'styleShapes', 'surveyColumns', 'locationMapLegend', 'locationMapLegendBox',
+        'defectSizeMode', 'tipShape', 'tipShapeChosen', 'areaFillStyle', 'areaBorderStyle', 'snapToCad'
+    ]);
+    // 기본값 = 첫 회사 전환 직전의 값. 저장본은 전환 안에서만 읽으므로 그때까지는 앱 기본값뿐이다.
+    // (01 조각을 읽는 순간에 찍으면 뒤 조각들이 채우는 기본값(styleColors 등)이 빠진다)
+    let _companyScopedDefaults = null;
+    function captureCompanyScopedDefaultsOnce() {
+        if (_companyScopedDefaults || !window.state) return;
+        const out = {};
+        COMPANY_SCOPED_SETTING_KEYS.forEach((k) => {
+            const v = window.state[k];
+            if (v !== undefined) {
+                try { out[k] = JSON.stringify(v); } catch (_e) { /* ignore */ }
+            }
+        });
+        _companyScopedDefaults = out;
+    }
+    function resetCompanyScopedSettingsToDefaults() {
+        if (!window.state) return;
+        captureCompanyScopedDefaultsOnce();
+        COMPANY_SCOPED_SETTING_KEYS.forEach((k) => {
+            if (Object.prototype.hasOwnProperty.call(_companyScopedDefaults, k)) {
+                window.state[k] = JSON.parse(_companyScopedDefaults[k]);
+            } else {
+                delete window.state[k];
+            }
+        });
+    }
+
     function getLocalStorageStateKey(companyId) {
         if (companyId) return `${LOCAL_STATE_KEY_COMPANY_PREFIX}${companyId}`;
         return LOCAL_STATE_KEY_LEGACY;
@@ -1395,7 +1449,14 @@ document.addEventListener('DOMContentLoaded', () => {
     /** 회사 전환 시 메모리·로컬 캐시를 회사 단위로 분리 (다른 회사/가입 전 데이터와 섞이지 않게) */
     async function switchCompanyLocalDataContext(companyId, uid) {
         const prevCompanyId = _activeLocalStateCompanyId;
-        if (prevCompanyId && prevCompanyId !== companyId && typeof saveStateToLocalStorage === 'function') {
+        const changing = (prevCompanyId || null) !== (companyId || null);
+        captureCompanyScopedDefaultsOnce(); // 첫 전환 전 = 앱 기본값
+        // 2026-12-02 B-1: 앞 회사 올리기·리스너·예약을 먼저 끝내고(메모리를 비우는 도중 올리면 새 회사 데이터가 앞 회사로 감)
+        if (changing && typeof prepareCompanySyncRuntimeForSwitch === 'function') {
+            try { await prepareCompanySyncRuntimeForSwitch(prevCompanyId); } catch (e) { console.warn('회사 전환 준비 실패:', e); }
+        }
+        // 지금 메모리는 앞 회사 것 — 앞 회사 칸에 저장한다(저장 칸은 _activeLocalStateCompanyId 기준)
+        if (prevCompanyId && changing && typeof saveStateToLocalStorage === 'function') {
             const prevSuppress = _suppressSyncOnSave;
             _suppressSyncOnSave = true;
             try { saveStateToLocalStorage(); } catch (e) { /* ignore */ }
@@ -1403,6 +1464,8 @@ document.addEventListener('DOMContentLoaded', () => {
         }
         _activeLocalStateCompanyId = companyId || null;
         clearInspectionStateInMemory();
+        resetCompanyScopedSettingsToDefaults();
+        if (changing) window._photoCache = {};
         // 2026-10-20 기기 저장 공간이 차서 IndexedDB 예비 저장본에 남긴 것이 더 새 것이면 그걸 읽는다
         const raw = (companyId || uid) ? await readIdbStateFallbackIfNewer(getLocalStorageStateKey(companyId || null)) : null;
         if (companyId && typeof loadStateFromLocalStorage === 'function') {
@@ -3342,7 +3405,10 @@ document.addEventListener('DOMContentLoaded', () => {
                 areaBorderStyle: window.state.areaBorderStyle || 'dashed',
                 snapToCad: window.state.snapToCad !== false
             };
-            const stateKeyForSave = getLocalStorageStateKey(window.state.companyId);
+            // 2026-12-02 B-1: 메모리 내용의 주인(_activeLocalStateCompanyId) 칸에 쓴다. 예전엔 window.state.companyId를
+            // 썼는데, 로그인·회사 나가기가 그 값을 먼저 바꿔서 앞 회사 데이터가 새 회사 칸(또는 공용 칸)에 들어갔다.
+            const stateKeyForSave = getLocalStorageStateKey(_activeLocalStateCompanyId);
+            const cloudContextOk = isLocalDataContextCurrent();
             const stateJson = JSON.stringify(dataToSave);
             try {
                 localStorage.setItem(stateKeyForSave, stateJson);
@@ -3354,8 +3420,8 @@ document.addEventListener('DOMContentLoaded', () => {
                 // IndexedDB 예비 저장본에 쓴다(다시 읽어 확인). 둘 다 실패할 때만 알린다.
                 queueQuotaStateSave(stateKeyForSave, stateJson);
             }
-            if (window.state.companyId) {
-                try { localStorage.setItem('bsa_last_active_company_id', window.state.companyId); } catch (_e) { /* ignore */ }
+            if (_activeLocalStateCompanyId && cloudContextOk) {
+                try { localStorage.setItem('bsa_last_active_company_id', _activeLocalStateCompanyId); } catch (_e) { /* ignore */ }
             }
             try { if (typeof recordLastLocation === 'function') recordLastLocation(); } catch (_e) { /* ignore */ }
             // 2026-10-19 회사 공통 설정: 이 기기에서 바뀐 칸만 「올릴 칸」으로(js/core/company-settings-merge.js)
@@ -3363,7 +3429,7 @@ document.addEventListener('DOMContentLoaded', () => {
             _localStorageSaveFailedNotified = false;
             if (gaugeSaveStats.inlineLeft > 0 && typeof scheduleGaugePhotoMigrate === 'function') scheduleGaugePhotoMigrate();
             if (window.state.uid) persistUserDefectPinPresetsLocal(window.state.uid);
-            if (!_suppressSyncOnSave && typeof scheduleSyncToFirebase === 'function') {
+            if (!_suppressSyncOnSave && cloudContextOk && typeof scheduleSyncToFirebase === 'function') {
                 scheduleSyncToFirebase();
             }
             if (!_suppressSyncOnSave && window.state.uid) scheduleSyncUserDefectPinPresets();
@@ -3377,7 +3443,7 @@ document.addEventListener('DOMContentLoaded', () => {
             let cloudQueued = false;
             // 저장 공간이 찼으면 비교사진을 IndexedDB로 옮겨 자리를 만든다(옮긴 뒤 다시 저장)
             if (typeof scheduleGaugePhotoMigrate === 'function') scheduleGaugePhotoMigrate();
-            if (!_suppressSyncOnSave && typeof scheduleSyncToFirebase === 'function') {
+            if (!_suppressSyncOnSave && isLocalDataContextCurrent() && typeof scheduleSyncToFirebase === 'function') {
                 try {
                     scheduleSyncToFirebase();
                     cloudQueued = !!(db && window.state.companyId && navigator.onLine !== false);

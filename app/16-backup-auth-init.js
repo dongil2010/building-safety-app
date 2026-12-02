@@ -3306,6 +3306,8 @@
 
     function scheduleSyncToFirebase(opts) {
         if (!db || !window.state.companyId) return;
+        // 2026-12-02 B-1: 메모리가 아직 다른 회사 것이면(회사 전환 중) 올리지도, 층을 dirty로 찍지도 않는다
+        if (!isLocalDataContextCurrent()) return;
         const options = opts || {};
         // 오프라인이어도 dirty 표시는 반드시 — 온라인 복귀 때 유실 없이 flush
         // (reconnect가 이미 dirty만 들고 온 경우 skipMarkCurrent로 현재 층을 억지로 더럽히지 않음)
@@ -3334,6 +3336,7 @@
     let _reconnectSyncTimer = null;
     function reconnectFirestoreSync(reason) {
         if (!db || !window.state.companyId) return;
+        if (!isLocalDataContextCurrent()) return; // 회사 전환 중 — 새 회사 리스너는 전환 뒤 enterAppAsUser가 붙인다(B-1)
         if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
 
         const listenersLive = typeof hasLiveFirestoreListeners === 'function' && hasLiveFirestoreListeners();
@@ -3524,6 +3527,8 @@
         try { localStorage.setItem(_companySettingsStoreKey, JSON.stringify(_companySettingsStore)); } catch (_e) { /* 용량 부족 무시 */ }
     }
     function trackCompanySettingsLocal() {
+        // 회사 전환 사이(메모리 = 앞 회사)에는 기록하지 않는다 — 앞 회사 설정이 새 회사의 「바뀐 칸」이 되던 것(B-1)
+        if (typeof isLocalDataContextCurrent === 'function' && !isLocalDataContextCurrent()) return false;
         const api = companySettingsApi();
         const s = companySettingsStore();
         if (!api || !s) return false;
@@ -4324,6 +4329,7 @@
         // 2026-10-16 서버 시계 차이 측정(10분에 한 번, 기다리지 않음) — 이후 찍는 동기화 시각에 반영
         try { void measureServerClockOffset(false); } catch (_e) { /* ignore */ }
         if (!db || !window.state.companyId || !navigator.onLine) return;
+        if (!isLocalDataContextCurrent()) return; // 회사 전환 중(B-1)
         // 옛 버전 코드로는 클라우드에 쓰지 않는다. (확인은 await 뒤에 하고, 아래 in-flight
         // 확인·설정은 동기로 붙여 둬야 동시 호출이 둘 다 통과하지 않는다)
         if (await refreshAppVersionGate(false)) {
@@ -4977,6 +4983,8 @@
 
     function listenToRealtimeUpdates() {
         if (!db || !window.state.companyId) return;
+        // 다른 회사 메모리에 이 회사 스냅샷을 섞지 않는다(B-1)
+        if (!isLocalDataContextCurrent()) return;
         const docId = getCompanyDocId();
         if (hasLiveFirestoreListeners() && _listeningCompanyId === docId) return;
 
@@ -6038,6 +6046,11 @@
     };
 
     async function enterAppAsUser(profile) {
+        // 2026-12-02 B-1: 다른 회사(또는 가입 전) 데이터가 메모리에 있으면, window.state.companyId를 바꾸기 **전에**
+        // 그 회사 올리기·리스너·예약을 끝낸다. 예전엔 회사 ID를 먼저 바꿔서 앞 회사 데이터가 새 회사 칸에 저장되고 업로드됐다.
+        if (!isLocalDataContextFor(profile.companyId)) {
+            try { await prepareCompanySyncRuntimeForSwitch(_activeLocalStateCompanyId); } catch (e) { console.warn('회사 전환 준비 실패:', e); }
+        }
         window.state.uid = profile.uid;
         window.state.userName = profile.name;
         window.state.companyId = profile.companyId;

@@ -4467,12 +4467,13 @@
     const _dirtyFloorKeys = new Set();
     /** 오프라인 편집 후 새로고침해도 dirty 층이 살아남도록 회사별로 유지 */
     let _blockRemoteApplyUntilLocalFlush = false;
+    // 2026-12-02 B-1: 메모리 내용의 주인 회사(_activeLocalStateCompanyId) 칸 — 회사 전환 사이에 앞 회사 층이 새 회사 목록에 들어가지 않게
     function dirtyFloorsStorageKey() {
-        const cid = (window.state && window.state.companyId) || '';
+        const cid = _activeLocalStateCompanyId || '';
         return cid ? (`bsa_dirty_floors_v1_${cid}`) : 'bsa_dirty_floors_v1';
     }
     function offlinePendingFlushKey() {
-        const cid = (window.state && window.state.companyId) || '';
+        const cid = _activeLocalStateCompanyId || '';
         return cid ? (`bsa_offline_pending_flush_v1_${cid}`) : 'bsa_offline_pending_flush_v1';
     }
     // 「업데이트 받기」(js/shared/app-update-button.js)가 새로고침 전에 부른다 — 기기 저장 마무리·못 올린 변경 수
@@ -4490,6 +4491,37 @@
             try { persistDirtyFloorKeys(); } catch (_e) { /* ignore */ }
         }
     };
+    /**
+     * 2026-12-02 B-1 회사 전환(로그인·로그아웃·회사 나가기) 직전: 앞 회사의 올리기·리스너·예약을 정리한다.
+     *  - 올리는 중이면 끝날 때까지 기다린다(최대 20초) — 올리는 도중 메모리를 새 회사로 바꾸면 새 회사 데이터가 앞 회사로 올라감
+     *  - 아직 못 올린 층(dirty)은 앞 회사 칸에 합쳐 남긴다(지우지 않음) → 그 회사로 다시 들어오면 이어서 올린다
+     */
+    async function prepareCompanySyncRuntimeForSwitch(prevCompanyId) {
+        try { if (typeof stopRealtimeListeners === 'function') stopRealtimeListeners({ clearCache: true }); } catch (_e) { /* ignore */ }
+        const cancelTimers = () => {
+            if (_syncDebounceTimer) { clearTimeout(_syncDebounceTimer); _syncDebounceTimer = null; }
+            _syncPending = false;
+        };
+        cancelTimers();
+        const t0 = Date.now();
+        while ((_syncInFlight || isRemoteSyncing) && Date.now() - t0 < 20000) {
+            await new Promise((r) => setTimeout(r, 100));
+        }
+        if (_syncInFlight || isRemoteSyncing) console.warn('[회사 전환] 20초 안에 동기화가 안 끝났습니다 — 그대로 전환합니다.');
+        cancelTimers(); // 끝나면서 다시 예약했을 수 있다
+        const key = prevCompanyId ? (`bsa_dirty_floors_v1_${prevCompanyId}`) : 'bsa_dirty_floors_v1';
+        try {
+            const kept = new Set();
+            const raw = localStorage.getItem(key);
+            const arr = raw ? JSON.parse(raw) : [];
+            if (Array.isArray(arr)) arr.forEach((k) => { if (k) kept.add(String(k)); });
+            _dirtyFloorKeys.forEach((k) => kept.add(k));
+            if (kept.size) localStorage.setItem(key, JSON.stringify(Array.from(kept)));
+        } catch (_e) { /* ignore */ }
+        _dirtyFloorKeys.clear();
+        _blockRemoteApplyUntilLocalFlush = false;
+    }
+
     function persistDirtyFloorKeys() {
         try {
             localStorage.setItem(dirtyFloorsStorageKey(), JSON.stringify(Array.from(_dirtyFloorKeys)));

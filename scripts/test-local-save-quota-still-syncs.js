@@ -53,6 +53,9 @@ function run({ quota, now }) {
         function persistLocalImagesToIndexedDb() {}
         function defectPhotoIdAt() { return ''; }
         function getLocalStorageStateKey(c) { return 'building_safety_app_state_v2_c_' + c; }
+        // 2026-12-02 B-1: 저장 칸·업로드는 메모리 주인 회사 기준 — 여기선 이미 c1로 들어와 있는 상태
+        let _activeLocalStateCompanyId = 'c1';
+        function isLocalDataContextCurrent() { return _activeLocalStateCompanyId === window.state.companyId; }
         function persistUserDefectPinPresetsLocal() {}
         function scheduleSyncUserDefectPinPresets() {}
         function scheduleSyncToFirebase() { ctx.calls.sync++; }
