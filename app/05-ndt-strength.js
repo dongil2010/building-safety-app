@@ -1880,7 +1880,7 @@
         resultsEl.innerHTML = calc.results.map(r => `
             <tr>
                 <td style="padding:0.3rem 0.4rem; border-top:1px solid rgba(2,132,199,0.15); text-align:center;">
-                    <input type="checkbox" class="ndt-strength-formula-toggle" data-formula="${r.name}" ${r.enabled ? 'checked' : ''} onchange="window.toggleStrengthFormula('${r.name}')" style="cursor:pointer;">
+                    <input type="checkbox" class="ndt-strength-formula-toggle" data-formula="${escapeHtml(r.name)}" ${r.enabled ? 'checked' : ''} onchange="window.toggleStrengthFormula(${jsArgAttr(r.name)})" style="cursor:pointer;">
                 </td>
                 <td style="padding:0.3rem 0.4rem; border-top:1px solid rgba(2,132,199,0.15); ${r.enabled ? '' : 'color:var(--text-muted); text-decoration:line-through;'}">${r.name}</td>
                 <td style="padding:0.3rem 0.4rem; border-top:1px solid rgba(2,132,199,0.15); text-align:right; font-weight:800; color:${r.enabled ? '#2a2a2a' : 'var(--text-muted)'};">${fmtExcel(r.value, 1)}</td>
@@ -2317,12 +2317,12 @@
         let html = `<option value="" ${!cur ? 'selected' : ''}>-</option>`;
         NDT_COMPONENT_PRESET.forEach(item => {
             const sel = (cur === item) ? 'selected' : '';
-            html += `<option value="${item}" ${sel}>${item}</option>`;
+            html += `<option value="${escapeHtml(item)}" ${sel}>${escapeHtml(item)}</option>`;
         });
         window.state.customNdtComponents.forEach(item => {
             if (!NDT_COMPONENT_PRESET.includes(item)) {
                 const sel = (cur === item) ? 'selected' : '';
-                html += `<option value="${item}" ${sel}>${item}</option>`;
+                html += `<option value="${escapeHtml(item)}" ${sel}>${escapeHtml(item)}</option>`;
             }
         });
         select.innerHTML = html;
@@ -2346,12 +2346,12 @@
         let html = `<option value="" ${!cur ? 'selected' : ''}>-</option>`;
         NDT_FINISH_STATE_PRESET.forEach(item => {
             const sel = (cur === item) ? 'selected' : '';
-            html += `<option value="${item}" ${sel}>${item}</option>`;
+            html += `<option value="${escapeHtml(item)}" ${sel}>${escapeHtml(item)}</option>`;
         });
         window.state.customNdtFinishStates.forEach(item => {
             if (!NDT_FINISH_STATE_PRESET.includes(item)) {
                 const sel = (cur === item) ? 'selected' : '';
-                html += `<option value="${item}" ${sel}>${item}</option>`;
+                html += `<option value="${escapeHtml(item)}" ${sel}>${escapeHtml(item)}</option>`;
             }
         });
         select.innerHTML = html;
@@ -4412,7 +4412,7 @@
                 <button type="button" class="btn ${hasX ? 'btn-primary' : 'btn-outline'} ndt-disp-mark-station-btn" title="이 지점에서 측기 이동 보정(이전값·이후값)"
                     data-group-id="${group.id}" data-point-id="${p.id}" style="font-size:0.7rem;padding:0.2rem 0.35rem;">이동 보정</button>
                 <button type="button" class="option-manager-item-delete" title="지점 삭제"
-                    onclick="window.deleteNdtDisplacementPoint('${group.id}','${p.id}')"><i class="fa-solid fa-trash"></i></button>
+                    onclick="window.deleteNdtDisplacementPoint(${jsArgAttr(group.id)},${jsArgAttr(p.id)})"><i class="fa-solid fa-trash"></i></button>
             </div>`;
         }).join('');
         container.querySelectorAll('.ndt-disp-mark-station-btn').forEach((btn) => {

@@ -942,11 +942,14 @@
         ];
     }
 
+    // 2026-12-02 따옴표도 — 속성값(src="…", title="…")에 들어가도 밖으로 못 나가게
     function escapeReportHtml(s) {
         return String(s == null ? '' : s)
             .replace(/&/g, '&amp;')
             .replace(/</g, '&lt;')
-            .replace(/>/g, '&gt;');
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;')
+            .replace(/'/g, '&#39;');
     }
 
     /**
@@ -1130,6 +1133,7 @@
         return String(val == null ? '' : val)
             .replace(/&/g, '&amp;')
             .replace(/"/g, '&quot;')
+            .replace(/'/g, '&#39;')
             .replace(/</g, '&lt;')
             .replace(/>/g, '&gt;');
     }
@@ -1137,10 +1141,8 @@
     function renderSurveyFlagToggle(defectId, field, isOn, onLabel, extraClass) {
         const cls = 'survey-toggle-btn' + (isOn ? ' is-on' : '') + (extraClass ? ' ' + extraClass : '');
         const text = isOn ? onLabel : '-';
-        const safeId = escapeSurveyAttr(defectId);
-        const safeField = escapeSurveyAttr(field);
         return `<button type="button" class="${cls}"` +
-            ` onclick="event.stopPropagation(); window.toggleSurveyInlineFlag('${safeId}','${safeField}')"` +
+            ` onclick="event.stopPropagation(); window.toggleSurveyInlineFlag(${jsArgAttr(defectId)},${jsArgAttr(field)})"` +
             ` onmousedown="event.stopPropagation()">${text}</button>`;
     }
 
@@ -1161,7 +1163,7 @@
             const common = `${stop}` +
                 (extraAttrs ? ` ${extraAttrs}` : '') +
                 ` placeholder="${escapeSurveyAttr(placeholder || '')}"` +
-                ` onchange="window.updateSurveyInlineField('${id}','${field}',this.value)"` +
+                ` onchange="window.updateSurveyInlineField(${jsArgAttr(id)},${jsArgAttr(field)},this.value)"` +
                 ` oninput="window.resizeSurveyInlineInput(this)"` +
                 ` onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();this.blur();}"`;
             if (useTextarea) {
@@ -1176,7 +1178,7 @@
             `<button type="button" class="survey-inline-input survey-size-open${extraClass ? ' ' + extraClass : ''}"` +
             ` data-survey-size-open="${escapeSurveyAttr(id)}" data-placeholder="${escapeSurveyAttr(placeholder || '')}"` +
             ` title="눌러서 폭·길이·개수 편집"` +
-            ` onclick="event.stopPropagation(); window.openSurveySizeEditor('${id}')" onmousedown="event.stopPropagation()">` +
+            ` onclick="event.stopPropagation(); window.openSurveySizeEditor(${jsArgAttr(id)})" onmousedown="event.stopPropagation()">` +
             `${escapeSurveyAttr(display || '')}</button>`;
 
         switch (colKey) {
@@ -1190,7 +1192,7 @@
             case 'category': {
                 const v = d.category || '구조체';
                 return `<select class="survey-inline-select survey-inline-category" ${stop}` +
-                    ` onchange="window.updateSurveyInlineField('${id}','category',this.value)">` +
+                    ` onchange="window.updateSurveyInlineField(${jsArgAttr(id)},'category',this.value)">` +
                     `<option value="구조체"${v === '구조체' ? ' selected' : ''}>구조체</option>` +
                     `<option value="비구조체"${v === '비구조체' ? ' selected' : ''}>비구조체</option>` +
                     `<option value="마감재"${v === '마감재' ? ' selected' : ''}>마감재</option>` +
@@ -1887,7 +1889,6 @@
         elements.surveyTableBody.innerHTML = defects.map((d, dIdx) => {
             const ctx = buildRowCtx(d, dIdx);
             const mapHint = d.surveyExtra ? ' (도면 번호는 본번호)' : '';
-            const safeId = String(d.id || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'");
             const blankFields = blankFieldsOf(d);
             const missingCols = new Set();
             blankFields.forEach((f) => (MISSING_CELL_KEYS[f] || []).forEach((k) => missingCols.add(k)));
@@ -1909,8 +1910,8 @@
                 <tr class="${rowClass}" title="${rowTitle}">
                     ${columns.map(c => `<td data-col="${c.key}"${missingCols.has(c.key) ? ' class="survey-cell-missing"' : ''}>${renderInlineSurveyCellHtml(c.key, d, ctx, colMetrics)}</td>`).join('')}
                     <td data-col="actions" class="survey-row-actions">
-                        <button type="button" class="btn btn-sm btn-outline" onclick="event.stopPropagation(); window.openSurveyRowEditModal('${safeId}')" title="상세 모달">상세</button>
-                        <button type="button" class="btn btn-sm btn-outline survey-btn-map-view" onclick="event.stopPropagation(); window.viewDefectOnMapFromSurvey('${safeId}')" title="결함위치도에서 마킹 선택${mapHint}"><i class="fa-solid fa-map-location-dot"></i> 도면</button>
+                        <button type="button" class="btn btn-sm btn-outline" onclick="event.stopPropagation(); window.openSurveyRowEditModal(${jsArgAttr(d.id)})" title="상세 모달">상세</button>
+                        <button type="button" class="btn btn-sm btn-outline survey-btn-map-view" onclick="event.stopPropagation(); window.viewDefectOnMapFromSurvey(${jsArgAttr(d.id)})" title="결함위치도에서 마킹 선택${mapHint}"><i class="fa-solid fa-map-location-dot"></i> 도면</button>
                     </td>
                 </tr>
             `;
@@ -2182,14 +2183,14 @@
         listEl.innerHTML = columns.map((c, idx) => `
             <div class="style-cat-card survey-column-row" style="display:flex; align-items:center; gap:0.45rem;${c.visible === false ? ' opacity:0.72;' : ''}">
                 <label class="survey-column-visible" title="표에 표시" style="display:flex; align-items:center; gap:0.25rem; flex-shrink:0; cursor:pointer; user-select:none;">
-                    <input type="checkbox" ${c.visible !== false ? 'checked' : ''} onchange="window.toggleSurveyColumnVisible('${c.key}', this.checked)">
+                    <input type="checkbox" ${c.visible !== false ? 'checked' : ''} onchange="window.toggleSurveyColumnVisible(${jsArgAttr(c.key)}, this.checked)">
                     <span style="font-size:0.72rem; font-weight:700; white-space:nowrap;">표시</span>
                 </label>
                 <div style="display:flex; flex-direction:column; gap:0.15rem;">
-                    <button type="button" class="btn btn-sm btn-outline" style="padding:0.1rem 0.4rem;" ${idx === 0 ? 'disabled' : ''} onclick="window.moveSurveyColumnOrder('${c.key}', -1)"><i class="fa-solid fa-chevron-up"></i></button>
-                    <button type="button" class="btn btn-sm btn-outline" style="padding:0.1rem 0.4rem;" ${idx === columns.length - 1 ? 'disabled' : ''} onclick="window.moveSurveyColumnOrder('${c.key}', 1)"><i class="fa-solid fa-chevron-down"></i></button>
+                    <button type="button" class="btn btn-sm btn-outline" style="padding:0.1rem 0.4rem;" ${idx === 0 ? 'disabled' : ''} onclick="window.moveSurveyColumnOrder(${jsArgAttr(c.key)}, -1)"><i class="fa-solid fa-chevron-up"></i></button>
+                    <button type="button" class="btn btn-sm btn-outline" style="padding:0.1rem 0.4rem;" ${idx === columns.length - 1 ? 'disabled' : ''} onclick="window.moveSurveyColumnOrder(${jsArgAttr(c.key)}, 1)"><i class="fa-solid fa-chevron-down"></i></button>
                 </div>
-                <input type="text" class="form-control" value="${c.label}" style="flex:1;" onchange="window.renameSurveyColumn('${c.key}', this.value)" placeholder="${defaultLabelByKey[c.key] || ''}">
+                <input type="text" class="form-control" value="${escapeSurveyAttr(c.label)}" style="flex:1;" onchange="window.renameSurveyColumn(${jsArgAttr(c.key)}, this.value)" placeholder="${escapeSurveyAttr(defaultLabelByKey[c.key] || '')}">
             </div>
         `).join('');
     }
@@ -2307,7 +2308,7 @@
             data-photo-title="${escapeSurveyAttr(openTitle)}"
             onclick="window.openSurveyAlbumPhoto(this)"
             onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();window.openSurveyAlbumPhoto(this);}">
-            <img src="${src}" alt="${escapeSurveyAttr(label)}" loading="lazy">
+            <img src="${escapeHtml(src)}" alt="${escapeSurveyAttr(label)}" loading="lazy">
         </div>`;
     }
 
@@ -2355,7 +2356,7 @@
                         <span class="survey-priority-compare-defect-title">${escapeSurveyAttr(title)}</span>
                         <button type="button" class="survey-priority-compare-map-btn"
                             title="결함위치도에서 마킹 위치 보기"
-                            onclick="window.viewDefectOnMapFromSurvey('${escapeSurveyAttr(d.id)}')">
+                            onclick="window.viewDefectOnMapFromSurvey(${jsArgAttr(d.id)})">
                             <i class="fa-solid fa-map-location-dot"></i> 도면
                         </button>
                     </div>
@@ -2441,7 +2442,7 @@
                     <img src="${p.src}" alt="${escapeSurveyAttr(p.label)}" loading="lazy">
                     <button type="button" class="survey-album-map-btn"
                         title="결함위치도에서 마킹 위치 보기"
-                        onclick="event.stopPropagation(); window.viewDefectOnMapFromSurvey('${escapeSurveyAttr(p.defectId)}')">
+                        onclick="event.stopPropagation(); window.viewDefectOnMapFromSurvey(${jsArgAttr(p.defectId)})">
                         <i class="fa-solid fa-map-location-dot"></i> 도면으로
                     </button>
                 </div>
@@ -3340,8 +3341,8 @@
         }).join('') + getAutoLocationMapLegendRows(items).map((row) => `
             <div class="style-cat-card" title="${legendAttr(row.hint)}" style="display:flex; align-items:center; gap:0.45rem; margin-bottom:0.35rem;">
                 <span style="padding:0.2rem 0.15rem;color:#a3a3a3;flex-shrink:0;line-height:1;" aria-hidden="true"><i class="fa-solid fa-wand-magic-sparkles"></i></span>
-                <input type="color" value="${legendAttr(normalizeHexColor(row.item.color) || '#64748b')}" onchange="window.editAutoLocationMapLegendItem('${row.kind}', 'color', this.value)">
-                <input type="text" class="form-control" value="${legendAttr(row.item.label)}" style="flex:1;" onchange="window.editAutoLocationMapLegendItem('${row.kind}', 'label', this.value)">
+                <input type="color" value="${legendAttr(normalizeHexColor(row.item.color) || '#64748b')}" onchange="window.editAutoLocationMapLegendItem(${jsArgAttr(row.kind)}, 'color', this.value)">
+                <input type="text" class="form-control" value="${legendAttr(row.item.label)}" style="flex:1;" onchange="window.editAutoLocationMapLegendItem(${jsArgAttr(row.kind)}, 'label', this.value)">
                 <span style="font-size:0.7rem;color:#a3a3a3;flex-shrink:0;white-space:nowrap;">해당 층만</span>
             </div>
         `).join('');
@@ -4545,11 +4546,11 @@
         const pageOpen = `
                         <div class="report-page-block" style="background:#ffffff; color:#0f172a; padding: 10mm 14mm 10mm 14mm; margin-bottom: 2rem; font-family: sans-serif; font-size:0.9rem; border-radius:4px; box-shadow: 0 4px 20px rgba(0,0,0,0.1); page-break-after: always; break-after: page; page-break-inside: avoid !important; break-inside: avoid !important; box-sizing: border-box; width: 210mm; height: 295mm; max-height: 295mm; overflow: hidden; display: flex; flex-direction: column; position: relative;">
                             <div style="text-align:center; border-bottom: 1px solid #cbd5e1; padding-bottom: 0.3rem; margin-bottom: 0.6rem;">
-                                <h1 style="font-size:0.75rem; font-weight:700; color:#000000; margin:0;">${reportTitleHeader}</h1>
+                                <h1 style="font-size:0.75rem; font-weight:700; color:#000000; margin:0;">${escapeReportHtml(reportTitleHeader)}</h1>
                             </div>`;
         const pageClose = `
                             <div style="margin-top: auto; padding-top: 0.6rem; border-top: 1px solid #e2e8f0; display: flex; justify-content: space-between; align-items: center; font-size: 0.8rem; color: #475569;">
-                                <span>🏢 점검수행기관: <strong style="color: #1f1f1f; font-weight: 800;">${compName}</strong></span>
+                                <span>🏢 점검수행기관: <strong style="color: #1f1f1f; font-weight: 800;">${escapeReportHtml(compName)}</strong></span>
                                 <span>📄 스마트 건축물 안전점검 시스템</span>
                             </div>
                         </div>`;

@@ -52,8 +52,8 @@ const rowTpl = app.slice(rs, app.indexOf("}).join('');", rs));
 const trTag = /<tr [^>]*>/.exec(rowTpl)[0];
 assert.ok(!/onclick/.test(trTag), '행(tr)에 onclick 없음: ' + trTag);
 assert.ok(!/cursor:pointer/.test(trTag), '행 전체가 눌리는 것처럼 보이지 않게');
-assert.ok(/survey-btn-map-view" onclick="event\.stopPropagation\(\); window\.viewDefectOnMapFromSurvey\('\$\{safeId\}'\)"/.test(rowTpl), '「도면」 버튼은 그대로 이동');
-assert.ok(/window\.openSurveyRowEditModal\('\$\{safeId\}'\)/.test(rowTpl), '「상세」 버튼 그대로');
+assert.ok(/survey-btn-map-view" onclick="event\.stopPropagation\(\); window\.viewDefectOnMapFromSurvey\(\$\{jsArgAttr\(d\.id\)\}\)"/.test(rowTpl), '「도면」 버튼은 그대로 이동');
+assert.ok(/window\.openSurveyRowEditModal\(\$\{jsArgAttr\(d\.id\)\}\)/.test(rowTpl), '「상세」 버튼 그대로');
 const tdCells = /\$\{columns\.map\(c => `<td [^`]*`\)\.join\(''\)\}/.exec(rowTpl);
 assert.ok(tdCells && !/viewDefectOnMapFromSurvey/.test(tdCells[0]), '칸(td)은 도면 이동 안 함');
 // 칸 편집(인라인 입력)은 그대로 — change로 저장

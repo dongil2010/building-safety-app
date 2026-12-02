@@ -276,6 +276,13 @@ function escapeHtml(str) {
         .replace(/'/g, '&#39;');
 }
 
+// onclick="fn(${jsArgAttr(id)})" 처럼 인라인 핸들러 인자로 넣을 때 (2026-12-02).
+// 'id' 를 HTML 이스케이프만 하면 브라우저가 &#39; 를 ' 로 되돌린 뒤 JS로 읽어서 따옴표를 빠져나갈 수 있다.
+// JSON 문자열 리터럴로 만든 다음 HTML 이스케이프 → 되돌려도 늘 올바른 JS 문자열 하나.
+function jsArgAttr(v) {
+    return escapeHtml(JSON.stringify(v === undefined || v === null ? '' : String(v)));
+}
+
 // pdf.js 워커는 페이지와 같은 주소의 파일이어야 한다.
 // 설치 프로그램(Electron)은 다른 주소의 워커를 못 띄워서, 캐드 선 읽기(자석 스냅)가 조용히 실패한다.
 // 크롬·엣지는 CDN 워커가 되므로 그 차이를 없애기 위해 앱 안에 둔 워커를 쓴다.

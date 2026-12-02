@@ -80,7 +80,7 @@ assert.ok(/id="btnSurveySizeAdd"[\s\S]{0,200}폭·길이·개수 추가/.test(ht
 assert.ok(/id="btnSurveySizeSave"/.test(html) && /id="btnSurveySizeCancel"/.test(html));
 assert.ok(/return sizeOpenBtn\(display, '규모'\);/.test(app), '크기 칸 = 팝업 버튼');
 assert.ok(/sizeOpenBtn\(sizeDisp, '크기', 'survey-inline-narrow'\)/.test(app), '한 줄 조사내용 칸도');
-assert.ok(/window\.openSurveySizeEditor\('\$\{id\}'\)/.test(app));
+assert.ok(/window\.openSurveySizeEditor\(\$\{jsArgAttr\(id\)\}\)/.test(app));
 assert.ok(/renderCrackMeasureRows\(rows\.length \? rows : \[[^\]]*\], \{ list, onChange: surveySizePreviewUpdate \}\)/.test(app), '결함 수정창 편집기 재사용');
 assert.ok(/case 'crackMeasures': \{[\s\S]{0,300}applyCrackMeasuresEditToDefect\(defect, rows\)/.test(app), '저장은 updateSurveyInlineField(그룹·통합 규칙 그대로)');
 assert.ok(/function setCrackMeasuresToUi\(defect\) \{\s*const measures = getDefectCrackMeasureRowsForEdit\(defect\);/.test(app), '수정창도 같은 불러오기');

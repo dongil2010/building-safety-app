@@ -2274,7 +2274,7 @@
                 <td>${escapeSurveyAttr(gaugeLabel)}</td>
                 <td>${escapeSurveyAttr(xyText)}</td>
                 <td>${escapeSurveyAttr(tipSum)}</td>
-                <td><button type="button" class="btn btn-sm btn-outline ndt-crack-monitor-open" onclick="window.openNdtCrackMonitorDefect('${escapeSurveyAttr(d.id)}')">기록</button></td>
+                <td><button type="button" class="btn btn-sm btn-outline ndt-crack-monitor-open" onclick="window.openNdtCrackMonitorDefect(${jsArgAttr(d.id)})">기록</button></td>
             </tr>`;
         }).join('');
     }
@@ -2296,7 +2296,7 @@
                 <td>${escapeSurveyAttr(gaugeLabel)}</td>
                 <td>${escapeSurveyAttr(xyText)}</td>
                 <td>${escapeSurveyAttr(tipSum)}</td>
-                <td><button type="button" class="btn btn-sm btn-outline ${btnClass}" onclick="window.openNdtCrackMonitorDefect('${escapeSurveyAttr(item.id)}')">기록</button></td>
+                <td><button type="button" class="btn btn-sm btn-outline ${btnClass}" onclick="window.openNdtCrackMonitorDefect(${jsArgAttr(item.id)})">기록</button></td>
             </tr>`;
     }
 
@@ -2565,7 +2565,7 @@
             return;
         }
         frame.classList.add('has-photo');
-        frame.innerHTML = `<img src="${src}" alt="${label}" title="${label} — 탭하여 확대">`;
+        frame.innerHTML = `<img src="${escapeHtml(src)}" alt="${escapeHtml(label)}" title="${escapeHtml(label)} — 탭하여 확대">`;
         const img = frame.querySelector('img');
         if (img) {
             img.addEventListener('click', () => {
@@ -2822,7 +2822,7 @@
                 <td>${escapeSurveyAttr(gaugeLabel)}</td>
                 <td>${escapeSurveyAttr(xyText)}</td>
                 <td>${escapeSurveyAttr(tipSum)}</td>
-                <td><button type="button" class="btn btn-sm btn-outline survey-crack-monitor-open" onclick="window.openNdtCrackMonitorDefect('${escapeSurveyAttr(d.id)}')">기록</button></td>
+                <td><button type="button" class="btn btn-sm btn-outline survey-crack-monitor-open" onclick="window.openNdtCrackMonitorDefect(${jsArgAttr(d.id)})">기록</button></td>
             </tr>`;
         }).join('') + gaugeMarks.map((it) => renderCrackGaugeMarkSummaryRow(it, 'survey-crack-monitor-open')).join('');
     }

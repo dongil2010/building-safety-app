@@ -6065,7 +6065,7 @@ document.addEventListener('DOMContentLoaded', () => {
         }
     }
 
-// @@app-part 02-buildings.js sha=f2b558613163 — 원본은 app/02-buildings.js (여기 말고 거기서 고칠 것)
+// @@app-part 02-buildings.js sha=ef237dfc091b — 원본은 app/02-buildings.js (여기 말고 거기서 고칠 것)
     // --- 5. TAB MANAGER (진입 로직은 js/tabs/*.js) ---
     // ---- 마지막 작업 위치 기억·복원 (js/core/last-location.js, 2026-10-28) ----
     // 로그인 직후 복원 시도가 끝나기 전에는 기록·삭제를 하지 않는다(부팅 중 switchTab('tab-home')이 기록을 지우지 않게).
@@ -7969,7 +7969,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
 
         if (availableFloors && availableFloors.length > 0) {
             elements.floorSelect.innerHTML = availableFloors.map(f =>
-                `<option value="${f.floorCode}">${f.floorLabel}</option>`
+                `<option value="${escapeHtml(f.floorCode)}">${escapeHtml(f.floorLabel)}</option>`
             ).join('');
 
             const hasCurrent = availableFloors.some(f => f.floorCode === window.state.currentFloor);
@@ -14781,7 +14781,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         return 'ndtStrength';
     }
 
-// @@app-part 04-ndt-disp.js sha=2645d610cd69 — 원본은 app/04-ndt-disp.js (여기 말고 거기서 고칠 것)
+// @@app-part 04-ndt-disp.js sha=15ae4454e0f8 — 원본은 app/04-ndt-disp.js (여기 말고 거기서 고칠 것)
     // --- 바닥 수직변위: 그룹(NO.박스) + 다중 레벨 포인트 데이터 ---
     const NDT_DISPLACEMENT_COLORS = ['#ef4444', '#525252', '#f97316', '#22c55e', '#a855f7', '#eab308', '#06b6d4', '#ec4899'];
     const NDT_GRADE_BADGES = {
@@ -18933,35 +18933,35 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             tbody.innerHTML = items.map((item, idx) => `
                 <tr>
                     <td style="font-weight:700; color:#6b6b6b;">${item.no || (idx + 1)}</td>
-                    <td style="font-weight:700;">${item.location || '-'}</td>
+                    <td style="font-weight:700;">${escapeHtml(item.location || '-')}</td>
                     <td style="font-weight:700; color:#6b6b6b;">${formatHeightValue(item.height) || '-'}</td>
-                    <td class="ndt-col-disp-value">${item.avgValue || '-'}</td>
-                    <td class="ndt-col-disp-ratio">${item.tiltRatio || '-'}</td>
+                    <td class="ndt-col-disp-value">${escapeHtml(item.avgValue || '-')}</td>
+                    <td class="ndt-col-disp-ratio">${escapeHtml(item.tiltRatio || '-')}</td>
                     <td>${gradeBadges[item.grade] || '-'}</td>
                     <td class="ndt-row-actions">
-                        <button type="button" class="btn btn-sm btn-outline ndt-btn-edit" onclick="window.editNdtItem('${item.id}')">수정</button>
-                        <button type="button" class="btn btn-sm btn-danger-outline ndt-btn-delete" onclick="window.deleteNdtItem('${item.id}')">삭제</button>
+                        <button type="button" class="btn btn-sm btn-outline ndt-btn-edit" onclick="window.editNdtItem(${jsArgAttr(item.id)})">수정</button>
+                        <button type="button" class="btn btn-sm btn-danger-outline ndt-btn-delete" onclick="window.deleteNdtItem(${jsArgAttr(item.id)})">삭제</button>
                     </td>
                 </tr>
             `).join('');
         } else if (currentCat === '실측') {
             tbody.innerHTML = items.map((item, idx) => {
-                const designText = formatNdtMeasureDimWithArea(item, 'design', ' × ', '<br>');
-                const measuredText = formatNdtMeasureDimWithArea(item, 'measured', ' × ', '<br>');
+                const designText = escapeHtml(formatNdtMeasureDimWithArea(item, 'design', ' × ', '\n')).replace(/\n/g, '<br>');
+                const measuredText = escapeHtml(formatNdtMeasureDimWithArea(item, 'measured', ' × ', '\n')).replace(/\n/g, '<br>');
                 const ratioText = (item.sectionRatio !== undefined && item.sectionRatio !== null) ? `${item.sectionRatio.toFixed(1)}%` : '-';
                 return `
                 <tr>
                     <td class="ndt-col-no">${item.no || (idx + 1)}</td>
-                    <td class="ndt-col-location">${item.location || '-'}</td>
-                    <td>${memberNameOut(item.component) || '-'}</td>
+                    <td class="ndt-col-location">${escapeHtml(item.location || '-')}</td>
+                    <td>${escapeHtml(memberNameOut(item.component) || '-')}</td>
                     <td class="ndt-col-dim">${designText}</td>
                     <td class="ndt-col-dim">${measuredText}</td>
-                    <td>${item.finishState || '-'}</td>
+                    <td>${escapeHtml(item.finishState || '-')}</td>
                     <td class="ndt-col-ratio">${ratioText}</td>
                     <td>${item.sectionGrade ? (sectionGradeBadges[item.sectionGrade] || item.sectionGrade) : '-'}</td>
                     <td class="ndt-row-actions">
-                        <button type="button" class="btn btn-sm btn-outline ndt-btn-edit" onclick="window.editNdtItem('${item.id}')">수정</button>
-                        <button type="button" class="btn btn-sm btn-danger-outline ndt-btn-delete" onclick="window.deleteNdtItem('${item.id}')">삭제</button>
+                        <button type="button" class="btn btn-sm btn-outline ndt-btn-edit" onclick="window.editNdtItem(${jsArgAttr(item.id)})">수정</button>
+                        <button type="button" class="btn btn-sm btn-danger-outline ndt-btn-delete" onclick="window.deleteNdtItem(${jsArgAttr(item.id)})">삭제</button>
                     </td>
                 </tr>
             `;
@@ -18973,21 +18973,21 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                 const locText = Array.isArray(item.strengthSlots) && item.strengthSlots.length > 1
                     ? item.strengthSlots.map(s => s.location || item.location || '-').join(', ')
                     : (item.location || '-');
-                const measuredText = typeof item.strengthFinal === 'number' ? item.strengthFinal.toFixed(1) : (item.strengthFinal || '-');
+                const measuredText = typeof item.strengthFinal === 'number' ? item.strengthFinal.toFixed(1) : escapeHtml(item.strengthFinal || '-');
                 const ratioText = item.strengthRatio != null ? `${Math.round(item.strengthRatio)}%` : '-';
                 const gradeText = item.strengthGrade === 'a_or_b' ? 'a/b' : (item.strengthGrade || '-');
                 return `
                 <tr>
                     <td style="font-weight:700; color:#6b6b6b;">${item.no || (idx + 1)}</td>
-                    <td style="font-weight:700;">${locText}</td>
-                    <td>${memberNameOut(item.component) || '-'}</td>
-                    <td style="font-family:monospace; font-size:0.88rem;">${item.designStrength != null ? item.designStrength : '-'}</td>
+                    <td style="font-weight:700;">${escapeHtml(locText)}</td>
+                    <td>${escapeHtml(memberNameOut(item.component) || '-')}</td>
+                    <td style="font-family:monospace; font-size:0.88rem;">${escapeHtml(item.designStrength != null ? item.designStrength : '-')}</td>
                     <td style="font-family:monospace; font-size:0.88rem;">${measuredText}</td>
                     <td style="font-weight:800; color:#4ade80;">${ratioText}</td>
                     <td>${sectionGradeBadges[item.strengthGrade] || gradeText}</td>
                     <td class="ndt-row-actions">
-                        <button type="button" class="btn btn-sm btn-outline ndt-btn-edit" onclick="window.editNdtItem('${item.id}')">수정</button>
-                        <button type="button" class="btn btn-sm btn-danger-outline ndt-btn-delete" onclick="window.deleteNdtItem('${item.id}')">삭제</button>
+                        <button type="button" class="btn btn-sm btn-outline ndt-btn-edit" onclick="window.editNdtItem(${jsArgAttr(item.id)})">수정</button>
+                        <button type="button" class="btn btn-sm btn-danger-outline ndt-btn-delete" onclick="window.deleteNdtItem(${jsArgAttr(item.id)})">삭제</button>
                     </td>
                 </tr>
             `;
@@ -18997,15 +18997,15 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             tbody.innerHTML = items.map((rawCarb) => refreshCarbItemResults(rawCarb)).map((item, idx) => `
                 <tr>
                     <td style="font-weight:700; color:#6b6b6b;">${item.no || (idx + 1)}</td>
-                    <td style="font-weight:700;">${item.location || '-'}</td>
-                    <td>${memberNameOut(item.component) || '-'}</td>
-                    <td style="font-family:monospace; font-size:0.88rem;">${item.carbDepth != null ? item.carbDepth : '-'}</td>
-                    <td style="font-family:monospace; font-size:0.88rem;">${item.carbCover != null ? item.carbCover : '-'}</td>
+                    <td style="font-weight:700;">${escapeHtml(item.location || '-')}</td>
+                    <td>${escapeHtml(memberNameOut(item.component) || '-')}</td>
+                    <td style="font-family:monospace; font-size:0.88rem;">${escapeHtml(item.carbDepth != null ? item.carbDepth : '-')}</td>
+                    <td style="font-family:monospace; font-size:0.88rem;">${escapeHtml(item.carbCover != null ? item.carbCover : '-')}</td>
                     <td style="font-family:monospace; font-size:0.88rem;">${typeof item.carbRemainMm === 'number' ? item.carbRemainMm.toFixed(2) : '-'}</td>
                     <td style="font-weight:800; color:#4ade80;">${typeof item.carbRemainingLifeYears === 'number' ? Math.round(item.carbRemainingLifeYears) : '-'}</td>
                     <td class="ndt-row-actions">
-                        <button type="button" class="btn btn-sm btn-outline ndt-btn-edit" onclick="window.editNdtItem('${item.id}')">수정</button>
-                        <button type="button" class="btn btn-sm btn-danger-outline ndt-btn-delete" onclick="window.deleteNdtItem('${item.id}')">삭제</button>
+                        <button type="button" class="btn btn-sm btn-outline ndt-btn-edit" onclick="window.editNdtItem(${jsArgAttr(item.id)})">수정</button>
+                        <button type="button" class="btn btn-sm btn-danger-outline ndt-btn-delete" onclick="window.deleteNdtItem(${jsArgAttr(item.id)})">삭제</button>
                     </td>
                 </tr>
             `).join('');
@@ -19019,14 +19019,14 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                 return `
                 <tr>
                     <td style="font-weight:700; color:#6b6b6b;">${item.no || (idx + 1)}</td>
-                    <td style="font-weight:700;">${item.location || '-'}</td>
-                    <td>${memberNameOut(item.component) || '-'}</td>
-                    <td style="font-family:monospace; font-size:0.88rem;">${item.fireproofDesign || '-'}</td>
+                    <td style="font-weight:700;">${escapeHtml(item.location || '-')}</td>
+                    <td>${escapeHtml(memberNameOut(item.component) || '-')}</td>
+                    <td style="font-family:monospace; font-size:0.88rem;">${escapeHtml(item.fireproofDesign || '-')}</td>
                     <td style="font-weight:800; color:#4ade80;">${avgText}</td>
                     <td>${note}</td>
                     <td class="ndt-row-actions">
-                        <button type="button" class="btn btn-sm btn-outline ndt-btn-edit" onclick="window.editNdtItem('${item.id}')">수정</button>
-                        <button type="button" class="btn btn-sm btn-danger-outline ndt-btn-delete" onclick="window.deleteNdtItem('${item.id}')">삭제</button>
+                        <button type="button" class="btn btn-sm btn-outline ndt-btn-edit" onclick="window.editNdtItem(${jsArgAttr(item.id)})">수정</button>
+                        <button type="button" class="btn btn-sm btn-danger-outline ndt-btn-delete" onclick="window.deleteNdtItem(${jsArgAttr(item.id)})">삭제</button>
                     </td>
                 </tr>
             `;
@@ -19070,16 +19070,16 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                 : (NDT_GRADE_BADGES[calc.grade] || '—');
             return `
                 <tr>
-                    <td style="font-weight:800; color:${group.color || getStyleColor(isMemberDisp ? 'ndtMemberDisp' : 'ndtSettlement')};">${group.groupNo}</td>
-                    <td style="font-weight:700;">${group.locationType || '보'} (${group.points.length}개 지점)</td>
-                    <td style="font-weight:700; color:#6b6b6b;">${lenText}</td>
+                    <td style="font-weight:800; color:${group.color || getStyleColor(isMemberDisp ? 'ndtMemberDisp' : 'ndtSettlement')};">${escapeHtml(group.groupNo)}</td>
+                    <td style="font-weight:700;">${escapeHtml(group.locationType || '보')} (${group.points.length}개 지점)</td>
+                    <td style="font-weight:700; color:#6b6b6b;">${escapeHtml(lenText)}</td>
                     <td class="ndt-col-disp-value">${deltaText}</td>
                     <td class="ndt-col-disp-ratio">${ratioText}</td>
                     <td>${gradeHtml}</td>
                     <td class="ndt-row-actions ndt-row-actions-wide">
-                        <button type="button" class="btn btn-sm btn-outline" onclick="window.showNdtDisplacementChart('${group.id}')">그래프</button>
-                        <button type="button" class="btn btn-sm btn-outline ndt-btn-edit" onclick="window.editNdtDisplacementGroup('${group.id}')">수정</button>
-                        <button type="button" class="btn btn-sm btn-danger-outline ndt-btn-delete" onclick="window.deleteNdtDisplacementGroup('${group.id}')">삭제</button>
+                        <button type="button" class="btn btn-sm btn-outline" onclick="window.showNdtDisplacementChart(${jsArgAttr(group.id)})">그래프</button>
+                        <button type="button" class="btn btn-sm btn-outline ndt-btn-edit" onclick="window.editNdtDisplacementGroup(${jsArgAttr(group.id)})">수정</button>
+                        <button type="button" class="btn btn-sm btn-danger-outline ndt-btn-delete" onclick="window.deleteNdtDisplacementGroup(${jsArgAttr(group.id)})">삭제</button>
                     </td>
                 </tr>
             `;
@@ -19374,7 +19374,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         if (btn) btn.focus();
     };
     window.closeNdtFloorSurveyModal = closeNdtFloorSurveyModal;
-// @@app-part 05-ndt-strength.js sha=6e32d75130ff — 원본은 app/05-ndt-strength.js (여기 말고 거기서 고칠 것)
+// @@app-part 05-ndt-strength.js sha=265f1c317f85 — 원본은 app/05-ndt-strength.js (여기 말고 거기서 고칠 것)
     // --- 콘크리트 강도(반발경도) 추정 엔진 ---
     // 회사에서 쓰던 엑셀(반발경도-고강도포함) 자료를 그대로 옮겼다.
     // 각 행: [R, 0도 보정값, +90도 보정값, +45도 보정값, -45도 보정값, -90도 보정값]
@@ -21256,7 +21256,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         resultsEl.innerHTML = calc.results.map(r => `
             <tr>
                 <td style="padding:0.3rem 0.4rem; border-top:1px solid rgba(2,132,199,0.15); text-align:center;">
-                    <input type="checkbox" class="ndt-strength-formula-toggle" data-formula="${r.name}" ${r.enabled ? 'checked' : ''} onchange="window.toggleStrengthFormula('${r.name}')" style="cursor:pointer;">
+                    <input type="checkbox" class="ndt-strength-formula-toggle" data-formula="${escapeHtml(r.name)}" ${r.enabled ? 'checked' : ''} onchange="window.toggleStrengthFormula(${jsArgAttr(r.name)})" style="cursor:pointer;">
                 </td>
                 <td style="padding:0.3rem 0.4rem; border-top:1px solid rgba(2,132,199,0.15); ${r.enabled ? '' : 'color:var(--text-muted); text-decoration:line-through;'}">${r.name}</td>
                 <td style="padding:0.3rem 0.4rem; border-top:1px solid rgba(2,132,199,0.15); text-align:right; font-weight:800; color:${r.enabled ? '#2a2a2a' : 'var(--text-muted)'};">${fmtExcel(r.value, 1)}</td>
@@ -21693,12 +21693,12 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         let html = `<option value="" ${!cur ? 'selected' : ''}>-</option>`;
         NDT_COMPONENT_PRESET.forEach(item => {
             const sel = (cur === item) ? 'selected' : '';
-            html += `<option value="${item}" ${sel}>${item}</option>`;
+            html += `<option value="${escapeHtml(item)}" ${sel}>${escapeHtml(item)}</option>`;
         });
         window.state.customNdtComponents.forEach(item => {
             if (!NDT_COMPONENT_PRESET.includes(item)) {
                 const sel = (cur === item) ? 'selected' : '';
-                html += `<option value="${item}" ${sel}>${item}</option>`;
+                html += `<option value="${escapeHtml(item)}" ${sel}>${escapeHtml(item)}</option>`;
             }
         });
         select.innerHTML = html;
@@ -21722,12 +21722,12 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         let html = `<option value="" ${!cur ? 'selected' : ''}>-</option>`;
         NDT_FINISH_STATE_PRESET.forEach(item => {
             const sel = (cur === item) ? 'selected' : '';
-            html += `<option value="${item}" ${sel}>${item}</option>`;
+            html += `<option value="${escapeHtml(item)}" ${sel}>${escapeHtml(item)}</option>`;
         });
         window.state.customNdtFinishStates.forEach(item => {
             if (!NDT_FINISH_STATE_PRESET.includes(item)) {
                 const sel = (cur === item) ? 'selected' : '';
-                html += `<option value="${item}" ${sel}>${item}</option>`;
+                html += `<option value="${escapeHtml(item)}" ${sel}>${escapeHtml(item)}</option>`;
             }
         });
         select.innerHTML = html;
@@ -23788,7 +23788,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                 <button type="button" class="btn ${hasX ? 'btn-primary' : 'btn-outline'} ndt-disp-mark-station-btn" title="이 지점에서 측기 이동 보정(이전값·이후값)"
                     data-group-id="${group.id}" data-point-id="${p.id}" style="font-size:0.7rem;padding:0.2rem 0.35rem;">이동 보정</button>
                 <button type="button" class="option-manager-item-delete" title="지점 삭제"
-                    onclick="window.deleteNdtDisplacementPoint('${group.id}','${p.id}')"><i class="fa-solid fa-trash"></i></button>
+                    onclick="window.deleteNdtDisplacementPoint(${jsArgAttr(group.id)},${jsArgAttr(p.id)})"><i class="fa-solid fa-trash"></i></button>
             </div>`;
         }).join('');
         container.querySelectorAll('.ndt-disp-mark-station-btn').forEach((btn) => {
@@ -33700,7 +33700,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         refreshDefectQuickPickBar();
     }
 
-// @@app-part 08-defect-presets.js sha=8d8856e289a8 — 원본은 app/08-defect-presets.js (여기 말고 거기서 고칠 것)
+// @@app-part 08-defect-presets.js sha=1d2e7f547a90 — 원본은 app/08-defect-presets.js (여기 말고 거기서 고칠 것)
     // --- Dynamic Defect Type Presets & Custom Adding ---
     const STEEL_MEMBER_DEFECTS = [
         '상태양호',
@@ -35976,7 +35976,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                 <td>${escapeSurveyAttr(gaugeLabel)}</td>
                 <td>${escapeSurveyAttr(xyText)}</td>
                 <td>${escapeSurveyAttr(tipSum)}</td>
-                <td><button type="button" class="btn btn-sm btn-outline ndt-crack-monitor-open" onclick="window.openNdtCrackMonitorDefect('${escapeSurveyAttr(d.id)}')">기록</button></td>
+                <td><button type="button" class="btn btn-sm btn-outline ndt-crack-monitor-open" onclick="window.openNdtCrackMonitorDefect(${jsArgAttr(d.id)})">기록</button></td>
             </tr>`;
         }).join('');
     }
@@ -35998,7 +35998,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                 <td>${escapeSurveyAttr(gaugeLabel)}</td>
                 <td>${escapeSurveyAttr(xyText)}</td>
                 <td>${escapeSurveyAttr(tipSum)}</td>
-                <td><button type="button" class="btn btn-sm btn-outline ${btnClass}" onclick="window.openNdtCrackMonitorDefect('${escapeSurveyAttr(item.id)}')">기록</button></td>
+                <td><button type="button" class="btn btn-sm btn-outline ${btnClass}" onclick="window.openNdtCrackMonitorDefect(${jsArgAttr(item.id)})">기록</button></td>
             </tr>`;
     }
 
@@ -36267,7 +36267,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             return;
         }
         frame.classList.add('has-photo');
-        frame.innerHTML = `<img src="${src}" alt="${label}" title="${label} — 탭하여 확대">`;
+        frame.innerHTML = `<img src="${escapeHtml(src)}" alt="${escapeHtml(label)}" title="${escapeHtml(label)} — 탭하여 확대">`;
         const img = frame.querySelector('img');
         if (img) {
             img.addEventListener('click', () => {
@@ -36524,7 +36524,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                 <td>${escapeSurveyAttr(gaugeLabel)}</td>
                 <td>${escapeSurveyAttr(xyText)}</td>
                 <td>${escapeSurveyAttr(tipSum)}</td>
-                <td><button type="button" class="btn btn-sm btn-outline survey-crack-monitor-open" onclick="window.openNdtCrackMonitorDefect('${escapeSurveyAttr(d.id)}')">기록</button></td>
+                <td><button type="button" class="btn btn-sm btn-outline survey-crack-monitor-open" onclick="window.openNdtCrackMonitorDefect(${jsArgAttr(d.id)})">기록</button></td>
             </tr>`;
         }).join('') + gaugeMarks.map((it) => renderCrackGaugeMarkSummaryRow(it, 'survey-crack-monitor-open')).join('');
     }
@@ -38605,7 +38605,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         }
     }
 
-// @@app-part 09-settings-input-camera.js sha=8bdd7c269de4 — 원본은 app/09-settings-input-camera.js (여기 말고 거기서 고칠 것)
+// @@app-part 09-settings-input-camera.js sha=473c54a0b73b — 원본은 app/09-settings-input-camera.js (여기 말고 거기서 고칠 것)
     // --- 카테고리별 핀/박스 색상 설정 모달 ---
     // 결함 색상은 getDefectColor()가 쓰는 등급·상태 키와 맞춰야 도면에 바로 반영됨
     const STYLE_COLOR_FIELDS = [
@@ -43099,7 +43099,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                 <img src="${list[0]}" alt="${label} 대표">
             </button>
             <span class="defect-photo-rep-badge">대표</span>
-            <button type="button" class="defect-photo-save-btn" onclick="window.bsaDownloadDefectPhoto(event, '${isPrev ? 'prev' : 'curr'}', 0)" title="${label} 사진 저장(갤러리·다운로드)"><i class="fa-solid fa-download"></i></button>
+            <button type="button" class="defect-photo-save-btn" onclick="window.bsaDownloadDefectPhoto(event, ${jsArgAttr(isPrev ? 'prev' : 'curr')}, 0)" title="${label} 사진 저장(갤러리·다운로드)"><i class="fa-solid fa-download"></i></button>
             ${removeMainBtn}
             ${rotateMainBtns}
         `;
@@ -43117,9 +43117,9 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             return `
                 <div class="defect-photo-extra-item">
                     <button type="button" class="defect-photo-extra-open" onclick="window.${openFn}(${idx})" title="${label} ${idx + 1}">
-                        <img src="${src}" alt="${label} ${idx + 1}">
+                        <img src="${escapeHtml(src)}" alt="${label} ${idx + 1}">
                     </button>
-                    <button type="button" class="defect-photo-save-btn sm" onclick="window.bsaDownloadDefectPhoto(event, '${isPrev ? 'prev' : 'curr'}', ${idx})" title="${label} ${idx + 1} 저장"><i class="fa-solid fa-download"></i></button>
+                    <button type="button" class="defect-photo-save-btn sm" onclick="window.bsaDownloadDefectPhoto(event, ${jsArgAttr(isPrev ? 'prev' : 'curr')}, ${idx})" title="${label} ${idx + 1} 저장"><i class="fa-solid fa-download"></i></button>
                     ${removeExtraBtn}
                     ${isPrev ? '' : buildPhotoRotateButtonsHtml(`onclick="window.rotatePendingPhoto(${idx}, -1)"`, `onclick="window.rotatePendingPhoto(${idx}, 1)"`, 'photo-rotate-group-sm')}
                 </div>
@@ -43311,7 +43311,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         previewList.innerHTML = photos.map((src, idx) => `
             <div style="display:inline-block; position:relative; margin-right:12px; margin-top:8px; text-align:center;">
                 <div style="position:relative; display:inline-block;">
-                    <img src="${src}" style="width:75px; height:75px; object-fit:cover; border-radius:6px; border:1px solid #6b6b6b; cursor:pointer;" title="탭하여 크게 보기(확대·축소)" onclick="window.viewPendingPhoto(${idx})">
+                    <img src="${escapeHtml(src)}" style="width:75px; height:75px; object-fit:cover; border-radius:6px; border:1px solid #6b6b6b; cursor:pointer;" title="탭하여 크게 보기(확대·축소)" onclick="window.viewPendingPhoto(${idx})">
                     <span style="position:absolute; top:-6px; right:-6px; background:#ef4444; color:#fff; border-radius:50%; width:20px; height:20px; text-align:center; font-size:13px; font-weight:bold; cursor:pointer; line-height:20px;" onclick="window.removePendingPhoto(${idx})">×</span>
                 </div>
                 <button type="button" class="btn btn-sm btn-outline" style="display:block; width:75px; margin-top:4px; font-size:0.7rem; padding:0.1rem 0.2rem; border-color:#f43f5e; color:#fb7185;" onclick="window.annotatePendingPhoto(${idx})">
@@ -43335,7 +43335,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         list.innerHTML = photos.map((src, idx) => `
             <div class="prev-round-photo-thumb-wrap">
                 <span class="prev-round-photo-badge">전차</span>
-                <img class="prev-round-photo-thumb" src="${src}" alt="전차 사진 ${idx + 1}" title="전차 사진 ${idx + 1} — 탭하여 확대" onclick="window.previewPrevRoundPhoto(${idx})">
+                <img class="prev-round-photo-thumb" src="${escapeHtml(src)}" alt="전차 사진 ${idx + 1}" title="전차 사진 ${idx + 1} — 탭하여 확대" onclick="window.previewPrevRoundPhoto(${idx})">
                 <div class="prev-round-photo-caption">전차 ${idx + 1}</div>
             </div>
         `).join('');
@@ -44156,6 +44156,11 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
     }
 
     function receivePhoneRelayPhoto(dataUrl) {
+        // 2026-12-02 익명 휴대폰이 보낸 값 — 그림(data:image/…;base64)만 받는다. 아니면 버림(HTML/스크립트 주입 차단)
+        if (!isSafeRelayImageDataUrl(dataUrl)) {
+            console.warn('휴대폰 연동: 그림이 아닌 값을 버렸습니다.');
+            return;
+        }
         if (typeof isOverviewPhotosModalOpen === 'function' && isOverviewPhotosModalOpen()) {
             const bldgId = window._overviewPhotosBuildingId || window.state.currentBuildingId;
             const bldg = (window.state.buildings || []).find((b) => b.id === bldgId);
@@ -44232,9 +44237,20 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         window.showToast('휴대폰 연동이 해제되었습니다.', 'info');
     }
 
+    function isSafeRelayImageDataUrl(v) {
+        return typeof v === 'string' && /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/]+=*$/.test(v);
+    }
+
+    // QR 세션 ID — 남이 맞혀서 사진을 끼워 넣지 못하게 128비트 난수(2026-12-02, 예전엔 시각+31비트)
+    function createPhoneRelaySessionId() {
+        const bytes = new Uint8Array(16);
+        crypto.getRandomValues(bytes);
+        return 'rel_' + Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+    }
+
     function startPhoneRelaySession() {
         stopPhoneRelayListener();
-        const sessionId = `rel_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+        const sessionId = createPhoneRelaySessionId();
         // 태블릿 앱(APK)이 앱 안 화면(https://localhost/…)을 열고 있으면 QR이 휴대폰에서 못 여는 주소가 된다.
         // 그때는 배포 주소로 만든다(photo-capture.html은 GitHub Pages에 있음).
         const loc = window.location;
@@ -53143,7 +53159,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             measureUndoLast();
         }
     }, true);
-// @@app-part 12-survey-table.js sha=668d655f3177 — 원본은 app/12-survey-table.js (여기 말고 거기서 고칠 것)
+// @@app-part 12-survey-table.js sha=5d145ef6e942 — 원본은 app/12-survey-table.js (여기 말고 거기서 고칠 것)
     // --- 10. SURVEY TABLE & ALBUM RENDERING ---
 
     // 상태조사표 컬럼 기본 정의 (화면/PDF/엑셀 공통). size와 crackWidth/crackLength는 상호 배타적으로
@@ -54087,11 +54103,14 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         ];
     }
 
+    // 2026-12-02 따옴표도 — 속성값(src="…", title="…")에 들어가도 밖으로 못 나가게
     function escapeReportHtml(s) {
         return String(s == null ? '' : s)
             .replace(/&/g, '&amp;')
             .replace(/</g, '&lt;')
-            .replace(/>/g, '&gt;');
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;')
+            .replace(/'/g, '&#39;');
     }
 
     /**
@@ -54275,6 +54294,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         return String(val == null ? '' : val)
             .replace(/&/g, '&amp;')
             .replace(/"/g, '&quot;')
+            .replace(/'/g, '&#39;')
             .replace(/</g, '&lt;')
             .replace(/>/g, '&gt;');
     }
@@ -54282,10 +54302,8 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
     function renderSurveyFlagToggle(defectId, field, isOn, onLabel, extraClass) {
         const cls = 'survey-toggle-btn' + (isOn ? ' is-on' : '') + (extraClass ? ' ' + extraClass : '');
         const text = isOn ? onLabel : '-';
-        const safeId = escapeSurveyAttr(defectId);
-        const safeField = escapeSurveyAttr(field);
         return `<button type="button" class="${cls}"` +
-            ` onclick="event.stopPropagation(); window.toggleSurveyInlineFlag('${safeId}','${safeField}')"` +
+            ` onclick="event.stopPropagation(); window.toggleSurveyInlineFlag(${jsArgAttr(defectId)},${jsArgAttr(field)})"` +
             ` onmousedown="event.stopPropagation()">${text}</button>`;
     }
 
@@ -54306,7 +54324,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             const common = `${stop}` +
                 (extraAttrs ? ` ${extraAttrs}` : '') +
                 ` placeholder="${escapeSurveyAttr(placeholder || '')}"` +
-                ` onchange="window.updateSurveyInlineField('${id}','${field}',this.value)"` +
+                ` onchange="window.updateSurveyInlineField(${jsArgAttr(id)},${jsArgAttr(field)},this.value)"` +
                 ` oninput="window.resizeSurveyInlineInput(this)"` +
                 ` onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();this.blur();}"`;
             if (useTextarea) {
@@ -54321,7 +54339,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             `<button type="button" class="survey-inline-input survey-size-open${extraClass ? ' ' + extraClass : ''}"` +
             ` data-survey-size-open="${escapeSurveyAttr(id)}" data-placeholder="${escapeSurveyAttr(placeholder || '')}"` +
             ` title="눌러서 폭·길이·개수 편집"` +
-            ` onclick="event.stopPropagation(); window.openSurveySizeEditor('${id}')" onmousedown="event.stopPropagation()">` +
+            ` onclick="event.stopPropagation(); window.openSurveySizeEditor(${jsArgAttr(id)})" onmousedown="event.stopPropagation()">` +
             `${escapeSurveyAttr(display || '')}</button>`;
 
         switch (colKey) {
@@ -54335,7 +54353,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             case 'category': {
                 const v = d.category || '구조체';
                 return `<select class="survey-inline-select survey-inline-category" ${stop}` +
-                    ` onchange="window.updateSurveyInlineField('${id}','category',this.value)">` +
+                    ` onchange="window.updateSurveyInlineField(${jsArgAttr(id)},'category',this.value)">` +
                     `<option value="구조체"${v === '구조체' ? ' selected' : ''}>구조체</option>` +
                     `<option value="비구조체"${v === '비구조체' ? ' selected' : ''}>비구조체</option>` +
                     `<option value="마감재"${v === '마감재' ? ' selected' : ''}>마감재</option>` +
@@ -55032,7 +55050,6 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         elements.surveyTableBody.innerHTML = defects.map((d, dIdx) => {
             const ctx = buildRowCtx(d, dIdx);
             const mapHint = d.surveyExtra ? ' (도면 번호는 본번호)' : '';
-            const safeId = String(d.id || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'");
             const blankFields = blankFieldsOf(d);
             const missingCols = new Set();
             blankFields.forEach((f) => (MISSING_CELL_KEYS[f] || []).forEach((k) => missingCols.add(k)));
@@ -55054,8 +55071,8 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                 <tr class="${rowClass}" title="${rowTitle}">
                     ${columns.map(c => `<td data-col="${c.key}"${missingCols.has(c.key) ? ' class="survey-cell-missing"' : ''}>${renderInlineSurveyCellHtml(c.key, d, ctx, colMetrics)}</td>`).join('')}
                     <td data-col="actions" class="survey-row-actions">
-                        <button type="button" class="btn btn-sm btn-outline" onclick="event.stopPropagation(); window.openSurveyRowEditModal('${safeId}')" title="상세 모달">상세</button>
-                        <button type="button" class="btn btn-sm btn-outline survey-btn-map-view" onclick="event.stopPropagation(); window.viewDefectOnMapFromSurvey('${safeId}')" title="결함위치도에서 마킹 선택${mapHint}"><i class="fa-solid fa-map-location-dot"></i> 도면</button>
+                        <button type="button" class="btn btn-sm btn-outline" onclick="event.stopPropagation(); window.openSurveyRowEditModal(${jsArgAttr(d.id)})" title="상세 모달">상세</button>
+                        <button type="button" class="btn btn-sm btn-outline survey-btn-map-view" onclick="event.stopPropagation(); window.viewDefectOnMapFromSurvey(${jsArgAttr(d.id)})" title="결함위치도에서 마킹 선택${mapHint}"><i class="fa-solid fa-map-location-dot"></i> 도면</button>
                     </td>
                 </tr>
             `;
@@ -55327,14 +55344,14 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         listEl.innerHTML = columns.map((c, idx) => `
             <div class="style-cat-card survey-column-row" style="display:flex; align-items:center; gap:0.45rem;${c.visible === false ? ' opacity:0.72;' : ''}">
                 <label class="survey-column-visible" title="표에 표시" style="display:flex; align-items:center; gap:0.25rem; flex-shrink:0; cursor:pointer; user-select:none;">
-                    <input type="checkbox" ${c.visible !== false ? 'checked' : ''} onchange="window.toggleSurveyColumnVisible('${c.key}', this.checked)">
+                    <input type="checkbox" ${c.visible !== false ? 'checked' : ''} onchange="window.toggleSurveyColumnVisible(${jsArgAttr(c.key)}, this.checked)">
                     <span style="font-size:0.72rem; font-weight:700; white-space:nowrap;">표시</span>
                 </label>
                 <div style="display:flex; flex-direction:column; gap:0.15rem;">
-                    <button type="button" class="btn btn-sm btn-outline" style="padding:0.1rem 0.4rem;" ${idx === 0 ? 'disabled' : ''} onclick="window.moveSurveyColumnOrder('${c.key}', -1)"><i class="fa-solid fa-chevron-up"></i></button>
-                    <button type="button" class="btn btn-sm btn-outline" style="padding:0.1rem 0.4rem;" ${idx === columns.length - 1 ? 'disabled' : ''} onclick="window.moveSurveyColumnOrder('${c.key}', 1)"><i class="fa-solid fa-chevron-down"></i></button>
+                    <button type="button" class="btn btn-sm btn-outline" style="padding:0.1rem 0.4rem;" ${idx === 0 ? 'disabled' : ''} onclick="window.moveSurveyColumnOrder(${jsArgAttr(c.key)}, -1)"><i class="fa-solid fa-chevron-up"></i></button>
+                    <button type="button" class="btn btn-sm btn-outline" style="padding:0.1rem 0.4rem;" ${idx === columns.length - 1 ? 'disabled' : ''} onclick="window.moveSurveyColumnOrder(${jsArgAttr(c.key)}, 1)"><i class="fa-solid fa-chevron-down"></i></button>
                 </div>
-                <input type="text" class="form-control" value="${c.label}" style="flex:1;" onchange="window.renameSurveyColumn('${c.key}', this.value)" placeholder="${defaultLabelByKey[c.key] || ''}">
+                <input type="text" class="form-control" value="${escapeSurveyAttr(c.label)}" style="flex:1;" onchange="window.renameSurveyColumn(${jsArgAttr(c.key)}, this.value)" placeholder="${escapeSurveyAttr(defaultLabelByKey[c.key] || '')}">
             </div>
         `).join('');
     }
@@ -55452,7 +55469,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             data-photo-title="${escapeSurveyAttr(openTitle)}"
             onclick="window.openSurveyAlbumPhoto(this)"
             onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();window.openSurveyAlbumPhoto(this);}">
-            <img src="${src}" alt="${escapeSurveyAttr(label)}" loading="lazy">
+            <img src="${escapeHtml(src)}" alt="${escapeSurveyAttr(label)}" loading="lazy">
         </div>`;
     }
 
@@ -55500,7 +55517,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                         <span class="survey-priority-compare-defect-title">${escapeSurveyAttr(title)}</span>
                         <button type="button" class="survey-priority-compare-map-btn"
                             title="결함위치도에서 마킹 위치 보기"
-                            onclick="window.viewDefectOnMapFromSurvey('${escapeSurveyAttr(d.id)}')">
+                            onclick="window.viewDefectOnMapFromSurvey(${jsArgAttr(d.id)})">
                             <i class="fa-solid fa-map-location-dot"></i> 도면
                         </button>
                     </div>
@@ -55586,7 +55603,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                     <img src="${p.src}" alt="${escapeSurveyAttr(p.label)}" loading="lazy">
                     <button type="button" class="survey-album-map-btn"
                         title="결함위치도에서 마킹 위치 보기"
-                        onclick="event.stopPropagation(); window.viewDefectOnMapFromSurvey('${escapeSurveyAttr(p.defectId)}')">
+                        onclick="event.stopPropagation(); window.viewDefectOnMapFromSurvey(${jsArgAttr(p.defectId)})">
                         <i class="fa-solid fa-map-location-dot"></i> 도면으로
                     </button>
                 </div>
@@ -56485,8 +56502,8 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         }).join('') + getAutoLocationMapLegendRows(items).map((row) => `
             <div class="style-cat-card" title="${legendAttr(row.hint)}" style="display:flex; align-items:center; gap:0.45rem; margin-bottom:0.35rem;">
                 <span style="padding:0.2rem 0.15rem;color:#a3a3a3;flex-shrink:0;line-height:1;" aria-hidden="true"><i class="fa-solid fa-wand-magic-sparkles"></i></span>
-                <input type="color" value="${legendAttr(normalizeHexColor(row.item.color) || '#64748b')}" onchange="window.editAutoLocationMapLegendItem('${row.kind}', 'color', this.value)">
-                <input type="text" class="form-control" value="${legendAttr(row.item.label)}" style="flex:1;" onchange="window.editAutoLocationMapLegendItem('${row.kind}', 'label', this.value)">
+                <input type="color" value="${legendAttr(normalizeHexColor(row.item.color) || '#64748b')}" onchange="window.editAutoLocationMapLegendItem(${jsArgAttr(row.kind)}, 'color', this.value)">
+                <input type="text" class="form-control" value="${legendAttr(row.item.label)}" style="flex:1;" onchange="window.editAutoLocationMapLegendItem(${jsArgAttr(row.kind)}, 'label', this.value)">
                 <span style="font-size:0.7rem;color:#a3a3a3;flex-shrink:0;white-space:nowrap;">해당 층만</span>
             </div>
         `).join('');
@@ -57690,11 +57707,11 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         const pageOpen = `
                         <div class="report-page-block" style="background:#ffffff; color:#0f172a; padding: 10mm 14mm 10mm 14mm; margin-bottom: 2rem; font-family: sans-serif; font-size:0.9rem; border-radius:4px; box-shadow: 0 4px 20px rgba(0,0,0,0.1); page-break-after: always; break-after: page; page-break-inside: avoid !important; break-inside: avoid !important; box-sizing: border-box; width: 210mm; height: 295mm; max-height: 295mm; overflow: hidden; display: flex; flex-direction: column; position: relative;">
                             <div style="text-align:center; border-bottom: 1px solid #cbd5e1; padding-bottom: 0.3rem; margin-bottom: 0.6rem;">
-                                <h1 style="font-size:0.75rem; font-weight:700; color:#000000; margin:0;">${reportTitleHeader}</h1>
+                                <h1 style="font-size:0.75rem; font-weight:700; color:#000000; margin:0;">${escapeReportHtml(reportTitleHeader)}</h1>
                             </div>`;
         const pageClose = `
                             <div style="margin-top: auto; padding-top: 0.6rem; border-top: 1px solid #e2e8f0; display: flex; justify-content: space-between; align-items: center; font-size: 0.8rem; color: #475569;">
-                                <span>🏢 점검수행기관: <strong style="color: #1f1f1f; font-weight: 800;">${compName}</strong></span>
+                                <span>🏢 점검수행기관: <strong style="color: #1f1f1f; font-weight: 800;">${escapeReportHtml(compName)}</strong></span>
                                 <span>📄 스마트 건축물 안전점검 시스템</span>
                             </div>
                         </div>`;
@@ -58234,7 +58251,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         }
     }
 
-// @@app-part 13-report-export.js sha=8330a5030deb — 원본은 app/13-report-export.js (여기 말고 거기서 고칠 것)
+// @@app-part 13-report-export.js sha=3b5103963ba8 — 원본은 app/13-report-export.js (여기 말고 거기서 고칠 것)
     // --- REPORT PREVIEW MODAL (Instant Modal Open & Pure White Paper Theme) ---
     window.openReportPreviewModalFunc = async function(opts) {
         const manageLoading = !(opts && opts.skipLoading);
@@ -58450,12 +58467,12 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                     reportPagesHtml += `
                         <div class="report-page-block" style="background:#ffffff; color:#0f172a; padding: 10mm 14mm 10mm 14mm; margin-bottom: 2rem; font-family: sans-serif; font-size:0.9rem; border-radius:4px; box-shadow: 0 4px 20px rgba(0,0,0,0.1); page-break-after: always; break-after: page; page-break-inside: avoid !important; break-inside: avoid !important; box-sizing: border-box; width: 210mm; height: 295mm; max-height: 295mm; overflow: hidden; display: flex; flex-direction: column; position: relative;">
                             <div style="text-align:center; border-bottom: 1px solid #cbd5e1; padding-bottom: 0.3rem; margin-bottom: 0.6rem;">
-                                <h1 style="font-size:0.75rem; font-weight:700; color:#000000; margin:0;">${reportTitleHeader}</h1>
+                                <h1 style="font-size:0.75rem; font-weight:700; color:#000000; margin:0;">${escapeReportHtml(reportTitleHeader)}</h1>
                             </div>
 
                             <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:0.6rem;">
                                 <h2 style="font-size:1.02rem; font-weight:800; color:#0f172a; border-left: 4px solid #2a2a2a; padding-left: 0.5rem; margin:0;">
-                                    2. ${albumFloorLabel} 현장 결함 사진첩 (총 ${albumItems.length}개 사진)
+                                    2. ${escapeReportHtml(albumFloorLabel)} 현장 결함 사진첩 (총 ${albumItems.length}개 사진)
                                 </h2>
                                 <span style="font-size:0.78rem; background:#e0f2fe; color:#1f1f1f; font-weight:700; padding:0.15rem 0.5rem; border-radius:12px;">
                                     사진첩 페이지 ${pPageIdx + 1} / ${photoPages.length} (규격 6개 배치)
@@ -58467,11 +58484,11 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                                     ${pagePhotos.map(p => `
                                         <div style="border: 1px solid #cbd5e1; border-radius: 6px; overflow: hidden; background: #fafafa; box-sizing: border-box;">
                                             <div style="position: relative; width: 100%; padding-bottom: 75%; background: #e2e8f0; overflow: hidden;">
-                                                <img src="${p.src}" style="position: absolute; top: 0; left: 0; width: 100%; height: 100%; object-fit: cover; object-position: center;">
+                                                <img src="${escapeReportHtml(p.src)}" style="position: absolute; top: 0; left: 0; width: 100%; height: 100%; object-fit: cover; object-position: center;">
                                             </div>
                                             <div style="padding: 0.3rem; text-align: center;">
                                                 <div style="font-size:0.84rem; font-weight:800; color:#1f1f1f;">
-                                                    ${p.label}. ${p.title}
+                                                    ${escapeReportHtml(p.label)}. ${escapeReportHtml(p.title)}
                                                 </div>
                                             </div>
                                         </div>
@@ -58480,12 +58497,12 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                             ` : `
                                 <div style="width: 100%; border: 2px dashed #cbd5e1; border-radius: 8px; padding: 4rem 2rem; background: #f8fafc; text-align: center; color: #64748b; font-weight: 700; font-size: 1.05rem; margin-top: 2rem;">
                                     <i class="fa-solid fa-camera" style="font-size: 2.8rem; color: #a3a3a3; margin-bottom: 0.8rem; display: block;"></i>
-                                    📷 ${albumFloorLabel}에 첨부된 현장 결함 사진이 없습니다.
+                                    📷 ${escapeReportHtml(albumFloorLabel)}에 첨부된 현장 결함 사진이 없습니다.
                                 </div>
                             `}
 
                             <div style="margin-top: auto; padding-top: 0.6rem; border-top: 1px solid #e2e8f0; display: flex; justify-content: space-between; align-items: center; font-size: 0.8rem; color: #475569;">
-                                <span>🏢 점검수행기관: <strong style="color: #1f1f1f; font-weight: 800;">${compName}</strong></span>
+                                <span>🏢 점검수행기관: <strong style="color: #1f1f1f; font-weight: 800;">${escapeReportHtml(compName)}</strong></span>
                                 <span>📄 스마트 건축물 안전점검 시스템</span>
                             </div>
                         </div>
@@ -58533,7 +58550,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                     reportPagesHtml += `
                         <div class="report-page-block" style="background:#ffffff; color:#0f172a; padding: 10mm 14mm 10mm 14mm; margin-bottom: 2rem; font-family: sans-serif; font-size:0.9rem; border-radius:4px; box-shadow: 0 4px 20px rgba(0,0,0,0.1); page-break-after: always; break-after: page; page-break-inside: avoid !important; break-inside: avoid !important; box-sizing: border-box; width: 210mm; height: 295mm; max-height: 295mm; overflow: hidden; display: flex; flex-direction: column; position: relative;">
                             <div style="text-align:center; border-bottom: 1px solid #cbd5e1; padding-bottom: 0.3rem; margin-bottom: 0.6rem;">
-                                <h1 style="font-size:0.75rem; font-weight:700; color:#000000; margin:0;">${reportTitleHeader}</h1>
+                                <h1 style="font-size:0.75rem; font-weight:700; color:#000000; margin:0;">${escapeReportHtml(reportTitleHeader)}</h1>
                             </div>
 
                             <h2 style="font-size:1.02rem; font-weight:800; color:#0f172a; border-left: 4px solid #2a2a2a; padding-left: 0.5rem; margin-bottom: 0.5rem;">
@@ -58556,18 +58573,18 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                                 <tbody>
                                     ${pageItems.length > 0 ? pageItems.map(item => {
                                         const designText = formatNdtMeasureDimForOutput(item, 'design', ' × ', '<br>');
-                                        const measuredText = formatNdtMeasureDimForOutput(item, 'measured', ' × ', '<br>');
+                                        const measuredText = escapeReportHtml(formatNdtMeasureDimForOutput(item, 'measured', ' × ', '\n')).replace(/\n/g, '<br>');
                                         const ratioText = (item.sectionRatio !== undefined && item.sectionRatio !== null) ? `${item.sectionRatio.toFixed(1)}%` : '-';
                                         return `
                                         <tr>
-                                            <td style="padding:0.4rem 0.3rem; border:1px solid #e2e8f0; font-weight:800; color:#2a2a2a;">${item.no || 'NO.01'}</td>
-                                            <td style="padding:0.4rem 0.3rem; border:1px solid #e2e8f0;">${item.location || '위치미지정'}</td>
-                                            <td style="padding:0.4rem 0.3rem; border:1px solid #e2e8f0;">${memberNameOut(item.component) || ''}</td>
+                                            <td style="padding:0.4rem 0.3rem; border:1px solid #e2e8f0; font-weight:800; color:#2a2a2a;">${escapeReportHtml(item.no || 'NO.01')}</td>
+                                            <td style="padding:0.4rem 0.3rem; border:1px solid #e2e8f0;">${escapeReportHtml(item.location || '위치미지정')}</td>
+                                            <td style="padding:0.4rem 0.3rem; border:1px solid #e2e8f0;">${escapeReportHtml(memberNameOut(item.component) || '')}</td>
                                             <td style="padding:0.4rem 0.3rem; border:1px solid #e2e8f0; font-family:monospace;">${designText}</td>
                                             <td style="padding:0.4rem 0.3rem; border:1px solid #e2e8f0; font-family:monospace;">${measuredText}</td>
-                                            <td style="padding:0.4rem 0.3rem; border:1px solid #e2e8f0;">${item.finishState || '-'}</td>
+                                            <td style="padding:0.4rem 0.3rem; border:1px solid #e2e8f0;">${escapeReportHtml(item.finishState || '-')}</td>
                                             <td style="padding:0.4rem 0.3rem; border:1px solid #e2e8f0; font-weight:800; color:#16a34a;">${ratioText}</td>
-                                            <td style="padding:0.4rem 0.3rem; border:1px solid #e2e8f0; font-weight:800;">${item.sectionGrade || '-'}</td>
+                                            <td style="padding:0.4rem 0.3rem; border:1px solid #e2e8f0; font-weight:800;">${escapeReportHtml(item.sectionGrade || '-')}</td>
                                         </tr>
                                     `;
                                     }).join('') : `
@@ -58577,7 +58594,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                             </table>
 
                             <div style="margin-top: auto; padding-top: 0.6rem; border-top: 1px solid #e2e8f0; display: flex; justify-content: space-between; align-items: center; font-size: 0.8rem; color: #475569;">
-                                <span>🏢 점검수행기관: <strong style="color: #1f1f1f; font-weight: 800;">${compName}</strong></span>
+                                <span>🏢 점검수행기관: <strong style="color: #1f1f1f; font-weight: 800;">${escapeReportHtml(compName)}</strong></span>
                                 <span>📄 스마트 건축물 안전점검 시스템</span>
                             </div>
                         </div>
@@ -58591,11 +58608,11 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                     reportPagesHtml += `
                         <div class="report-page-block" style="background:#ffffff; color:#0f172a; padding: 10mm 14mm 10mm 14mm; margin-bottom: 2rem; font-family: sans-serif; font-size:0.9rem; border-radius:4px; box-shadow: 0 4px 20px rgba(0,0,0,0.1); page-break-after: always; break-after: page; page-break-inside: avoid !important; break-inside: avoid !important; box-sizing: border-box; width: 210mm; height: 295mm; max-height: 295mm; overflow: hidden; display: flex; flex-direction: column; position: relative;">
                             <div style="text-align:center; border-bottom: 1px solid #cbd5e1; padding-bottom: 0.3rem; margin-bottom: 0.6rem;">
-                                <h1 style="font-size:0.75rem; font-weight:700; color:#000000; margin:0;">${reportTitleHeader}</h1>
+                                <h1 style="font-size:0.75rem; font-weight:700; color:#000000; margin:0;">${escapeReportHtml(reportTitleHeader)}</h1>
                             </div>
 
                             <h2 style="font-size:1.02rem; font-weight:800; color:#0f172a; border-left: 4px solid #2a2a2a; padding-left: 0.5rem; margin-bottom: 0.5rem;">
-                                ${curSecNo2}. ${floorDisplayLabel} 비파괴 장비 조사 (부재 실측) 위치도
+                                ${curSecNo2}. ${escapeReportHtml(floorDisplayLabel)} 비파괴 장비 조사 (부재 실측) 위치도
                             </h2>
 
                             ${measureDrawingUrl ? `
@@ -58610,7 +58627,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                             `}
 
                             <div style="margin-top: auto; padding-top: 0.6rem; border-top: 1px solid #e2e8f0; display: flex; justify-content: space-between; align-items: center; font-size: 0.8rem; color: #475569;">
-                                <span>🏢 점검수행기관: <strong style="color: #1f1f1f; font-weight: 800;">${compName}</strong></span>
+                                <span>🏢 점검수행기관: <strong style="color: #1f1f1f; font-weight: 800;">${escapeReportHtml(compName)}</strong></span>
                                 <span>📄 스마트 건축물 안전점검 시스템</span>
                             </div>
                         </div>
@@ -58630,7 +58647,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                     reportPagesHtml += `
                         <div class="report-page-block" style="background:#ffffff; color:#0f172a; padding: 10mm 14mm 10mm 14mm; margin-bottom: 2rem; font-family: sans-serif; font-size:0.9rem; border-radius:4px; box-shadow: 0 4px 20px rgba(0,0,0,0.1); page-break-after: always; break-after: page; page-break-inside: avoid !important; break-inside: avoid !important; box-sizing: border-box; width: 210mm; height: 295mm; max-height: 295mm; overflow: hidden; display: flex; flex-direction: column; position: relative;">
                             <div style="text-align:center; border-bottom: 1px solid #cbd5e1; padding-bottom: 0.3rem; margin-bottom: 0.6rem;">
-                                <h1 style="font-size:0.75rem; font-weight:700; color:#000000; margin:0;">${reportTitleHeader}</h1>
+                                <h1 style="font-size:0.75rem; font-weight:700; color:#000000; margin:0;">${escapeReportHtml(reportTitleHeader)}</h1>
                             </div>
 
                             <h2 style="font-size:1.02rem; font-weight:800; color:#0f172a; border-left: 4px solid #2a2a2a; padding-left: 0.5rem; margin-bottom: 0.5rem;">
@@ -58651,19 +58668,19 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                                 <tbody>
                                     ${stdItems.map(item => `
                                         <tr>
-                                            <td style="padding:0.4rem 0.3rem; border:1px solid #e2e8f0; font-weight:800; color:#2a2a2a;">${item.no || 'NO.01'}</td>
-                                            <td style="padding:0.4rem 0.3rem; border:1px solid #e2e8f0;">${item.location || '위치미지정'}</td>
-                                            <td style="padding:0.4rem 0.3rem; border:1px solid #e2e8f0;">${memberNameOut(item.component) || ''}</td>
-                                            <td style="padding:0.4rem 0.3rem; border:1px solid #e2e8f0; font-family:monospace;">${item.valuesText || '-'}</td>
-                                            <td style="padding:0.4rem 0.3rem; border:1px solid #e2e8f0; font-weight:800; color:#16a34a;">${item.avgValue || '-'}</td>
-                                            <td style="padding:0.4rem 0.3rem; border:1px solid #e2e8f0; font-weight:700;">${item.status || '양호'}</td>
+                                            <td style="padding:0.4rem 0.3rem; border:1px solid #e2e8f0; font-weight:800; color:#2a2a2a;">${escapeReportHtml(item.no || 'NO.01')}</td>
+                                            <td style="padding:0.4rem 0.3rem; border:1px solid #e2e8f0;">${escapeReportHtml(item.location || '위치미지정')}</td>
+                                            <td style="padding:0.4rem 0.3rem; border:1px solid #e2e8f0;">${escapeReportHtml(memberNameOut(item.component) || '')}</td>
+                                            <td style="padding:0.4rem 0.3rem; border:1px solid #e2e8f0; font-family:monospace;">${escapeReportHtml(item.valuesText || '-')}</td>
+                                            <td style="padding:0.4rem 0.3rem; border:1px solid #e2e8f0; font-weight:800; color:#16a34a;">${escapeReportHtml(item.avgValue || '-')}</td>
+                                            <td style="padding:0.4rem 0.3rem; border:1px solid #e2e8f0; font-weight:700;">${escapeReportHtml(item.status || '양호')}</td>
                                         </tr>
                                     `).join('')}
                                 </tbody>
                             </table>
 
                             <div style="margin-top: auto; padding-top: 0.6rem; border-top: 1px solid #e2e8f0; display: flex; justify-content: space-between; align-items: center; font-size: 0.8rem; color: #475569;">
-                                <span>🏢 점검수행기관: <strong style="color: #1f1f1f; font-weight: 800;">${compName}</strong></span>
+                                <span>🏢 점검수행기관: <strong style="color: #1f1f1f; font-weight: 800;">${escapeReportHtml(compName)}</strong></span>
                                 <span>📄 스마트 건축물 안전점검 시스템</span>
                             </div>
                         </div>
@@ -58677,11 +58694,11 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                     reportPagesHtml += `
                         <div class="report-page-block" style="background:#ffffff; color:#0f172a; padding: 10mm 14mm 10mm 14mm; margin-bottom: 2rem; font-family: sans-serif; font-size:0.9rem; border-radius:4px; box-shadow: 0 4px 20px rgba(0,0,0,0.1); page-break-after: always; break-after: page; page-break-inside: avoid !important; break-inside: avoid !important; box-sizing: border-box; width: 210mm; height: 295mm; max-height: 295mm; overflow: hidden; display: flex; flex-direction: column; position: relative;">
                             <div style="text-align:center; border-bottom: 1px solid #cbd5e1; padding-bottom: 0.3rem; margin-bottom: 0.6rem;">
-                                <h1 style="font-size:0.75rem; font-weight:700; color:#000000; margin:0;">${reportTitleHeader}</h1>
+                                <h1 style="font-size:0.75rem; font-weight:700; color:#000000; margin:0;">${escapeReportHtml(reportTitleHeader)}</h1>
                             </div>
 
                             <h2 style="font-size:1.02rem; font-weight:800; color:#0f172a; border-left: 4px solid #2a2a2a; padding-left: 0.5rem; margin-bottom: 0.5rem;">
-                                ${curSecNo2}. ${floorDisplayLabel} 비파괴 장비 조사 (강도·탄산화) 위치도
+                                ${curSecNo2}. ${escapeReportHtml(floorDisplayLabel)} 비파괴 장비 조사 (강도·탄산화) 위치도
                             </h2>
 
                             ${stdDrawingUrl ? `
@@ -58696,7 +58713,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                             `}
 
                             <div style="margin-top: auto; padding-top: 0.6rem; border-top: 1px solid #e2e8f0; display: flex; justify-content: space-between; align-items: center; font-size: 0.8rem; color: #475569;">
-                                <span>🏢 점검수행기관: <strong style="color: #1f1f1f; font-weight: 800;">${compName}</strong></span>
+                                <span>🏢 점검수행기관: <strong style="color: #1f1f1f; font-weight: 800;">${escapeReportHtml(compName)}</strong></span>
                                 <span>📄 스마트 건축물 안전점검 시스템</span>
                             </div>
                         </div>
@@ -58711,7 +58728,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                     reportPagesHtml += `
                         <div class="report-page-block" style="background:#ffffff; color:#0f172a; padding: 10mm 14mm 10mm 14mm; margin-bottom: 2rem; font-family: sans-serif; font-size:0.9rem; border-radius:4px; box-shadow: 0 4px 20px rgba(0,0,0,0.1); page-break-after: always; break-after: page; page-break-inside: avoid !important; break-inside: avoid !important; box-sizing: border-box; width: 210mm; height: 295mm; max-height: 295mm; overflow: hidden; display: flex; flex-direction: column; position: relative;">
                             <div style="text-align:center; border-bottom: 1px solid #cbd5e1; padding-bottom: 0.3rem; margin-bottom: 0.6rem;">
-                                <h1 style="font-size:0.75rem; font-weight:700; color:#000000; margin:0;">${reportTitleHeader}</h1>
+                                <h1 style="font-size:0.75rem; font-weight:700; color:#000000; margin:0;">${escapeReportHtml(reportTitleHeader)}</h1>
                             </div>
 
                             <h2 style="font-size:1.02rem; font-weight:800; color:#0f172a; border-left: 4px solid #2a2a2a; padding-left: 0.5rem; margin-bottom: 0.5rem;">
@@ -58743,11 +58760,11 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                                         const gradeColor = gradeLabel === 'a등급' ? '#16a34a' : (gradeLabel === 'b등급' ? '#2a2a2a' : (gradeLabel === 'c등급' ? '#ca8a04' : '#dc2626'));
                                         return `
                                         <tr>
-                                            <td style="padding:0.4rem 0.3rem; border:1px solid #e2e8f0; font-weight:800; color:#2a2a2a;">${item.no || 'NO.01'}</td>
-                                            <td style="padding:0.4rem 0.3rem; border:1px solid #e2e8f0;">${item.location || '-'}</td>
+                                            <td style="padding:0.4rem 0.3rem; border:1px solid #e2e8f0; font-weight:800; color:#2a2a2a;">${escapeReportHtml(item.no || 'NO.01')}</td>
+                                            <td style="padding:0.4rem 0.3rem; border:1px solid #e2e8f0;">${escapeReportHtml(item.location || '-')}</td>
                                             <td style="padding:0.4rem 0.3rem; border:1px solid #e2e8f0; font-weight:700; color:#2a2a2a;">${fmtH}</td>
-                                            <td style="padding:0.4rem 0.3rem; border:1px solid #e2e8f0; font-weight:800; color:#16a34a;">${item.avgValue || '-'}</td>
-                                            <td style="padding:0.4rem 0.3rem; border:1px solid #e2e8f0; font-weight:800; color:#9333ea;">${item.tiltRatio || calc.tiltRatio || '-'}</td>
+                                            <td style="padding:0.4rem 0.3rem; border:1px solid #e2e8f0; font-weight:800; color:#16a34a;">${escapeReportHtml(item.avgValue || '-')}</td>
+                                            <td style="padding:0.4rem 0.3rem; border:1px solid #e2e8f0; font-weight:800; color:#9333ea;">${escapeReportHtml(item.tiltRatio || calc.tiltRatio || '-')}</td>
                                             <td style="padding:0.4rem 0.3rem; border:1px solid #e2e8f0; font-weight:800; color:${gradeColor};">${gradeLabel}</td>
                                         </tr>
                                     `;}).join('')}
@@ -58755,7 +58772,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                             </table>
 
                             <div style="margin-top: auto; padding-top: 0.6rem; border-top: 1px solid #e2e8f0; display: flex; justify-content: space-between; align-items: center; font-size: 0.8rem; color: #475569;">
-                                <span>🏢 점검수행기관: <strong style="color: #1f1f1f; font-weight: 800;">${compName}</strong></span>
+                                <span>🏢 점검수행기관: <strong style="color: #1f1f1f; font-weight: 800;">${escapeReportHtml(compName)}</strong></span>
                                 <span>📄 스마트 건축물 안전점검 시스템</span>
                             </div>
                         </div>
@@ -58768,11 +58785,11 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                     reportPagesHtml += `
                         <div class="report-page-block" style="background:#ffffff; color:#0f172a; padding: 10mm 14mm 10mm 14mm; margin-bottom: 2rem; font-family: sans-serif; font-size:0.9rem; border-radius:4px; box-shadow: 0 4px 20px rgba(0,0,0,0.1); page-break-after: always; break-after: page; page-break-inside: avoid !important; break-inside: avoid !important; box-sizing: border-box; width: 210mm; height: 295mm; max-height: 295mm; overflow: hidden; display: flex; flex-direction: column; position: relative;">
                             <div style="text-align:center; border-bottom: 1px solid #cbd5e1; padding-bottom: 0.3rem; margin-bottom: 0.6rem;">
-                                <h1 style="font-size:0.75rem; font-weight:700; color:#000000; margin:0;">${reportTitleHeader}</h1>
+                                <h1 style="font-size:0.75rem; font-weight:700; color:#000000; margin:0;">${escapeReportHtml(reportTitleHeader)}</h1>
                             </div>
 
                             <h2 style="font-size:1.02rem; font-weight:800; color:#0f172a; border-left: 4px solid #2a2a2a; padding-left: 0.5rem; margin-bottom: 0.5rem;">
-                                ${curSecNo2}. ${floorDisplayLabel} 외벽 기울기 측정 위치도
+                                ${curSecNo2}. ${escapeReportHtml(floorDisplayLabel)} 외벽 기울기 측정 위치도
                             </h2>
 
                             ${tiltDrawingUrl ? `
@@ -58787,7 +58804,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                             `}
 
                             <div style="margin-top: auto; padding-top: 0.6rem; border-top: 1px solid #e2e8f0; display: flex; justify-content: space-between; align-items: center; font-size: 0.8rem; color: #475569;">
-                                <span>🏢 점검수행기관: <strong style="color: #1f1f1f; font-weight: 800;">${compName}</strong></span>
+                                <span>🏢 점검수행기관: <strong style="color: #1f1f1f; font-weight: 800;">${escapeReportHtml(compName)}</strong></span>
                                 <span>📄 스마트 건축물 안전점검 시스템</span>
                             </div>
                         </div>
@@ -58803,7 +58820,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                     reportPagesHtml += `
                         <div class="report-page-block" style="background:#ffffff; color:#0f172a; padding: 10mm 14mm 10mm 14mm; margin-bottom: 2rem; font-family: sans-serif; font-size:0.9rem; border-radius:4px; box-shadow: 0 4px 20px rgba(0,0,0,0.1); page-break-after: always; break-after: page; page-break-inside: avoid !important; break-inside: avoid !important; box-sizing: border-box; width: 210mm; height: 295mm; max-height: 295mm; overflow: hidden; display: flex; flex-direction: column; position: relative;">
                             <div style="text-align:center; border-bottom: 1px solid #cbd5e1; padding-bottom: 0.3rem; margin-bottom: 0.6rem;">
-                                <h1 style="font-size:0.75rem; font-weight:700; color:#000000; margin:0;">${reportTitleHeader}</h1>
+                                <h1 style="font-size:0.75rem; font-weight:700; color:#000000; margin:0;">${escapeReportHtml(reportTitleHeader)}</h1>
                             </div>
 
                             <h2 style="font-size:1.02rem; font-weight:800; color:#0f172a; border-left: 4px solid #2a2a2a; padding-left: 0.5rem; margin-bottom: 0.5rem;">
@@ -58828,19 +58845,19 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                                         const gradeColor = calc.incomplete ? '#64748b' : (calc.grade === 'a등급' ? '#16a34a' : (calc.grade === 'b등급' ? '#2a2a2a' : (calc.grade === 'c등급' ? '#ca8a04' : '#dc2626')));
                                         return `
                                         <tr>
-                                            <td style="padding:0.4rem 0.3rem; border:1px solid #e2e8f0; font-weight:800; color:#2a2a2a;">${group.groupNo}</td>
-                                            <td style="padding:0.4rem 0.3rem; border:1px solid #e2e8f0; font-weight:700;">${group._ndtFloorLabel ? group._ndtFloorLabel + ' ' : ''}${group.locationType || '보'} (${group.points.length}개 지점)</td>
-                                            <td style="padding:0.4rem 0.3rem; border:1px solid #e2e8f0; font-weight:700; color:#2a2a2a;">${group.measureLength || '—'}</td>
-                                            <td style="padding:0.4rem 0.3rem; border:1px solid #e2e8f0; font-weight:800; color:#16a34a;">${fmt.delta}</td>
-                                            <td style="padding:0.4rem 0.3rem; border:1px solid #e2e8f0; font-weight:800; color:#9333ea;">${fmt.tiltRatio}</td>
-                                            <td style="padding:0.4rem 0.3rem; border:1px solid #e2e8f0; font-weight:800; color:${gradeColor};">${fmt.grade}</td>
+                                            <td style="padding:0.4rem 0.3rem; border:1px solid #e2e8f0; font-weight:800; color:#2a2a2a;">${escapeReportHtml(group.groupNo)}</td>
+                                            <td style="padding:0.4rem 0.3rem; border:1px solid #e2e8f0; font-weight:700;">${escapeReportHtml((group._ndtFloorLabel ? group._ndtFloorLabel + ' ' : ''))}${escapeReportHtml(group.locationType || '보')} (${group.points.length}개 지점)</td>
+                                            <td style="padding:0.4rem 0.3rem; border:1px solid #e2e8f0; font-weight:700; color:#2a2a2a;">${escapeReportHtml(group.measureLength || '—')}</td>
+                                            <td style="padding:0.4rem 0.3rem; border:1px solid #e2e8f0; font-weight:800; color:#16a34a;">${escapeReportHtml(fmt.delta)}</td>
+                                            <td style="padding:0.4rem 0.3rem; border:1px solid #e2e8f0; font-weight:800; color:#9333ea;">${escapeReportHtml(fmt.tiltRatio)}</td>
+                                            <td style="padding:0.4rem 0.3rem; border:1px solid #e2e8f0; font-weight:800; color:${gradeColor};">${escapeReportHtml(fmt.grade)}</td>
                                         </tr>
                                     `;}).join('')}
                                 </tbody>
                             </table>
 
                             <div style="margin-top: auto; padding-top: 0.6rem; border-top: 1px solid #e2e8f0; display: flex; justify-content: space-between; align-items: center; font-size: 0.8rem; color: #475569;">
-                                <span>🏢 점검수행기관: <strong style="color: #1f1f1f; font-weight: 800;">${compName}</strong></span>
+                                <span>🏢 점검수행기관: <strong style="color: #1f1f1f; font-weight: 800;">${escapeReportHtml(compName)}</strong></span>
                                 <span>📄 스마트 건축물 안전점검 시스템</span>
                             </div>
                         </div>
@@ -58852,11 +58869,11 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                         reportPagesHtml += `
                             <div class="report-page-block" style="background:#ffffff; color:#0f172a; padding: 10mm 14mm 10mm 14mm; margin-bottom: 2rem; font-family: sans-serif; font-size:0.9rem; border-radius:4px; box-shadow: 0 4px 20px rgba(0,0,0,0.1); page-break-after: always; break-after: page; page-break-inside: avoid !important; break-inside: avoid !important; box-sizing: border-box; width: 210mm; height: 295mm; max-height: 295mm; overflow: hidden; display: flex; flex-direction: column; position: relative;">
                                 <div style="text-align:center; border-bottom: 1px solid #cbd5e1; padding-bottom: 0.3rem; margin-bottom: 0.6rem;">
-                                    <h1 style="font-size:0.75rem; font-weight:700; color:#000000; margin:0;">${reportTitleHeader}</h1>
+                                    <h1 style="font-size:0.75rem; font-weight:700; color:#000000; margin:0;">${escapeReportHtml(reportTitleHeader)}</h1>
                                 </div>
 
                                 <h2 style="font-size:1.02rem; font-weight:800; color:#0f172a; border-left: 4px solid #2a2a2a; padding-left: 0.5rem; margin-bottom: 0.5rem;">
-                                    ${curGraphNo}. ${group._ndtFloorLabel || floorDisplayLabel} 부동침하 기울기 그래프 (${group.groupNo})
+                                    ${curGraphNo}. ${escapeReportHtml(group._ndtFloorLabel || floorDisplayLabel)} 부동침하 기울기 그래프 (${escapeReportHtml(group.groupNo)})
                                 </h2>
 
                                 ${chartDataUrl ? `
@@ -58866,7 +58883,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                                 ` : ''}
 
                                 <div style="margin-top: auto; padding-top: 0.6rem; border-top: 1px solid #e2e8f0; display: flex; justify-content: space-between; align-items: center; font-size: 0.8rem; color: #475569;">
-                                    <span>🏢 점검수행기관: <strong style="color: #1f1f1f; font-weight: 800;">${compName}</strong></span>
+                                    <span>🏢 점검수행기관: <strong style="color: #1f1f1f; font-weight: 800;">${escapeReportHtml(compName)}</strong></span>
                                     <span>📄 스마트 건축물 안전점검 시스템</span>
                                 </div>
                             </div>
@@ -58880,11 +58897,11 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                     reportPagesHtml += `
                         <div class="report-page-block" style="background:#ffffff; color:#0f172a; padding: 10mm 14mm 10mm 14mm; margin-bottom: 2rem; font-family: sans-serif; font-size:0.9rem; border-radius:4px; box-shadow: 0 4px 20px rgba(0,0,0,0.1); page-break-after: always; break-after: page; page-break-inside: avoid !important; break-inside: avoid !important; box-sizing: border-box; width: 210mm; height: 295mm; max-height: 295mm; overflow: hidden; display: flex; flex-direction: column; position: relative;">
                             <div style="text-align:center; border-bottom: 1px solid #cbd5e1; padding-bottom: 0.3rem; margin-bottom: 0.6rem;">
-                                <h1 style="font-size:0.75rem; font-weight:700; color:#000000; margin:0;">${reportTitleHeader}</h1>
+                                <h1 style="font-size:0.75rem; font-weight:700; color:#000000; margin:0;">${escapeReportHtml(reportTitleHeader)}</h1>
                             </div>
 
                             <h2 style="font-size:1.02rem; font-weight:800; color:#0f172a; border-left: 4px solid #2a2a2a; padding-left: 0.5rem; margin-bottom: 0.5rem;">
-                                ${curSecNo2}. ${floorDisplayLabel} 부동침하 기울기 측정 위치도
+                                ${curSecNo2}. ${escapeReportHtml(floorDisplayLabel)} 부동침하 기울기 측정 위치도
                             </h2>
 
                             ${settlementDrawingUrl ? `
@@ -58894,7 +58911,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                             ` : ''}
 
                             <div style="margin-top: auto; padding-top: 0.6rem; border-top: 1px solid #e2e8f0; display: flex; justify-content: space-between; align-items: center; font-size: 0.8rem; color: #475569;">
-                                <span>🏢 점검수행기관: <strong style="color: #1f1f1f; font-weight: 800;">${compName}</strong></span>
+                                <span>🏢 점검수행기관: <strong style="color: #1f1f1f; font-weight: 800;">${escapeReportHtml(compName)}</strong></span>
                                 <span>📄 스마트 건축물 안전점검 시스템</span>
                             </div>
                         </div>
@@ -58910,7 +58927,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                     reportPagesHtml += `
                         <div class="report-page-block" style="background:#ffffff; color:#0f172a; padding: 10mm 14mm 10mm 14mm; margin-bottom: 2rem; font-family: sans-serif; font-size:0.9rem; border-radius:4px; box-shadow: 0 4px 20px rgba(0,0,0,0.1); page-break-after: always; break-after: page; page-break-inside: avoid !important; break-inside: avoid !important; box-sizing: border-box; width: 210mm; height: 295mm; max-height: 295mm; overflow: hidden; display: flex; flex-direction: column; position: relative;">
                             <div style="text-align:center; border-bottom: 1px solid #cbd5e1; padding-bottom: 0.3rem; margin-bottom: 0.6rem;">
-                                <h1 style="font-size:0.75rem; font-weight:700; color:#000000; margin:0;">${reportTitleHeader}</h1>
+                                <h1 style="font-size:0.75rem; font-weight:700; color:#000000; margin:0;">${escapeReportHtml(reportTitleHeader)}</h1>
                             </div>
 
                             <h2 style="font-size:1.02rem; font-weight:800; color:#0f172a; border-left: 4px solid #2a2a2a; padding-left: 0.5rem; margin-bottom: 0.5rem;">
@@ -58935,19 +58952,19 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                                         const gradeColor = calc.incomplete ? '#64748b' : (calc.grade === 'a등급' ? '#16a34a' : (calc.grade === 'b등급' ? '#2a2a2a' : (calc.grade === 'c등급' ? '#ca8a04' : '#dc2626')));
                                         return `
                                         <tr>
-                                            <td style="padding:0.4rem 0.3rem; border:1px solid #e2e8f0; font-weight:800; color:#2a2a2a;">${group.groupNo}</td>
-                                            <td style="padding:0.4rem 0.3rem; border:1px solid #e2e8f0; font-weight:700;">${group._ndtFloorLabel ? group._ndtFloorLabel + ' ' : ''}${group.locationType || '보'} (${group.points.length}개 지점)</td>
-                                            <td style="padding:0.4rem 0.3rem; border:1px solid #e2e8f0; font-weight:700; color:#2a2a2a;">${group.measureLength || '—'}</td>
-                                            <td style="padding:0.4rem 0.3rem; border:1px solid #e2e8f0; font-weight:800; color:#16a34a;">${fmt.delta}</td>
-                                            <td style="padding:0.4rem 0.3rem; border:1px solid #e2e8f0; font-weight:800; color:#9333ea;">${fmt.tiltRatio}</td>
-                                            <td style="padding:0.4rem 0.3rem; border:1px solid #e2e8f0; font-weight:800; color:${gradeColor};">${fmt.grade}</td>
+                                            <td style="padding:0.4rem 0.3rem; border:1px solid #e2e8f0; font-weight:800; color:#2a2a2a;">${escapeReportHtml(group.groupNo)}</td>
+                                            <td style="padding:0.4rem 0.3rem; border:1px solid #e2e8f0; font-weight:700;">${escapeReportHtml((group._ndtFloorLabel ? group._ndtFloorLabel + ' ' : ''))}${escapeReportHtml(group.locationType || '보')} (${group.points.length}개 지점)</td>
+                                            <td style="padding:0.4rem 0.3rem; border:1px solid #e2e8f0; font-weight:700; color:#2a2a2a;">${escapeReportHtml(group.measureLength || '—')}</td>
+                                            <td style="padding:0.4rem 0.3rem; border:1px solid #e2e8f0; font-weight:800; color:#16a34a;">${escapeReportHtml(fmt.delta)}</td>
+                                            <td style="padding:0.4rem 0.3rem; border:1px solid #e2e8f0; font-weight:800; color:#9333ea;">${escapeReportHtml(fmt.tiltRatio)}</td>
+                                            <td style="padding:0.4rem 0.3rem; border:1px solid #e2e8f0; font-weight:800; color:${gradeColor};">${escapeReportHtml(fmt.grade)}</td>
                                         </tr>
                                     `;}).join('')}
                                 </tbody>
                             </table>
 
                             <div style="margin-top: auto; padding-top: 0.6rem; border-top: 1px solid #e2e8f0; display: flex; justify-content: space-between; align-items: center; font-size: 0.8rem; color: #475569;">
-                                <span>🏢 점검수행기관: <strong style="color: #1f1f1f; font-weight: 800;">${compName}</strong></span>
+                                <span>🏢 점검수행기관: <strong style="color: #1f1f1f; font-weight: 800;">${escapeReportHtml(compName)}</strong></span>
                                 <span>📄 스마트 건축물 안전점검 시스템</span>
                             </div>
                         </div>
@@ -58959,11 +58976,11 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                         reportPagesHtml += `
                             <div class="report-page-block" style="background:#ffffff; color:#0f172a; padding: 10mm 14mm 10mm 14mm; margin-bottom: 2rem; font-family: sans-serif; font-size:0.9rem; border-radius:4px; box-shadow: 0 4px 20px rgba(0,0,0,0.1); page-break-after: always; break-after: page; page-break-inside: avoid !important; break-inside: avoid !important; box-sizing: border-box; width: 210mm; height: 295mm; max-height: 295mm; overflow: hidden; display: flex; flex-direction: column; position: relative;">
                                 <div style="text-align:center; border-bottom: 1px solid #cbd5e1; padding-bottom: 0.3rem; margin-bottom: 0.6rem;">
-                                    <h1 style="font-size:0.75rem; font-weight:700; color:#000000; margin:0;">${reportTitleHeader}</h1>
+                                    <h1 style="font-size:0.75rem; font-weight:700; color:#000000; margin:0;">${escapeReportHtml(reportTitleHeader)}</h1>
                                 </div>
 
                                 <h2 style="font-size:1.02rem; font-weight:800; color:#0f172a; border-left: 4px solid #2a2a2a; padding-left: 0.5rem; margin-bottom: 0.5rem;">
-                                    ${curGraphNo}. ${group._ndtFloorLabel || floorDisplayLabel} 부재처짐 그래프 (${group.groupNo})
+                                    ${curGraphNo}. ${escapeReportHtml(group._ndtFloorLabel || floorDisplayLabel)} 부재처짐 그래프 (${escapeReportHtml(group.groupNo)})
                                 </h2>
 
                                 ${chartDataUrl ? `
@@ -58973,7 +58990,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                                 ` : ''}
 
                                 <div style="margin-top: auto; padding-top: 0.6rem; border-top: 1px solid #e2e8f0; display: flex; justify-content: space-between; align-items: center; font-size: 0.8rem; color: #475569;">
-                                    <span>🏢 점검수행기관: <strong style="color: #1f1f1f; font-weight: 800;">${compName}</strong></span>
+                                    <span>🏢 점검수행기관: <strong style="color: #1f1f1f; font-weight: 800;">${escapeReportHtml(compName)}</strong></span>
                                     <span>📄 스마트 건축물 안전점검 시스템</span>
                                 </div>
                             </div>
@@ -58987,11 +59004,11 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                     reportPagesHtml += `
                         <div class="report-page-block" style="background:#ffffff; color:#0f172a; padding: 10mm 14mm 10mm 14mm; margin-bottom: 2rem; font-family: sans-serif; font-size:0.9rem; border-radius:4px; box-shadow: 0 4px 20px rgba(0,0,0,0.1); page-break-after: always; break-after: page; page-break-inside: avoid !important; break-inside: avoid !important; box-sizing: border-box; width: 210mm; height: 295mm; max-height: 295mm; overflow: hidden; display: flex; flex-direction: column; position: relative;">
                             <div style="text-align:center; border-bottom: 1px solid #cbd5e1; padding-bottom: 0.3rem; margin-bottom: 0.6rem;">
-                                <h1 style="font-size:0.75rem; font-weight:700; color:#000000; margin:0;">${reportTitleHeader}</h1>
+                                <h1 style="font-size:0.75rem; font-weight:700; color:#000000; margin:0;">${escapeReportHtml(reportTitleHeader)}</h1>
                             </div>
 
                             <h2 style="font-size:1.02rem; font-weight:800; color:#0f172a; border-left: 4px solid #2a2a2a; padding-left: 0.5rem; margin-bottom: 0.5rem;">
-                                ${curSecNo2}. ${floorDisplayLabel} 부재처짐 (부재변위) 측정 위치도
+                                ${curSecNo2}. ${escapeReportHtml(floorDisplayLabel)} 부재처짐 (부재변위) 측정 위치도
                             </h2>
 
                             ${memberDispDrawingUrl ? `
@@ -59001,7 +59018,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                             ` : ''}
 
                             <div style="margin-top: auto; padding-top: 0.6rem; border-top: 1px solid #e2e8f0; display: flex; justify-content: space-between; align-items: center; font-size: 0.8rem; color: #475569;">
-                                <span>🏢 점검수행기관: <strong style="color: #1f1f1f; font-weight: 800;">${compName}</strong></span>
+                                <span>🏢 점검수행기관: <strong style="color: #1f1f1f; font-weight: 800;">${escapeReportHtml(compName)}</strong></span>
                                 <span>📄 스마트 건축물 안전점검 시스템</span>
                             </div>
                         </div>
@@ -67434,7 +67451,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         }
     });
 
-// @@app-part 14-extras.js sha=0246c3891ed9 — 원본은 app/14-extras.js (여기 말고 거기서 고칠 것)
+// @@app-part 14-extras.js sha=dbe79edf8750 — 원본은 app/14-extras.js (여기 말고 거기서 고칠 것)
     // ==========================================================================
     // 🛠️ 6대 추천 개선 및 신규 기능 모듈 (100% 한글 주석 & 독립 보조엔진)
     // ==========================================================================
@@ -68086,7 +68103,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                 }
                 tableHtml += `
                     <tr>
-                        ${activeColumns.map(c => `<td style="${getSurveyCellColorStyle(c.key, d, cellCtx)};mso-number-format:\\@">${getSurveyCellText(c.key, d, cellCtx).replace(/\n/g, '<br>')}</td>`).join('')}
+                        ${activeColumns.map(c => `<td style="${getSurveyCellColorStyle(c.key, d, cellCtx)};mso-number-format:\\@">${escapeHtml(getSurveyCellText(c.key, d, cellCtx)).replace(/\n/g, '<br>')}</td>`).join('')}
                     </tr>
                 `;
             });
@@ -68411,8 +68428,8 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         const unused = sheets.map((sh, i) => i).filter((i) => !count[i]);
         const dup = sheets.map((sh, i) => i).filter((i) => count[i] > 1);
         const lines = [];
-        if (unused.length) lines.push(`⚠ 아직 어느 층에도 넣지 않은 ${unit}: <b>${unused.map(nameOf).join(', ')}</b> — 이대로면 가져오지 않습니다. 넣을 층에서 골라 주세요(맞는 층이 없으면 건축물 정보에서 층을 먼저 추가).`);
-        if (dup.length) lines.push(`⚠ 여러 층에 같이 넣는 ${unit}: <b>${dup.map(nameOf).join(', ')}</b> — 같은 내용이 층마다 들어갑니다.`);
+        if (unused.length) lines.push(`⚠ 아직 어느 층에도 넣지 않은 ${unit}: <b>${unused.map(nameOf).map(escapeHtml).join(', ')}</b> — 이대로면 가져오지 않습니다. 넣을 층에서 골라 주세요(맞는 층이 없으면 건축물 정보에서 층을 먼저 추가).`);
+        if (dup.length) lines.push(`⚠ 여러 층에 같이 넣는 ${unit}: <b>${dup.map(nameOf).map(escapeHtml).join(', ')}</b> — 같은 내용이 층마다 들어갑니다.`);
         box.innerHTML = lines.map((l) => `<div>${l}</div>`).join('');
         box.style.display = lines.length ? '' : 'none';
     }
@@ -69246,7 +69263,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         btnDownloadImportTemplate.addEventListener('click', window.downloadImportDefectExcelTemplate);
     }
 
-// @@app-part 15-firebase-sync.js sha=7f337e349d50 — 원본은 app/15-firebase-sync.js (여기 말고 거기서 고칠 것)
+// @@app-part 15-firebase-sync.js sha=2e09c7f488b3 — 원본은 app/15-firebase-sync.js (여기 말고 거기서 고칠 것)
     // ==========================================================================
     // 🌐 FIREBASE REALTIME SYNC ENGINE (구글 파이어베이스 실시간 1초 동기화)
     // ==========================================================================
@@ -70889,7 +70906,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             return `
                 <div class="overview-photo-item" data-overview-id="${escapeHtml(p.id)}">
                     <div class="overview-photo-thumb-wrap">
-                        ${src ? `<img src="${src}" alt="전경사진 ${idx + 1}">` : '<div style="display:flex;align-items:center;justify-content:center;height:100%;color:#94a3b8;">불러오는 중…</div>'}
+                        ${src ? `<img src="${escapeHtml(src)}" alt="전경사진 ${idx + 1}">` : '<div style="display:flex;align-items:center;justify-content:center;height:100%;color:#94a3b8;">불러오는 중…</div>'}
                         <button type="button" class="overview-photo-delete" data-action="delete-overview" data-overview-id="${escapeHtml(p.id)}" title="삭제"><i class="fa-solid fa-trash"></i></button>
                         ${src ? buildPhotoRotateButtonsHtml(`data-action="rotate-overview" data-overview-id="${escapeHtml(p.id)}" data-rotate-dir="-1"`, `data-action="rotate-overview" data-overview-id="${escapeHtml(p.id)}" data-rotate-dir="1"`) : ''}
                     </div>
@@ -71193,7 +71210,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                         <button type="button" class="danger" data-pvs-act="delete" data-pvs-id="${id}" title="삭제"><i class="fa-solid fa-trash"></i></button>
                     </div>
                     ${src
-                        ? `<button type="button" class="prev-summary-img-btn" data-pvs-act="view" data-pvs-idx="${idx}" title="크게 보기"><img src="${src}" alt="${name}"></button>`
+                        ? `<button type="button" class="prev-summary-img-btn" data-pvs-act="view" data-pvs-idx="${idx}" title="크게 보기"><img src="${escapeHtml(src)}" alt="${name}"></button>`
                         : '<div class="prev-summary-loading">불러오는 중… (인터넷 연결이 없으면 보이지 않을 수 있습니다)</div>'}
                 </div>`;
         }).join('');
@@ -75305,7 +75322,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         }
     };
 
-// @@app-part 16-backup-auth-init.js sha=230c5145734a — 원본은 app/16-backup-auth-init.js (여기 말고 거기서 고칠 것)
+// @@app-part 16-backup-auth-init.js sha=35d884401b51 — 원본은 app/16-backup-auth-init.js (여기 말고 거기서 고칠 것)
     // ==========================================================================
     // 건물 백업(체크포인트) — 2026-09-27
     // safety_app/{회사}/buildingCheckpoints/{id}          요약 + 이 백업이 쓰는 사진 id(photoIds)
@@ -82035,10 +82052,10 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                         const d = docSnap.data();
                         return `
                             <div style="display:flex; justify-content:space-between; align-items:center; background:#f8fafc; border:1px solid #cbd5e1; padding:0.6rem 0.9rem; border-radius:8px; gap:0.6rem; flex-wrap:wrap;">
-                                <span style="font-size:0.85rem;"><strong>${d.name || '이름없음'}</strong> <span style="color:#64748b; font-size:0.78rem;">(${bsaAccountLabel(d.email, d.loginId)})</span></span>
+                                <span style="font-size:0.85rem;"><strong>${escapeHtml(d.name || '이름없음')}</strong> <span style="color:#64748b; font-size:0.78rem;">(${escapeHtml(bsaAccountLabel(d.email, d.loginId))})</span></span>
                                 <div style="display:flex; gap:0.4rem;">
-                                    <button type="button" class="btn btn-sm btn-outline" style="border-color:#059669; color:#059669;" onclick="window.approveMember('${docSnap.id}')"><i class="fa-solid fa-check"></i> 승인</button>
-                                    <button type="button" class="btn btn-sm btn-outline" style="border-color:#ef4444; color:#ef4444;" onclick="window.rejectMember('${docSnap.id}')"><i class="fa-solid fa-xmark"></i> 거절</button>
+                                    <button type="button" class="btn btn-sm btn-outline" style="border-color:#059669; color:#059669;" data-uid="${escapeHtml(docSnap.id)}" onclick="window.approveMember(this.dataset.uid)"><i class="fa-solid fa-check"></i> 승인</button>
+                                    <button type="button" class="btn btn-sm btn-outline" style="border-color:#ef4444; color:#ef4444;" data-uid="${escapeHtml(docSnap.id)}" onclick="window.rejectMember(this.dataset.uid)"><i class="fa-solid fa-xmark"></i> 거절</button>
                                 </div>
                             </div>`;
                     }).join('');
@@ -82062,17 +82079,17 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                     const isSelf = docSnap.id === myUid;
                     const canRemove = !isSelf && (d.role !== 'admin' || membersSnap.docs.filter(x => x.data().role === 'admin').length > 1);
                     const removeBtn = canRemove
-                        ? `<button type="button" class="btn btn-sm btn-outline" style="border-color:#ef4444; color:#ef4444;" onclick="window.removeMember('${docSnap.id}')"><i class="fa-solid fa-user-minus"></i>보내기</button>`
+                        ? `<button type="button" class="btn btn-sm btn-outline" style="border-color:#ef4444; color:#ef4444;" data-uid="${escapeHtml(docSnap.id)}" onclick="window.removeMember(this.dataset.uid)"><i class="fa-solid fa-user-minus"></i>보내기</button>`
                         : '';
                     const adminCount = membersSnap.docs.filter(x => x.data().role === 'admin').length;
                     const roleBtn = d.role === 'admin'
                         ? ((!isSelf && adminCount > 1)
-                            ? `<button type="button" class="btn btn-sm btn-outline member-role-btn" data-role-action="revoke" onclick="window.setMemberRole('${docSnap.id}','member')" title="관리자 권한 해제"><i class="fa-solid fa-user-shield"></i> 관리자 해제</button>`
+                            ? `<button type="button" class="btn btn-sm btn-outline member-role-btn" data-role-action="revoke" data-uid="${escapeHtml(docSnap.id)}" onclick="window.setMemberRole(this.dataset.uid,'member')\" title="관리자 권한 해제"><i class="fa-solid fa-user-shield"></i> 관리자 해제</button>`
                             : '')
-                        : `<button type="button" class="btn btn-sm btn-outline member-role-btn" data-role-action="grant" style="border-color:#2563eb; color:#2563eb;" onclick="window.setMemberRole('${docSnap.id}','admin')" title="관리자로 지정"><i class="fa-solid fa-user-shield"></i> 관리자 지정</button>`;
+                        : `<button type="button" class="btn btn-sm btn-outline member-role-btn" data-role-action="grant" style="border-color:#2563eb; color:#2563eb;" data-uid="${escapeHtml(docSnap.id)}" onclick="window.setMemberRole(this.dataset.uid,'admin')\" title="관리자로 지정"><i class="fa-solid fa-user-shield"></i> 관리자 지정</button>`;
                     return `
                         <div style="display:flex; justify-content:space-between; align-items:center; background:#f8fafc; border:1px solid #e2e8f0; padding:0.5rem 0.9rem; border-radius:8px; gap:0.6rem; flex-wrap:wrap;">
-                            <span style="font-size:0.85rem;"><strong>${d.name || '이름없음'}</strong> <span style="color:#64748b; font-size:0.78rem;">(${bsaAccountLabel(d.email, d.loginId)})</span>${isSelf ? ' <span style="color:#94a3b8; font-size:0.75rem;">(나)</span>' : ''}</span>
+                            <span style="font-size:0.85rem;"><strong>${escapeHtml(d.name || '이름없음')}</strong> <span style="color:#64748b; font-size:0.78rem;">(${escapeHtml(bsaAccountLabel(d.email, d.loginId))})</span>${isSelf ? ' <span style="color:#94a3b8; font-size:0.75rem;">(나)</span>' : ''}</span>
                             <div style="display:flex; gap:0.4rem; align-items:center;">
                                 <span class="badge badge-info">${roleLabel}</span>
                                 ${roleBtn}

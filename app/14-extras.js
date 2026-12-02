@@ -650,7 +650,7 @@
                 }
                 tableHtml += `
                     <tr>
-                        ${activeColumns.map(c => `<td style="${getSurveyCellColorStyle(c.key, d, cellCtx)};mso-number-format:\\@">${getSurveyCellText(c.key, d, cellCtx).replace(/\n/g, '<br>')}</td>`).join('')}
+                        ${activeColumns.map(c => `<td style="${getSurveyCellColorStyle(c.key, d, cellCtx)};mso-number-format:\\@">${escapeHtml(getSurveyCellText(c.key, d, cellCtx)).replace(/\n/g, '<br>')}</td>`).join('')}
                     </tr>
                 `;
             });
@@ -975,8 +975,8 @@
         const unused = sheets.map((sh, i) => i).filter((i) => !count[i]);
         const dup = sheets.map((sh, i) => i).filter((i) => count[i] > 1);
         const lines = [];
-        if (unused.length) lines.push(`⚠ 아직 어느 층에도 넣지 않은 ${unit}: <b>${unused.map(nameOf).join(', ')}</b> — 이대로면 가져오지 않습니다. 넣을 층에서 골라 주세요(맞는 층이 없으면 건축물 정보에서 층을 먼저 추가).`);
-        if (dup.length) lines.push(`⚠ 여러 층에 같이 넣는 ${unit}: <b>${dup.map(nameOf).join(', ')}</b> — 같은 내용이 층마다 들어갑니다.`);
+        if (unused.length) lines.push(`⚠ 아직 어느 층에도 넣지 않은 ${unit}: <b>${unused.map(nameOf).map(escapeHtml).join(', ')}</b> — 이대로면 가져오지 않습니다. 넣을 층에서 골라 주세요(맞는 층이 없으면 건축물 정보에서 층을 먼저 추가).`);
+        if (dup.length) lines.push(`⚠ 여러 층에 같이 넣는 ${unit}: <b>${dup.map(nameOf).map(escapeHtml).join(', ')}</b> — 같은 내용이 층마다 들어갑니다.`);
         box.innerHTML = lines.map((l) => `<div>${l}</div>`).join('');
         box.style.display = lines.length ? '' : 'none';
     }

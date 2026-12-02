@@ -6728,10 +6728,10 @@
                         const d = docSnap.data();
                         return `
                             <div style="display:flex; justify-content:space-between; align-items:center; background:#f8fafc; border:1px solid #cbd5e1; padding:0.6rem 0.9rem; border-radius:8px; gap:0.6rem; flex-wrap:wrap;">
-                                <span style="font-size:0.85rem;"><strong>${d.name || '이름없음'}</strong> <span style="color:#64748b; font-size:0.78rem;">(${bsaAccountLabel(d.email, d.loginId)})</span></span>
+                                <span style="font-size:0.85rem;"><strong>${escapeHtml(d.name || '이름없음')}</strong> <span style="color:#64748b; font-size:0.78rem;">(${escapeHtml(bsaAccountLabel(d.email, d.loginId))})</span></span>
                                 <div style="display:flex; gap:0.4rem;">
-                                    <button type="button" class="btn btn-sm btn-outline" style="border-color:#059669; color:#059669;" onclick="window.approveMember('${docSnap.id}')"><i class="fa-solid fa-check"></i> 승인</button>
-                                    <button type="button" class="btn btn-sm btn-outline" style="border-color:#ef4444; color:#ef4444;" onclick="window.rejectMember('${docSnap.id}')"><i class="fa-solid fa-xmark"></i> 거절</button>
+                                    <button type="button" class="btn btn-sm btn-outline" style="border-color:#059669; color:#059669;" data-uid="${escapeHtml(docSnap.id)}" onclick="window.approveMember(this.dataset.uid)"><i class="fa-solid fa-check"></i> 승인</button>
+                                    <button type="button" class="btn btn-sm btn-outline" style="border-color:#ef4444; color:#ef4444;" data-uid="${escapeHtml(docSnap.id)}" onclick="window.rejectMember(this.dataset.uid)"><i class="fa-solid fa-xmark"></i> 거절</button>
                                 </div>
                             </div>`;
                     }).join('');
@@ -6755,17 +6755,17 @@
                     const isSelf = docSnap.id === myUid;
                     const canRemove = !isSelf && (d.role !== 'admin' || membersSnap.docs.filter(x => x.data().role === 'admin').length > 1);
                     const removeBtn = canRemove
-                        ? `<button type="button" class="btn btn-sm btn-outline" style="border-color:#ef4444; color:#ef4444;" onclick="window.removeMember('${docSnap.id}')"><i class="fa-solid fa-user-minus"></i>보내기</button>`
+                        ? `<button type="button" class="btn btn-sm btn-outline" style="border-color:#ef4444; color:#ef4444;" data-uid="${escapeHtml(docSnap.id)}" onclick="window.removeMember(this.dataset.uid)"><i class="fa-solid fa-user-minus"></i>보내기</button>`
                         : '';
                     const adminCount = membersSnap.docs.filter(x => x.data().role === 'admin').length;
                     const roleBtn = d.role === 'admin'
                         ? ((!isSelf && adminCount > 1)
-                            ? `<button type="button" class="btn btn-sm btn-outline member-role-btn" data-role-action="revoke" onclick="window.setMemberRole('${docSnap.id}','member')" title="관리자 권한 해제"><i class="fa-solid fa-user-shield"></i> 관리자 해제</button>`
+                            ? `<button type="button" class="btn btn-sm btn-outline member-role-btn" data-role-action="revoke" data-uid="${escapeHtml(docSnap.id)}" onclick="window.setMemberRole(this.dataset.uid,'member')\" title="관리자 권한 해제"><i class="fa-solid fa-user-shield"></i> 관리자 해제</button>`
                             : '')
-                        : `<button type="button" class="btn btn-sm btn-outline member-role-btn" data-role-action="grant" style="border-color:#2563eb; color:#2563eb;" onclick="window.setMemberRole('${docSnap.id}','admin')" title="관리자로 지정"><i class="fa-solid fa-user-shield"></i> 관리자 지정</button>`;
+                        : `<button type="button" class="btn btn-sm btn-outline member-role-btn" data-role-action="grant" style="border-color:#2563eb; color:#2563eb;" data-uid="${escapeHtml(docSnap.id)}" onclick="window.setMemberRole(this.dataset.uid,'admin')\" title="관리자로 지정"><i class="fa-solid fa-user-shield"></i> 관리자 지정</button>`;
                     return `
                         <div style="display:flex; justify-content:space-between; align-items:center; background:#f8fafc; border:1px solid #e2e8f0; padding:0.5rem 0.9rem; border-radius:8px; gap:0.6rem; flex-wrap:wrap;">
-                            <span style="font-size:0.85rem;"><strong>${d.name || '이름없음'}</strong> <span style="color:#64748b; font-size:0.78rem;">(${bsaAccountLabel(d.email, d.loginId)})</span>${isSelf ? ' <span style="color:#94a3b8; font-size:0.75rem;">(나)</span>' : ''}</span>
+                            <span style="font-size:0.85rem;"><strong>${escapeHtml(d.name || '이름없음')}</strong> <span style="color:#64748b; font-size:0.78rem;">(${escapeHtml(bsaAccountLabel(d.email, d.loginId))})</span>${isSelf ? ' <span style="color:#94a3b8; font-size:0.75rem;">(나)</span>' : ''}</span>
                             <div style="display:flex; gap:0.4rem; align-items:center;">
                                 <span class="badge badge-info">${roleLabel}</span>
                                 ${roleBtn}

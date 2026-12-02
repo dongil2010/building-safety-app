@@ -214,12 +214,12 @@
                     reportPagesHtml += `
                         <div class="report-page-block" style="background:#ffffff; color:#0f172a; padding: 10mm 14mm 10mm 14mm; margin-bottom: 2rem; font-family: sans-serif; font-size:0.9rem; border-radius:4px; box-shadow: 0 4px 20px rgba(0,0,0,0.1); page-break-after: always; break-after: page; page-break-inside: avoid !important; break-inside: avoid !important; box-sizing: border-box; width: 210mm; height: 295mm; max-height: 295mm; overflow: hidden; display: flex; flex-direction: column; position: relative;">
                             <div style="text-align:center; border-bottom: 1px solid #cbd5e1; padding-bottom: 0.3rem; margin-bottom: 0.6rem;">
-                                <h1 style="font-size:0.75rem; font-weight:700; color:#000000; margin:0;">${reportTitleHeader}</h1>
+                                <h1 style="font-size:0.75rem; font-weight:700; color:#000000; margin:0;">${escapeReportHtml(reportTitleHeader)}</h1>
                             </div>
 
                             <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:0.6rem;">
                                 <h2 style="font-size:1.02rem; font-weight:800; color:#0f172a; border-left: 4px solid #2a2a2a; padding-left: 0.5rem; margin:0;">
-                                    2. ${albumFloorLabel} 현장 결함 사진첩 (총 ${albumItems.length}개 사진)
+                                    2. ${escapeReportHtml(albumFloorLabel)} 현장 결함 사진첩 (총 ${albumItems.length}개 사진)
                                 </h2>
                                 <span style="font-size:0.78rem; background:#e0f2fe; color:#1f1f1f; font-weight:700; padding:0.15rem 0.5rem; border-radius:12px;">
                                     사진첩 페이지 ${pPageIdx + 1} / ${photoPages.length} (규격 6개 배치)
@@ -231,11 +231,11 @@
                                     ${pagePhotos.map(p => `
                                         <div style="border: 1px solid #cbd5e1; border-radius: 6px; overflow: hidden; background: #fafafa; box-sizing: border-box;">
                                             <div style="position: relative; width: 100%; padding-bottom: 75%; background: #e2e8f0; overflow: hidden;">
-                                                <img src="${p.src}" style="position: absolute; top: 0; left: 0; width: 100%; height: 100%; object-fit: cover; object-position: center;">
+                                                <img src="${escapeReportHtml(p.src)}" style="position: absolute; top: 0; left: 0; width: 100%; height: 100%; object-fit: cover; object-position: center;">
                                             </div>
                                             <div style="padding: 0.3rem; text-align: center;">
                                                 <div style="font-size:0.84rem; font-weight:800; color:#1f1f1f;">
-                                                    ${p.label}. ${p.title}
+                                                    ${escapeReportHtml(p.label)}. ${escapeReportHtml(p.title)}
                                                 </div>
                                             </div>
                                         </div>
@@ -244,12 +244,12 @@
                             ` : `
                                 <div style="width: 100%; border: 2px dashed #cbd5e1; border-radius: 8px; padding: 4rem 2rem; background: #f8fafc; text-align: center; color: #64748b; font-weight: 700; font-size: 1.05rem; margin-top: 2rem;">
                                     <i class="fa-solid fa-camera" style="font-size: 2.8rem; color: #a3a3a3; margin-bottom: 0.8rem; display: block;"></i>
-                                    📷 ${albumFloorLabel}에 첨부된 현장 결함 사진이 없습니다.
+                                    📷 ${escapeReportHtml(albumFloorLabel)}에 첨부된 현장 결함 사진이 없습니다.
                                 </div>
                             `}
 
                             <div style="margin-top: auto; padding-top: 0.6rem; border-top: 1px solid #e2e8f0; display: flex; justify-content: space-between; align-items: center; font-size: 0.8rem; color: #475569;">
-                                <span>🏢 점검수행기관: <strong style="color: #1f1f1f; font-weight: 800;">${compName}</strong></span>
+                                <span>🏢 점검수행기관: <strong style="color: #1f1f1f; font-weight: 800;">${escapeReportHtml(compName)}</strong></span>
                                 <span>📄 스마트 건축물 안전점검 시스템</span>
                             </div>
                         </div>
@@ -297,7 +297,7 @@
                     reportPagesHtml += `
                         <div class="report-page-block" style="background:#ffffff; color:#0f172a; padding: 10mm 14mm 10mm 14mm; margin-bottom: 2rem; font-family: sans-serif; font-size:0.9rem; border-radius:4px; box-shadow: 0 4px 20px rgba(0,0,0,0.1); page-break-after: always; break-after: page; page-break-inside: avoid !important; break-inside: avoid !important; box-sizing: border-box; width: 210mm; height: 295mm; max-height: 295mm; overflow: hidden; display: flex; flex-direction: column; position: relative;">
                             <div style="text-align:center; border-bottom: 1px solid #cbd5e1; padding-bottom: 0.3rem; margin-bottom: 0.6rem;">
-                                <h1 style="font-size:0.75rem; font-weight:700; color:#000000; margin:0;">${reportTitleHeader}</h1>
+                                <h1 style="font-size:0.75rem; font-weight:700; color:#000000; margin:0;">${escapeReportHtml(reportTitleHeader)}</h1>
                             </div>
 
                             <h2 style="font-size:1.02rem; font-weight:800; color:#0f172a; border-left: 4px solid #2a2a2a; padding-left: 0.5rem; margin-bottom: 0.5rem;">
@@ -320,18 +320,18 @@
                                 <tbody>
                                     ${pageItems.length > 0 ? pageItems.map(item => {
                                         const designText = formatNdtMeasureDimForOutput(item, 'design', ' × ', '<br>');
-                                        const measuredText = formatNdtMeasureDimForOutput(item, 'measured', ' × ', '<br>');
+                                        const measuredText = escapeReportHtml(formatNdtMeasureDimForOutput(item, 'measured', ' × ', '\n')).replace(/\n/g, '<br>');
                                         const ratioText = (item.sectionRatio !== undefined && item.sectionRatio !== null) ? `${item.sectionRatio.toFixed(1)}%` : '-';
                                         return `
                                         <tr>
-                                            <td style="padding:0.4rem 0.3rem; border:1px solid #e2e8f0; font-weight:800; color:#2a2a2a;">${item.no || 'NO.01'}</td>
-                                            <td style="padding:0.4rem 0.3rem; border:1px solid #e2e8f0;">${item.location || '위치미지정'}</td>
-                                            <td style="padding:0.4rem 0.3rem; border:1px solid #e2e8f0;">${memberNameOut(item.component) || ''}</td>
+                                            <td style="padding:0.4rem 0.3rem; border:1px solid #e2e8f0; font-weight:800; color:#2a2a2a;">${escapeReportHtml(item.no || 'NO.01')}</td>
+                                            <td style="padding:0.4rem 0.3rem; border:1px solid #e2e8f0;">${escapeReportHtml(item.location || '위치미지정')}</td>
+                                            <td style="padding:0.4rem 0.3rem; border:1px solid #e2e8f0;">${escapeReportHtml(memberNameOut(item.component) || '')}</td>
                                             <td style="padding:0.4rem 0.3rem; border:1px solid #e2e8f0; font-family:monospace;">${designText}</td>
                                             <td style="padding:0.4rem 0.3rem; border:1px solid #e2e8f0; font-family:monospace;">${measuredText}</td>
-                                            <td style="padding:0.4rem 0.3rem; border:1px solid #e2e8f0;">${item.finishState || '-'}</td>
+                                            <td style="padding:0.4rem 0.3rem; border:1px solid #e2e8f0;">${escapeReportHtml(item.finishState || '-')}</td>
                                             <td style="padding:0.4rem 0.3rem; border:1px solid #e2e8f0; font-weight:800; color:#16a34a;">${ratioText}</td>
-                                            <td style="padding:0.4rem 0.3rem; border:1px solid #e2e8f0; font-weight:800;">${item.sectionGrade || '-'}</td>
+                                            <td style="padding:0.4rem 0.3rem; border:1px solid #e2e8f0; font-weight:800;">${escapeReportHtml(item.sectionGrade || '-')}</td>
                                         </tr>
                                     `;
                                     }).join('') : `
@@ -341,7 +341,7 @@
                             </table>
 
                             <div style="margin-top: auto; padding-top: 0.6rem; border-top: 1px solid #e2e8f0; display: flex; justify-content: space-between; align-items: center; font-size: 0.8rem; color: #475569;">
-                                <span>🏢 점검수행기관: <strong style="color: #1f1f1f; font-weight: 800;">${compName}</strong></span>
+                                <span>🏢 점검수행기관: <strong style="color: #1f1f1f; font-weight: 800;">${escapeReportHtml(compName)}</strong></span>
                                 <span>📄 스마트 건축물 안전점검 시스템</span>
                             </div>
                         </div>
@@ -355,11 +355,11 @@
                     reportPagesHtml += `
                         <div class="report-page-block" style="background:#ffffff; color:#0f172a; padding: 10mm 14mm 10mm 14mm; margin-bottom: 2rem; font-family: sans-serif; font-size:0.9rem; border-radius:4px; box-shadow: 0 4px 20px rgba(0,0,0,0.1); page-break-after: always; break-after: page; page-break-inside: avoid !important; break-inside: avoid !important; box-sizing: border-box; width: 210mm; height: 295mm; max-height: 295mm; overflow: hidden; display: flex; flex-direction: column; position: relative;">
                             <div style="text-align:center; border-bottom: 1px solid #cbd5e1; padding-bottom: 0.3rem; margin-bottom: 0.6rem;">
-                                <h1 style="font-size:0.75rem; font-weight:700; color:#000000; margin:0;">${reportTitleHeader}</h1>
+                                <h1 style="font-size:0.75rem; font-weight:700; color:#000000; margin:0;">${escapeReportHtml(reportTitleHeader)}</h1>
                             </div>
 
                             <h2 style="font-size:1.02rem; font-weight:800; color:#0f172a; border-left: 4px solid #2a2a2a; padding-left: 0.5rem; margin-bottom: 0.5rem;">
-                                ${curSecNo2}. ${floorDisplayLabel} 비파괴 장비 조사 (부재 실측) 위치도
+                                ${curSecNo2}. ${escapeReportHtml(floorDisplayLabel)} 비파괴 장비 조사 (부재 실측) 위치도
                             </h2>
 
                             ${measureDrawingUrl ? `
@@ -374,7 +374,7 @@
                             `}
 
                             <div style="margin-top: auto; padding-top: 0.6rem; border-top: 1px solid #e2e8f0; display: flex; justify-content: space-between; align-items: center; font-size: 0.8rem; color: #475569;">
-                                <span>🏢 점검수행기관: <strong style="color: #1f1f1f; font-weight: 800;">${compName}</strong></span>
+                                <span>🏢 점검수행기관: <strong style="color: #1f1f1f; font-weight: 800;">${escapeReportHtml(compName)}</strong></span>
                                 <span>📄 스마트 건축물 안전점검 시스템</span>
                             </div>
                         </div>
@@ -394,7 +394,7 @@
                     reportPagesHtml += `
                         <div class="report-page-block" style="background:#ffffff; color:#0f172a; padding: 10mm 14mm 10mm 14mm; margin-bottom: 2rem; font-family: sans-serif; font-size:0.9rem; border-radius:4px; box-shadow: 0 4px 20px rgba(0,0,0,0.1); page-break-after: always; break-after: page; page-break-inside: avoid !important; break-inside: avoid !important; box-sizing: border-box; width: 210mm; height: 295mm; max-height: 295mm; overflow: hidden; display: flex; flex-direction: column; position: relative;">
                             <div style="text-align:center; border-bottom: 1px solid #cbd5e1; padding-bottom: 0.3rem; margin-bottom: 0.6rem;">
-                                <h1 style="font-size:0.75rem; font-weight:700; color:#000000; margin:0;">${reportTitleHeader}</h1>
+                                <h1 style="font-size:0.75rem; font-weight:700; color:#000000; margin:0;">${escapeReportHtml(reportTitleHeader)}</h1>
                             </div>
 
                             <h2 style="font-size:1.02rem; font-weight:800; color:#0f172a; border-left: 4px solid #2a2a2a; padding-left: 0.5rem; margin-bottom: 0.5rem;">
@@ -415,19 +415,19 @@
                                 <tbody>
                                     ${stdItems.map(item => `
                                         <tr>
-                                            <td style="padding:0.4rem 0.3rem; border:1px solid #e2e8f0; font-weight:800; color:#2a2a2a;">${item.no || 'NO.01'}</td>
-                                            <td style="padding:0.4rem 0.3rem; border:1px solid #e2e8f0;">${item.location || '위치미지정'}</td>
-                                            <td style="padding:0.4rem 0.3rem; border:1px solid #e2e8f0;">${memberNameOut(item.component) || ''}</td>
-                                            <td style="padding:0.4rem 0.3rem; border:1px solid #e2e8f0; font-family:monospace;">${item.valuesText || '-'}</td>
-                                            <td style="padding:0.4rem 0.3rem; border:1px solid #e2e8f0; font-weight:800; color:#16a34a;">${item.avgValue || '-'}</td>
-                                            <td style="padding:0.4rem 0.3rem; border:1px solid #e2e8f0; font-weight:700;">${item.status || '양호'}</td>
+                                            <td style="padding:0.4rem 0.3rem; border:1px solid #e2e8f0; font-weight:800; color:#2a2a2a;">${escapeReportHtml(item.no || 'NO.01')}</td>
+                                            <td style="padding:0.4rem 0.3rem; border:1px solid #e2e8f0;">${escapeReportHtml(item.location || '위치미지정')}</td>
+                                            <td style="padding:0.4rem 0.3rem; border:1px solid #e2e8f0;">${escapeReportHtml(memberNameOut(item.component) || '')}</td>
+                                            <td style="padding:0.4rem 0.3rem; border:1px solid #e2e8f0; font-family:monospace;">${escapeReportHtml(item.valuesText || '-')}</td>
+                                            <td style="padding:0.4rem 0.3rem; border:1px solid #e2e8f0; font-weight:800; color:#16a34a;">${escapeReportHtml(item.avgValue || '-')}</td>
+                                            <td style="padding:0.4rem 0.3rem; border:1px solid #e2e8f0; font-weight:700;">${escapeReportHtml(item.status || '양호')}</td>
                                         </tr>
                                     `).join('')}
                                 </tbody>
                             </table>
 
                             <div style="margin-top: auto; padding-top: 0.6rem; border-top: 1px solid #e2e8f0; display: flex; justify-content: space-between; align-items: center; font-size: 0.8rem; color: #475569;">
-                                <span>🏢 점검수행기관: <strong style="color: #1f1f1f; font-weight: 800;">${compName}</strong></span>
+                                <span>🏢 점검수행기관: <strong style="color: #1f1f1f; font-weight: 800;">${escapeReportHtml(compName)}</strong></span>
                                 <span>📄 스마트 건축물 안전점검 시스템</span>
                             </div>
                         </div>
@@ -441,11 +441,11 @@
                     reportPagesHtml += `
                         <div class="report-page-block" style="background:#ffffff; color:#0f172a; padding: 10mm 14mm 10mm 14mm; margin-bottom: 2rem; font-family: sans-serif; font-size:0.9rem; border-radius:4px; box-shadow: 0 4px 20px rgba(0,0,0,0.1); page-break-after: always; break-after: page; page-break-inside: avoid !important; break-inside: avoid !important; box-sizing: border-box; width: 210mm; height: 295mm; max-height: 295mm; overflow: hidden; display: flex; flex-direction: column; position: relative;">
                             <div style="text-align:center; border-bottom: 1px solid #cbd5e1; padding-bottom: 0.3rem; margin-bottom: 0.6rem;">
-                                <h1 style="font-size:0.75rem; font-weight:700; color:#000000; margin:0;">${reportTitleHeader}</h1>
+                                <h1 style="font-size:0.75rem; font-weight:700; color:#000000; margin:0;">${escapeReportHtml(reportTitleHeader)}</h1>
                             </div>
 
                             <h2 style="font-size:1.02rem; font-weight:800; color:#0f172a; border-left: 4px solid #2a2a2a; padding-left: 0.5rem; margin-bottom: 0.5rem;">
-                                ${curSecNo2}. ${floorDisplayLabel} 비파괴 장비 조사 (강도·탄산화) 위치도
+                                ${curSecNo2}. ${escapeReportHtml(floorDisplayLabel)} 비파괴 장비 조사 (강도·탄산화) 위치도
                             </h2>
 
                             ${stdDrawingUrl ? `
@@ -460,7 +460,7 @@
                             `}
 
                             <div style="margin-top: auto; padding-top: 0.6rem; border-top: 1px solid #e2e8f0; display: flex; justify-content: space-between; align-items: center; font-size: 0.8rem; color: #475569;">
-                                <span>🏢 점검수행기관: <strong style="color: #1f1f1f; font-weight: 800;">${compName}</strong></span>
+                                <span>🏢 점검수행기관: <strong style="color: #1f1f1f; font-weight: 800;">${escapeReportHtml(compName)}</strong></span>
                                 <span>📄 스마트 건축물 안전점검 시스템</span>
                             </div>
                         </div>
@@ -475,7 +475,7 @@
                     reportPagesHtml += `
                         <div class="report-page-block" style="background:#ffffff; color:#0f172a; padding: 10mm 14mm 10mm 14mm; margin-bottom: 2rem; font-family: sans-serif; font-size:0.9rem; border-radius:4px; box-shadow: 0 4px 20px rgba(0,0,0,0.1); page-break-after: always; break-after: page; page-break-inside: avoid !important; break-inside: avoid !important; box-sizing: border-box; width: 210mm; height: 295mm; max-height: 295mm; overflow: hidden; display: flex; flex-direction: column; position: relative;">
                             <div style="text-align:center; border-bottom: 1px solid #cbd5e1; padding-bottom: 0.3rem; margin-bottom: 0.6rem;">
-                                <h1 style="font-size:0.75rem; font-weight:700; color:#000000; margin:0;">${reportTitleHeader}</h1>
+                                <h1 style="font-size:0.75rem; font-weight:700; color:#000000; margin:0;">${escapeReportHtml(reportTitleHeader)}</h1>
                             </div>
 
                             <h2 style="font-size:1.02rem; font-weight:800; color:#0f172a; border-left: 4px solid #2a2a2a; padding-left: 0.5rem; margin-bottom: 0.5rem;">
@@ -507,11 +507,11 @@
                                         const gradeColor = gradeLabel === 'a등급' ? '#16a34a' : (gradeLabel === 'b등급' ? '#2a2a2a' : (gradeLabel === 'c등급' ? '#ca8a04' : '#dc2626'));
                                         return `
                                         <tr>
-                                            <td style="padding:0.4rem 0.3rem; border:1px solid #e2e8f0; font-weight:800; color:#2a2a2a;">${item.no || 'NO.01'}</td>
-                                            <td style="padding:0.4rem 0.3rem; border:1px solid #e2e8f0;">${item.location || '-'}</td>
+                                            <td style="padding:0.4rem 0.3rem; border:1px solid #e2e8f0; font-weight:800; color:#2a2a2a;">${escapeReportHtml(item.no || 'NO.01')}</td>
+                                            <td style="padding:0.4rem 0.3rem; border:1px solid #e2e8f0;">${escapeReportHtml(item.location || '-')}</td>
                                             <td style="padding:0.4rem 0.3rem; border:1px solid #e2e8f0; font-weight:700; color:#2a2a2a;">${fmtH}</td>
-                                            <td style="padding:0.4rem 0.3rem; border:1px solid #e2e8f0; font-weight:800; color:#16a34a;">${item.avgValue || '-'}</td>
-                                            <td style="padding:0.4rem 0.3rem; border:1px solid #e2e8f0; font-weight:800; color:#9333ea;">${item.tiltRatio || calc.tiltRatio || '-'}</td>
+                                            <td style="padding:0.4rem 0.3rem; border:1px solid #e2e8f0; font-weight:800; color:#16a34a;">${escapeReportHtml(item.avgValue || '-')}</td>
+                                            <td style="padding:0.4rem 0.3rem; border:1px solid #e2e8f0; font-weight:800; color:#9333ea;">${escapeReportHtml(item.tiltRatio || calc.tiltRatio || '-')}</td>
                                             <td style="padding:0.4rem 0.3rem; border:1px solid #e2e8f0; font-weight:800; color:${gradeColor};">${gradeLabel}</td>
                                         </tr>
                                     `;}).join('')}
@@ -519,7 +519,7 @@
                             </table>
 
                             <div style="margin-top: auto; padding-top: 0.6rem; border-top: 1px solid #e2e8f0; display: flex; justify-content: space-between; align-items: center; font-size: 0.8rem; color: #475569;">
-                                <span>🏢 점검수행기관: <strong style="color: #1f1f1f; font-weight: 800;">${compName}</strong></span>
+                                <span>🏢 점검수행기관: <strong style="color: #1f1f1f; font-weight: 800;">${escapeReportHtml(compName)}</strong></span>
                                 <span>📄 스마트 건축물 안전점검 시스템</span>
                             </div>
                         </div>
@@ -532,11 +532,11 @@
                     reportPagesHtml += `
                         <div class="report-page-block" style="background:#ffffff; color:#0f172a; padding: 10mm 14mm 10mm 14mm; margin-bottom: 2rem; font-family: sans-serif; font-size:0.9rem; border-radius:4px; box-shadow: 0 4px 20px rgba(0,0,0,0.1); page-break-after: always; break-after: page; page-break-inside: avoid !important; break-inside: avoid !important; box-sizing: border-box; width: 210mm; height: 295mm; max-height: 295mm; overflow: hidden; display: flex; flex-direction: column; position: relative;">
                             <div style="text-align:center; border-bottom: 1px solid #cbd5e1; padding-bottom: 0.3rem; margin-bottom: 0.6rem;">
-                                <h1 style="font-size:0.75rem; font-weight:700; color:#000000; margin:0;">${reportTitleHeader}</h1>
+                                <h1 style="font-size:0.75rem; font-weight:700; color:#000000; margin:0;">${escapeReportHtml(reportTitleHeader)}</h1>
                             </div>
 
                             <h2 style="font-size:1.02rem; font-weight:800; color:#0f172a; border-left: 4px solid #2a2a2a; padding-left: 0.5rem; margin-bottom: 0.5rem;">
-                                ${curSecNo2}. ${floorDisplayLabel} 외벽 기울기 측정 위치도
+                                ${curSecNo2}. ${escapeReportHtml(floorDisplayLabel)} 외벽 기울기 측정 위치도
                             </h2>
 
                             ${tiltDrawingUrl ? `
@@ -551,7 +551,7 @@
                             `}
 
                             <div style="margin-top: auto; padding-top: 0.6rem; border-top: 1px solid #e2e8f0; display: flex; justify-content: space-between; align-items: center; font-size: 0.8rem; color: #475569;">
-                                <span>🏢 점검수행기관: <strong style="color: #1f1f1f; font-weight: 800;">${compName}</strong></span>
+                                <span>🏢 점검수행기관: <strong style="color: #1f1f1f; font-weight: 800;">${escapeReportHtml(compName)}</strong></span>
                                 <span>📄 스마트 건축물 안전점검 시스템</span>
                             </div>
                         </div>
@@ -567,7 +567,7 @@
                     reportPagesHtml += `
                         <div class="report-page-block" style="background:#ffffff; color:#0f172a; padding: 10mm 14mm 10mm 14mm; margin-bottom: 2rem; font-family: sans-serif; font-size:0.9rem; border-radius:4px; box-shadow: 0 4px 20px rgba(0,0,0,0.1); page-break-after: always; break-after: page; page-break-inside: avoid !important; break-inside: avoid !important; box-sizing: border-box; width: 210mm; height: 295mm; max-height: 295mm; overflow: hidden; display: flex; flex-direction: column; position: relative;">
                             <div style="text-align:center; border-bottom: 1px solid #cbd5e1; padding-bottom: 0.3rem; margin-bottom: 0.6rem;">
-                                <h1 style="font-size:0.75rem; font-weight:700; color:#000000; margin:0;">${reportTitleHeader}</h1>
+                                <h1 style="font-size:0.75rem; font-weight:700; color:#000000; margin:0;">${escapeReportHtml(reportTitleHeader)}</h1>
                             </div>
 
                             <h2 style="font-size:1.02rem; font-weight:800; color:#0f172a; border-left: 4px solid #2a2a2a; padding-left: 0.5rem; margin-bottom: 0.5rem;">
@@ -592,19 +592,19 @@
                                         const gradeColor = calc.incomplete ? '#64748b' : (calc.grade === 'a등급' ? '#16a34a' : (calc.grade === 'b등급' ? '#2a2a2a' : (calc.grade === 'c등급' ? '#ca8a04' : '#dc2626')));
                                         return `
                                         <tr>
-                                            <td style="padding:0.4rem 0.3rem; border:1px solid #e2e8f0; font-weight:800; color:#2a2a2a;">${group.groupNo}</td>
-                                            <td style="padding:0.4rem 0.3rem; border:1px solid #e2e8f0; font-weight:700;">${group._ndtFloorLabel ? group._ndtFloorLabel + ' ' : ''}${group.locationType || '보'} (${group.points.length}개 지점)</td>
-                                            <td style="padding:0.4rem 0.3rem; border:1px solid #e2e8f0; font-weight:700; color:#2a2a2a;">${group.measureLength || '—'}</td>
-                                            <td style="padding:0.4rem 0.3rem; border:1px solid #e2e8f0; font-weight:800; color:#16a34a;">${fmt.delta}</td>
-                                            <td style="padding:0.4rem 0.3rem; border:1px solid #e2e8f0; font-weight:800; color:#9333ea;">${fmt.tiltRatio}</td>
-                                            <td style="padding:0.4rem 0.3rem; border:1px solid #e2e8f0; font-weight:800; color:${gradeColor};">${fmt.grade}</td>
+                                            <td style="padding:0.4rem 0.3rem; border:1px solid #e2e8f0; font-weight:800; color:#2a2a2a;">${escapeReportHtml(group.groupNo)}</td>
+                                            <td style="padding:0.4rem 0.3rem; border:1px solid #e2e8f0; font-weight:700;">${escapeReportHtml((group._ndtFloorLabel ? group._ndtFloorLabel + ' ' : ''))}${escapeReportHtml(group.locationType || '보')} (${group.points.length}개 지점)</td>
+                                            <td style="padding:0.4rem 0.3rem; border:1px solid #e2e8f0; font-weight:700; color:#2a2a2a;">${escapeReportHtml(group.measureLength || '—')}</td>
+                                            <td style="padding:0.4rem 0.3rem; border:1px solid #e2e8f0; font-weight:800; color:#16a34a;">${escapeReportHtml(fmt.delta)}</td>
+                                            <td style="padding:0.4rem 0.3rem; border:1px solid #e2e8f0; font-weight:800; color:#9333ea;">${escapeReportHtml(fmt.tiltRatio)}</td>
+                                            <td style="padding:0.4rem 0.3rem; border:1px solid #e2e8f0; font-weight:800; color:${gradeColor};">${escapeReportHtml(fmt.grade)}</td>
                                         </tr>
                                     `;}).join('')}
                                 </tbody>
                             </table>
 
                             <div style="margin-top: auto; padding-top: 0.6rem; border-top: 1px solid #e2e8f0; display: flex; justify-content: space-between; align-items: center; font-size: 0.8rem; color: #475569;">
-                                <span>🏢 점검수행기관: <strong style="color: #1f1f1f; font-weight: 800;">${compName}</strong></span>
+                                <span>🏢 점검수행기관: <strong style="color: #1f1f1f; font-weight: 800;">${escapeReportHtml(compName)}</strong></span>
                                 <span>📄 스마트 건축물 안전점검 시스템</span>
                             </div>
                         </div>
@@ -616,11 +616,11 @@
                         reportPagesHtml += `
                             <div class="report-page-block" style="background:#ffffff; color:#0f172a; padding: 10mm 14mm 10mm 14mm; margin-bottom: 2rem; font-family: sans-serif; font-size:0.9rem; border-radius:4px; box-shadow: 0 4px 20px rgba(0,0,0,0.1); page-break-after: always; break-after: page; page-break-inside: avoid !important; break-inside: avoid !important; box-sizing: border-box; width: 210mm; height: 295mm; max-height: 295mm; overflow: hidden; display: flex; flex-direction: column; position: relative;">
                                 <div style="text-align:center; border-bottom: 1px solid #cbd5e1; padding-bottom: 0.3rem; margin-bottom: 0.6rem;">
-                                    <h1 style="font-size:0.75rem; font-weight:700; color:#000000; margin:0;">${reportTitleHeader}</h1>
+                                    <h1 style="font-size:0.75rem; font-weight:700; color:#000000; margin:0;">${escapeReportHtml(reportTitleHeader)}</h1>
                                 </div>
 
                                 <h2 style="font-size:1.02rem; font-weight:800; color:#0f172a; border-left: 4px solid #2a2a2a; padding-left: 0.5rem; margin-bottom: 0.5rem;">
-                                    ${curGraphNo}. ${group._ndtFloorLabel || floorDisplayLabel} 부동침하 기울기 그래프 (${group.groupNo})
+                                    ${curGraphNo}. ${escapeReportHtml(group._ndtFloorLabel || floorDisplayLabel)} 부동침하 기울기 그래프 (${escapeReportHtml(group.groupNo)})
                                 </h2>
 
                                 ${chartDataUrl ? `
@@ -630,7 +630,7 @@
                                 ` : ''}
 
                                 <div style="margin-top: auto; padding-top: 0.6rem; border-top: 1px solid #e2e8f0; display: flex; justify-content: space-between; align-items: center; font-size: 0.8rem; color: #475569;">
-                                    <span>🏢 점검수행기관: <strong style="color: #1f1f1f; font-weight: 800;">${compName}</strong></span>
+                                    <span>🏢 점검수행기관: <strong style="color: #1f1f1f; font-weight: 800;">${escapeReportHtml(compName)}</strong></span>
                                     <span>📄 스마트 건축물 안전점검 시스템</span>
                                 </div>
                             </div>
@@ -644,11 +644,11 @@
                     reportPagesHtml += `
                         <div class="report-page-block" style="background:#ffffff; color:#0f172a; padding: 10mm 14mm 10mm 14mm; margin-bottom: 2rem; font-family: sans-serif; font-size:0.9rem; border-radius:4px; box-shadow: 0 4px 20px rgba(0,0,0,0.1); page-break-after: always; break-after: page; page-break-inside: avoid !important; break-inside: avoid !important; box-sizing: border-box; width: 210mm; height: 295mm; max-height: 295mm; overflow: hidden; display: flex; flex-direction: column; position: relative;">
                             <div style="text-align:center; border-bottom: 1px solid #cbd5e1; padding-bottom: 0.3rem; margin-bottom: 0.6rem;">
-                                <h1 style="font-size:0.75rem; font-weight:700; color:#000000; margin:0;">${reportTitleHeader}</h1>
+                                <h1 style="font-size:0.75rem; font-weight:700; color:#000000; margin:0;">${escapeReportHtml(reportTitleHeader)}</h1>
                             </div>
 
                             <h2 style="font-size:1.02rem; font-weight:800; color:#0f172a; border-left: 4px solid #2a2a2a; padding-left: 0.5rem; margin-bottom: 0.5rem;">
-                                ${curSecNo2}. ${floorDisplayLabel} 부동침하 기울기 측정 위치도
+                                ${curSecNo2}. ${escapeReportHtml(floorDisplayLabel)} 부동침하 기울기 측정 위치도
                             </h2>
 
                             ${settlementDrawingUrl ? `
@@ -658,7 +658,7 @@
                             ` : ''}
 
                             <div style="margin-top: auto; padding-top: 0.6rem; border-top: 1px solid #e2e8f0; display: flex; justify-content: space-between; align-items: center; font-size: 0.8rem; color: #475569;">
-                                <span>🏢 점검수행기관: <strong style="color: #1f1f1f; font-weight: 800;">${compName}</strong></span>
+                                <span>🏢 점검수행기관: <strong style="color: #1f1f1f; font-weight: 800;">${escapeReportHtml(compName)}</strong></span>
                                 <span>📄 스마트 건축물 안전점검 시스템</span>
                             </div>
                         </div>
@@ -674,7 +674,7 @@
                     reportPagesHtml += `
                         <div class="report-page-block" style="background:#ffffff; color:#0f172a; padding: 10mm 14mm 10mm 14mm; margin-bottom: 2rem; font-family: sans-serif; font-size:0.9rem; border-radius:4px; box-shadow: 0 4px 20px rgba(0,0,0,0.1); page-break-after: always; break-after: page; page-break-inside: avoid !important; break-inside: avoid !important; box-sizing: border-box; width: 210mm; height: 295mm; max-height: 295mm; overflow: hidden; display: flex; flex-direction: column; position: relative;">
                             <div style="text-align:center; border-bottom: 1px solid #cbd5e1; padding-bottom: 0.3rem; margin-bottom: 0.6rem;">
-                                <h1 style="font-size:0.75rem; font-weight:700; color:#000000; margin:0;">${reportTitleHeader}</h1>
+                                <h1 style="font-size:0.75rem; font-weight:700; color:#000000; margin:0;">${escapeReportHtml(reportTitleHeader)}</h1>
                             </div>
 
                             <h2 style="font-size:1.02rem; font-weight:800; color:#0f172a; border-left: 4px solid #2a2a2a; padding-left: 0.5rem; margin-bottom: 0.5rem;">
@@ -699,19 +699,19 @@
                                         const gradeColor = calc.incomplete ? '#64748b' : (calc.grade === 'a등급' ? '#16a34a' : (calc.grade === 'b등급' ? '#2a2a2a' : (calc.grade === 'c등급' ? '#ca8a04' : '#dc2626')));
                                         return `
                                         <tr>
-                                            <td style="padding:0.4rem 0.3rem; border:1px solid #e2e8f0; font-weight:800; color:#2a2a2a;">${group.groupNo}</td>
-                                            <td style="padding:0.4rem 0.3rem; border:1px solid #e2e8f0; font-weight:700;">${group._ndtFloorLabel ? group._ndtFloorLabel + ' ' : ''}${group.locationType || '보'} (${group.points.length}개 지점)</td>
-                                            <td style="padding:0.4rem 0.3rem; border:1px solid #e2e8f0; font-weight:700; color:#2a2a2a;">${group.measureLength || '—'}</td>
-                                            <td style="padding:0.4rem 0.3rem; border:1px solid #e2e8f0; font-weight:800; color:#16a34a;">${fmt.delta}</td>
-                                            <td style="padding:0.4rem 0.3rem; border:1px solid #e2e8f0; font-weight:800; color:#9333ea;">${fmt.tiltRatio}</td>
-                                            <td style="padding:0.4rem 0.3rem; border:1px solid #e2e8f0; font-weight:800; color:${gradeColor};">${fmt.grade}</td>
+                                            <td style="padding:0.4rem 0.3rem; border:1px solid #e2e8f0; font-weight:800; color:#2a2a2a;">${escapeReportHtml(group.groupNo)}</td>
+                                            <td style="padding:0.4rem 0.3rem; border:1px solid #e2e8f0; font-weight:700;">${escapeReportHtml((group._ndtFloorLabel ? group._ndtFloorLabel + ' ' : ''))}${escapeReportHtml(group.locationType || '보')} (${group.points.length}개 지점)</td>
+                                            <td style="padding:0.4rem 0.3rem; border:1px solid #e2e8f0; font-weight:700; color:#2a2a2a;">${escapeReportHtml(group.measureLength || '—')}</td>
+                                            <td style="padding:0.4rem 0.3rem; border:1px solid #e2e8f0; font-weight:800; color:#16a34a;">${escapeReportHtml(fmt.delta)}</td>
+                                            <td style="padding:0.4rem 0.3rem; border:1px solid #e2e8f0; font-weight:800; color:#9333ea;">${escapeReportHtml(fmt.tiltRatio)}</td>
+                                            <td style="padding:0.4rem 0.3rem; border:1px solid #e2e8f0; font-weight:800; color:${gradeColor};">${escapeReportHtml(fmt.grade)}</td>
                                         </tr>
                                     `;}).join('')}
                                 </tbody>
                             </table>
 
                             <div style="margin-top: auto; padding-top: 0.6rem; border-top: 1px solid #e2e8f0; display: flex; justify-content: space-between; align-items: center; font-size: 0.8rem; color: #475569;">
-                                <span>🏢 점검수행기관: <strong style="color: #1f1f1f; font-weight: 800;">${compName}</strong></span>
+                                <span>🏢 점검수행기관: <strong style="color: #1f1f1f; font-weight: 800;">${escapeReportHtml(compName)}</strong></span>
                                 <span>📄 스마트 건축물 안전점검 시스템</span>
                             </div>
                         </div>
@@ -723,11 +723,11 @@
                         reportPagesHtml += `
                             <div class="report-page-block" style="background:#ffffff; color:#0f172a; padding: 10mm 14mm 10mm 14mm; margin-bottom: 2rem; font-family: sans-serif; font-size:0.9rem; border-radius:4px; box-shadow: 0 4px 20px rgba(0,0,0,0.1); page-break-after: always; break-after: page; page-break-inside: avoid !important; break-inside: avoid !important; box-sizing: border-box; width: 210mm; height: 295mm; max-height: 295mm; overflow: hidden; display: flex; flex-direction: column; position: relative;">
                                 <div style="text-align:center; border-bottom: 1px solid #cbd5e1; padding-bottom: 0.3rem; margin-bottom: 0.6rem;">
-                                    <h1 style="font-size:0.75rem; font-weight:700; color:#000000; margin:0;">${reportTitleHeader}</h1>
+                                    <h1 style="font-size:0.75rem; font-weight:700; color:#000000; margin:0;">${escapeReportHtml(reportTitleHeader)}</h1>
                                 </div>
 
                                 <h2 style="font-size:1.02rem; font-weight:800; color:#0f172a; border-left: 4px solid #2a2a2a; padding-left: 0.5rem; margin-bottom: 0.5rem;">
-                                    ${curGraphNo}. ${group._ndtFloorLabel || floorDisplayLabel} 부재처짐 그래프 (${group.groupNo})
+                                    ${curGraphNo}. ${escapeReportHtml(group._ndtFloorLabel || floorDisplayLabel)} 부재처짐 그래프 (${escapeReportHtml(group.groupNo)})
                                 </h2>
 
                                 ${chartDataUrl ? `
@@ -737,7 +737,7 @@
                                 ` : ''}
 
                                 <div style="margin-top: auto; padding-top: 0.6rem; border-top: 1px solid #e2e8f0; display: flex; justify-content: space-between; align-items: center; font-size: 0.8rem; color: #475569;">
-                                    <span>🏢 점검수행기관: <strong style="color: #1f1f1f; font-weight: 800;">${compName}</strong></span>
+                                    <span>🏢 점검수행기관: <strong style="color: #1f1f1f; font-weight: 800;">${escapeReportHtml(compName)}</strong></span>
                                     <span>📄 스마트 건축물 안전점검 시스템</span>
                                 </div>
                             </div>
@@ -751,11 +751,11 @@
                     reportPagesHtml += `
                         <div class="report-page-block" style="background:#ffffff; color:#0f172a; padding: 10mm 14mm 10mm 14mm; margin-bottom: 2rem; font-family: sans-serif; font-size:0.9rem; border-radius:4px; box-shadow: 0 4px 20px rgba(0,0,0,0.1); page-break-after: always; break-after: page; page-break-inside: avoid !important; break-inside: avoid !important; box-sizing: border-box; width: 210mm; height: 295mm; max-height: 295mm; overflow: hidden; display: flex; flex-direction: column; position: relative;">
                             <div style="text-align:center; border-bottom: 1px solid #cbd5e1; padding-bottom: 0.3rem; margin-bottom: 0.6rem;">
-                                <h1 style="font-size:0.75rem; font-weight:700; color:#000000; margin:0;">${reportTitleHeader}</h1>
+                                <h1 style="font-size:0.75rem; font-weight:700; color:#000000; margin:0;">${escapeReportHtml(reportTitleHeader)}</h1>
                             </div>
 
                             <h2 style="font-size:1.02rem; font-weight:800; color:#0f172a; border-left: 4px solid #2a2a2a; padding-left: 0.5rem; margin-bottom: 0.5rem;">
-                                ${curSecNo2}. ${floorDisplayLabel} 부재처짐 (부재변위) 측정 위치도
+                                ${curSecNo2}. ${escapeReportHtml(floorDisplayLabel)} 부재처짐 (부재변위) 측정 위치도
                             </h2>
 
                             ${memberDispDrawingUrl ? `
@@ -765,7 +765,7 @@
                             ` : ''}
 
                             <div style="margin-top: auto; padding-top: 0.6rem; border-top: 1px solid #e2e8f0; display: flex; justify-content: space-between; align-items: center; font-size: 0.8rem; color: #475569;">
-                                <span>🏢 점검수행기관: <strong style="color: #1f1f1f; font-weight: 800;">${compName}</strong></span>
+                                <span>🏢 점검수행기관: <strong style="color: #1f1f1f; font-weight: 800;">${escapeReportHtml(compName)}</strong></span>
                                 <span>📄 스마트 건축물 안전점검 시스템</span>
                             </div>
                         </div>

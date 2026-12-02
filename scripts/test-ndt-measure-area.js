@@ -62,7 +62,7 @@ assert.strictEqual(ctx.f({ component: '보', avgValue: '300', measuredDepth: 600
 // 2026-10-19 단면적(mm²)은 앱 화면(비파괴 결과표)에서만 — 한글(2곳)·보고서 미리보기는 규격만(formatNdtMeasureDimForOutput)
 assert.strictEqual((app.match(/formatNdtMeasureDimWithArea\(item, 'design', '×'\)/g) || []).length, 0);
 assert.strictEqual((app.match(/formatNdtMeasureDimForOutput\(item, 'design', '×'\)/g) || []).length, 2);
-assert.strictEqual((app.match(/formatNdtMeasureDimWithArea\(item, 'measured', ' × ', '<br>'\)/g) || []).length, 1, '화면 결과표만');
-assert.strictEqual((app.match(/formatNdtMeasureDimForOutput\(item, 'measured', ' × ', '<br>'\)/g) || []).length, 1, '보고서 미리보기');
+assert.strictEqual((app.match(/escapeHtml\(formatNdtMeasureDimWithArea\(item, 'measured', ' × ', '\\n'\)\)\.replace\(\/\\n\/g, '<br>'\)/g) || []).length, 1, '화면 결과표만');
+assert.strictEqual((app.match(/escapeReportHtml\(formatNdtMeasureDimForOutput\(item, 'measured', ' × ', '\\n'\)\)\.replace\(\/\\n\/g, '<br>'\)/g) || []).length, 1, '보고서 미리보기');
 
 console.log('test-ndt-measure-area: ok');

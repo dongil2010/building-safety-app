@@ -91,7 +91,7 @@ assert.ok(/exteriorPhotoEntries\.forEach\(\(e\) => \{ \(surveyPhotoLabels\[e\.de
 assert.ok(/if \(exteriorAlbumEmitted\) \{\s*skipAlbum = true;/.test(preview), '나머지 외부 도면은 사진첩 건너뜀');
 assert.ok(/albumFloorLabel = '건축물 외부'/.test(preview), '묶음 사진첩 제목 건축물 외부');
 assert.ok(/for \(let i = 0; i < albumItems\.length; i \+= 6\)/.test(preview), '1페이지 6장 규칙 그대로');
-assert.ok(/2\. \$\{albumFloorLabel\} 현장 결함 사진첩 \(총 \$\{albumItems\.length\}개 사진\)/.test(preview));
+assert.ok(/2\. \$\{escapeReportHtml\(albumFloorLabel\)\} 현장 결함 사진첩 \(총 \$\{albumItems\.length\}개 사진\)/.test(preview));
 // 위치도는 외부 도면마다 그대로
 assert.ok(/data-role="location-map-page" data-floor="\$\{escapeReportHtml\(floorCode\)\}"/.test(preview), '위치도 페이지는 도면마다');
 // 미리보기 + hwpx 두 호출부(한 동 출력·여러 동 출력) 모두 그 건물(bldg)의 층 이름으로 외부를 판정 + 서버 읽기 없음

@@ -4150,35 +4150,35 @@
             tbody.innerHTML = items.map((item, idx) => `
                 <tr>
                     <td style="font-weight:700; color:#6b6b6b;">${item.no || (idx + 1)}</td>
-                    <td style="font-weight:700;">${item.location || '-'}</td>
+                    <td style="font-weight:700;">${escapeHtml(item.location || '-')}</td>
                     <td style="font-weight:700; color:#6b6b6b;">${formatHeightValue(item.height) || '-'}</td>
-                    <td class="ndt-col-disp-value">${item.avgValue || '-'}</td>
-                    <td class="ndt-col-disp-ratio">${item.tiltRatio || '-'}</td>
+                    <td class="ndt-col-disp-value">${escapeHtml(item.avgValue || '-')}</td>
+                    <td class="ndt-col-disp-ratio">${escapeHtml(item.tiltRatio || '-')}</td>
                     <td>${gradeBadges[item.grade] || '-'}</td>
                     <td class="ndt-row-actions">
-                        <button type="button" class="btn btn-sm btn-outline ndt-btn-edit" onclick="window.editNdtItem('${item.id}')">수정</button>
-                        <button type="button" class="btn btn-sm btn-danger-outline ndt-btn-delete" onclick="window.deleteNdtItem('${item.id}')">삭제</button>
+                        <button type="button" class="btn btn-sm btn-outline ndt-btn-edit" onclick="window.editNdtItem(${jsArgAttr(item.id)})">수정</button>
+                        <button type="button" class="btn btn-sm btn-danger-outline ndt-btn-delete" onclick="window.deleteNdtItem(${jsArgAttr(item.id)})">삭제</button>
                     </td>
                 </tr>
             `).join('');
         } else if (currentCat === '실측') {
             tbody.innerHTML = items.map((item, idx) => {
-                const designText = formatNdtMeasureDimWithArea(item, 'design', ' × ', '<br>');
-                const measuredText = formatNdtMeasureDimWithArea(item, 'measured', ' × ', '<br>');
+                const designText = escapeHtml(formatNdtMeasureDimWithArea(item, 'design', ' × ', '\n')).replace(/\n/g, '<br>');
+                const measuredText = escapeHtml(formatNdtMeasureDimWithArea(item, 'measured', ' × ', '\n')).replace(/\n/g, '<br>');
                 const ratioText = (item.sectionRatio !== undefined && item.sectionRatio !== null) ? `${item.sectionRatio.toFixed(1)}%` : '-';
                 return `
                 <tr>
                     <td class="ndt-col-no">${item.no || (idx + 1)}</td>
-                    <td class="ndt-col-location">${item.location || '-'}</td>
-                    <td>${memberNameOut(item.component) || '-'}</td>
+                    <td class="ndt-col-location">${escapeHtml(item.location || '-')}</td>
+                    <td>${escapeHtml(memberNameOut(item.component) || '-')}</td>
                     <td class="ndt-col-dim">${designText}</td>
                     <td class="ndt-col-dim">${measuredText}</td>
-                    <td>${item.finishState || '-'}</td>
+                    <td>${escapeHtml(item.finishState || '-')}</td>
                     <td class="ndt-col-ratio">${ratioText}</td>
                     <td>${item.sectionGrade ? (sectionGradeBadges[item.sectionGrade] || item.sectionGrade) : '-'}</td>
                     <td class="ndt-row-actions">
-                        <button type="button" class="btn btn-sm btn-outline ndt-btn-edit" onclick="window.editNdtItem('${item.id}')">수정</button>
-                        <button type="button" class="btn btn-sm btn-danger-outline ndt-btn-delete" onclick="window.deleteNdtItem('${item.id}')">삭제</button>
+                        <button type="button" class="btn btn-sm btn-outline ndt-btn-edit" onclick="window.editNdtItem(${jsArgAttr(item.id)})">수정</button>
+                        <button type="button" class="btn btn-sm btn-danger-outline ndt-btn-delete" onclick="window.deleteNdtItem(${jsArgAttr(item.id)})">삭제</button>
                     </td>
                 </tr>
             `;
@@ -4190,21 +4190,21 @@
                 const locText = Array.isArray(item.strengthSlots) && item.strengthSlots.length > 1
                     ? item.strengthSlots.map(s => s.location || item.location || '-').join(', ')
                     : (item.location || '-');
-                const measuredText = typeof item.strengthFinal === 'number' ? item.strengthFinal.toFixed(1) : (item.strengthFinal || '-');
+                const measuredText = typeof item.strengthFinal === 'number' ? item.strengthFinal.toFixed(1) : escapeHtml(item.strengthFinal || '-');
                 const ratioText = item.strengthRatio != null ? `${Math.round(item.strengthRatio)}%` : '-';
                 const gradeText = item.strengthGrade === 'a_or_b' ? 'a/b' : (item.strengthGrade || '-');
                 return `
                 <tr>
                     <td style="font-weight:700; color:#6b6b6b;">${item.no || (idx + 1)}</td>
-                    <td style="font-weight:700;">${locText}</td>
-                    <td>${memberNameOut(item.component) || '-'}</td>
-                    <td style="font-family:monospace; font-size:0.88rem;">${item.designStrength != null ? item.designStrength : '-'}</td>
+                    <td style="font-weight:700;">${escapeHtml(locText)}</td>
+                    <td>${escapeHtml(memberNameOut(item.component) || '-')}</td>
+                    <td style="font-family:monospace; font-size:0.88rem;">${escapeHtml(item.designStrength != null ? item.designStrength : '-')}</td>
                     <td style="font-family:monospace; font-size:0.88rem;">${measuredText}</td>
                     <td style="font-weight:800; color:#4ade80;">${ratioText}</td>
                     <td>${sectionGradeBadges[item.strengthGrade] || gradeText}</td>
                     <td class="ndt-row-actions">
-                        <button type="button" class="btn btn-sm btn-outline ndt-btn-edit" onclick="window.editNdtItem('${item.id}')">수정</button>
-                        <button type="button" class="btn btn-sm btn-danger-outline ndt-btn-delete" onclick="window.deleteNdtItem('${item.id}')">삭제</button>
+                        <button type="button" class="btn btn-sm btn-outline ndt-btn-edit" onclick="window.editNdtItem(${jsArgAttr(item.id)})">수정</button>
+                        <button type="button" class="btn btn-sm btn-danger-outline ndt-btn-delete" onclick="window.deleteNdtItem(${jsArgAttr(item.id)})">삭제</button>
                     </td>
                 </tr>
             `;
@@ -4214,15 +4214,15 @@
             tbody.innerHTML = items.map((rawCarb) => refreshCarbItemResults(rawCarb)).map((item, idx) => `
                 <tr>
                     <td style="font-weight:700; color:#6b6b6b;">${item.no || (idx + 1)}</td>
-                    <td style="font-weight:700;">${item.location || '-'}</td>
-                    <td>${memberNameOut(item.component) || '-'}</td>
-                    <td style="font-family:monospace; font-size:0.88rem;">${item.carbDepth != null ? item.carbDepth : '-'}</td>
-                    <td style="font-family:monospace; font-size:0.88rem;">${item.carbCover != null ? item.carbCover : '-'}</td>
+                    <td style="font-weight:700;">${escapeHtml(item.location || '-')}</td>
+                    <td>${escapeHtml(memberNameOut(item.component) || '-')}</td>
+                    <td style="font-family:monospace; font-size:0.88rem;">${escapeHtml(item.carbDepth != null ? item.carbDepth : '-')}</td>
+                    <td style="font-family:monospace; font-size:0.88rem;">${escapeHtml(item.carbCover != null ? item.carbCover : '-')}</td>
                     <td style="font-family:monospace; font-size:0.88rem;">${typeof item.carbRemainMm === 'number' ? item.carbRemainMm.toFixed(2) : '-'}</td>
                     <td style="font-weight:800; color:#4ade80;">${typeof item.carbRemainingLifeYears === 'number' ? Math.round(item.carbRemainingLifeYears) : '-'}</td>
                     <td class="ndt-row-actions">
-                        <button type="button" class="btn btn-sm btn-outline ndt-btn-edit" onclick="window.editNdtItem('${item.id}')">수정</button>
-                        <button type="button" class="btn btn-sm btn-danger-outline ndt-btn-delete" onclick="window.deleteNdtItem('${item.id}')">삭제</button>
+                        <button type="button" class="btn btn-sm btn-outline ndt-btn-edit" onclick="window.editNdtItem(${jsArgAttr(item.id)})">수정</button>
+                        <button type="button" class="btn btn-sm btn-danger-outline ndt-btn-delete" onclick="window.deleteNdtItem(${jsArgAttr(item.id)})">삭제</button>
                     </td>
                 </tr>
             `).join('');
@@ -4236,14 +4236,14 @@
                 return `
                 <tr>
                     <td style="font-weight:700; color:#6b6b6b;">${item.no || (idx + 1)}</td>
-                    <td style="font-weight:700;">${item.location || '-'}</td>
-                    <td>${memberNameOut(item.component) || '-'}</td>
-                    <td style="font-family:monospace; font-size:0.88rem;">${item.fireproofDesign || '-'}</td>
+                    <td style="font-weight:700;">${escapeHtml(item.location || '-')}</td>
+                    <td>${escapeHtml(memberNameOut(item.component) || '-')}</td>
+                    <td style="font-family:monospace; font-size:0.88rem;">${escapeHtml(item.fireproofDesign || '-')}</td>
                     <td style="font-weight:800; color:#4ade80;">${avgText}</td>
                     <td>${note}</td>
                     <td class="ndt-row-actions">
-                        <button type="button" class="btn btn-sm btn-outline ndt-btn-edit" onclick="window.editNdtItem('${item.id}')">수정</button>
-                        <button type="button" class="btn btn-sm btn-danger-outline ndt-btn-delete" onclick="window.deleteNdtItem('${item.id}')">삭제</button>
+                        <button type="button" class="btn btn-sm btn-outline ndt-btn-edit" onclick="window.editNdtItem(${jsArgAttr(item.id)})">수정</button>
+                        <button type="button" class="btn btn-sm btn-danger-outline ndt-btn-delete" onclick="window.deleteNdtItem(${jsArgAttr(item.id)})">삭제</button>
                     </td>
                 </tr>
             `;
@@ -4287,16 +4287,16 @@
                 : (NDT_GRADE_BADGES[calc.grade] || '—');
             return `
                 <tr>
-                    <td style="font-weight:800; color:${group.color || getStyleColor(isMemberDisp ? 'ndtMemberDisp' : 'ndtSettlement')};">${group.groupNo}</td>
-                    <td style="font-weight:700;">${group.locationType || '보'} (${group.points.length}개 지점)</td>
-                    <td style="font-weight:700; color:#6b6b6b;">${lenText}</td>
+                    <td style="font-weight:800; color:${group.color || getStyleColor(isMemberDisp ? 'ndtMemberDisp' : 'ndtSettlement')};">${escapeHtml(group.groupNo)}</td>
+                    <td style="font-weight:700;">${escapeHtml(group.locationType || '보')} (${group.points.length}개 지점)</td>
+                    <td style="font-weight:700; color:#6b6b6b;">${escapeHtml(lenText)}</td>
                     <td class="ndt-col-disp-value">${deltaText}</td>
                     <td class="ndt-col-disp-ratio">${ratioText}</td>
                     <td>${gradeHtml}</td>
                     <td class="ndt-row-actions ndt-row-actions-wide">
-                        <button type="button" class="btn btn-sm btn-outline" onclick="window.showNdtDisplacementChart('${group.id}')">그래프</button>
-                        <button type="button" class="btn btn-sm btn-outline ndt-btn-edit" onclick="window.editNdtDisplacementGroup('${group.id}')">수정</button>
-                        <button type="button" class="btn btn-sm btn-danger-outline ndt-btn-delete" onclick="window.deleteNdtDisplacementGroup('${group.id}')">삭제</button>
+                        <button type="button" class="btn btn-sm btn-outline" onclick="window.showNdtDisplacementChart(${jsArgAttr(group.id)})">그래프</button>
+                        <button type="button" class="btn btn-sm btn-outline ndt-btn-edit" onclick="window.editNdtDisplacementGroup(${jsArgAttr(group.id)})">수정</button>
+                        <button type="button" class="btn btn-sm btn-danger-outline ndt-btn-delete" onclick="window.deleteNdtDisplacementGroup(${jsArgAttr(group.id)})">삭제</button>
                     </td>
                 </tr>
             `;

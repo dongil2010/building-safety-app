@@ -1641,7 +1641,7 @@
             return `
                 <div class="overview-photo-item" data-overview-id="${escapeHtml(p.id)}">
                     <div class="overview-photo-thumb-wrap">
-                        ${src ? `<img src="${src}" alt="전경사진 ${idx + 1}">` : '<div style="display:flex;align-items:center;justify-content:center;height:100%;color:#94a3b8;">불러오는 중…</div>'}
+                        ${src ? `<img src="${escapeHtml(src)}" alt="전경사진 ${idx + 1}">` : '<div style="display:flex;align-items:center;justify-content:center;height:100%;color:#94a3b8;">불러오는 중…</div>'}
                         <button type="button" class="overview-photo-delete" data-action="delete-overview" data-overview-id="${escapeHtml(p.id)}" title="삭제"><i class="fa-solid fa-trash"></i></button>
                         ${src ? buildPhotoRotateButtonsHtml(`data-action="rotate-overview" data-overview-id="${escapeHtml(p.id)}" data-rotate-dir="-1"`, `data-action="rotate-overview" data-overview-id="${escapeHtml(p.id)}" data-rotate-dir="1"`) : ''}
                     </div>
@@ -1945,7 +1945,7 @@
                         <button type="button" class="danger" data-pvs-act="delete" data-pvs-id="${id}" title="삭제"><i class="fa-solid fa-trash"></i></button>
                     </div>
                     ${src
-                        ? `<button type="button" class="prev-summary-img-btn" data-pvs-act="view" data-pvs-idx="${idx}" title="크게 보기"><img src="${src}" alt="${name}"></button>`
+                        ? `<button type="button" class="prev-summary-img-btn" data-pvs-act="view" data-pvs-idx="${idx}" title="크게 보기"><img src="${escapeHtml(src)}" alt="${name}"></button>`
                         : '<div class="prev-summary-loading">불러오는 중… (인터넷 연결이 없으면 보이지 않을 수 있습니다)</div>'}
                 </div>`;
         }).join('');

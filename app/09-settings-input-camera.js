@@ -4492,7 +4492,7 @@
                 <img src="${list[0]}" alt="${label} 대표">
             </button>
             <span class="defect-photo-rep-badge">대표</span>
-            <button type="button" class="defect-photo-save-btn" onclick="window.bsaDownloadDefectPhoto(event, '${isPrev ? 'prev' : 'curr'}', 0)" title="${label} 사진 저장(갤러리·다운로드)"><i class="fa-solid fa-download"></i></button>
+            <button type="button" class="defect-photo-save-btn" onclick="window.bsaDownloadDefectPhoto(event, ${jsArgAttr(isPrev ? 'prev' : 'curr')}, 0)" title="${label} 사진 저장(갤러리·다운로드)"><i class="fa-solid fa-download"></i></button>
             ${removeMainBtn}
             ${rotateMainBtns}
         `;
@@ -4510,9 +4510,9 @@
             return `
                 <div class="defect-photo-extra-item">
                     <button type="button" class="defect-photo-extra-open" onclick="window.${openFn}(${idx})" title="${label} ${idx + 1}">
-                        <img src="${src}" alt="${label} ${idx + 1}">
+                        <img src="${escapeHtml(src)}" alt="${label} ${idx + 1}">
                     </button>
-                    <button type="button" class="defect-photo-save-btn sm" onclick="window.bsaDownloadDefectPhoto(event, '${isPrev ? 'prev' : 'curr'}', ${idx})" title="${label} ${idx + 1} 저장"><i class="fa-solid fa-download"></i></button>
+                    <button type="button" class="defect-photo-save-btn sm" onclick="window.bsaDownloadDefectPhoto(event, ${jsArgAttr(isPrev ? 'prev' : 'curr')}, ${idx})" title="${label} ${idx + 1} 저장"><i class="fa-solid fa-download"></i></button>
                     ${removeExtraBtn}
                     ${isPrev ? '' : buildPhotoRotateButtonsHtml(`onclick="window.rotatePendingPhoto(${idx}, -1)"`, `onclick="window.rotatePendingPhoto(${idx}, 1)"`, 'photo-rotate-group-sm')}
                 </div>
@@ -4704,7 +4704,7 @@
         previewList.innerHTML = photos.map((src, idx) => `
             <div style="display:inline-block; position:relative; margin-right:12px; margin-top:8px; text-align:center;">
                 <div style="position:relative; display:inline-block;">
-                    <img src="${src}" style="width:75px; height:75px; object-fit:cover; border-radius:6px; border:1px solid #6b6b6b; cursor:pointer;" title="탭하여 크게 보기(확대·축소)" onclick="window.viewPendingPhoto(${idx})">
+                    <img src="${escapeHtml(src)}" style="width:75px; height:75px; object-fit:cover; border-radius:6px; border:1px solid #6b6b6b; cursor:pointer;" title="탭하여 크게 보기(확대·축소)" onclick="window.viewPendingPhoto(${idx})">
                     <span style="position:absolute; top:-6px; right:-6px; background:#ef4444; color:#fff; border-radius:50%; width:20px; height:20px; text-align:center; font-size:13px; font-weight:bold; cursor:pointer; line-height:20px;" onclick="window.removePendingPhoto(${idx})">×</span>
                 </div>
                 <button type="button" class="btn btn-sm btn-outline" style="display:block; width:75px; margin-top:4px; font-size:0.7rem; padding:0.1rem 0.2rem; border-color:#f43f5e; color:#fb7185;" onclick="window.annotatePendingPhoto(${idx})">
@@ -4728,7 +4728,7 @@
         list.innerHTML = photos.map((src, idx) => `
             <div class="prev-round-photo-thumb-wrap">
                 <span class="prev-round-photo-badge">전차</span>
-                <img class="prev-round-photo-thumb" src="${src}" alt="전차 사진 ${idx + 1}" title="전차 사진 ${idx + 1} — 탭하여 확대" onclick="window.previewPrevRoundPhoto(${idx})">
+                <img class="prev-round-photo-thumb" src="${escapeHtml(src)}" alt="전차 사진 ${idx + 1}" title="전차 사진 ${idx + 1} — 탭하여 확대" onclick="window.previewPrevRoundPhoto(${idx})">
                 <div class="prev-round-photo-caption">전차 ${idx + 1}</div>
             </div>
         `).join('');
@@ -5549,6 +5549,11 @@
     }
 
     function receivePhoneRelayPhoto(dataUrl) {
+        // 2026-12-02 익명 휴대폰이 보낸 값 — 그림(data:image/…;base64)만 받는다. 아니면 버림(HTML/스크립트 주입 차단)
+        if (!isSafeRelayImageDataUrl(dataUrl)) {
+            console.warn('휴대폰 연동: 그림이 아닌 값을 버렸습니다.');
+            return;
+        }
         if (typeof isOverviewPhotosModalOpen === 'function' && isOverviewPhotosModalOpen()) {
             const bldgId = window._overviewPhotosBuildingId || window.state.currentBuildingId;
             const bldg = (window.state.buildings || []).find((b) => b.id === bldgId);
@@ -5625,9 +5630,20 @@
         window.showToast('휴대폰 연동이 해제되었습니다.', 'info');
     }
 
+    function isSafeRelayImageDataUrl(v) {
+        return typeof v === 'string' && /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/]+=*$/.test(v);
+    }
+
+    // QR 세션 ID — 남이 맞혀서 사진을 끼워 넣지 못하게 128비트 난수(2026-12-02, 예전엔 시각+31비트)
+    function createPhoneRelaySessionId() {
+        const bytes = new Uint8Array(16);
+        crypto.getRandomValues(bytes);
+        return 'rel_' + Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+    }
+
     function startPhoneRelaySession() {
         stopPhoneRelayListener();
-        const sessionId = `rel_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+        const sessionId = createPhoneRelaySessionId();
         // 태블릿 앱(APK)이 앱 안 화면(https://localhost/…)을 열고 있으면 QR이 휴대폰에서 못 여는 주소가 된다.
         // 그때는 배포 주소로 만든다(photo-capture.html은 GitHub Pages에 있음).
         const loc = window.location;

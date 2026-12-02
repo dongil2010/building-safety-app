@@ -1902,7 +1902,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
 
         if (availableFloors && availableFloors.length > 0) {
             elements.floorSelect.innerHTML = availableFloors.map(f =>
-                `<option value="${f.floorCode}">${f.floorLabel}</option>`
+                `<option value="${escapeHtml(f.floorCode)}">${escapeHtml(f.floorLabel)}</option>`
             ).join('');
 
             const hasCurrent = availableFloors.some(f => f.floorCode === window.state.currentFloor);
