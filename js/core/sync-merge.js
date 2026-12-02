@@ -574,8 +574,12 @@
         var localPosTs = getDefectPositionUpdatedAt(localRec);
         if (serverPosTs > 0 || localPosTs > 0) {
             var posNewer = localPosTs >= serverPosTs ? localRec : serverRec;
+            // 2026-12-02 B-5: 위치는 나중에 고친 쪽이 통째로 정한다 — 그쪽에 없는 칸은 지운다(그룹 칸과 같게).
+            // 예전엔 없는 칸을 건너뛰어 반대쪽 값이 남았다: 영역 마킹을 점 마킹으로 바꿔도(areaShape·areaPoints 삭제)
+            // 다른 기기와 합치면 옛 영역 칸이 살아나 다시 영역이 됐다.
             DEFECT_POSITION_FIELDS.forEach(function (field) {
                 if (posNewer[field] !== undefined) merged[field] = posNewer[field];
+                else delete merged[field];
             });
         }
 

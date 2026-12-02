@@ -6190,11 +6190,19 @@
                 state.defects[key][idx].arrowOctant = arrowOctant;
                 if (!isGoodType) reconcileDefectMeasuresWithEditedSize(state.defects[key][idx], prevSizeForReconcile);
                 if (state.defects[key][idx].shapeType === 'area') {
-                    state.defects[key][idx].areaFillStyle = areaFillVal;
-                    state.defects[key][idx].areaBorderStyle = areaBorderVal;
+                    const areaD = state.defects[key][idx];
+                    const areaBefore = JSON.stringify([areaD.areaFillStyle, areaD.areaBorderStyle, areaD.areaAngle, areaD.areaPoints, areaD.areaX1, areaD.areaY1, areaD.areaX2, areaD.areaY2]);
+                    areaD.areaFillStyle = areaFillVal;
+                    areaD.areaBorderStyle = areaBorderVal;
                     const angRaw = Number(document.getElementById('defectAreaAngle')?.value);
                     if (Number.isFinite(angRaw)) {
-                        rotateAreaDefect(state.defects[key][idx], angRaw);
+                        rotateAreaDefect(areaD, angRaw);
+                    }
+                    // 2026-12-02 B-5: 칠·테두리·각도는 「위치」 칸이라 위치 시각을 찍어야 다른 기기와 합칠 때 이긴다
+                    // (예전엔 내용 시각만 찍어, 다른 기기에서 그 마킹을 옮긴 적이 있으면 이 수정이 되돌아갔다)
+                    if (JSON.stringify([areaD.areaFillStyle, areaD.areaBorderStyle, areaD.areaAngle, areaD.areaPoints, areaD.areaX1, areaD.areaY1, areaD.areaX2, areaD.areaY2]) !== areaBefore
+                        && typeof touchDefectPositionUpdatedAt === 'function') {
+                        touchDefectPositionUpdatedAt(areaD);
                     }
                     state.areaFillStyle = areaFillVal;
                     state.areaBorderStyle = areaBorderVal;

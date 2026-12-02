@@ -38689,7 +38689,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         }
     }
 
-// @@app-part 09-settings-input-camera.js sha=4dd52cb4ebfa — 원본은 app/09-settings-input-camera.js (여기 말고 거기서 고칠 것)
+// @@app-part 09-settings-input-camera.js sha=23cb48686f1e — 원본은 app/09-settings-input-camera.js (여기 말고 거기서 고칠 것)
     // --- 카테고리별 핀/박스 색상 설정 모달 ---
     // 결함 색상은 getDefectColor()가 쓰는 등급·상태 키와 맞춰야 도면에 바로 반영됨
     const STYLE_COLOR_FIELDS = [
@@ -44881,11 +44881,19 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                 state.defects[key][idx].arrowOctant = arrowOctant;
                 if (!isGoodType) reconcileDefectMeasuresWithEditedSize(state.defects[key][idx], prevSizeForReconcile);
                 if (state.defects[key][idx].shapeType === 'area') {
-                    state.defects[key][idx].areaFillStyle = areaFillVal;
-                    state.defects[key][idx].areaBorderStyle = areaBorderVal;
+                    const areaD = state.defects[key][idx];
+                    const areaBefore = JSON.stringify([areaD.areaFillStyle, areaD.areaBorderStyle, areaD.areaAngle, areaD.areaPoints, areaD.areaX1, areaD.areaY1, areaD.areaX2, areaD.areaY2]);
+                    areaD.areaFillStyle = areaFillVal;
+                    areaD.areaBorderStyle = areaBorderVal;
                     const angRaw = Number(document.getElementById('defectAreaAngle')?.value);
                     if (Number.isFinite(angRaw)) {
-                        rotateAreaDefect(state.defects[key][idx], angRaw);
+                        rotateAreaDefect(areaD, angRaw);
+                    }
+                    // 2026-12-02 B-5: 칠·테두리·각도는 「위치」 칸이라 위치 시각을 찍어야 다른 기기와 합칠 때 이긴다
+                    // (예전엔 내용 시각만 찍어, 다른 기기에서 그 마킹을 옮긴 적이 있으면 이 수정이 되돌아갔다)
+                    if (JSON.stringify([areaD.areaFillStyle, areaD.areaBorderStyle, areaD.areaAngle, areaD.areaPoints, areaD.areaX1, areaD.areaY1, areaD.areaX2, areaD.areaY2]) !== areaBefore
+                        && typeof touchDefectPositionUpdatedAt === 'function') {
+                        touchDefectPositionUpdatedAt(areaD);
                     }
                     state.areaFillStyle = areaFillVal;
                     state.areaBorderStyle = areaBorderVal;
@@ -75493,7 +75501,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         }
     };
 
-// @@app-part 16-backup-auth-init.js sha=9342b115bc62 — 원본은 app/16-backup-auth-init.js (여기 말고 거기서 고칠 것)
+// @@app-part 16-backup-auth-init.js sha=54086a1375a0 — 원본은 app/16-backup-auth-init.js (여기 말고 거기서 고칠 것)
     // ==========================================================================
     // 건물 백업(체크포인트) — 2026-09-27
     // safety_app/{회사}/buildingCheckpoints/{id}          요약 + 이 백업이 쓰는 사진 id(photoIds)
@@ -78435,7 +78443,10 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                 if (bldg) {
                     let bundle = null;
                     try {
-                        bundle = await readFloorSyncBundle(bldg, floorKey.slice(bldg.id.length + 1));
+                        // 2026-12-02 B-5: 동기화용 엄격 읽기(서버에서만, 읽기 실패·올리는 중·해독 실패는 오류) — 예전 읽기는
+                        // 실패를 삼키고 「빈 층」을 돌려줘서, 서버에 되살아난 결함이 있어도 그 사진을 지울 수 있었다
+                        const strict = await readFloorBundleForSync(bldg, floorKey.slice(bldg.id.length + 1), null);
+                        bundle = strict && strict.bundle;
                     } catch (e) {
                         console.warn('[사진] 미룬 삭제: 층 문서 조회 실패 — 다음에 다시:', floorKey, e);
                         continue;
@@ -79377,12 +79388,15 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         return !!(err && err.syncLeaseBusy);
     }
 
-    /** 진짜 다른 기기의 유효 잠금만 대기로 본다. 내 계정/기기·만료 잠금은 즉시 회수. */
+    /** 진짜 다른 기기의 유효 잠금만 대기로 본다. 이 기기·만료 잠금은 즉시 회수.
+     *  2026-12-02 B-4: 예전엔 **같은 계정**이면 다른 기기 잠금도 내 것으로 봤다 — 같은 직원이 PC·태블릿을 같이 켜면
+     *  두 기기가 서로 잠금을 무시하고 같은 층을 동시에 썼다. 이제 기기(deviceId)로만 가린다(myOwnerId는 안 씀).
+     *  기기 ID가 없는 아주 옛 잠금만 예전처럼 계정으로 본다. */
     function isForeignSyncLease(lease, myToken, myOwnerId, myDeviceId, now) {
         if (!isSyncLeaseFresh(lease, now)) return false;
         if (String(lease.token) === String(myToken)) return false;
-        if (myDeviceId && lease.deviceId && String(lease.deviceId) === String(myDeviceId)) return false;
-        if (myOwnerId && lease.ownerId && String(lease.ownerId) === String(myOwnerId)) return false;
+        if (myDeviceId && lease.deviceId) return String(lease.deviceId) !== String(myDeviceId);
+        if (!lease.deviceId && myOwnerId && lease.ownerId && String(lease.ownerId) === String(myOwnerId)) return false;
         return true;
     }
 
@@ -79403,7 +79417,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                     const snap = await tx.get(docRef);
                     const data = snap.exists ? (snap.data() || {}) : {};
                     const lease = data.syncLease || null;
-                    const now = Date.now();
+                    const now = bsaSyncNow(); // 2026-12-02 B-4: 서버 시계로 보정한 시각 — 기기 시계가 틀려도 남의 잠금을 빼앗지 않게
                     if (isForeignSyncLease(lease, token, ownerId, deviceId, now)) {
                         sawForeign = true;
                         holderName = (lease && (lease.ownerName || lease.ownerId)) || '다른 작업자';
@@ -79451,7 +79465,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                     const snap = await tx.get(docRef);
                     const data = snap.exists ? (snap.data() || {}) : {};
                     const lease = data.syncLease || null;
-                    const now = Date.now();
+                    const now = bsaSyncNow(); // B-4: 서버 보정 시각
                     if (isForeignSyncLease(lease, token, ownerId, deviceId, now)) {
                         holderName = (lease && (lease.ownerName || lease.ownerId)) || '다른 작업자';
                         return;
@@ -79501,7 +79515,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                 const lease = snap.exists ? ((snap.data() || {}).syncLease || null) : null;
                 if (!lease || String(lease.token) !== String(leaseInfo.token)) return;
                 tx.set(docRef, {
-                    syncLease: Object.assign({}, lease, { heartbeatAt: Date.now() })
+                    syncLease: Object.assign({}, lease, { heartbeatAt: bsaSyncNow() })
                 }, { merge: true });
             });
         } catch (e) {
@@ -79521,10 +79535,9 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                 }, { merge: true });
             });
         } catch (e) {
-            console.warn('동기화 잠금 해제 실패:', e);
-            try {
-                await docRef.set({ syncLease: firebase.firestore.FieldValue.delete() }, { merge: true });
-            } catch (_e2) { /* ignore */ }
+            // 2026-12-02 B-4: 예전엔 여기서 확인 없이 잠금을 지웠다 — 그 사이 다른 기기가 잡은 잠금까지 지워
+            // 두 기기가 같이 썼다. 못 풀었으면 그냥 둔다(heartbeat가 끊겨 60초면 저절로 만료된다).
+            console.warn('동기화 잠금 해제 실패(60초 뒤 저절로 만료):', e);
         }
     }
 
@@ -79544,8 +79557,8 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                 const snap = await tx.get(docRef);
                 const data = snap.exists ? (snap.data() || {}) : {};
                 const lease = data.syncLease || null;
-                if (isForeignSyncLease(lease, token, ownerId, deviceId, Date.now())) return;
-                const now = Date.now();
+                const now = bsaSyncNow(); // B-4: 서버 보정 시각
+                if (isForeignSyncLease(lease, token, ownerId, deviceId, now)) return;
                 tx.set(docRef, {
                     syncLease: { ownerId, ownerName: window.state.userName || '', deviceId, token, startedAt: now, heartbeatAt: now }
                 }, { merge: true });
