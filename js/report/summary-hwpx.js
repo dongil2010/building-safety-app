@@ -42,8 +42,11 @@
      */
     const SUBTITLE_PLACEHOLDER = '(건물명 · 점검 회차)';
 
+    // 2026-12-02 C-1: XML 1.0에서 금지된 제어문자(엑셀·한글에서 복사한 글에 섞여 옴)는 빼야 한글이 파일을 연다
     function escXml(s) {
-        return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+        return String(s == null ? '' : s)
+            .replace(/[\x00-\x08\x0B\x0C\x0E-\x1F\uFFFE\uFFFF]/g, '')
+            .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
     }
 
     function unescXml(s) {
@@ -719,7 +722,9 @@
     /** 표 밖의 한 줄짜리 문단 글자를 바꾼다. 쪽 폭을 넘으면 줄을 나눠 적는다. */
     function setPlainParaText(paraXml, text) {
         const seg = /<hp:lineseg\b[^>]*\/>/.exec(paraXml);
-        let px = paraXml.replace(/<hp:t>[^<]*<\/hp:t>/, '<hp:t>' + escXml(text) + '</hp:t>');
+        // 바꿀 글을 함수로 넘긴다 — 문자열로 넘기면 건물명·캡션의 $& $` $' 가 주변 XML 조각으로 바뀌어 파일이 깨진다(C-1)
+        const tXml = '<hp:t>' + escXml(text) + '</hp:t>';
+        let px = paraXml.replace(/<hp:t>[^<]*<\/hp:t>/, function () { return tXml; });
         if (!seg) return px;
         const fontH = intAttr(seg[0], 'textheight') || intAttr(seg[0], 'vertsize') || 1000;
         const step = intAttr(seg[0], 'vertsize') + intAttr(seg[0], 'spacing');
@@ -831,7 +836,7 @@
                 if (!added.length) return headerXml;
                 return headerXml
                     .replace(/(<hh:charProperties\b[^>]*\bitemCnt=")\d+(")/, '$1' + next + '$2')
-                    .replace('</hh:charProperties>', added.join('') + '</hh:charProperties>');
+                    .replace('</hh:charProperties>', function () { return added.join('') + '</hh:charProperties>'; });
             }
         };
     }
@@ -873,7 +878,7 @@
         files['Contents/section0.xml'] = fillSection(String(files['Contents/section0.xml']), model, ctx, opts);
         files['Contents/header.xml'] = chars.apply();
         if (items.length) {
-            files['Contents/content.hpf'] = String(files['Contents/content.hpf']).replace('</opf:manifest>', items.join('') + '</opf:manifest>');
+            files['Contents/content.hpf'] = String(files['Contents/content.hpf']).replace('</opf:manifest>', function () { return items.join('') + '</opf:manifest>'; });
         }
         return files;
     }

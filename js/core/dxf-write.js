@@ -97,20 +97,23 @@
     function encodeText(s) {
         var str = String(s == null ? '' : s).replace(/[\r\n\t]+/g, ' ');
         var out = '';
+        // 2026-12-02 C-2: 250자 한도는 글자 단위로 — 예전엔 다 만든 뒤 잘라서 한글 \U+XXXX(7자)가 중간에 잘려 깨졌다
         for (var i = 0; i < str.length; i++) {
             var cc = str.charCodeAt(i);
+            var piece;
             if (cc >= 0xD800 && cc <= 0xDFFF) { // 서로게이트
                 if (cc <= 0xDBFF) i++;
-                out += '?';
+                piece = '?';
             } else if (cc < 32 || cc === 127) {
-                out += ' ';
+                piece = ' ';
             } else if (cc > 126) {
-                out += '\\U+' + ('0000' + cc.toString(16).toUpperCase()).slice(-4);
+                piece = '\\U+' + ('0000' + cc.toString(16).toUpperCase()).slice(-4);
             } else {
-                out += str.charAt(i);
+                piece = str.charAt(i);
             }
+            if (out.length + piece.length > 250) break;
+            out += piece;
         }
-        if (out.length > 250) out = out.slice(0, 250);
         return out;
     }
 

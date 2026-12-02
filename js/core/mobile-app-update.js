@@ -120,8 +120,10 @@
             } catch (e) {
                 var msg = (e && (e.message || e.errorMessage)) || String(e || '');
                 if (/NEED_INSTALL_PERMISSION/.test(msg) && typeof plugin.openUnknownSourcesSettings === 'function') {
-                    await ask('이 앱을 설치하려면 설정에서 “알 수 없는 앱 설치”를 허용해야 합니다. 설정 화면을 열까요?');
-                    try { await plugin.openUnknownSourcesSettings(); } catch (_e2) { /* ignore */ }
+                    // 2026-12-02: 「나중에」를 누르면 설정을 열지 않는다(예전엔 답과 상관없이 열었다)
+                    if (await ask('이 앱을 설치하려면 설정에서 “알 수 없는 앱 설치”를 허용해야 합니다. 설정 화면을 열까요?')) {
+                        try { await plugin.openUnknownSourcesSettings(); } catch (_e2) { /* ignore */ }
+                    }
                 }
                 return { ok: false, error: msg };
             }
@@ -165,8 +167,9 @@
         } catch (e) {
             var msg = (e && (e.message || e.errorMessage)) || String(e || '');
             if (/NEED_INSTALL_PERMISSION/.test(msg) && typeof plugin.openUnknownSourcesSettings === 'function') {
-                await ask('이 앱을 설치하려면 설정에서 “알 수 없는 앱 설치”를 허용해야 합니다. 설정 화면을 열까요?');
-                try { await plugin.openUnknownSourcesSettings(); } catch (_e2) { /* ignore */ }
+                if (await ask('이 앱을 설치하려면 설정에서 “알 수 없는 앱 설치”를 허용해야 합니다. 설정 화면을 열까요?')) {
+                    try { await plugin.openUnknownSourcesSettings(); } catch (_e2) { /* ignore */ }
+                }
             } else if (typeof root.showToast === 'function') {
                 root.showToast('앱을 받지 못했습니다. 인터넷을 확인하고 다시 열어 주세요.', 'error', 5000);
             }

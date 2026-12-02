@@ -74,8 +74,16 @@ function openLocalImageDb() {
             if (!db.objectStoreNames.contains('floorDrawingTiers')) db.createObjectStore('floorDrawingTiers');
             if (!db.objectStoreNames.contains('floorDrawingSources')) db.createObjectStore('floorDrawingSources');
         };
-        req.onsuccess = () => resolve(req.result);
-        req.onerror = () => reject(req.error);
+        req.onsuccess = () => {
+            const db = req.result;
+            // 2026-12-02 D-3: 다른 탭이 새 버전을 열거나 브라우저가 닫으면 다음 호출 때 다시 연다
+            // (예전엔 실패·닫힘 뒤에도 같은 약속을 계속 돌려줘 세션 내내 사진·도면 저장이 먹통이었다)
+            db.onversionchange = () => { try { db.close(); } catch (_e) { /* ignore */ } _localImageDbPromise = null; };
+            db.onclose = () => { _localImageDbPromise = null; };
+            resolve(db);
+        };
+        req.onerror = () => { _localImageDbPromise = null; reject(req.error); };
+        req.onblocked = () => { _localImageDbPromise = null; reject(new Error('IndexedDB가 다른 탭 때문에 막혀 있습니다. 앱 탭을 하나만 열어 주세요.')); };
     });
     return _localImageDbPromise;
 }

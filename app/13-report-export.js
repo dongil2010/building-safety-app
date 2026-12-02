@@ -6122,6 +6122,7 @@
                     const OV_MAX_W = 41821 - 141 - 141;
                     const OV_MAX_H = 60813 - 141 - 141;
                     const escapeXmlText = (s) => String(s || '')
+                        .replace(/[\x00-\x08\x0B\x0C\x0E-\x1F\uFFFE\uFFFF]/g, '') // XML 1.0 금지 제어문자(2026-12-02 C-1)
                         .replace(/&/g, '&amp;')
                         .replace(/</g, '&lt;')
                         .replace(/>/g, '&gt;')
@@ -6140,7 +6141,7 @@
                             .replace('TBL_ID', String(8900000 + imgCounter))
                             .replace('PIC_ID', String(8910000 + imgCounter))
                             .replace('PIC_INSTID', String(8920000 + imgCounter))
-                            .replace('CAPTION', escapeXmlText(item.caption));
+                            .replace('CAPTION', () => escapeXmlText(item.caption)); // 함수로 — 캡션의 $& 등이 XML 조각으로 바뀌지 않게(C-1)
                         const docOv = new DOMParser().parseFromString(
                             `<root xmlns:hp="${HP_NS}" xmlns:hc="${HC_NS}">${xml}</root>`,
                             'application/xml'
@@ -8524,6 +8525,7 @@
                     const OV_MAX_W = 41821 - 141 - 141;
                     const OV_MAX_H = 60813 - 141 - 141;
                     const escapeXmlText = (s) => String(s || '')
+                        .replace(/[\x00-\x08\x0B\x0C\x0E-\x1F\uFFFE\uFFFF]/g, '') // XML 1.0 금지 제어문자(2026-12-02 C-1)
                         .replace(/&/g, '&amp;')
                         .replace(/</g, '&lt;')
                         .replace(/>/g, '&gt;')
@@ -8542,7 +8544,7 @@
                             .replace('TBL_ID', String(8900000 + imgCounter))
                             .replace('PIC_ID', String(8910000 + imgCounter))
                             .replace('PIC_INSTID', String(8920000 + imgCounter))
-                            .replace('CAPTION', escapeXmlText(item.caption));
+                            .replace('CAPTION', () => escapeXmlText(item.caption)); // 함수로 — 캡션의 $& 등이 XML 조각으로 바뀌지 않게(C-1)
                         const docOv = new DOMParser().parseFromString(
                             `<root xmlns:hp="${HP_NS}" xmlns:hc="${HC_NS}">${xml}</root>`,
                             'application/xml'

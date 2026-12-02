@@ -61,7 +61,14 @@ const STATIC_ASSETS = [
     './templates/hwpx_survey_template_regular.hwpx',
     './templates/hwpx_survey_template_grade3.hwpx',
     './templates/hwpx_survey_template_grade3_regular.hwpx',
-    './templates/hwpx_crack_monitor.hwpx'
+    './templates/hwpx_crack_monitor.hwpx',
+    // 2026-12-02 D-2: 오프라인에서도 3종 사진첩·도장·우선순위 비교·보고서 요약 한글 출력과 PDF 도면이 되게
+    './templates/hwpx_grade12_survey_stamp.hwpx',
+    './templates/hwpx_grade3_photo_album.hwpx',
+    './templates/hwpx_grade3_survey_stamp.hwpx',
+    './templates/hwpx_priority_compare_grade3.hwpx',
+    './templates/hwpx_report_summary.hwpx',
+    './js/vendor/pdf.worker.min.js'
 ].concat(CDN_ASSETS);
 
 function isMutableAppAsset(url) {

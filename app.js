@@ -58340,7 +58340,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         }
     }
 
-// @@app-part 13-report-export.js sha=3b5103963ba8 — 원본은 app/13-report-export.js (여기 말고 거기서 고칠 것)
+// @@app-part 13-report-export.js sha=3a42b28bf47b — 원본은 app/13-report-export.js (여기 말고 거기서 고칠 것)
     // --- REPORT PREVIEW MODAL (Instant Modal Open & Pure White Paper Theme) ---
     window.openReportPreviewModalFunc = async function(opts) {
         const manageLoading = !(opts && opts.skipLoading);
@@ -64464,6 +64464,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                     const OV_MAX_W = 41821 - 141 - 141;
                     const OV_MAX_H = 60813 - 141 - 141;
                     const escapeXmlText = (s) => String(s || '')
+                        .replace(/[\x00-\x08\x0B\x0C\x0E-\x1F\uFFFE\uFFFF]/g, '') // XML 1.0 금지 제어문자(2026-12-02 C-1)
                         .replace(/&/g, '&amp;')
                         .replace(/</g, '&lt;')
                         .replace(/>/g, '&gt;')
@@ -64482,7 +64483,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                             .replace('TBL_ID', String(8900000 + imgCounter))
                             .replace('PIC_ID', String(8910000 + imgCounter))
                             .replace('PIC_INSTID', String(8920000 + imgCounter))
-                            .replace('CAPTION', escapeXmlText(item.caption));
+                            .replace('CAPTION', () => escapeXmlText(item.caption)); // 함수로 — 캡션의 $& 등이 XML 조각으로 바뀌지 않게(C-1)
                         const docOv = new DOMParser().parseFromString(
                             `<root xmlns:hp="${HP_NS}" xmlns:hc="${HC_NS}">${xml}</root>`,
                             'application/xml'
@@ -66866,6 +66867,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                     const OV_MAX_W = 41821 - 141 - 141;
                     const OV_MAX_H = 60813 - 141 - 141;
                     const escapeXmlText = (s) => String(s || '')
+                        .replace(/[\x00-\x08\x0B\x0C\x0E-\x1F\uFFFE\uFFFF]/g, '') // XML 1.0 금지 제어문자(2026-12-02 C-1)
                         .replace(/&/g, '&amp;')
                         .replace(/</g, '&lt;')
                         .replace(/>/g, '&gt;')
@@ -66884,7 +66886,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                             .replace('TBL_ID', String(8900000 + imgCounter))
                             .replace('PIC_ID', String(8910000 + imgCounter))
                             .replace('PIC_INSTID', String(8920000 + imgCounter))
-                            .replace('CAPTION', escapeXmlText(item.caption));
+                            .replace('CAPTION', () => escapeXmlText(item.caption)); // 함수로 — 캡션의 $& 등이 XML 조각으로 바뀌지 않게(C-1)
                         const docOv = new DOMParser().parseFromString(
                             `<root xmlns:hp="${HP_NS}" xmlns:hc="${HC_NS}">${xml}</root>`,
                             'application/xml'
