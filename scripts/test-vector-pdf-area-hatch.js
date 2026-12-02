@@ -60,4 +60,24 @@ hatch.forEach((o) => [o.start, o.end].forEach((q) => {
   assert.ok(q.x >= -1e-6 && q.x <= 50 + 1e-6 && q.y >= 70 - 1e-6 && q.y <= 100 + 1e-6);
 }));
 
+// 2026-12-03 보안 진단 C-2 — 아주 큰 영역도 해치 선 1500개 이하(예전엔 수십만 개로 멈춤)
+hatch.length = 0;
+draw(page, { shape: 'rect', x1: 0, y1: 0, x2: 200000, y2: 100000, fillStyle: 'hatch' }, {}, imgToPdf, 1, 1, H, 1);
+assert.ok(hatch.length > 100 && hatch.length <= 1501, '큰 영역 해치 선 ' + hatch.length);
+
+// 회전 사각형·다각형 칠도 반투명(0.28) — 그래픽 상태(gs)를 건다
+const ops = [];
+const embedded = [];
+const page2 = Object.assign({}, page, {
+  pushOperators: (...o) => ops.push(...o),
+  maybeEmbedGraphicsState: (opt) => { embedded.push(opt); return 'GS1'; }
+});
+draw(page2, { shape: 'polygon', x1: 0, y1: 0, x2: 60, y2: 60, points: L, fillStyle: 'solid' }, {}, imgToPdf, 1, 1, H, 1);
+assert.deepStrictEqual(JSON.parse(JSON.stringify(embedded)), [{ opacity: 0.28 }], '다각형 칠 반투명');
+assert.ok(ops.indexOf('gs') > ops.indexOf('q') && ops.indexOf('gs') < ops.indexOf('f'), '칠하기 전에 gs');
+
+// 같은 한글 라벨은 PDF에 그림 하나만(재사용)
+const bridgeSrc = src;
+assert.ok(/labelCache\.get\(cacheKey\)/.test(bridgeSrc) && /labelCache\.set\(cacheKey, \{ img, w: drawW, h: drawH \}\)/.test(bridgeSrc));
+
 console.log('test-vector-pdf-area-hatch: ok');

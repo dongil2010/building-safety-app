@@ -2448,40 +2448,57 @@
         const cid = (typeof getCompanyDocId === 'function' && getCompanyDocId()) || window.state.companyId || '';
         return 'bsaCloudPhotoStorage:' + cid;
     }
+    /**
+     * 2026-12-03 보안 진단 E: 예전엔 사진 하나 확인할 때마다 localStorage의 「올라간 사진」 목록 전체를 JSON으로 풀고,
+     * 표시할 때마다 통째로 다시 썼다(사진 수천 장이면 동기화 한 번에 수백만 번 문자열 처리). 회사별로 한 번 읽어
+     * 메모리 Set으로 들고 있고, 저장은 모아서 1초 뒤 한 번만 한다(앱을 닫으면 그 전에 바로 씀).
+     */
+    let _photoMarkCache = { key: null, set: null, dirty: false };
+    let _photoMarkSaveTimer = null;
+    function flushPhotoMarks() {
+        if (_photoMarkSaveTimer) { clearTimeout(_photoMarkSaveTimer); _photoMarkSaveTimer = null; }
+        const c = _photoMarkCache;
+        if (!c.key || !c.set || !c.dirty) return;
+        c.dirty = false;
+        try { localStorage.setItem(c.key, JSON.stringify(Array.from(c.set))); } catch (_e) { /* quota / private mode */ }
+    }
+    function photoMarkSet() {
+        const key = photoStorageMarkKey();
+        if (_photoMarkCache.key !== key) {
+            flushPhotoMarks();   // 회사가 바뀌면 앞 회사 목록부터 저장
+            let set = new Set();
+            try {
+                const arr = JSON.parse(localStorage.getItem(key) || '[]');
+                if (Array.isArray(arr)) set = new Set(arr);
+            } catch (_e) { /* 깨진 값은 빈 목록 */ }
+            _photoMarkCache = { key, set, dirty: false };
+        }
+        return _photoMarkCache.set;
+    }
+    function schedulePhotoMarkSave() {
+        _photoMarkCache.dirty = true;
+        if (_photoMarkSaveTimer) return;
+        _photoMarkSaveTimer = setTimeout(flushPhotoMarks, 1000);
+    }
+    try { window.addEventListener('pagehide', flushPhotoMarks); } catch (_e) { /* 시험 환경 */ }
     function isPhotoMarkedOnStorage(photoId) {
         if (!photoId) return false;
         if (window._cloudSyncedPhotoIds && window._cloudSyncedPhotoIds.has(photoId)) return true;
-        try {
-            const raw = localStorage.getItem(photoStorageMarkKey());
-            if (!raw) return false;
-            const arr = JSON.parse(raw);
-            return Array.isArray(arr) && arr.indexOf(photoId) >= 0;
-        } catch (_e) {
-            return false;
-        }
+        return photoMarkSet().has(photoId);
     }
     function markPhotoOnStorage(photoId) {
         if (!photoId) return;
         if (!window._cloudSyncedPhotoIds) window._cloudSyncedPhotoIds = new Set();
         window._cloudSyncedPhotoIds.add(photoId);
-        try {
-            const key = photoStorageMarkKey();
-            const arr = JSON.parse(localStorage.getItem(key) || '[]');
-            const set = new Set(Array.isArray(arr) ? arr : []);
-            set.add(photoId);
-            localStorage.setItem(key, JSON.stringify(Array.from(set)));
-        } catch (_e) { /* quota / private mode */ }
+        const set = photoMarkSet();
+        if (!set.has(photoId)) { set.add(photoId); schedulePhotoMarkSave(); }
         try { const j = typeof syncJournal === 'function' ? syncJournal() : null; if (j) j.confirmPhoto(photoId); } catch (_e) { /* ignore */ }
     }
     function unmarkPhotoOnStorage(photoId) {
         if (!photoId) return;
         if (window._cloudSyncedPhotoIds) window._cloudSyncedPhotoIds.delete(photoId);
-        try {
-            const key = photoStorageMarkKey();
-            const arr = JSON.parse(localStorage.getItem(key) || '[]');
-            const next = (Array.isArray(arr) ? arr : []).filter((id) => id !== photoId);
-            localStorage.setItem(key, JSON.stringify(next));
-        } catch (_e) { /* ignore */ }
+        const set = photoMarkSet();
+        if (set.delete(photoId)) schedulePhotoMarkSave();
     }
 
     function findBuildingById(buildingId) {

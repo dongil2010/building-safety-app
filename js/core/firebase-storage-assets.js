@@ -209,22 +209,39 @@
     }
 
     /** Worker 프록시에 보낼 URL — cloudflare-worker/storage-url-allowlist.js 와 동기화 */
+    // 2026-12-03 보안 진단 A-3: 이 앱 버킷만(Worker storage-url-allowlist.js 와 같은 규칙)
+    const ALLOWED_STORAGE_BUCKETS = [
+        'building-safety-app-46821.firebasestorage.app',
+        'building-safety-app-46821.appspot.com'
+    ];
+    function storageBucketAllowed(name) {
+        let b = String(name || '');
+        try { b = decodeURIComponent(b); } catch (e) { return false; }
+        return ALLOWED_STORAGE_BUCKETS.indexOf(b.toLowerCase()) >= 0;
+    }
     function isAllowedFirebaseStorageProxyUrl(url) {
         try {
             const u = new URL(url);
             if (u.protocol !== 'https:') return false;
+            if (u.username || u.password || (u.port && u.port !== '443')) return false;
             const h = u.hostname.toLowerCase();
             const path = u.pathname || '';
+            let m;
             if (h === 'firebasestorage.googleapis.com') {
-                return path.indexOf('/v0/b/') === 0 && path.indexOf('/o/') !== -1;
+                m = /^\/v0\/b\/([^/]+)\/o\/./.exec(path);
+                return !!(m && storageBucketAllowed(m[1]));
             }
             if (h === 'storage.googleapis.com') {
-                return path.indexOf('/download/storage/') === 0
-                    || path.indexOf('/storage/v1/b/') === 0
-                    || /^\/[^/]+\//.test(path);
+                m = /^\/download\/storage\/v1\/b\/([^/]+)\/o\/./.exec(path)
+                    || /^\/storage\/v1\/b\/([^/]+)\/o\/./.exec(path);
+                if (m) return storageBucketAllowed(m[1]);
+                m = /^\/([^/]+)\/./.exec(path);
+                return !!(m && storageBucketAllowed(m[1]));
             }
-            if (h.endsWith('.firebasestorage.app') || h === 'firebasestorage.app') {
-                return path.indexOf('/o/') !== -1 || path.indexOf('/v0/b/') === 0;
+            if (storageBucketAllowed(h)) {
+                m = /^\/v0\/b\/([^/]+)\/o\/./.exec(path);
+                if (m) return storageBucketAllowed(m[1]);
+                return /^\/o\/./.test(path);
             }
             return false;
         } catch (e) {

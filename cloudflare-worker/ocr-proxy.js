@@ -14,6 +14,47 @@
 // Secret: GEMINI_API_KEY (선택, 있으면 우선 사용) / GOOGLE_VISION_API_KEY (폴백용, OCR 전용)
 
 import { isAllowedStorageUrl } from './storage-url-allowlist.js';
+import { verifyFirebaseIdToken } from './firebase-id-token.js';
+
+// 2026-12-03 보안 진단 A-3: 예전엔 CORS *, 인증·크기 제한 없이 유료 OCR을 누구나 부를 수 있었고,
+// Storage 프록시는 세상의 모든 버킷을 리다이렉트까지 따라가며 중계했다.
+// - 허용 출처만 CORS 허용(env.ALLOWED_ORIGIN 쉼표 목록으로 덮어쓸 수 있음)
+// - OCR: Firebase 로그인 토큰(idToken, 익명 거부) 필수, 이미지 크기 상한
+// - Storage 프록시: 이 앱 버킷만, 리다이렉트 안 따라감, 응답 크기 상한(스트리밍 중에도 셈)
+const DEFAULT_ALLOWED_ORIGINS = [
+  'https://dongil2010.github.io',
+  'https://localhost',
+  'http://localhost',
+  'capacitor://localhost',
+];
+const MAX_OCR_IMAGE_CHARS = 12 * 1024 * 1024;     // data URL 글자 수(약 9MB 사진)
+const MAX_PROXY_BYTES = 80 * 1024 * 1024;         // 큰 층 도면 PDF도 지나가게
+const MAX_REQUEST_BYTES = 13 * 1024 * 1024;
+
+export function pickAllowedOrigin(origin, env) {
+  const list = (env && env.ALLOWED_ORIGIN ? String(env.ALLOWED_ORIGIN).split(',') : DEFAULT_ALLOWED_ORIGINS)
+    .map((x) => x.trim()).filter(Boolean);
+  const o = String(origin || '');
+  if (!o) return list[0];
+  if (list.indexOf(o) >= 0) return o;
+  // 개발·PC 프로그램(Electron 내장 서버): 이 컴퓨터 주소는 포트 상관없이
+  if (/^http:\/\/(localhost|127\.0\.0\.1)(:\d{1,5})?$/.test(o)) return o;
+  return list[0];
+}
+
+function limitStream(body, maxBytes) {
+  let seen = 0;
+  return body.pipeThrough(new TransformStream({
+    transform(chunk, controller) {
+      seen += chunk.byteLength;
+      if (seen > maxBytes) {
+        controller.error(new Error('응답이 너무 큼'));
+        return;
+      }
+      controller.enqueue(chunk);
+    },
+  }));
+}
 
 async function fetchStorageUpstream(url, headers) {
   let lastErr = null;
@@ -22,7 +63,7 @@ async function fetchStorageUpstream(url, headers) {
       const res = await fetch(url, {
         method: 'GET',
         headers,
-        redirect: 'follow',
+        redirect: 'manual',   // 다른 곳으로 보내는 응답은 따라가지 않는다(허용 목록 우회 방지)
       });
       if (res.ok) return res;
       lastErr = res;
@@ -65,11 +106,12 @@ function sanitizeAuthToken(raw) {
 
 export default {
   async fetch(request, env) {
-    const allowOrigin = env.ALLOWED_ORIGIN || '*';
+    const allowOrigin = pickAllowedOrigin(request.headers.get('Origin'), env);
     const corsHeaders = {
       'Access-Control-Allow-Origin': allowOrigin,
       'Access-Control-Allow-Methods': 'POST, OPTIONS',
       'Access-Control-Allow-Headers': 'Content-Type',
+      Vary: 'Origin',
     };
 
     if (request.method === 'OPTIONS') {
@@ -79,9 +121,15 @@ export default {
       return new Response('Method Not Allowed', { status: 405, headers: corsHeaders });
     }
 
+    const declared = Number(request.headers.get('Content-Length') || 0);
+    if (declared > MAX_REQUEST_BYTES) {
+      return json({ error: '요청이 너무 큽니다.' }, 413, corsHeaders);
+    }
     let body;
     try {
-      body = await request.json();
+      const raw = await request.text();
+      if (raw.length > MAX_REQUEST_BYTES) return json({ error: '요청이 너무 큽니다.' }, 413, corsHeaders);
+      body = JSON.parse(raw);
     } catch {
       return json({ error: '요청 본문이 JSON이 아닙니다.' }, 400, corsHeaders);
     }
@@ -113,10 +161,14 @@ export default {
       if (!upstream.ok) {
         return json({ error: `Storage HTTP ${upstream.status}` }, 502, corsHeaders);
       }
+      const upstreamLen = Number(upstream.headers.get('content-length') || 0);
+      if (upstreamLen > MAX_PROXY_BYTES) {
+        return json({ error: '파일이 너무 큽니다.' }, 413, corsHeaders);
+      }
       const mime = guessProxyMime(url, upstream.headers.get('content-type'));
       const wantDataUrl = body.format === 'dataUrl';
       if (!wantDataUrl) {
-        return new Response(upstream.body, {
+        return new Response(limitStream(upstream.body, MAX_PROXY_BYTES), {
           status: 200,
           headers: {
             ...corsHeaders,
@@ -125,7 +177,12 @@ export default {
           },
         });
       }
-      const buf = new Uint8Array(await upstream.arrayBuffer());
+      if (upstreamLen > 2 * 1024 * 1024) {
+        return json({
+          error: '파일이 커서 dataUrl 형식은 지원하지 않습니다. format을 생략하세요.',
+        }, 413, corsHeaders);
+      }
+      const buf = new Uint8Array(await new Response(limitStream(upstream.body, 2 * 1024 * 1024 + 1)).arrayBuffer());
       if (!buf.length) {
         return json({ error: '빈 이미지 응답' }, 502, corsHeaders);
       }
@@ -140,9 +197,18 @@ export default {
     }
 
     // ── OCR ──
+    // 유료 OCR은 로그인한 직원만(익명 거부). 토큰이 없거나 틀리면 앱은 기기 안 인식(Tesseract)으로 넘어간다.
+    try {
+      await verifyFirebaseIdToken(body && body.idToken);
+    } catch (err) {
+      return json({ error: '로그인이 필요합니다: ' + (err && err.message ? err.message : err) }, 401, corsHeaders);
+    }
     const image = body && body.image;
     if (typeof image !== 'string' || !image.startsWith('data:image/')) {
       return json({ error: 'image 필드가 없거나 data URL 형식이 아닙니다.' }, 400, corsHeaders);
+    }
+    if (image.length > MAX_OCR_IMAGE_CHARS) {
+      return json({ error: '사진이 너무 큽니다.' }, 413, corsHeaders);
     }
 
     const commaIdx = image.indexOf(',');

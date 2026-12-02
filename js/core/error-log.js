@@ -239,6 +239,12 @@
                 try {
                     const doc = Object.assign({}, entry, { at: stamp });
                     if (!doc.uid) doc.uid = clip(user.uid, LIMITS.uid);
+                    // 2026-12-03 보안 진단 E: 로그인 전에 난 오류는 회사 칸이 비어 앱의 회사별 오류 화면에 영영 안 보였다
+                    // — 보낼 때 로그인한 사람의 회사로 채운다(이미 있는 값은 그대로)
+                    const st = win.state || {};
+                    if (!doc.companyId && st.companyId) doc.companyId = clip(st.companyId, LIMITS.companyId);
+                    if (!doc.companyName && st.companyName) doc.companyName = clip(st.companyName, LIMITS.companyName);
+                    if (!doc.userName && st.userName) doc.userName = clip(st.userName, LIMITS.userName);
                     const p = col.add(doc);
                     if (p && typeof p.catch === 'function') p.catch(function () { /* 조용히 포기 */ });
                 } catch (_e) { /* 이 한 건만 버린다 */ }

@@ -92,11 +92,13 @@ def main() -> None:
 
     # 2026-10-14: 구조도 부재 페이지 스크립트에도 배포 버전을 붙인다(새 HTML이 옛 스크립트 캐시를 쓰지 않게).
     # 반대로 옛 HTML + 새 스크립트가 섞이는 경우는 스크립트 쪽에서 없는 칸을 건너뛰게 해 두었다(struct-plan-page.js).
-    struct_page = OUT / "struct-plan.html"
-    if struct_page.exists():
-        text = struct_page.read_text(encoding="utf-8")
-        text = retoken(text, r'(src="js/[^"]+\.js)\?v=[^"]+"', r'\g<1>?v=' + SHORT + '"', "struct-plan.html 스크립트")
-        struct_page.write_text(text, encoding="utf-8")
+    # 2026-12-03 보안 진단 E: 요약 보고서 페이지(report-summary.html)도 — 예전엔 버전 없이 불러 옛 스크립트 캐시를 썼다
+    for page_name in ("struct-plan.html", "report-summary.html"):
+        sub_page = OUT / page_name
+        if sub_page.exists():
+            text = sub_page.read_text(encoding="utf-8")
+            text = retoken(text, r'(src="js/[^"]+\.js)\?v=[^"]+"', r'\g<1>?v=' + SHORT + '"', page_name + " 스크립트")
+            sub_page.write_text(text, encoding="utf-8")
 
     # 키가 공개 파일에 다시 들어가지 않았는지(2026-12-02 A-3)
     for f in OUT.rglob("*"):

@@ -1,5 +1,16 @@
 # 콘크리트 강도(R값) 클라우드 OCR 프록시
 
+> **2026-12-03 보안 진단 A-3 — 바뀐 점(배포 필요)**
+> - 유료 OCR은 **Firebase 로그인 토큰(`idToken`, 익명 제외)** 이 있어야 한다. 앱은 로그인 상태면 자동으로 붙인다.
+>   토큰이 없거나 틀리면 401 → 앱은 기기 안 인식(Tesseract)으로 넘어간다.
+> - CORS는 허용 출처만(`https://dongil2010.github.io`, 이 컴퓨터 주소, 앱 웹뷰). `ALLOWED_ORIGIN` 변수(쉼표 목록)로 바꿀 수 있다.
+> - Storage 프록시는 **이 앱 버킷(building-safety-app-46821)만**, 리다이렉트 안 따라감, 응답 80MB 상한.
+> - 코드는 모듈 3개(`ocr-proxy.js`·`storage-url-allowlist.js`·`firebase-id-token.js`).
+>   - wrangler: 이 폴더에서 `npx wrangler deploy`
+>   - 대시보드 Quick edit: [`ocr-proxy-dashboard-single-file.js`](ocr-proxy-dashboard-single-file.js) 내용을 통째로 붙여 넣기
+>     (자동 생성 — `node scripts/build-worker-single-file.js`, 손으로 고치지 말 것)
+
+
 측정지 사진에서 R값(반발경도)을 **Google Cloud Vision API**(OCR 전용 상품)로 인식하고, API 키는
 브라우저에 노출하지 않기 위한 Cloudflare Worker 프록시입니다. `app.js`의 `scanRValuesFromImage`는
 이 프록시가 설정돼 있으면 먼저 시도하고, 실패하거나 오프라인이면 기존 로컬(Tesseract) 인식으로

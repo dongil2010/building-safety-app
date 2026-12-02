@@ -300,6 +300,7 @@
    * opts.halo: 글자 둘레에 흰 윤곽선(화면의 drawOutlinedPinText와 같은 굵기: 글자 크기의 20%, 최대 2.8) —
    * 번호가 도면 선과 겹쳐도 읽히게. 박스 안이 흰색이거나 글자가 흰색인(색 채운 박스) 곳에는 쓰지 않는다.
    */
+  const _labelImageCache = new WeakMap();   // pdfDoc → Map(라벨 키 → { img, w, h })
   async function drawPdfCenteredText(page, pdfDoc, font, text, cx, cy, size, color, opts) {
     const t = String(text || '');
     if (!t || !(size > 0)) return;
@@ -319,6 +320,17 @@
         font,
         color
       });
+      return;
+    }
+
+    // 2026-12-03 보안 진단 C-2: 같은 한글 라벨(같은 글자·크기·색·윤곽)은 PDF 안에 그림 하나만 넣고 다시 쓴다
+    // — 예전엔 라벨마다 PNG를 새로 넣어 층 PDF가 커지고 메모리를 많이 썼다.
+    const cacheKey = [t, size, pdfRgbToCss(color), haloW].join('\u0001');
+    let labelCache = _labelImageCache.get(pdfDoc);
+    if (!labelCache) { labelCache = new Map(); _labelImageCache.set(pdfDoc, labelCache); }
+    const cached = labelCache.get(cacheKey);
+    if (cached) {
+      page.drawImage(cached.img, { x: cx - cached.w / 2, y: cy - cached.h / 2, width: cached.w, height: cached.h });
       return;
     }
 
@@ -352,6 +364,7 @@
     const img = await pdfDoc.embedPng(bytes);
     const drawW = canvas.width / dpr;
     const drawH = canvas.height / dpr;
+    labelCache.set(cacheKey, { img, w: drawW, h: drawH });
     page.drawImage(img, {
       x: cx - drawW / 2,
       y: cy - drawH / 2,
@@ -575,20 +588,28 @@
     }));
   }
 
-  function drawFilledPolygonPdf(page, pdfPts, color) {
+  function drawFilledPolygonPdf(page, pdfPts, color, opacity) {
     if (!pdfPts || pdfPts.length < 3) return;
     const {
       pushGraphicsState,
       popGraphicsState,
       setFillingColor,
+      setGraphicsState,
       moveTo,
       lineTo,
       closePath,
       fill
     } = PDFLib;
     if (typeof page.pushOperators !== 'function' || !moveTo || !fill || !setFillingColor) return;
+    // 2026-12-03 보안 진단 C-2: 회전 사각형·타원·다각형 칠도 네모 칠처럼 반투명(0.28) — 예전엔 불투명이라 도면을 가렸다.
+    // pdf-lib 1.17 drawRectangle 이 opacity 에 쓰는 것과 같은 그래픽 상태(ExtGState ca)를 쓴다.
+    let gs = null;
+    if (opacity != null && opacity < 1 && setGraphicsState && typeof page.maybeEmbedGraphicsState === 'function') {
+      try { gs = page.maybeEmbedGraphicsState({ opacity: opacity }); } catch (_e) { gs = null; }
+    }
     page.pushOperators(
       pushGraphicsState(),
+      ...(gs ? [setGraphicsState(gs)] : []),
       setFillingColor(color),
       moveTo(pdfPts[0].x, pdfPts[0].y),
       ...pdfPts.slice(1).map((p) => lineTo(p.x, p.y)),
@@ -661,10 +682,13 @@
           color, opacity: 0.28, borderWidth: 0
         });
       } else {
-        drawFilledPolygonPdf(page, outlinePdf, color);
+        drawFilledPolygonPdf(page, outlinePdf, color, 0.28);
       }
     } else if (fillStyle === 'hatch') {
-      const step = Math.max(4, 9 * sAvg);
+      // 2026-12-03 보안 진단 C-2: 아주 큰 영역도 해치 선은 1500개까지(간격을 넓힘) — 끝없이 그리다 멈추지 않게
+      const HATCH_MAX_LINES = 1500;
+      const span = rw + 2 * rh;
+      const step = Math.max(4, 9 * sAvg, Number.isFinite(span) ? span / HATCH_MAX_LINES : Infinity);
       const hatchW = Math.max(0.35, 0.9 * sAvg);
       // 사각형이 아닌 모양(다각형·타원·회전 사각형)은 바깥선 안쪽으로만 — 오목 다각형 밖으로 삐져나오지 않게
       const clipPoly = axisAlignedRect ? null : outlinePdf.filter((p) => Number.isFinite(p.x) && Number.isFinite(p.y));
@@ -841,7 +865,16 @@
     if (!bytes) throw new Error('PDF 원본 데이터가 없습니다.');
 
     const { PDFDocument, rgb, StandardFonts } = PDFLib;
-    const outDoc = await PDFDocument.load(bytes);
+    let outDoc;
+    try {
+      outDoc = await PDFDocument.load(bytes);
+    } catch (e) {
+      // 2026-12-03 보안 진단 C-2: 암호 걸린 도면 PDF — 암호를 무시하고 열면(ignoreEncryption) 내용이 깨진 PDF가 나와 대신 알아듣게 알린다
+      if (e && (e.name === 'EncryptedPDFError' || /encrypt/i.test(String(e.message || '')))) {
+        throw new Error('암호(보안 설정)가 걸린 도면 PDF라 벡터 PDF로 만들 수 없습니다. 캐드에서 보안 없이 다시 PDF로 저장해 넣거나, 이미지 PDF로 출력하세요.');
+      }
+      throw e;
+    }
     const page = outDoc.getPages()[0];
     // 2026-11-02 원본(캐드) PDF가 그림을 그린 뒤 남긴 그리기 상태(선 모양·점선·글자 모드 …)가 덧그리는 마킹에 새지 않게 q … Q로 가둔다
     isolatePageGraphicsState(outDoc, page);

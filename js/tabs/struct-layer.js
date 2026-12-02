@@ -25,6 +25,17 @@
     function setPref(key, v) { try { localStorage.setItem(key, String(v)); } catch (_e) { /* ignore */ } }
     function showOn() { return pref(SHOW_KEY, '1') !== '0'; }
     /** 이 층의 구조도 그림(클라우드에 못 올려 이번 화면에서만 쓰는 것 포함) */
+    /** 2026-12-03 보안 진단 D-3: 잠깐 보여 준 구조도 그림(blob: 주소)은 다 쓰면 메모리에서 놓는다 — 예전엔 넣을 때마다 쌓였다.
+     *  화면이 새 주소로 다시 그려질 시간을 두고 1분 뒤 해제. */
+    function dropTempOverlay(rec) {
+        if (!rec) return;
+        if (ui.tempOverlay === rec) ui.tempOverlay = null;
+        var u = rec.url;
+        if (typeof u === 'string' && u.indexOf('blob:') === 0 && typeof URL !== 'undefined' && URL.revokeObjectURL) {
+            setTimeout(function () { try { URL.revokeObjectURL(u); } catch (_e) { /* 이미 해제 */ } }, 60000);
+        }
+    }
+
     function overlayNow() {
         var fk = B.floorKey();
         if (ui.tempOverlay && ui.tempOverlay.floorKey === fk) return ui.tempOverlay;
@@ -1030,7 +1041,7 @@
         var ov = d.overlay;
         if (!ov || !ov.blob) {
             // 도형만 가져오면 예전 구조도 그림은 뺀다(새 도형과 어긋난 채 남지 않게, 다른 기기에서도 빠짐)
-            if (ui.tempOverlay && ui.tempOverlay.floorKey === floorKey) ui.tempOverlay = null;
+            if (ui.tempOverlay && ui.tempOverlay.floorKey === floorKey) dropTempOverlay(ui.tempOverlay);
             if (hadOverlay && api.removeOverlay(state(), floorKey) && hadOverlay.storagePath) B.deleteStoragePath(hadOverlay.storagePath);
             ui.builtSig = '';
             commit();
@@ -1042,6 +1053,7 @@
         commit();
         // 구조도 그림: 먼저 이 화면에 바로 보이고, 클라우드에 올라가면 다른 기기에도 보인다
         var rec = { floorKey: floorKey, url: URL.createObjectURL(ov.blob), x0: ov.x0, y0: ov.y0, x1: ov.x1, y1: ov.y1, fit: fit, color: ov.color, updatedAt: Date.now() };
+        if (ui.tempOverlay) dropTempOverlay(ui.tempOverlay);
         ui.tempOverlay = rec;
         ui.builtSig = '';
         sync();
@@ -1049,7 +1061,7 @@
         B.uploadOverlay(ov.blob).then(function (up) {
             var saved = api.setOverlay(state(), floorKey, { url: up.downloadURL, storagePath: up.storagePath, x0: ov.x0, y0: ov.y0, x1: ov.x1, y1: ov.y1, fit: fit, color: ov.color });
             if (!saved) throw new Error('그림 정보를 저장하지 못했습니다.');
-            if (ui.tempOverlay === rec) ui.tempOverlay = null;
+            dropTempOverlay(rec);
             if (hadOverlay && hadOverlay.storagePath && hadOverlay.storagePath !== up.storagePath) B.deleteStoragePath(hadOverlay.storagePath);
             ui.builtSig = '';
             commit();

@@ -154,7 +154,9 @@ assert.ok(/"struct-plan\.html"/.test(prep), '배포 목록');
 // 2026-10-14: 옛 HTML(캐시) + 새 스크립트가 섞여 PDF를 못 열었다 — 스크립트에 배포 버전, 스크립트는 없는 칸을 건너뛴다
 const pageScripts = html.match(/<script src="js\/[^"]+"/g) || [];
 assert.ok(pageScripts.length >= 4 && pageScripts.every((t) => /\?v=[^"]+"$/.test(t)), '구조도 페이지 스크립트마다 ?v=');
-assert.ok(prep.includes(`retoken(text, r'(src="js/[^"]+\\.js)\\?v=[^"]+"', r'\\g<1>?v=' + SHORT + '"', "struct-plan.html 스크립트")`), '배포 때 버전 붙이기');
+// 2026-12-03: 요약 보고서 페이지와 같은 반복문으로 붙인다
+assert.ok(prep.includes(`retoken(text, r'(src="js/[^"]+\\.js)\\?v=[^"]+"', r'\\g<1>?v=' + SHORT + '"', page_name + " 스크립트")`)
+    && prep.includes('for page_name in ("struct-plan.html", "report-summary.html"):'), '배포 때 버전 붙이기');
 const pageJsSrc = fs.readFileSync(path.join(root, 'js', 'struct-plan-page.js'), 'utf8');
 assert.ok(!/\$\('zoomLabel'\)\.textContent/.test(pageJsSrc), '배율 칸은 있을 때만 쓴다');
 assert.ok(/struct-plan\.html/.test(fs.readFileSync(path.join(root, 'scripts', 'git-sync.ps1'), 'utf8')), '동기화 목록');

@@ -1,3 +1,129 @@
+// ⚠ 자동 생성 파일 — 고치지 말 것. 원본: cloudflare-worker/ocr-proxy.js + storage-url-allowlist.js + firebase-id-token.js
+// 다시 만들기: node scripts/build-worker-single-file.js
+// Cloudflare 대시보드 Quick edit 에 이 파일 내용을 그대로 붙여 넣는다(wrangler 배포면 ocr-proxy.js 사용).
+// ---- storage-url-allowlist.js ----
+/**
+ * Worker Storage 프록시에 허용할 URL.
+ * SSRF·남의 버킷 중계 방지: 이 앱의 Firebase Storage 버킷(building-safety-app-46821) 객체 다운로드만.
+ * (2026-12-03 보안 진단 A-3: 예전엔 세상의 모든 GCS/Firebase 버킷을 허용했다)
+ * app.js 의 클라이언트 검사와 규칙을 맞춰 둔다 (js/core/firebase-storage-assets.js).
+ */
+const ALLOWED_STORAGE_BUCKETS = [
+  'building-safety-app-46821.firebasestorage.app',
+  'building-safety-app-46821.appspot.com',
+];
+
+function bucketAllowed(name) {
+  let b = String(name || '');
+  try { b = decodeURIComponent(b); } catch { return false; }
+  return ALLOWED_STORAGE_BUCKETS.indexOf(b.toLowerCase()) >= 0;
+}
+
+function isAllowedStorageUrl(url) {
+  try {
+    const u = new URL(url);
+    if (u.protocol !== 'https:') return false;
+    if (u.username || u.password || (u.port && u.port !== '443')) return false;
+    const h = u.hostname.toLowerCase();
+    const path = u.pathname || '';
+    if (h === 'firebasestorage.googleapis.com') {
+      const m = /^\/v0\/b\/([^/]+)\/o\/./.exec(path);
+      return !!(m && bucketAllowed(m[1]));
+    }
+    if (h === 'storage.googleapis.com') {
+      let m = /^\/download\/storage\/v1\/b\/([^/]+)\/o\/./.exec(path)
+        || /^\/storage\/v1\/b\/([^/]+)\/o\/./.exec(path);
+      if (m) return bucketAllowed(m[1]);
+      m = /^\/([^/]+)\/./.exec(path);
+      return !!(m && bucketAllowed(m[1]));
+    }
+    // 신규 버킷 호스트: <버킷>.firebasestorage.app/o/... 또는 /v0/b/<버킷>/o/...
+    if (bucketAllowed(h)) {
+      const m = /^\/v0\/b\/([^/]+)\/o\/./.exec(path);
+      if (m) return bucketAllowed(m[1]);
+      return /^\/o\/./.test(path);
+    }
+    return false;
+  } catch {
+    return false;
+  }
+}
+
+// ---- firebase-id-token.js ----
+// 2026-12-03 보안 진단 A-3 — Firebase 로그인 토큰(ID token, RS256 JWT) 확인.
+// 유료 OCR(Gemini·Cloud Vision)을 로그인한 직원만 쓰게 한다(익명 로그인 거부).
+// Google 공개키(JWK)는 1시간 캐시. 외부 라이브러리 없이 WebCrypto만 쓴다(Workers·Node 22 공통).
+
+const FIREBASE_PROJECT_ID = 'building-safety-app-46821';
+const JWK_URL = 'https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com';
+const JWK_TTL_MS = 60 * 60 * 1000;
+let jwkCache = { at: 0, keys: null };
+
+async function fetchGoogleJwks() {
+  if (jwkCache.keys && Date.now() - jwkCache.at < JWK_TTL_MS) return jwkCache.keys;
+  const res = await fetch(JWK_URL);
+  if (!res.ok) throw new Error('공개키 조회 실패 HTTP ' + res.status);
+  const data = await res.json();
+  const keys = Array.isArray(data && data.keys) ? data.keys : [];
+  jwkCache = { at: Date.now(), keys };
+  return keys;
+}
+
+function b64urlToBytes(s) {
+  const b64 = String(s).replace(/-/g, '+').replace(/_/g, '/');
+  const pad = b64.length % 4 ? '='.repeat(4 - (b64.length % 4)) : '';
+  const bin = atob(b64 + pad);
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+
+function b64urlJson(s) {
+  return JSON.parse(new TextDecoder().decode(b64urlToBytes(s)));
+}
+
+/**
+ * 확인되면 토큰 내용(payload), 아니면 throw.
+ * opts: { projectId, nowSec, getKeys, allowAnonymous }
+ */
+async function verifyFirebaseIdToken(token, opts) {
+  const o = opts || {};
+  const projectId = o.projectId || FIREBASE_PROJECT_ID;
+  const nowSec = o.nowSec != null ? o.nowSec : Math.floor(Date.now() / 1000);
+  const getKeys = o.getKeys || fetchGoogleJwks;
+  if (typeof token !== 'string' || token.length < 20 || token.length > 8000) throw new Error('토큰 없음');
+  const parts = token.split('.');
+  if (parts.length !== 3) throw new Error('토큰 형식 오류');
+  const header = b64urlJson(parts[0]);
+  const payload = b64urlJson(parts[1]);
+  if (header.alg !== 'RS256' || !header.kid) throw new Error('토큰 알고리즘 오류');
+  const jwk = (await getKeys()).find((k) => k && k.kid === header.kid);
+  if (!jwk) throw new Error('토큰 서명키 없음');
+  const key = await crypto.subtle.importKey(
+    'jwk',
+    { kty: jwk.kty, n: jwk.n, e: jwk.e, alg: 'RS256', ext: true },
+    { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' },
+    false,
+    ['verify']
+  );
+  const ok = await crypto.subtle.verify(
+    'RSASSA-PKCS1-v1_5',
+    key,
+    b64urlToBytes(parts[2]),
+    new TextEncoder().encode(parts[0] + '.' + parts[1])
+  );
+  if (!ok) throw new Error('토큰 서명 불일치');
+  if (payload.aud !== projectId) throw new Error('토큰 프로젝트 불일치');
+  if (payload.iss !== 'https://securetoken.google.com/' + projectId) throw new Error('토큰 발급자 불일치');
+  if (!payload.sub || typeof payload.sub !== 'string') throw new Error('토큰 사용자 없음');
+  if (!(Number(payload.exp) > nowSec)) throw new Error('토큰 만료');
+  if (Number(payload.iat) > nowSec + 300) throw new Error('토큰 발급 시각 오류');
+  const provider = payload.firebase && payload.firebase.sign_in_provider;
+  if (!o.allowAnonymous && provider === 'anonymous') throw new Error('익명 로그인은 쓸 수 없음');
+  return payload;
+}
+
+// ---- ocr-proxy.js ----
 // 콘크리트 강도 OCR 프록시 + Firebase Storage 이미지 프록시.
 // - OCR: { image: 'data:image/...' } → Gemini(있으면 우선) → 실패/키없음 시 Cloud Vision → { values }
 //   * Gemini: 표 맥락을 이해해서 도트프린터 숫자 인식률이 훨씬 높음(2026-09 실측). 다만 무료 API는
@@ -12,38 +138,67 @@
 //
 // 배포: README.md. 운영 Worker 이름: frosty-king-12ef
 // Secret: GEMINI_API_KEY (선택, 있으면 우선 사용) / GOOGLE_VISION_API_KEY (폴백용, OCR 전용)
-//
-// ※ 이 파일은 Cloudflare 대시보드 Quick edit(파일 1개만 지원)용으로,
-//   원래 ocr-proxy.js + storage-url-allowlist.js를 한 파일로 합친 버전입니다.
-//   저장소의 정본은 두 파일로 분리돼 있으니, 다음에 또 고칠 땐 그쪽을 기준으로 다시 합쳐서 쓰세요.
 
-/**
- * Worker Storage 프록시에 허용할 URL.
- * SSRF 방지: Vision/일반 googleapis 가 아니라 Firebase/GCS 객체 다운로드만.
- * app.js 의 클라이언트 검사와 규칙을 맞춰 둔다 (js/core/firebase-storage-assets.js).
- */
-function isAllowedStorageUrl(url) {
-  try {
-    const u = new URL(url);
-    if (u.protocol !== 'https:') return false;
-    const h = u.hostname.toLowerCase();
-    const path = u.pathname || '';
-    if (h === 'firebasestorage.googleapis.com') {
-      return path.indexOf('/v0/b/') === 0 && path.indexOf('/o/') !== -1;
+
+// 2026-12-03 보안 진단 A-3: 예전엔 CORS *, 인증·크기 제한 없이 유료 OCR을 누구나 부를 수 있었고,
+// Storage 프록시는 세상의 모든 버킷을 리다이렉트까지 따라가며 중계했다.
+// - 허용 출처만 CORS 허용(env.ALLOWED_ORIGIN 쉼표 목록으로 덮어쓸 수 있음)
+// - OCR: Firebase 로그인 토큰(idToken, 익명 거부) 필수, 이미지 크기 상한
+// - Storage 프록시: 이 앱 버킷만, 리다이렉트 안 따라감, 응답 크기 상한(스트리밍 중에도 셈)
+const DEFAULT_ALLOWED_ORIGINS = [
+  'https://dongil2010.github.io',
+  'https://localhost',
+  'http://localhost',
+  'capacitor://localhost',
+];
+const MAX_OCR_IMAGE_CHARS = 12 * 1024 * 1024;     // data URL 글자 수(약 9MB 사진)
+const MAX_PROXY_BYTES = 80 * 1024 * 1024;         // 큰 층 도면 PDF도 지나가게
+const MAX_REQUEST_BYTES = 13 * 1024 * 1024;
+
+function pickAllowedOrigin(origin, env) {
+  const list = (env && env.ALLOWED_ORIGIN ? String(env.ALLOWED_ORIGIN).split(',') : DEFAULT_ALLOWED_ORIGINS)
+    .map((x) => x.trim()).filter(Boolean);
+  const o = String(origin || '');
+  if (!o) return list[0];
+  if (list.indexOf(o) >= 0) return o;
+  // 개발·PC 프로그램(Electron 내장 서버): 이 컴퓨터 주소는 포트 상관없이
+  if (/^http:\/\/(localhost|127\.0\.0\.1)(:\d{1,5})?$/.test(o)) return o;
+  return list[0];
+}
+
+function limitStream(body, maxBytes) {
+  let seen = 0;
+  return body.pipeThrough(new TransformStream({
+    transform(chunk, controller) {
+      seen += chunk.byteLength;
+      if (seen > maxBytes) {
+        controller.error(new Error('응답이 너무 큼'));
+        return;
+      }
+      controller.enqueue(chunk);
+    },
+  }));
+}
+
+async function fetchStorageUpstream(url, headers) {
+  let lastErr = null;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      const res = await fetch(url, {
+        method: 'GET',
+        headers,
+        redirect: 'manual',   // 다른 곳으로 보내는 응답은 따라가지 않는다(허용 목록 우회 방지)
+      });
+      if (res.ok) return res;
+      lastErr = res;
+      if (res.status !== 503 && res.status !== 429 && res.status !== 500) return res;
+    } catch (err) {
+      lastErr = err;
     }
-    if (h === 'storage.googleapis.com') {
-      return path.indexOf('/download/storage/') === 0
-        || path.indexOf('/storage/v1/b/') === 0
-        || /^\/[^/]+\//.test(path);
-    }
-    // 신규 버킷 호스트: PROJECT.firebasestorage.app (/o/ 또는 /v0/b/.../o/...)
-    if (h.endsWith('.firebasestorage.app') || h === 'firebasestorage.app') {
-      return path.indexOf('/o/') !== -1 || path.indexOf('/v0/b/') === 0;
-    }
-    return false;
-  } catch {
-    return false;
+    await new Promise((r) => setTimeout(r, 250 * (attempt + 1)));
   }
+  if (lastErr && typeof lastErr.status === 'number') return lastErr;
+  throw lastErr || new Error('Storage 업스트림 실패');
 }
 
 function guessProxyMime(url, contentType) {
@@ -75,11 +230,12 @@ function sanitizeAuthToken(raw) {
 
 export default {
   async fetch(request, env) {
-    const allowOrigin = env.ALLOWED_ORIGIN || '*';
+    const allowOrigin = pickAllowedOrigin(request.headers.get('Origin'), env);
     const corsHeaders = {
       'Access-Control-Allow-Origin': allowOrigin,
       'Access-Control-Allow-Methods': 'POST, OPTIONS',
       'Access-Control-Allow-Headers': 'Content-Type',
+      Vary: 'Origin',
     };
 
     if (request.method === 'OPTIONS') {
@@ -89,9 +245,15 @@ export default {
       return new Response('Method Not Allowed', { status: 405, headers: corsHeaders });
     }
 
+    const declared = Number(request.headers.get('Content-Length') || 0);
+    if (declared > MAX_REQUEST_BYTES) {
+      return json({ error: '요청이 너무 큽니다.' }, 413, corsHeaders);
+    }
     let body;
     try {
-      body = await request.json();
+      const raw = await request.text();
+      if (raw.length > MAX_REQUEST_BYTES) return json({ error: '요청이 너무 큽니다.' }, 413, corsHeaders);
+      body = JSON.parse(raw);
     } catch {
       return json({ error: '요청 본문이 JSON이 아닙니다.' }, 400, corsHeaders);
     }
@@ -108,28 +270,29 @@ export default {
       }
       const headers = { Accept: 'image/*,application/pdf,*/*' };
       const token = sanitizeAuthToken(body.authToken);
-      if (token) {
+      const urlHasDownloadToken = /[?&]token=/.test(url);
+      if (token && !urlHasDownloadToken) {
         // Firebase Storage REST는 Bearer가 아니라 "Firebase <idToken>"
         headers.Authorization = 'Firebase ' + token;
         headers['X-Firebase-Storage-Version'] = 'webjs/9.22.0';
       }
       let upstream;
       try {
-        upstream = await fetch(url, {
-          method: 'GET',
-          headers,
-          redirect: 'follow',
-        });
+        upstream = await fetchStorageUpstream(url, headers);
       } catch (err) {
         return json({ error: `Storage 프록시 fetch 실패: ${err}` }, 502, corsHeaders);
       }
       if (!upstream.ok) {
         return json({ error: `Storage HTTP ${upstream.status}` }, 502, corsHeaders);
       }
+      const upstreamLen = Number(upstream.headers.get('content-length') || 0);
+      if (upstreamLen > MAX_PROXY_BYTES) {
+        return json({ error: '파일이 너무 큽니다.' }, 413, corsHeaders);
+      }
       const mime = guessProxyMime(url, upstream.headers.get('content-type'));
       const wantDataUrl = body.format === 'dataUrl';
       if (!wantDataUrl) {
-        return new Response(upstream.body, {
+        return new Response(limitStream(upstream.body, MAX_PROXY_BYTES), {
           status: 200,
           headers: {
             ...corsHeaders,
@@ -138,7 +301,12 @@ export default {
           },
         });
       }
-      const buf = new Uint8Array(await upstream.arrayBuffer());
+      if (upstreamLen > 2 * 1024 * 1024) {
+        return json({
+          error: '파일이 커서 dataUrl 형식은 지원하지 않습니다. format을 생략하세요.',
+        }, 413, corsHeaders);
+      }
+      const buf = new Uint8Array(await new Response(limitStream(upstream.body, 2 * 1024 * 1024 + 1)).arrayBuffer());
       if (!buf.length) {
         return json({ error: '빈 이미지 응답' }, 502, corsHeaders);
       }
@@ -153,9 +321,18 @@ export default {
     }
 
     // ── OCR ──
+    // 유료 OCR은 로그인한 직원만(익명 거부). 토큰이 없거나 틀리면 앱은 기기 안 인식(Tesseract)으로 넘어간다.
+    try {
+      await verifyFirebaseIdToken(body && body.idToken);
+    } catch (err) {
+      return json({ error: '로그인이 필요합니다: ' + (err && err.message ? err.message : err) }, 401, corsHeaders);
+    }
     const image = body && body.image;
     if (typeof image !== 'string' || !image.startsWith('data:image/')) {
       return json({ error: 'image 필드가 없거나 data URL 형식이 아닙니다.' }, 400, corsHeaders);
+    }
+    if (image.length > MAX_OCR_IMAGE_CHARS) {
+      return json({ error: '사진이 너무 큽니다.' }, 413, corsHeaders);
     }
 
     const commaIdx = image.indexOf(',');

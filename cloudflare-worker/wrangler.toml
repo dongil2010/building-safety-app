@@ -7,6 +7,7 @@ compatibility_date = "2026-08-01"
 # OCR Secret (프록시에는 불필요, OCR 유지):
 #   npx wrangler secret put GOOGLE_VISION_API_KEY
 #
-# 앱 도메인으로 CORS를 제한하고 싶으면:
+# CORS 허용 출처: 기본값은 ocr-proxy.js 의 DEFAULT_ALLOWED_ORIGINS(앱 주소·이 컴퓨터·앱 웹뷰).
+# 바꾸려면(쉼표 목록):
 # [vars]
-# ALLOWED_ORIGIN = "https://dongil2010.github.io"
+# ALLOWED_ORIGIN = "https://dongil2010.github.io,http://localhost"

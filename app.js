@@ -19560,7 +19560,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         if (btn) btn.focus();
     };
     window.closeNdtFloorSurveyModal = closeNdtFloorSurveyModal;
-// @@app-part 05-ndt-strength.js sha=a6c40f9bf536 — 원본은 app/05-ndt-strength.js (여기 말고 거기서 고칠 것)
+// @@app-part 05-ndt-strength.js sha=43592379073f — 원본은 app/05-ndt-strength.js (여기 말고 거기서 고칠 것)
     // --- 콘크리트 강도(반발경도) 추정 엔진 ---
     // 회사에서 쓰던 엑셀(반발경도-고강도포함) 자료를 그대로 옮겼다.
     // 각 행: [R, 0도 보정값, +90도 보정값, +45도 보정값, -45도 보정값, -90도 보정값]
@@ -21684,11 +21684,15 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
     // 서버 오류(502)"로 오분류돼 쓸데없이 재시도만 하다 로컬로 떨어졌다. 이제 본문을 먼저
     // 읽어서 안에 담긴 진짜 에러를 우선 사용한다.
     async function scanRValuesFromImageCloud(file) {
+        // 2026-12-03 보안 진단 A-3: Worker가 로그인 토큰(익명 제외)을 확인한다 — 없으면 바로 기기 안 인식으로
+        const user = window.firebase && window.firebase.apps && window.firebase.apps.length ? window.firebase.auth().currentUser : null;
+        if (!user || user.isAnonymous) throw new Error('클라우드 OCR은 로그인 후 사용할 수 있습니다');
+        const idToken = await user.getIdToken();
         const dataUrl = await fileToDataUrl(file);
         const res = await fetch(CLOUD_OCR_ENDPOINT, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ image: dataUrl })
+            body: JSON.stringify({ image: dataUrl, idToken })
         });
         let data = null;
         try { data = await res.json(); } catch (_) { /* 본문이 JSON이 아니면 아래에서 상태코드로 처리 */ }
@@ -69549,7 +69553,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         btnDownloadImportTemplate.addEventListener('click', window.downloadImportDefectExcelTemplate);
     }
 
-// @@app-part 15-firebase-sync.js sha=f4c88b725145 — 원본은 app/15-firebase-sync.js (여기 말고 거기서 고칠 것)
+// @@app-part 15-firebase-sync.js sha=c2bc3eaf0499 — 원본은 app/15-firebase-sync.js (여기 말고 거기서 고칠 것)
     // ==========================================================================
     // 🌐 FIREBASE REALTIME SYNC ENGINE (구글 파이어베이스 실시간 1초 동기화)
     // ==========================================================================
@@ -71999,40 +72003,57 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         const cid = (typeof getCompanyDocId === 'function' && getCompanyDocId()) || window.state.companyId || '';
         return 'bsaCloudPhotoStorage:' + cid;
     }
+    /**
+     * 2026-12-03 보안 진단 E: 예전엔 사진 하나 확인할 때마다 localStorage의 「올라간 사진」 목록 전체를 JSON으로 풀고,
+     * 표시할 때마다 통째로 다시 썼다(사진 수천 장이면 동기화 한 번에 수백만 번 문자열 처리). 회사별로 한 번 읽어
+     * 메모리 Set으로 들고 있고, 저장은 모아서 1초 뒤 한 번만 한다(앱을 닫으면 그 전에 바로 씀).
+     */
+    let _photoMarkCache = { key: null, set: null, dirty: false };
+    let _photoMarkSaveTimer = null;
+    function flushPhotoMarks() {
+        if (_photoMarkSaveTimer) { clearTimeout(_photoMarkSaveTimer); _photoMarkSaveTimer = null; }
+        const c = _photoMarkCache;
+        if (!c.key || !c.set || !c.dirty) return;
+        c.dirty = false;
+        try { localStorage.setItem(c.key, JSON.stringify(Array.from(c.set))); } catch (_e) { /* quota / private mode */ }
+    }
+    function photoMarkSet() {
+        const key = photoStorageMarkKey();
+        if (_photoMarkCache.key !== key) {
+            flushPhotoMarks();   // 회사가 바뀌면 앞 회사 목록부터 저장
+            let set = new Set();
+            try {
+                const arr = JSON.parse(localStorage.getItem(key) || '[]');
+                if (Array.isArray(arr)) set = new Set(arr);
+            } catch (_e) { /* 깨진 값은 빈 목록 */ }
+            _photoMarkCache = { key, set, dirty: false };
+        }
+        return _photoMarkCache.set;
+    }
+    function schedulePhotoMarkSave() {
+        _photoMarkCache.dirty = true;
+        if (_photoMarkSaveTimer) return;
+        _photoMarkSaveTimer = setTimeout(flushPhotoMarks, 1000);
+    }
+    try { window.addEventListener('pagehide', flushPhotoMarks); } catch (_e) { /* 시험 환경 */ }
     function isPhotoMarkedOnStorage(photoId) {
         if (!photoId) return false;
         if (window._cloudSyncedPhotoIds && window._cloudSyncedPhotoIds.has(photoId)) return true;
-        try {
-            const raw = localStorage.getItem(photoStorageMarkKey());
-            if (!raw) return false;
-            const arr = JSON.parse(raw);
-            return Array.isArray(arr) && arr.indexOf(photoId) >= 0;
-        } catch (_e) {
-            return false;
-        }
+        return photoMarkSet().has(photoId);
     }
     function markPhotoOnStorage(photoId) {
         if (!photoId) return;
         if (!window._cloudSyncedPhotoIds) window._cloudSyncedPhotoIds = new Set();
         window._cloudSyncedPhotoIds.add(photoId);
-        try {
-            const key = photoStorageMarkKey();
-            const arr = JSON.parse(localStorage.getItem(key) || '[]');
-            const set = new Set(Array.isArray(arr) ? arr : []);
-            set.add(photoId);
-            localStorage.setItem(key, JSON.stringify(Array.from(set)));
-        } catch (_e) { /* quota / private mode */ }
+        const set = photoMarkSet();
+        if (!set.has(photoId)) { set.add(photoId); schedulePhotoMarkSave(); }
         try { const j = typeof syncJournal === 'function' ? syncJournal() : null; if (j) j.confirmPhoto(photoId); } catch (_e) { /* ignore */ }
     }
     function unmarkPhotoOnStorage(photoId) {
         if (!photoId) return;
         if (window._cloudSyncedPhotoIds) window._cloudSyncedPhotoIds.delete(photoId);
-        try {
-            const key = photoStorageMarkKey();
-            const arr = JSON.parse(localStorage.getItem(key) || '[]');
-            const next = (Array.isArray(arr) ? arr : []).filter((id) => id !== photoId);
-            localStorage.setItem(key, JSON.stringify(next));
-        } catch (_e) { /* ignore */ }
+        const set = photoMarkSet();
+        if (set.delete(photoId)) schedulePhotoMarkSave();
     }
 
     function findBuildingById(buildingId) {

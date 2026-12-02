@@ -2122,11 +2122,15 @@
     // 서버 오류(502)"로 오분류돼 쓸데없이 재시도만 하다 로컬로 떨어졌다. 이제 본문을 먼저
     // 읽어서 안에 담긴 진짜 에러를 우선 사용한다.
     async function scanRValuesFromImageCloud(file) {
+        // 2026-12-03 보안 진단 A-3: Worker가 로그인 토큰(익명 제외)을 확인한다 — 없으면 바로 기기 안 인식으로
+        const user = window.firebase && window.firebase.apps && window.firebase.apps.length ? window.firebase.auth().currentUser : null;
+        if (!user || user.isAnonymous) throw new Error('클라우드 OCR은 로그인 후 사용할 수 있습니다');
+        const idToken = await user.getIdToken();
         const dataUrl = await fileToDataUrl(file);
         const res = await fetch(CLOUD_OCR_ENDPOINT, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ image: dataUrl })
+            body: JSON.stringify({ image: dataUrl, idToken })
         });
         let data = null;
         try { data = await res.json(); } catch (_) { /* 본문이 JSON이 아니면 아래에서 상태코드로 처리 */ }

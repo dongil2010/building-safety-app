@@ -97,22 +97,47 @@
     // ───────────────────────── 파싱 ─────────────────────────
 
     /** 글자 → [[코드, 값], …] */
+    /**
+     * 2026-12-03 보안 진단 C-2: 50~100MB DXF를 split으로 줄 배열(수백만 개 문자열)부터 만들면 메모리가 두 배로 들었다.
+     * 줄을 앞에서부터 하나씩 잘라 읽는다. 결과는 예전 split(/\r\n|\r|\n/) 방식과 같다(test-dxf-read-pairs-stream.js).
+     */
     function readPairs(text) {
-        var lines = String(text || '').split(/\r\n|\r|\n/);
+        var s = String(text || '');
+        var len = s.length;
+        var pos = 0;
+        var nextLf = -2, nextCr = -2;   // 다음 줄바꿈 위치 캐시(-2: 아직 안 찾음, -1: 없음)
+        function nextLine() {
+            if (pos > len) return null;
+            if (nextLf !== -1 && nextLf < pos) nextLf = s.indexOf('\n', pos);
+            if (nextCr !== -1 && nextCr < pos) nextCr = s.indexOf('\r', pos);
+            var br = nextLf < 0 ? nextCr : (nextCr < 0 ? nextLf : Math.min(nextLf, nextCr));
+            var line;
+            if (br < 0) {
+                line = s.slice(pos);
+                pos = len + 1;
+            } else {
+                line = s.slice(pos, br);
+                pos = br + ((s.charCodeAt(br) === 13 && s.charCodeAt(br + 1) === 10) ? 2 : 1);
+            }
+            return line;
+        }
         var pairs = [];
-        for (var i = 0; i + 1 < lines.length; i += 2) {
-            var codeStr = lines[i].trim();
-            if (codeStr === '' && i + 2 >= lines.length) break;
+        var cur = nextLine();
+        while (cur !== null) {
+            var v = nextLine();
+            if (v === null) break;
+            var codeStr = cur.trim();
+            if (codeStr === '' && pos > len) break;   // 마지막 빈 줄
             var code = parseInt(codeStr, 10);
             if (!isFinite(code)) {
                 // 줄이 하나 밀렸으면 한 줄 건너뛰어 다시 맞춘다
-                i -= 1;
+                cur = v;
                 continue;
             }
-            var v = lines[i + 1];
             // 글자 값(1·2·3 등)은 앞 공백을 남기고 끝 공백만 뺀다
             v = (code >= 1 && code <= 9) || code === 100 || code === 102 || code === 999 ? v.replace(/\s+$/, '') : v.trim();
             pairs.push([code, v]);
+            cur = nextLine();
         }
         return pairs;
     }
@@ -1091,7 +1116,8 @@
                 else if (c === 20 && ctrl.length) ctrl[ctrl.length - 1] = parseFloat(ps[k][1]);
                 else if (c === 42) w.push(parseFloat(ps[k][1]));
             }
-            return evalBSpline(deg, ctrl, knots, w.length ? w : null, Math.max(8, ctrl.length * 8));
+            // 2026-12-03 보안 진단 C-2: 조절점이 아주 많은 해치 곡선도 점 2000개까지(splinePoints 와 같은 상한)
+            return evalBSpline(deg, ctrl, knots, w.length ? w : null, Math.max(8, Math.min(2000, ctrl.length * 8)));
         }
 
         function appendSeg(pts, seg) {
@@ -1667,6 +1693,7 @@
         // 시험·다른 모듈용
         mtextToLines: mtextToLines,
         decodeTextValue: decodeTextValue,
+        readPairs: readPairs,
         evalBSpline: evalBSpline,
         userError: userError,
         SAVE_AS_ASCII: SAVE_AS_ASCII,

@@ -108,8 +108,17 @@ function testProxyUrlAllowlist() {
         'https://firebasestorage.googleapis.com/v0/b/building-safety-app-46821.firebasestorage.app/o/companies%2Fx.jpg?alt=media&token=abc'
     ), true);
     assert.strictEqual(allow(
-        'https://building-safety-app-46821.firebasestorage.app/v0/b/x/o/companies%2Fx.jpg'
+        'https://building-safety-app-46821.firebasestorage.app/v0/b/building-safety-app-46821.firebasestorage.app/o/companies%2Fx.jpg'
     ), true);
+    // 2026-12-03 보안 진단 A-3: 이 앱 버킷만 — 남의 버킷·이상한 경로는 거부
+    assert.strictEqual(allow(
+        'https://building-safety-app-46821.firebasestorage.app/v0/b/x/o/companies%2Fx.jpg'
+    ), false);
+    assert.strictEqual(allow('https://firebasestorage.googleapis.com/v0/b/evil-bucket.appspot.com/o/a.jpg'), false);
+    assert.strictEqual(allow('https://storage.googleapis.com/evil-bucket/a.jpg'), false);
+    assert.strictEqual(allow('https://storage.googleapis.com/building-safety-app-46821.appspot.com/a.jpg'), true);
+    assert.strictEqual(allow('https://evil.firebasestorage.app/o/a.jpg'), false);
+    assert.strictEqual(allow('https://firebasestorage.googleapis.com:8443/v0/b/building-safety-app-46821.appspot.com/o/a.jpg'), false);
     assert.strictEqual(allow('https://vision.googleapis.com/v1/images:annotate'), false);
     assert.strictEqual(allow('https://example.com/o/x.jpg'), false);
     assert.strictEqual(allow('http://firebasestorage.googleapis.com/v0/b/x/o/y'), false);
