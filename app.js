@@ -69352,7 +69352,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         btnDownloadImportTemplate.addEventListener('click', window.downloadImportDefectExcelTemplate);
     }
 
-// @@app-part 15-firebase-sync.js sha=b41aff2746e3 — 원본은 app/15-firebase-sync.js (여기 말고 거기서 고칠 것)
+// @@app-part 15-firebase-sync.js sha=4b74509bd04a — 원본은 app/15-firebase-sync.js (여기 말고 거기서 고칠 것)
     // ==========================================================================
     // 🌐 FIREBASE REALTIME SYNC ENGINE (구글 파이어베이스 실시간 1초 동기화)
     // ==========================================================================
@@ -71742,19 +71742,9 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             }
         }
         if (storagePath) await deleteFirebaseStoragePath(storagePath);
-        const data = snap.exists ? (snap.data() || {}) : {};
-        const writeId = data.writeId ? String(data.writeId) : '';
-        const chunkCount = Math.min(Math.max(Number(data.chunkCount) || 0, 0), 16);
-        if (writeId && chunkCount > 0) {
-            const batch = db.batch();
-            for (let i = 0; i < chunkCount; i++) {
-                batch.delete(docRef.collection('parts').doc(writeId + '_' + i));
-            }
-            batch.delete(docRef);
-            await batch.commit();
-        } else if (snap.exists) {
-            await docRef.delete();
-        }
+        // 2026-12-02: 예전엔 조각 16개까지만 지워 17번째부터 고아 문서로 쌓였다 — 개수 상관없이 모두
+        await deleteAllChunkParts(docRef);
+        if (snap.exists) await docRef.delete();
     }
 
     async function resolvePhotoUrlFromSnapData(data) {
@@ -73198,8 +73188,68 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
     }
     window.discoverCloudDrawingFloorCodes = discoverCloudDrawingFloorCodes;
 
-    /** Firestore 1MB 한도 — 큰 PDF는 parts 서브컬렉션으로 분할 저장 */
-    const PDF_CLOUD_CHUNK_CHARS = 850000;
+    /** Firestore 1MB 한도 — 큰 PDF·층 JSON은 parts 서브컬렉션으로 분할 저장.
+     *  2026-12-02 B-2: 글자 수가 아니라 **UTF-8 바이트**로 센다(Firestore 한도가 바이트). 예전엔 JS 글자 수(850000)로
+     *  잘라서 한글(3바이트) 층 JSON은 조각 하나가 최대 2.5MB가 되어 「문서가 너무 큼」으로 영구 실패했다.
+     *  base64(PDF·그림)는 1글자=1바이트라 예전과 똑같이 나뉜다. */
+    const PDF_CLOUD_CHUNK_BYTES = 850000;
+
+    /** 문자열의 UTF-8 바이트 수 */
+    function utf8ByteLength(str) {
+        let n = 0;
+        for (let i = 0; i < str.length; i++) {
+            const c = str.charCodeAt(i);
+            if (c < 0x80) n += 1;
+            else if (c < 0x800) n += 2;
+            else if (c >= 0xD800 && c <= 0xDBFF && i + 1 < str.length) {
+                const d = str.charCodeAt(i + 1);
+                if (d >= 0xDC00 && d <= 0xDFFF) { n += 4; i++; } else n += 3;
+            } else n += 3;
+        }
+        return n;
+    }
+
+    /** UTF-8 바이트 기준으로 자른다(서로게이트 쌍은 쪼개지 않음). 이어 붙이면 원래 문자열 */
+    function splitStringByUtf8Bytes(str, maxBytes) {
+        const out = [];
+        let start = 0;
+        let bytes = 0;
+        for (let i = 0; i < str.length; i++) {
+            const c = str.charCodeAt(i);
+            let w = 3;
+            let step = 1;
+            if (c < 0x80) w = 1;
+            else if (c < 0x800) w = 2;
+            else if (c >= 0xD800 && c <= 0xDBFF && i + 1 < str.length) {
+                const d = str.charCodeAt(i + 1);
+                if (d >= 0xDC00 && d <= 0xDFFF) { w = 4; step = 2; }
+            }
+            if (bytes + w > maxBytes && i > start) {
+                out.push(str.slice(start, i));
+                start = i;
+                bytes = 0;
+            }
+            bytes += w;
+            i += step - 1;
+        }
+        if (start < str.length || !out.length) out.push(str.slice(start));
+        return out;
+    }
+
+    /** docRef 아래 parts 조각을 개수 상관없이 모두 지운다(조각 수 상한 없음, 쓰다 만 고아 조각 포함) */
+    async function deleteAllChunkParts(docRef) {
+        let total = 0;
+        for (;;) {
+            const snap = await docRef.collection('parts').limit(300).get();
+            if (snap.empty) break;
+            const batch = db.batch();
+            snap.forEach((d) => batch.delete(d.ref));
+            await batch.commit();
+            total += snap.size;
+            if (snap.size < 300) break;
+        }
+        return total;
+    }
 
     /** 현장명(건물명에서 연도·반기 접미사 제거) — 같은 현장의 반기별 점검에서 PDF 도면 공유 */
     function normalizeSiteVaultKey(buildingName) {
@@ -73669,7 +73719,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         const base = { ...(extraFields || {}), updatedAt: firebase.firestore.FieldValue.serverTimestamp() };
         const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-        if (payload.length <= PDF_CLOUD_CHUNK_CHARS) {
+        if (utf8ByteLength(payload) <= PDF_CLOUD_CHUNK_BYTES) {
             await enqueueFirestoreWrite(() =>
                 docRef.set({
                     ...base,
@@ -73687,10 +73737,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             return { writeId: null, dataUrl: payload, chunked: false, chunkCount: 0 };
         }
 
-        const parts = [];
-        for (let i = 0; i < payload.length; i += PDF_CLOUD_CHUNK_CHARS) {
-            parts.push(payload.slice(i, i + PDF_CLOUD_CHUNK_CHARS));
-        }
+        const parts = splitStringByUtf8Bytes(payload, PDF_CLOUD_CHUNK_BYTES);
         const writeId = 'w_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 8);
 
         // 기존 ready 문서는 읽기 유지. 신규/깨진 문서만 uploading 마킹.
@@ -73756,6 +73803,13 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         } catch (e) {
             // 응답만 늦은 쓰기를 「실패」로 적으면 멀쩡한 층을 다른 기기가 못 읽는다(failed는 읽기 오류로 처리됨)
             if (e && e.code === 'write-timeout') throw e;
+            // 2026-12-02 B-3: 이미 멀쩡한 본(ready)이 있으면 부모 문서는 건드리지 않는다 — 예전엔 다시 올리다
+            // 네트워크가 잠깐 끊겨도 「failed」로 덮어써서 모든 기기가 그 층을 못 읽었다. 이번에 쓰다 만 조각만 치운다.
+            if (hadReady) {
+                cleanupChunkPartsDeferred(docRef, prevWriteId, { writeId, chunkCount: parts.length })
+                    .catch((ce) => console.warn('쓰다 만 청크 정리 경고:', docRef.path, ce));
+                throw e;
+            }
             try {
                 await enqueueFirestoreWrite(() =>
                     docRef.set({
@@ -73790,7 +73844,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         }
         const prevWriteId = prevMeta && prevMeta.writeId ? String(prevMeta.writeId) : '';
         if (!prevWriteId || (keepWriteId && prevWriteId === String(keepWriteId))) return;
-        const prevCount = Math.min(Math.max(Number(prevMeta && prevMeta.chunkCount) || 0, 0), 16);
+        const prevCount = Math.max(Number(prevMeta && prevMeta.chunkCount) || 0, 0); // 2026-12-02 16개 상한 제거
         if (prevCount <= 0) return;
         const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
         const toDelete = [];
@@ -75443,7 +75497,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         }
     };
 
-// @@app-part 16-backup-auth-init.js sha=db1da4cc6b53 — 원본은 app/16-backup-auth-init.js (여기 말고 거기서 고칠 것)
+// @@app-part 16-backup-auth-init.js sha=9342b115bc62 — 원본은 app/16-backup-auth-init.js (여기 말고 거기서 고칠 것)
     // ==========================================================================
     // 건물 백업(체크포인트) — 2026-09-27
     // safety_app/{회사}/buildingCheckpoints/{id}          요약 + 이 백업이 쓰는 사진 id(photoIds)
@@ -77240,16 +77294,16 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                 const rootRef = db.collection('safety_app').doc(getCompanyDocId())
                     .collection('siteDrawingVault').doc(siteId);
                 const floorsSnap = await rootRef.collection('floors').get();
-                if (!floorsSnap.empty) {
-                    const batch = db.batch();
-                    floorsSnap.forEach((d) => {
-                        batch.delete(d.ref);
-                    });
-                    batch.delete(rootRef);
-                    await batch.commit();
-                } else {
-                    await rootRef.delete().catch(() => { fail++; });
+                // 2026-12-02: 층 문서의 parts(큰 PDF 조각)도 지운다 — 예전엔 층 문서만 지워 조각이 고아로 남았다
+                for (const d of floorsSnap.docs) {
+                    await deleteAllChunkParts(d.ref);
                 }
+                for (let i = 0; i < floorsSnap.docs.length; i += 400) {
+                    const batch = db.batch();
+                    floorsSnap.docs.slice(i, i + 400).forEach((d) => batch.delete(d.ref));
+                    await batch.commit();
+                }
+                await rootRef.delete().catch(() => { fail++; });
             }
         } catch (e) {
             fail++;

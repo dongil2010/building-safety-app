@@ -1795,16 +1795,16 @@
                 const rootRef = db.collection('safety_app').doc(getCompanyDocId())
                     .collection('siteDrawingVault').doc(siteId);
                 const floorsSnap = await rootRef.collection('floors').get();
-                if (!floorsSnap.empty) {
-                    const batch = db.batch();
-                    floorsSnap.forEach((d) => {
-                        batch.delete(d.ref);
-                    });
-                    batch.delete(rootRef);
-                    await batch.commit();
-                } else {
-                    await rootRef.delete().catch(() => { fail++; });
+                // 2026-12-02: 층 문서의 parts(큰 PDF 조각)도 지운다 — 예전엔 층 문서만 지워 조각이 고아로 남았다
+                for (const d of floorsSnap.docs) {
+                    await deleteAllChunkParts(d.ref);
                 }
+                for (let i = 0; i < floorsSnap.docs.length; i += 400) {
+                    const batch = db.batch();
+                    floorsSnap.docs.slice(i, i + 400).forEach((d) => batch.delete(d.ref));
+                    await batch.commit();
+                }
+                await rootRef.delete().catch(() => { fail++; });
             }
         } catch (e) {
             fail++;
