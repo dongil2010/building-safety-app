@@ -4004,19 +4004,40 @@
         }
     }
 
+    /** 반환: 'ok' 아직 내 잠금 · 'lost' 다른 기기가 가져감(토큰이 다름·없음) · 'error' 확인 못 함 */
     async function heartbeatCompanySyncLease(docRef, leaseInfo) {
-        if (!docRef || !leaseInfo || !leaseInfo.token) return;
+        if (!docRef || !leaseInfo || !leaseInfo.token) return 'error';
+        let status = 'ok';
         try {
             await db.runTransaction(async (tx) => {
                 const snap = await tx.get(docRef);
                 const lease = snap.exists ? ((snap.data() || {}).syncLease || null) : null;
-                if (!lease || String(lease.token) !== String(leaseInfo.token)) return;
+                if (!lease || String(lease.token) !== String(leaseInfo.token)) { status = 'lost'; return; }
+                status = 'ok';
                 tx.set(docRef, {
                     syncLease: Object.assign({}, lease, { heartbeatAt: bsaSyncNow() })
                 }, { merge: true });
             });
         } catch (e) {
             console.warn('동기화 잠금 heartbeat 실패:', e);
+            return 'error';
+        }
+        return status;
+    }
+
+    /**
+     * 2026-12-02 B-4 3단계(펜싱): 층을 쓰기 직전 그 층 잠금이 아직 내 것인지 서버에서 확인한다.
+     * 예전엔 잠금을 빼앗겨도(만료 판정·네트워크 끊김 뒤) 하던 쓰기를 끝까지 해서 두 기기가 같은 층을 동시에 썼다.
+     * 확인 자체가 실패하면(네트워크) 막지 않는다 — 그때는 쓰기도 대개 실패하고, heartbeat가 따로 본다.
+     */
+    async function isSyncLeaseStillMine(docRef, leaseInfo) {
+        if (!docRef || !leaseInfo || !leaseInfo.token) return true;
+        try {
+            const snap = await docRef.get({ source: 'server' });
+            const lease = snap.exists ? ((snap.data() || {}).syncLease || null) : null;
+            return !!(lease && String(lease.token) === String(leaseInfo.token));
+        } catch (_e) {
+            return true;
         }
     }
 
@@ -4374,6 +4395,7 @@
         let leaseInfo = null;            // ② 회사 잠금
         const floorLeases = new Map();   // ① floorKey → { ref, info }
         const busyFloorKeys = new Set(); // 다른 기기가 올리는 중이라 이번에 건너뛴 층
+        const lostLeaseFloorKeys = new Set(); // 올리는 도중 잠금을 빼앗긴 층 — 이번 회차엔 더 쓰지 않는다(B-4 펜싱)
         let leaseHeartbeatTimer = null;
         const docId = getCompanyDocId();
         const docRef = db.collection('safety_app').doc(docId);
@@ -4383,7 +4405,14 @@
             await waitForUiGestureIdle();
 
             leaseHeartbeatTimer = setInterval(() => {
-                floorLeases.forEach((fl) => { heartbeatCompanySyncLease(fl.ref, fl.info); });
+                floorLeases.forEach((fl, key) => {
+                    heartbeatCompanySyncLease(fl.ref, fl.info).then((st) => {
+                        if (st === 'lost' && !lostLeaseFloorKeys.has(key)) {
+                            lostLeaseFloorKeys.add(key);
+                            console.warn('[동기화] 층 잠금을 다른 기기가 가져감 — 이 층은 이번에 더 쓰지 않음:', key);
+                        }
+                    });
+                });
                 if (leaseInfo) heartbeatCompanySyncLease(leaseRef, leaseInfo);
             }, SYNC_LEASE_HEARTBEAT_MS);
 
@@ -4563,6 +4592,16 @@
                 if (!floorBldg || !code) continue;
                 if (floorsSkipWrite.has(floorKey) || !floorReadRev.has(floorKey)) continue;   // 못 읽은 층은 쓰지 않음(올릴 것 표시 유지)
                 await yieldToUiGesture();
+                // 2026-12-02 B-4 펜싱: 잠금을 빼앗긴 층은 쓰지 않는다(올릴 것 표시를 남겨 다음 회차에 합친 뒤 다시)
+                const myFloorLease = floorLeases.get(floorKey);
+                if (lostLeaseFloorKeys.has(floorKey)
+                    || (myFloorLease && !(await isSyncLeaseStillMine(myFloorLease.ref, myFloorLease.info)))) {
+                    lostLeaseFloorKeys.add(floorKey);
+                    markFloorKeyDirty(floorKey);
+                    console.warn('[동기화] 층 잠금이 더 이상 이 기기 것이 아니라 쓰지 않음(다음에 합친 뒤 다시):', floorKey);
+                    if (typeof syncProgressFail === 'function') syncProgressFail(floorKey, '다른 기기가 같은 층을 올리는 중 — 합친 뒤 다시');
+                    continue;
+                }
                 // 2026-10-16 쓰기 직전 서버 버전 재확인 — 읽은 뒤 다른 기기가 썼으면 다시 읽어 합친 뒤 쓴다(최대 3회)
                 const guard = window.BSA && window.BSA.floorSyncGuard;
                 const conf = await guard.confirmRevBeforeWrite(
