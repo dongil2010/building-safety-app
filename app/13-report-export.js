@@ -2741,7 +2741,9 @@
 
     /** 위치도 캡션 층 이름 — 외부 한 장(「외부」)은 표 제목처럼 「건축물 외부」(2026-11-24) */
     function hwpxMapCaptionFloor(label) {
-        return String(label || '').replace(/(^|\s)외부$/, '$1건축물 외부');
+        // 이미 「건축물 외부」인 이름에 또 붙여 「건축물 건축물 외부」가 되던 것(2026-12-02 상일여고·치평중) — 「외부」 한 낱말일 때만
+        const s = String(label || '');
+        return /(^|\s)건축물\s*외부$/.test(s) ? s : s.replace(/(^|\s)외부$/, '$1건축물 외부');
     }
 
     /**

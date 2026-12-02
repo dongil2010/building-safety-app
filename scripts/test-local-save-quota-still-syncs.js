@@ -88,6 +88,59 @@ assert.ok(/가득/.test(notifySrc) && /서버에 올리는 중/.test(notifySrc))
 assert.ok(/nowMs - \(_localStorageSaveFailedAt \|\| 0\)\) <= 120000\) return/.test(notifySrc));
 assert.ok(/if \(!ok\) notifyLocalSaveFailed\(true\)/.test(src));
 
+// 3-1) 2026-12-02 IndexedDB 예비 저장: 다른 탭이 그 사이 더 새 저장본을 써 두면 실패가 아님, 한도를 넘는 저장본은 기기 저장 시도 안 함
+{
+    const LQ = require('../js/core/ls-quota.js');
+    const underSrc = (() => {
+        const start = src.indexOf('    async function saveStateUnderQuota(');
+        assert.ok(start >= 0, 'saveStateUnderQuota 없음');
+        let i = src.indexOf('{', start); let depth = 0;
+        for (; i < src.length; i++) { if (src[i] === '{') depth++; else if (src[i] === '}') { depth--; if (depth === 0) break; } }
+        return src.slice(start, i + 1);
+    })();
+    async function under({ json, otherTabWrites, lsFull }) {
+        const calls = { lsSet: 0, freed: 0 };
+        const idb = {};
+        const localStorage = {
+            setItem() { calls.lsSet++; if (lsFull) { const e = new Error('q'); e.name = 'QuotaExceededError'; throw e; } },
+            removeItem() {}, getItem() { return null; }, key() { return null }, length: 0
+        };
+        const io = {
+            put: async (k, v) => { idb[k] = v; if (otherTabWrites) idb[k] = otherTabWrites; },
+            get: async (k) => idb[k] || null,
+            del: async (k) => { delete idb[k]; }
+        };
+        const f = new Function('window', 'localStorage', 'io', 'LS_STATE_MAX_CHARS', `
+            const _idbStateFallbackKeys = new Set();
+            function localBackupIo() { return io; }
+            function dropIdbStateFallback() {}
+            ${underSrc}
+            return saveStateUnderQuota;`);
+        const fn = f({ BSA: { lsQuota: Object.assign({}, LQ, { setWithRetry: async (...a) => { calls.freed++; return LQ.setWithRetry(...a); } }) } }, localStorage, io, 100);
+        const ok = await fn('k', json);
+        return { ok, calls };
+    }
+    const mk = (t, pad) => '{"__savedAt":' + t + ',"x":"' + 'a'.repeat(pad) + '"}';
+    (async () => {
+        // 한도(테스트 100자)를 넘는 저장본: 기기 저장·공간 정리 시도 없이 예비 저장
+        let r = await under({ json: mk(1796170000000, 200), lsFull: true });
+        assert.strictEqual(r.ok, true);
+        assert.strictEqual(r.calls.freed, 0, '한도를 넘으면 정리·재시도 안 함');
+        assert.strictEqual(r.calls.lsSet, 0, '한도를 넘으면 기기 저장 시도 안 함');
+        // 다른 탭이 더 새 저장본을 써 둠 → 성공
+        r = await under({ json: mk(1796170000000, 200), otherTabWrites: { raw: mk(1796170005000, 210), savedAt: 1796170005000 } });
+        assert.strictEqual(r.ok, true, '더 새 저장본이 남아 있으면 실패 알림 없음');
+        // 다른 탭이 더 옛 저장본으로 덮음 → 실패(알림)
+        r = await under({ json: mk(1796170000000, 200), otherTabWrites: { raw: mk(1796160000000, 210), savedAt: 1796160000000 } });
+        assert.strictEqual(r.ok, false, '옛 저장본이 남으면 실패');
+        // 작은 저장본은 예전처럼 기기 저장 먼저
+        r = await under({ json: mk(1796170000000, 10) });
+        assert.strictEqual(r.ok, true);
+        assert.strictEqual(r.calls.lsSet, 1);
+        console.log('test-local-save-quota-still-syncs: 예비 저장 ok');
+    })().catch((e) => { console.error(e); process.exit(1); });
+}
+
 // 4) 엑셀 가져오기: 넣은 층 dirty
 const excelStart = src.indexOf('window.confirmImportDefectExcel = async function');
 const excelEnd = src.indexOf('guardConfirmImportDefectExcel', excelStart);

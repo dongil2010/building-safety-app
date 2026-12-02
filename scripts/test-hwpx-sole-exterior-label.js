@@ -33,5 +33,9 @@ assert.strictEqual(f.hwpxMapCaptionFloor('외부'), '건축물 외부');
 assert.strictEqual(f.hwpxMapCaptionFloor('본관동 외부'), '본관동 건축물 외부');
 assert.strictEqual(f.hwpxMapCaptionFloor('본관동 외부1'), '본관동 외부1');
 assert.strictEqual(f.hwpxMapCaptionFloor('지상1층'), '지상1층');
+// 2026-12-02 이미 「건축물 외부」면 그대로(「건축물 건축물 외부」 금지)
+assert.strictEqual(f.hwpxMapCaptionFloor('건축물 외부'), '건축물 외부');
+assert.strictEqual(f.hwpxMapCaptionFloor('본관동 건축물 외부'), '본관동 건축물 외부');
+assert.strictEqual(f.hwpxMapCaptionFloor('본관동 건축물외부'), '본관동 건축물외부');
 
 console.log('test-hwpx-sole-exterior-label: ok');

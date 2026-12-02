@@ -20,7 +20,7 @@ assert.ok(hwpxStart > 0 && hwpxEnd > hwpxStart);
 const shared = ['function paginateSurveyDefects(', 'function formatSurveyReportNo(', 'function getReportSurveyRowValues(']
     .map((h) => extractFunction(app, h)).join('\n');
 const FP = {
-    "hwpxExport": "c71856d3737369cb", // 2026-12-01 3종: 한 동도 층 머리말 없음 + 표 밑 범례가 사진첩 뒤로 밀리던 것 — 일부러 바꿈
+    "hwpxExport": "9d6b4cdf8d56f0b6", // 2026-12-02 위치도 캡션 「건축물 건축물 외부」 중복 수정 — 일부러 바꿈
     "sharedRows": "0ce605cc38dd62c3", // 2026-11-11 번호 칸: 직접 준 하위번호(noManual, NO.74-2)는 꼬리 유지 — 일부러 바꿈
     "hwpx-survey-row-fit.js": "3d22dcdf170a4bc4",
     "hwpx-font-8pt.js": "792b4169159c5676",

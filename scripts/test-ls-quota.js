@@ -90,7 +90,7 @@ const big = (n) => 'x'.repeat(n);
     const app = fs.readFileSync(path.join(__dirname, '..', 'app.js'), 'utf8');
     assert(/__savedAt: Date\.now\(\),\n\s*defects: sanitizedDefects/.test(app), '저장 시각이 맨 앞');
     assert(/queueQuotaStateSave\(stateKeyForSave, stateJson\)/.test(app));
-    assert(/await io\.put\('state:' \+ key, entry\);[\s\S]{0,200}back\.raw !== json\) return false/.test(app), '예비본은 다시 읽어 확인');
+    assert(/await io\.put\('state:' \+ key, entry\);[\s\S]{0,500}back\.raw !== json && !\(Number\(back\.savedAt\) >= entry\.savedAt\)\) return false/.test(app), '예비본은 다시 읽어 확인');
     assert(/readIdbStateFallbackIfNewer\(getLocalStorageStateKey/.test(app) && /options\.raw/.test(app));
     assert(!/localStorage\.setItem\('bsa\.s357img\./.test(app), 'SAFETY357 그림을 localStorage에 쓰지 않음');
     assert(/window\.bsaStorageReport = function/.test(app));

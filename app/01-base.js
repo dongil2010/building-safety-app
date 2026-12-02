@@ -3144,26 +3144,38 @@ document.addEventListener('DOMContentLoaded', () => {
             }
         })().finally(() => { _quotaSaveRunning = false; });
     }
+    /** 기기 저장(localStorage) 한도는 키+값 약 5,242,880자(크롬) — 저장본 하나가 이보다 크면 기기에는 못 쓴다 */
+    const LS_STATE_MAX_CHARS = 5100000;
     /** true = 기기(localStorage 또는 IndexedDB 예비)에 확실히 남김 */
     async function saveStateUnderQuota(key, json) {
         const LQ = window.BSA.lsQuota;
         const io = localBackupIo();
-        const r = await LQ.setWithRetry(localStorage, key, json, io, { currentStateKey: key });
-        if (r.freed && (r.freed.moved.length || r.freed.removed.length)) {
-            console.info('[저장 공간] 정리:', r.freed);
+        // 2026-12-02 저장본 하나가 기기 저장 한도(약 5,000 K자)를 넘으면 기기 저장은 될 수가 없다(123개 건물 7,800 K자) —
+        // 저장할 때마다 다른 데이터를 옮기고 다시 써 보는 헛수고 없이 바로 IndexedDB 예비 저장으로
+        const fitsLocal = json.length < LS_STATE_MAX_CHARS;
+        if (fitsLocal) {
+            const r = await LQ.setWithRetry(localStorage, key, json, io, { currentStateKey: key });
+            if (r.freed && (r.freed.moved.length || r.freed.removed.length)) {
+                console.info('[저장 공간] 정리:', r.freed);
+            }
+            if (r.ok) { if (_idbStateFallbackKeys.has(key)) dropIdbStateFallback(key); return true; }
         }
-        if (r.ok) { if (_idbStateFallbackKeys.has(key)) dropIdbStateFallback(key); return true; }
         // localStorage에 못 쓰면 IndexedDB 예비 저장본(쓰고 → 다시 읽어 확인)
         const entry = { raw: json, savedAt: LQ.savedAtOf(json) || Date.now(), storageKey: key };
         await io.put('state:' + key, entry);
         const back = await io.get('state:' + key);
-        if (!back || back.raw !== json) return false;
+        // 2026-12-02 같은 앱을 탭 두 개에 열면 다른 탭이 그 사이에 같은 자리에 더 새 저장본을 쓴다 —
+        // 내용이 달라도 같거나 더 새 저장본이 남아 있으면 실패가 아니다(예전엔 「저장 공간이 가득」 알림이 자꾸 떴다)
+        if (!back || typeof back.raw !== 'string') return false;
+        if (back.raw !== json && !(Number(back.savedAt) >= entry.savedAt)) return false;
         _idbStateFallbackKeys.add(key);
         // 확인된 예비 저장본이 있으니 기기의 옛 저장본은 비워 자리를 만들고 한 번 더(되면 예비본 정리)
         try {
             localStorage.removeItem(key);
-            localStorage.setItem(key, json);
-            dropIdbStateFallback(key);
+            if (fitsLocal) {
+                localStorage.setItem(key, json);
+                dropIdbStateFallback(key);
+            }
         } catch (_e) { /* 예비 저장본으로 계속 — 다시 열 때 거기서 읽는다 */ }
         console.info('[저장 공간] 기기 저장본을 IndexedDB 예비 저장소에 남겼습니다:', key, Math.round(json.length / 1024) + 'K자');
         return true;
