@@ -45,6 +45,18 @@ function makeCtx(opts) {
     const o = opts || {};
     const calls = { uploaded: [], deleted: [], meta: [] };
     const marked = new Set(o.marked || []);
+    // 가짜 사진 문서 모음(photos/{id})
+    const store = Object.assign({}, o.store || {});
+    const docRef = (id) => ({
+        id,
+        get: async () => ({ exists: !!store[id], data: () => store[id] }),
+        set: async (v, opt) => { store[id] = (opt && opt.merge) ? Object.assign({}, store[id], v) : Object.assign({}, v); },
+        delete: async () => { delete store[id]; }
+    });
+    const photos = {
+        doc: docRef,
+        where: (f, _op, v) => ({ limit: () => ({ get: async () => ({ empty: !Object.values(store).some((d) => d && d[f] === v) }) }) })
+    };
     const ctx = {
         console: { warn() {}, info() {} },
         window: { BSA: { syncMerge: M }, _photoCache: Object.assign({}, o.cache || {}), state: { companyId: 'c1' } },
@@ -52,7 +64,15 @@ function makeCtx(opts) {
         USE_FIREBASE_STORAGE_FOR_PHOTOS: true,
         _photoPersistInflight: {},
         getFirebaseStorage: () => ({}),
-        getCompanyPhotosCollection: () => ({ doc: (id) => ({ id }) }),
+        getCompanyPhotosCollection: () => photos,
+        firebase: { firestore: { FieldValue: { serverTimestamp: () => 'TS' } } },
+        isPhotoKeptByBuildingBackup: async () => false,
+        storagePathFromSnapData: (d) => (d && d.storagePath) || null,
+        deleteCloudAssetDoc: async (ref, fallback) => {
+            const d = store[ref.id];
+            calls.deleted.push((d && d.storagePath) || fallback);
+            delete store[ref.id];
+        },
         getCompanyDocId: () => 'c1',
         isCloudPhotoWriteBlocked: async () => false,
         isPhotoMarkedOnStorage: (id) => marked.has(id),
@@ -60,7 +80,6 @@ function makeCtx(opts) {
         unmarkPhotoOnStorage: (id) => marked.delete(id),
         hasFirebaseStorageMeta: (d) => !!(d && d.storagePath),
         snapNeedsSiteRoundMove: () => false,
-        storagePathFromSnapData: (d) => (d && d.storagePath) || null,
         storagePathFromDownloadURL: SA.storagePathFromDownloadURL,
         isFirebaseStorageHttpUrl: SA.isFirebaseStorageHttpUrl,
         parseDataUrl: SA.parseDataUrl,
@@ -73,10 +92,14 @@ function makeCtx(opts) {
         },
         uploadBlobToFirebaseStorage: async (p) => { calls.uploaded.push(p); return { storagePath: p, downloadURL: url(p) }; },
         withUploadVersionSuffix: (p) => p,
-        writeFirestoreStorageMeta: async (_ref, up, extra) => { calls.meta.push(Object.assign({}, extra, { storagePath: up.storagePath })); },
+        writeFirestoreStorageMeta: async (ref, up, extra) => {
+            const meta = Object.assign({}, extra, { storagePath: up.storagePath, downloadURL: up.downloadURL });
+            calls.meta.push(meta);
+            await ref.set(meta);   // 앱처럼 통째로 새로 씀
+        },
         deleteFirebaseStoragePath: async (p) => { calls.deleted.push(p); },
         enqueueFirestoreWrite: (fn) => fn(),
-        fetchPhotosDocIfAllowed: async () => (o.serverDoc ? { exists: true, data: () => o.serverDoc } : { exists: false }),
+        fetchPhotosDocIfAllowed: async (id) => (o.serverDoc ? { exists: true, data: () => o.serverDoc } : docRef(id).get()),
         resolveCloudAssetUrlFromSnapData: async (d) => (d && d.downloadURL) || null,
         idbGet: async () => o.idb || null,
         idbSetPhotoPreferDataUrl: () => true,
@@ -90,9 +113,13 @@ function makeCtx(opts) {
         sliceFn(app, 'async function persistPhotoToCloud('),
         sliceFn(app, 'async function copyForeignStoragePhoto('),
         sliceFn(app, 'function findForeignClonedPhotos('),
-        sliceFn(app, 'async function ensurePhotoPersistedToStorage(')
+        sliceFn(app, 'async function ensurePhotoPersistedToStorage('),
+        sliceFn(app, 'async function deleteCloudPhoto('),
+        sliceFn(app, 'async function cloudPhotoStoragePaths('),
+        sliceFn(app, 'async function isPhotoFileStillBorrowed('),
+        sliceFn(app, 'async function finishDeferredSourceDelete(')
     ].join('\n'), ctx);
-    return { ctx, calls, marked };
+    return { ctx, calls, marked, store };
 }
 
 (async () => {
@@ -146,6 +173,42 @@ function makeCtx(opts) {
     assert.strictEqual(await t.ctx.ensurePhotoPersistedToStorage(NEW_ID, OWN), true);
     assert.deepStrictEqual(t.calls.uploaded, []);
     assert.ok(t.marked.has(NEW_ID));
+
+    // ---- 삭제 전 참조 확인 ----
+    const OLD_ID = 'd_old_p1';
+    const oldDoc = () => ({ storagePath: oldPath, downloadURL: OLD });
+    // (8) 이 기기에 빌려 쓰는 사진이 열려 있음 → 옛 회차 사진을 지우지 않고 미룸, 서버에 「빌려 씀」 표시
+    t = makeCtx({ cache: { [NEW_ID]: OLD }, store: { [OLD_ID]: oldDoc() } });
+    t.ctx.window.state.defects = { b2_1F: [{ id: 'd_new', photoIds: [NEW_ID], photoUrls: [OLD] }] };
+    await t.ctx.deleteCloudPhoto(OLD_ID);
+    assert.deepStrictEqual(t.calls.deleted, [], '빌려 쓰는 파일을 지우면 안 됨(예전엔 지웠다)');
+    assert.strictEqual(t.store[NEW_ID].copyPendingFrom, oldPath, '다른 기기도 알 수 있게 서버에 남김');
+    assert.ok(t.store[OLD_ID].deleteDeferredAt, '원본에 「지우려 했음」');
+    // 복사를 마치면 표시가 사라지고 미뤘던 원본 삭제가 이어진다
+    assert.strictEqual(await t.ctx.ensurePhotoPersistedToStorage(NEW_ID, OLD), true);
+    assert.ok(!t.store[NEW_ID].copyPendingFrom, '복사 뒤엔 「빌려 씀」 없음');
+    assert.strictEqual(t.store[NEW_ID].copiedFrom, oldPath);
+    assert.deepStrictEqual(t.calls.deleted, [oldPath], '복사 끝난 뒤 원본 정리');
+    assert.ok(!t.store[OLD_ID]);
+
+    // (9) 이 기기엔 없고 서버에만 「빌려 씀」(다른 기기가 복사 중) → 미룸
+    t = makeCtx({ store: { [OLD_ID]: oldDoc(), [NEW_ID]: { copyPendingFrom: oldPath } } });
+    await t.ctx.deleteCloudPhoto(OLD_ID);
+    assert.deepStrictEqual(t.calls.deleted, []);
+    // (10) 빌려 쓰는 사진이 없으면 예전처럼 지움
+    t = makeCtx({ store: { [OLD_ID]: oldDoc() } });
+    await t.ctx.deleteCloudPhoto(OLD_ID);
+    assert.deepStrictEqual(t.calls.deleted, [oldPath]);
+    // (11) 확인 실패(네트워크) → 지우지 않음
+    t = makeCtx({ store: { [OLD_ID]: oldDoc() } });
+    t.ctx.getCompanyPhotosCollection = () => ({ doc: (id) => ({ id, get: async () => { throw new Error('offline'); } }) });
+    await t.ctx.deleteCloudPhoto(OLD_ID);
+    assert.deepStrictEqual(t.calls.deleted, []);
+    // (12) 원본 복사 대기 표시 쓰기가 실패하면 복사하지 않고 다음에 다시
+    t = makeCtx({ cache: { [NEW_ID]: OLD } });
+    t.ctx.enqueueFirestoreWrite = () => { throw new Error('offline'); };
+    assert.strictEqual(await t.ctx.ensurePhotoPersistedToStorage(NEW_ID, OLD), false);
+    assert.deepStrictEqual(t.calls.uploaded, []);
 
     // 복제할 때 주소만 받았으면 그림으로 한 번 더 받아 본다
     const clone = sliceFn(app, 'async function loadPhotoBlobForClone(');

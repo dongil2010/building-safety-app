@@ -2664,13 +2664,90 @@
         if (await isCloudPhotoWriteBlocked()) return;
         // 건물 백업이 쓰는 사진은 클라우드에 남긴다 — 되살리기로 다시 필요해진다(이 기기 사본은 호출한 쪽이 지운다)
         if (await isPhotoKeptByBuildingBackup(photoId)) return;
-        unmarkPhotoOnStorage(photoId);
         const companyPhotos = getCompanyPhotosCollection();
         if (!companyPhotos) return;
         const fallback = storagePathPhoto(
             getCompanyDocId(), photoId, 'image/jpeg', storageScopeForPhotoId(photoId)
         );
+        // 2026-12-03 다음 회차 사진이 아직 이 파일을 빌려 쓰고 있으면(복사 전) 지우지 않고 미룬다 — 복사가 끝나면 다시 지운다
+        if (await isPhotoFileStillBorrowed(companyPhotos.doc(photoId), fallback, photoId)) return;
+        unmarkPhotoOnStorage(photoId);
         await deleteCloudAssetDoc(companyPhotos.doc(photoId), fallback);
+    }
+
+    /** 이 사진 문서가 가리키는 Storage 파일 경로들(문서 기록 + 기본 경로) */
+    async function cloudPhotoStoragePaths(docRef, fallback) {
+        const paths = new Set();
+        if (fallback) paths.add(String(fallback).replace(/^\/+/, ''));
+        const snap = await docRef.get({ source: 'server' });
+        const data = snap.exists ? (snap.data() || {}) : {};
+        if (typeof data.storagePath === 'string' && data.storagePath) paths.add(data.storagePath.replace(/^\/+/, ''));
+        if (data.downloadURL) {
+            const p = storagePathFromDownloadURL(data.downloadURL);
+            if (p) paths.add(p);
+        }
+        return { paths, exists: snap.exists };
+    }
+
+    /**
+     * 다음 회차 복제 사진이 아직 이 사진의 파일을 빌려 쓰는가.
+     * ① 서버: 복사를 기다리는 사진 문서(copyPendingFrom = 이 파일 경로)
+     * ② 이 기기: 열려 있는 결함 사진 중 이 파일 주소만 가진 것 — 서버에 ①을 남겨 다른 기기 삭제도 막는다
+     * 확인을 못 하면 지우지 않는다(안전한 쪽).
+     */
+    async function isPhotoFileStillBorrowed(docRef, fallback, photoId) {
+        const companyPhotos = getCompanyPhotosCollection();
+        try {
+            const { paths, exists } = await cloudPhotoStoragePaths(docRef, fallback);
+            const borrowers = findForeignClonedPhotos().filter((x) => {
+                const p = storagePathFromDownloadURL(x.url);
+                return p && paths.has(p) && x.photoId !== photoId;
+            });
+            for (const b of borrowers) {
+                await enqueueFirestoreWrite(() => companyPhotos.doc(b.photoId).set({
+                    copyPendingFrom: storagePathFromDownloadURL(b.url),
+                    copyPendingUrl: b.url,
+                    copyPendingAt: firebase.firestore.FieldValue.serverTimestamp()
+                }, { merge: true }));
+            }
+            let borrowed = borrowers.length > 0;
+            if (!borrowed) {
+                for (const p of paths) {
+                    const q = await companyPhotos.where('copyPendingFrom', '==', p).limit(1).get({ source: 'server' });
+                    if (!q.empty) { borrowed = true; break; }
+                }
+            }
+            if (borrowed) {
+                // 원본 쪽에 「지우려 했음」을 남겨, 빌려 쓴 사진이 복사를 마치면 그때 지운다
+                if (exists) {
+                    await enqueueFirestoreWrite(() => docRef.set({
+                        deleteDeferredAt: firebase.firestore.FieldValue.serverTimestamp()
+                    }, { merge: true }));
+                }
+                console.warn('[사진] 다음 회차 사진이 아직 이 파일을 쓰고 있어 삭제를 미룹니다(복사 뒤 정리):', photoId);
+            }
+            return borrowed;
+        } catch (e) {
+            console.warn('[사진] 다른 회차 사진이 이 파일을 쓰는지 확인하지 못해 지우지 않고 둡니다:', photoId, e);
+            return true;
+        }
+    }
+
+    /** 복사를 마친 뒤: 원본 사진이 「지우려 했음」 상태였고 더 빌려 쓰는 사진이 없으면 이제 지운다 */
+    async function finishDeferredSourceDelete(sourcePath) {
+        const companyPhotos = getCompanyPhotosCollection();
+        if (!companyPhotos || !sourcePath) return;
+        const file = String(sourcePath).split('/').pop() || '';
+        const dot = file.lastIndexOf('.');
+        const sourceId = dot > 0 ? file.slice(0, dot) : file;
+        if (!sourceId) return;
+        try {
+            const snap = await companyPhotos.doc(sourceId).get({ source: 'server' });
+            if (!snap.exists || !(snap.data() || {}).deleteDeferredAt) return;
+            await deleteCloudPhoto(sourceId);   // 다른 사진이 아직 빌려 쓰면 여기서 다시 미룬다
+        } catch (e) {
+            console.warn('[사진] 미룬 원본 삭제 실패 — 다음 복사 때 다시:', sourceId, e);
+        }
     }
 
     function maybeScheduleMigrateFromLocal(photoId, url) {
@@ -2719,7 +2796,25 @@
             return false;
         }
         console.info('[사진] 다른 사진 파일을 가리키던 복제 사진을 제 위치로 복사:', photoId);
-        return persistPhotoToCloud(photoId, foreignUrl, {}, { copyForeign: true });
+        const sourcePath = storagePathFromDownloadURL(foreignUrl);
+        const companyPhotos = getCompanyPhotosCollection();
+        // 복사 전에 「이 파일 빌려 씀」을 서버에 남긴다 — 그동안 원본 회차를 지워도 파일은 남는다(deleteCloudPhoto)
+        if (companyPhotos && sourcePath) {
+            try {
+                await enqueueFirestoreWrite(() => companyPhotos.doc(photoId).set({
+                    copyPendingFrom: sourcePath,
+                    copyPendingUrl: foreignUrl,
+                    copyPendingAt: firebase.firestore.FieldValue.serverTimestamp()
+                }, { merge: true }));
+            } catch (e) {
+                console.warn('[사진] 복사 대기 표시 실패 — 다음에 다시:', photoId, e);
+                return false;
+            }
+        }
+        // 올리면 사진 문서를 통째로 새로 써서(set) 복사 대기 표시도 같이 사라진다
+        const ok = await persistPhotoToCloud(photoId, foreignUrl, {}, { copyForeign: true });
+        if (ok) await finishDeferredSourceDelete(sourcePath);
+        return ok;
     }
 
     /** 점검용(콘솔): 이 기기에 열린 결함 사진 중 다른 사진의 파일을 가리키는 것 — 동기화가 자동으로 복사해 올린다 */
