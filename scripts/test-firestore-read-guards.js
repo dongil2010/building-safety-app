@@ -29,7 +29,7 @@ assert.match(app, /function hidePhoneRelayModal\(\) \{[\s\S]*stopPhoneRelayListe
 assert.match(app, /PHONE_RELAY_MAX_MS = 30 \* 60 \* 1000/);
 assert.match(app, /if \(typeof stopPhoneRelayListener === 'function'\) stopPhoneRelayListener\(\);/);
 
-assert.match(rules, /match \/joinCodes\/\{code\} \{[\s\S]*allow get: if true;[\s\S]*allow list: if request\.auth != null;/);
+assert.match(rules, /match \/joinCodes\/\{code\} \{[\s\S]*allow get: if true;[\s\S]*allow list: if request\.auth != null &&\s*request\.auth\.token\.firebase\.sign_in_provider != 'anonymous';/);
 assert.doesNotMatch(rules, /match \/joinCodes\/\{code\} \{[\s\S]*allow read: if true;/);
 
 assert.match(app, /loadAndApplyUserDefectPinPresets\(profile\.uid, profile\.userDocData\)/);
