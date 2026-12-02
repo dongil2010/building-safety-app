@@ -165,10 +165,12 @@
                 ndtKept
             );
             state.defectLeaderLineScale = saved.defectLeaderLineScale ?? 1.0;
+            state.areaBorderScale = saved.areaBorderScale ?? 1.0;
         } else {
             const fallback = cloneStyleSizesMap(state._globalStyleSizesFallback) || null;
             state.styleSizes = mergeStyleSizesSubset(fallback, ndtKept);
             state.defectLeaderLineScale = state._globalDefectLeaderLineScaleFallback ?? 1.0;
+            state.areaBorderScale = 1.0;
         }
         if (typeof window.syncBulkStyleSlidersUi === 'function') window.syncBulkStyleSlidersUi();
     }
@@ -201,7 +203,8 @@
         floorCodes.forEach(fc => {
             state.floorMapStyleSettings[getFloorMapStyleKey(bldgId, fc)] = {
                 styleSizes: cloneStyleSizesMap(snapshot.styleSizes),
-                defectLeaderLineScale: snapshot.defectLeaderLineScale
+                defectLeaderLineScale: snapshot.defectLeaderLineScale,
+                areaBorderScale: snapshot.areaBorderScale
             };
         });
         saveStateToLocalStorage();
@@ -223,7 +226,7 @@
         if (mapToolbar) mapToolbar.classList.toggle('is-size-locked', mapLocked);
         if (ndtToolbar) ndtToolbar.classList.toggle('is-size-locked', ndtLocked);
 
-        ['stylePinSizeAll', 'styleArrowSizeAll', 'styleLeaderLineScaleAll'].forEach((id) => {
+        ['stylePinSizeAll', 'styleArrowSizeAll', 'styleLeaderLineScaleAll', 'styleAreaBorderScaleAll'].forEach((id) => {
             const el = document.getElementById(id);
             if (el) el.disabled = mapLocked;
         });
@@ -322,6 +325,11 @@
         if (arrowAllLabel) arrowAllLabel.textContent = `${Math.round(arrowV * 100)}%`;
         if (leaderLineAllInput) leaderLineAllInput.value = lineV;
         if (leaderLineAllLabel) leaderLineAllLabel.textContent = `${Math.round(lineV * 100)}%`;
+        const areaBorderInput = document.getElementById('styleAreaBorderScaleAll');
+        const areaBorderLabel = document.getElementById('styleAreaBorderScaleAllLabel');
+        const areaV = getActiveAreaBorderScale();
+        if (areaBorderInput) areaBorderInput.value = areaV;
+        if (areaBorderLabel) areaBorderLabel.textContent = `${Math.round(areaV * 100)}%`;
 
         const ndtPinAll = document.getElementById('stylePinSizeNdtCurrent');
         const ndtPinLabel = document.getElementById('stylePinSizeNdtCurrentLabel');
@@ -570,6 +578,22 @@
             });
         }
 
+        const areaBorderAllInput = document.getElementById('styleAreaBorderScaleAll');
+        const areaBorderAllLabel = document.getElementById('styleAreaBorderScaleAllLabel');
+        if (areaBorderAllInput) {
+            areaBorderAllInput.addEventListener('input', () => {
+                const v = clampAreaBorderScale(areaBorderAllInput.value || '1');
+                state.areaBorderScale = v;
+                if (areaBorderAllLabel) areaBorderAllLabel.textContent = `${Math.round(v * 100)}%`;
+                persistCurrentFloorMapStyleFromSliders();
+                if (typeof drawCanvas === 'function') drawCanvas();
+            });
+            areaBorderAllInput.addEventListener('change', () => {
+                persistCurrentFloorMapStyleFromSliders();
+                saveStateToLocalStorage();
+            });
+        }
+
         // NDT 툴바: 현재 선택한 조사 항목만 조절 (강도·탄산화 크기는 동기화)
         const syncNdtModalSizeUi = (key) => {
             const keys = (key === 'ndtStrength' || key === 'ndtCarbonation')
@@ -697,6 +721,7 @@
                 state.styleShapes = {};
                 state.ndtLeaderLineScale = 1.0;
                 state.defectLeaderLineScale = 1.0;
+                state.areaBorderScale = 1.0;
                 populateStyleColorModalControls();
                 if (typeof window.syncBulkStyleSlidersUi === 'function') window.syncBulkStyleSlidersUi();
                 refreshAllStyleColoredCanvases();

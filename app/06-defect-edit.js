@@ -3931,7 +3931,9 @@
         paintAreaShapeInterior(ctx, defect, activeColor, fillStyle);
         drawAreaInkStrokes(ctx, defect, activeColor);
         ctx.strokeStyle = activeColor;
-        ctx.lineWidth = getDefectLeaderLineWidth(areaPinScale, roundLineMul, false);
+        // 영역 박스 테두리 = 연결선 굵기 × 「영역 박스 선 굵기」 배율(2026-12-02)
+        const areaBorderMul = typeof getActiveAreaBorderScale === 'function' ? getActiveAreaBorderScale() : 1;
+        ctx.lineWidth = getDefectLeaderLineWidth(areaPinScale, roundLineMul, false) * areaBorderMul;
         if (isPreview || borderStyle === 'dashed') ctx.setLineDash([5, 4]);
         else ctx.setLineDash([]);
         strokeAreaShape(ctx, defect);

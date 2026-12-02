@@ -11156,7 +11156,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         });
     }
 
-// @@app-part 03-canvas.js sha=50c2e5f647c9 — 원본은 app/03-canvas.js (여기 말고 거기서 고칠 것)
+// @@app-part 03-canvas.js sha=382e793df643 — 원본은 app/03-canvas.js (여기 말고 거기서 고칠 것)
     // --- 8. DRAWING CANVAS ENGINE (PAN/ZOOM/ROTATE & PINS) ---
 
     function setupCanvas() {
@@ -14004,7 +14004,8 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         return {
             // 층별 스타일은 결함위치도만 — NDT 크기/굵기는 전역으로 별도 유지
             styleSizes: cloneStyleSizesSubset(state.styleSizes, DEFECT_STYLE_SIZE_KEYS),
-            defectLeaderLineScale: state.defectLeaderLineScale !== undefined ? state.defectLeaderLineScale : 1.0
+            defectLeaderLineScale: state.defectLeaderLineScale !== undefined ? state.defectLeaderLineScale : 1.0,
+            areaBorderScale: state.areaBorderScale !== undefined ? state.areaBorderScale : 1.0
         };
     }
 
@@ -14032,6 +14033,25 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             if (saved && saved.defectLeaderLineScale !== undefined) return saved.defectLeaderLineScale;
         }
         return state.defectLeaderLineScale;
+    }
+
+    // 2026-12-02 영역(네모·원 등) 박스 테두리만 따로 얇게 — 연결선·핀 테두리와 별개 배율(층별 저장)
+    const AREA_BORDER_SCALE_MIN = 0.1;
+    const AREA_BORDER_SCALE_MAX = 3.0;
+    function clampAreaBorderScale(raw) {
+        const n = parseFloat(raw);
+        if (!Number.isFinite(n)) return 1.0;
+        return Math.min(Math.max(n, AREA_BORDER_SCALE_MIN), AREA_BORDER_SCALE_MAX);
+    }
+    function getActiveAreaBorderScale() {
+        if (_mapStyleRenderContext) {
+            const saved = state.floorMapStyleSettings?.[getFloorMapStyleKey(
+                _mapStyleRenderContext.buildingId,
+                _mapStyleRenderContext.floorCode
+            )];
+            if (saved) return clampAreaBorderScale(saved.areaBorderScale !== undefined ? saved.areaBorderScale : 1.0);
+        }
+        return clampAreaBorderScale(state.areaBorderScale !== undefined ? state.areaBorderScale : 1.0);
     }
 
     // 2026-11-24 「마킹 크기가 지맘대로 제각각」: 결함 핀 크기가 구조체·비구조체·마감재 × 결함·양호 6칸에 따로 저장돼
@@ -25651,7 +25671,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         return bestKey;
     }
 
-// @@app-part 06-defect-edit.js sha=181e084e9b1d — 원본은 app/06-defect-edit.js (여기 말고 거기서 고칠 것)
+// @@app-part 06-defect-edit.js sha=6e7b2349f7db — 원본은 app/06-defect-edit.js (여기 말고 거기서 고칠 것)
     // --- 결함 회차 일괄 재지정 모달 ---
     // 건물 전체(또는 현재 층)가 잘못된 회차로 통째로 등록됐을 때, 결함들의 surveyRound를
     // 한번에 올바른 값으로 옮기는 관리자용 복구 기능. 결함 내용은 건드리지 않고 회차 값만 바꾼다.
@@ -29584,7 +29604,9 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         paintAreaShapeInterior(ctx, defect, activeColor, fillStyle);
         drawAreaInkStrokes(ctx, defect, activeColor);
         ctx.strokeStyle = activeColor;
-        ctx.lineWidth = getDefectLeaderLineWidth(areaPinScale, roundLineMul, false);
+        // 영역 박스 테두리 = 연결선 굵기 × 「영역 박스 선 굵기」 배율(2026-12-02)
+        const areaBorderMul = typeof getActiveAreaBorderScale === 'function' ? getActiveAreaBorderScale() : 1;
+        ctx.lineWidth = getDefectLeaderLineWidth(areaPinScale, roundLineMul, false) * areaBorderMul;
         if (isPreview || borderStyle === 'dashed') ctx.setLineDash([5, 4]);
         else ctx.setLineDash([]);
         strokeAreaShape(ctx, defect);
@@ -38579,7 +38601,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         }
     }
 
-// @@app-part 09-settings-input-camera.js sha=12554f762de7 — 원본은 app/09-settings-input-camera.js (여기 말고 거기서 고칠 것)
+// @@app-part 09-settings-input-camera.js sha=8bdd7c269de4 — 원본은 app/09-settings-input-camera.js (여기 말고 거기서 고칠 것)
     // --- 카테고리별 핀/박스 색상 설정 모달 ---
     // 결함 색상은 getDefectColor()가 쓰는 등급·상태 키와 맞춰야 도면에 바로 반영됨
     const STYLE_COLOR_FIELDS = [
@@ -38746,10 +38768,12 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                 ndtKept
             );
             state.defectLeaderLineScale = saved.defectLeaderLineScale ?? 1.0;
+            state.areaBorderScale = saved.areaBorderScale ?? 1.0;
         } else {
             const fallback = cloneStyleSizesMap(state._globalStyleSizesFallback) || null;
             state.styleSizes = mergeStyleSizesSubset(fallback, ndtKept);
             state.defectLeaderLineScale = state._globalDefectLeaderLineScaleFallback ?? 1.0;
+            state.areaBorderScale = 1.0;
         }
         if (typeof window.syncBulkStyleSlidersUi === 'function') window.syncBulkStyleSlidersUi();
     }
@@ -38782,7 +38806,8 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         floorCodes.forEach(fc => {
             state.floorMapStyleSettings[getFloorMapStyleKey(bldgId, fc)] = {
                 styleSizes: cloneStyleSizesMap(snapshot.styleSizes),
-                defectLeaderLineScale: snapshot.defectLeaderLineScale
+                defectLeaderLineScale: snapshot.defectLeaderLineScale,
+                areaBorderScale: snapshot.areaBorderScale
             };
         });
         saveStateToLocalStorage();
@@ -38804,7 +38829,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         if (mapToolbar) mapToolbar.classList.toggle('is-size-locked', mapLocked);
         if (ndtToolbar) ndtToolbar.classList.toggle('is-size-locked', ndtLocked);
 
-        ['stylePinSizeAll', 'styleArrowSizeAll', 'styleLeaderLineScaleAll'].forEach((id) => {
+        ['stylePinSizeAll', 'styleArrowSizeAll', 'styleLeaderLineScaleAll', 'styleAreaBorderScaleAll'].forEach((id) => {
             const el = document.getElementById(id);
             if (el) el.disabled = mapLocked;
         });
@@ -38903,6 +38928,11 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         if (arrowAllLabel) arrowAllLabel.textContent = `${Math.round(arrowV * 100)}%`;
         if (leaderLineAllInput) leaderLineAllInput.value = lineV;
         if (leaderLineAllLabel) leaderLineAllLabel.textContent = `${Math.round(lineV * 100)}%`;
+        const areaBorderInput = document.getElementById('styleAreaBorderScaleAll');
+        const areaBorderLabel = document.getElementById('styleAreaBorderScaleAllLabel');
+        const areaV = getActiveAreaBorderScale();
+        if (areaBorderInput) areaBorderInput.value = areaV;
+        if (areaBorderLabel) areaBorderLabel.textContent = `${Math.round(areaV * 100)}%`;
 
         const ndtPinAll = document.getElementById('stylePinSizeNdtCurrent');
         const ndtPinLabel = document.getElementById('stylePinSizeNdtCurrentLabel');
@@ -39151,6 +39181,22 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             });
         }
 
+        const areaBorderAllInput = document.getElementById('styleAreaBorderScaleAll');
+        const areaBorderAllLabel = document.getElementById('styleAreaBorderScaleAllLabel');
+        if (areaBorderAllInput) {
+            areaBorderAllInput.addEventListener('input', () => {
+                const v = clampAreaBorderScale(areaBorderAllInput.value || '1');
+                state.areaBorderScale = v;
+                if (areaBorderAllLabel) areaBorderAllLabel.textContent = `${Math.round(v * 100)}%`;
+                persistCurrentFloorMapStyleFromSliders();
+                if (typeof drawCanvas === 'function') drawCanvas();
+            });
+            areaBorderAllInput.addEventListener('change', () => {
+                persistCurrentFloorMapStyleFromSliders();
+                saveStateToLocalStorage();
+            });
+        }
+
         // NDT 툴바: 현재 선택한 조사 항목만 조절 (강도·탄산화 크기는 동기화)
         const syncNdtModalSizeUi = (key) => {
             const keys = (key === 'ndtStrength' || key === 'ndtCarbonation')
@@ -39278,6 +39324,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                 state.styleShapes = {};
                 state.ndtLeaderLineScale = 1.0;
                 state.defectLeaderLineScale = 1.0;
+                state.areaBorderScale = 1.0;
                 populateStyleColorModalControls();
                 if (typeof window.syncBulkStyleSlidersUi === 'function') window.syncBulkStyleSlidersUi();
                 refreshAllStyleColoredCanvases();

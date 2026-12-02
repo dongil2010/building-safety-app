@@ -2846,7 +2846,8 @@
         return {
             // 층별 스타일은 결함위치도만 — NDT 크기/굵기는 전역으로 별도 유지
             styleSizes: cloneStyleSizesSubset(state.styleSizes, DEFECT_STYLE_SIZE_KEYS),
-            defectLeaderLineScale: state.defectLeaderLineScale !== undefined ? state.defectLeaderLineScale : 1.0
+            defectLeaderLineScale: state.defectLeaderLineScale !== undefined ? state.defectLeaderLineScale : 1.0,
+            areaBorderScale: state.areaBorderScale !== undefined ? state.areaBorderScale : 1.0
         };
     }
 
@@ -2874,6 +2875,25 @@
             if (saved && saved.defectLeaderLineScale !== undefined) return saved.defectLeaderLineScale;
         }
         return state.defectLeaderLineScale;
+    }
+
+    // 2026-12-02 영역(네모·원 등) 박스 테두리만 따로 얇게 — 연결선·핀 테두리와 별개 배율(층별 저장)
+    const AREA_BORDER_SCALE_MIN = 0.1;
+    const AREA_BORDER_SCALE_MAX = 3.0;
+    function clampAreaBorderScale(raw) {
+        const n = parseFloat(raw);
+        if (!Number.isFinite(n)) return 1.0;
+        return Math.min(Math.max(n, AREA_BORDER_SCALE_MIN), AREA_BORDER_SCALE_MAX);
+    }
+    function getActiveAreaBorderScale() {
+        if (_mapStyleRenderContext) {
+            const saved = state.floorMapStyleSettings?.[getFloorMapStyleKey(
+                _mapStyleRenderContext.buildingId,
+                _mapStyleRenderContext.floorCode
+            )];
+            if (saved) return clampAreaBorderScale(saved.areaBorderScale !== undefined ? saved.areaBorderScale : 1.0);
+        }
+        return clampAreaBorderScale(state.areaBorderScale !== undefined ? state.areaBorderScale : 1.0);
     }
 
     // 2026-11-24 「마킹 크기가 지맘대로 제각각」: 결함 핀 크기가 구조체·비구조체·마감재 × 결함·양호 6칸에 따로 저장돼

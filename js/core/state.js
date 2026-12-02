@@ -24,6 +24,7 @@ if (!window.state) {
         styleColors: null, // 카테고리별 사용자 지정 색상 (미지정 시 DEFAULT_STYLE_COLORS 사용)
         styleSizes: null,  // 카테고리별 사용자 지정 핀/화살표 크기 (미지정 시 DEFAULT_STYLE_SIZES 사용)
         defectLeaderLineScale: 1.0, // 결함위치도: 박스↔화살표 연결선 두께 배율 (박스 테두리 기준)
+        areaBorderScale: 1.0, // 결함위치도: 영역 박스 테두리 배율(연결선 굵기에 곱함, 층별 저장 2026-12-02)
         floorMapStyleSettings: null, // { 'bldgId_1F': { styleSizes, defectLeaderLineScale } } 층별 핀/화살표/연결선
         floorDrawingRotations: null, // { 'bldgId_1F': 0|90|180|270 } 층별 도면 회전(사용자 지정 포함)
         styleShapes: null, // 카테고리별 사용자 지정 박스 모양/채우기/번호형식 (미지정 시 DEFAULT_STYLE_SHAPES 사용)
