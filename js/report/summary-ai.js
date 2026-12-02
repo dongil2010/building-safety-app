@@ -7,7 +7,7 @@
  * 받은 것은 A·B안을 덮어쓰지 않고 「AI안」으로 따로 두어 비교표에서 골라 쓰게 한다.
  *
  * 조사표의 글자(건물명·위치·결함 내용)가 Google로 나가므로 버튼을 누를 때만 부른다.
- * 키는 본 앱 OCR과 같은 것(window.GEMINI_DIRECT_API_KEY, 배포 때만 주입)이라 로컬에서는 동작하지 않는다.
+ * 2026-12-02: 키는 서버에만 — 로그인 토큰을 붙여 서버 중계(js/shared/gemini-proxy.js → functions/gemini-proxy.js)로 부른다.
  */
 (function (root) {
     'use strict';
@@ -233,15 +233,13 @@
         return out;
     }
 
-    async function callGemini(apiKey, prompt) {
-        const url = 'https://generativelanguage.googleapis.com/v1beta/models/' + MODEL + ':generateContent?key=' + apiKey;
-        const res = await fetch(url, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-                contents: [{ parts: [{ text: prompt }] }],
-                generationConfig: { temperature: 0.2, maxOutputTokens: 8192, responseMimeType: 'application/json' }
-            })
+    // 2026-12-02(보안 진단 A-3): 키를 브라우저에 두지 않고 서버 중계(js/shared/gemini-proxy.js)로 — apiKey 인자는 안 쓴다
+    async function callGemini(_unusedKey, prompt) {
+        const G = (typeof window !== 'undefined' && window.BSA && window.BSA.gemini) || null;
+        if (!G) throw new Error('AI 연결 모듈(js/shared/gemini-proxy.js)이 없습니다.');
+        const res = await G.generate(MODEL, {
+            contents: [{ parts: [{ text: prompt }] }],
+            generationConfig: { temperature: 0.2, maxOutputTokens: 8192, responseMimeType: 'application/json' }
         });
         if (!res.ok) {
             const errText = await res.text();

@@ -82,26 +82,13 @@ def main() -> None:
     html = retoken(html, r"register\('\./sw\.js\?v=[^']+'\)",
                    f"register('./sw.js?v={SHORT}')", "sw.js 등록 URL")
 
-    # 2026-09-16: Gemini 키는 소스(app.js)에 절대 하드코딩하지 않는다 — 한 번 git 히스토리에
-    # 들어가면 영원히 남고, 실제로 GitHub Push Protection이 이걸 막은 적도 있다. 대신 GitHub
-    # Actions 리포지토리 Secret(GEMINI_API_KEY)만 여기 배포 시점에 읽어서 window 전역 변수로
-    # 주입한다 — 이 값은 빌드 산출물(_site, 배포된 사이트)에만 존재하고 git에는 절대 안 남는다.
-    # 로컬 개발 서버(run_local_server.ps1)는 이 스크립트를 안 거치므로 항상 빈 값 → app.js가
-    # 자동으로 기존 클라우드(Worker→Cloud Vision)로 폴백한다.
-    gemini_key = os.environ.get("GEMINI_API_KEY", "")
-    if gemini_key:
-        inject = f'<script>window.GEMINI_DIRECT_API_KEY = {json.dumps(gemini_key)};</script>\n'
-        html = html.replace("</head>", inject + "</head>")
+    # 2026-12-02(보안 진단 A-3): Gemini 키를 공개 HTML에 넣지 않는다. 예전엔 여기서 GEMINI_API_KEY를
+    # window.GEMINI_DIRECT_API_KEY로 index.html·report-summary.html·struct-plan.html에 넣었는데,
+    # 사이트를 연 누구나 키를 볼 수 있었다. 이제 키는 서버(Cloud Functions 비밀값)에만 있고
+    # 브라우저는 로그인 토큰으로 functions/gemini-proxy.js를 부른다(js/shared/gemini-proxy.js).
+    # 혹시 키가 다시 들어가면 배포를 멈춘다(아래 확인).
 
     index.write_text(html, encoding="utf-8")
-
-    # 2026-10-13: 보고서 본문 요약 페이지의 「AI로 의견 초안 쓰기」도 같은 키를 쓴다.
-    summary = OUT / "report-summary.html"
-    if gemini_key and summary.exists():
-        text = summary.read_text(encoding="utf-8")
-        if "</head>" not in text:
-            raise SystemExit("[prepare-pages] report-summary.html에 </head>가 없어 Gemini 키를 넣지 못했다.")
-        summary.write_text(text.replace("</head>", inject + "</head>"), encoding="utf-8")
 
     # 2026-10-14: 구조도 부재 페이지 스크립트에도 배포 버전을 붙인다(새 HTML이 옛 스크립트 캐시를 쓰지 않게).
     # 반대로 옛 HTML + 새 스크립트가 섞이는 경우는 스크립트 쪽에서 없는 칸을 건너뛰게 해 두었다(struct-plan-page.js).
@@ -109,12 +96,14 @@ def main() -> None:
     if struct_page.exists():
         text = struct_page.read_text(encoding="utf-8")
         text = retoken(text, r'(src="js/[^"]+\.js)\?v=[^"]+"', r'\g<1>?v=' + SHORT + '"', "struct-plan.html 스크립트")
-        # 2026-10-16: 스캔 구조도 「AI로 읽기」도 같은 키를 쓴다
-        if gemini_key:
-            if "</head>" not in text:
-                raise SystemExit("[prepare-pages] struct-plan.html에 </head>가 없어 Gemini 키를 넣지 못했다.")
-            text = text.replace("</head>", inject + "</head>")
         struct_page.write_text(text, encoding="utf-8")
+
+    # 키가 공개 파일에 다시 들어가지 않았는지(2026-12-02 A-3)
+    for f in OUT.rglob("*"):
+        if f.is_file() and f.suffix in (".html", ".js") and "node_modules" not in f.parts:
+            t = f.read_text(encoding="utf-8", errors="ignore")
+            if "GEMINI_DIRECT_API_KEY =" in t or "generativelanguage.googleapis.com/v1beta/models/" in t and "?key=" in t and f.name not in ("ocr-proxy.js", "ocr-proxy-dashboard-single-file.js"):
+                raise SystemExit(f"[prepare-pages] 공개 파일에 Gemini 키/직접 호출이 남아 있다: {f.relative_to(OUT)}")
 
     sw = OUT / "sw.js"
     if sw.exists():

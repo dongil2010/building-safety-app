@@ -154,6 +154,10 @@
     </aside>
 </main>
 <!-- ?v= 는 배포 때 scripts/prepare-pages.py 가 배포 버전으로 바꾼다(옛 스크립트가 캐시에서 나오지 않게) -->
+<!-- 2026-12-02 AI는 서버 중계(로그인 토큰 필요) — 키는 서버에만. js/shared/gemini-proxy.js -->
+<script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-auth-compat.js"></script>
+<script src="js/shared/gemini-proxy.js?v=dev"></script>
 <script src="js/core/struct-members.js?v=dev"></script>
 <script src="js/core/struct-glyphs.js?v=dev"></script>
 <script src="js/core/struct-marks.js?v=dev"></script>

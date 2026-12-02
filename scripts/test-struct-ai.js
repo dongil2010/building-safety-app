@@ -79,8 +79,11 @@ assert.ok(html.includes('accept="application/pdf,.pdf,image/*"'), '그림 파일
 assert.ok(page.includes('if (b) b.addEventListener(\'click\', function () { runAiStep(t); });'), '옛 HTML(단추 없음)이어도 멈추지 않는다');
 assert.ok(page.includes("var keep = cur.filter(function (m) { return m.type !== step; });"), '그 단계 종류만 새로 바꾸고 앞 단계(고친 것)는 그대로');
 assert.ok(page.includes("if (readMode() === 'ai') st.aiMembers = st.members;"), 'AI 결과를 고친 것이 다음 단계로 이어진다');
-assert.ok(page.includes("if (!aiKey()) {"), '키 없으면 안내만');
-assert.ok(prep.includes('# 2026-10-16: 스캔 구조도 「AI로 읽기」도 같은 키를 쓴다'), '배포 때 구조도 페이지에도 키 주입');
+// 2026-12-02 A-3: 키는 서버에만 — 로그인 안 했으면 안내만
+assert.ok(page.includes("if (!(await aiSignedIn())) {"), '로그인 안 했으면 안내만');
+// 2026-12-02 A-3: 배포 때 키를 넣지 않는다 — 구조도 페이지는 서버 중계 모듈을 싣는다
+assert.ok(!prep.includes('GEMINI_DIRECT_API_KEY = {json.dumps'), '배포 때 키 주입 안 함');
+assert.ok(fs.readFileSync(path.join(root, 'struct-plan.html'), 'utf8').includes('js/shared/gemini-proxy.js'), '구조도 페이지에 서버 중계 모듈');
 
 // ---- 기둥 조각 읽기(2026-10-17): 통째로 보내면 기둥이 몇 픽셀이라 AI가 거의 못 찾음 → 겹치게 잘라 묻고 합친다 ----
 {

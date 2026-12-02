@@ -237,18 +237,16 @@
         return groups.map(function (g) { return { x: g.x, y: g.y, w: g.w, h: g.h, label: g.label }; });
     }
 
-    /** Gemini 부르기 → 답 글. image = { mimeType, base64 } */
-    async function callGemini(key, image, prompt, opts) {
+    /** Gemini 부르기 → 답 글. image = { mimeType, base64 }
+     *  2026-12-02(보안 진단 A-3): 키를 브라우저에 두지 않고 서버 중계(js/shared/gemini-proxy.js)로 — 첫 인자(키)는 안 쓴다 */
+    async function callGemini(_unusedKey, image, prompt, opts) {
         var o = opts || {};
-        var url = 'https://generativelanguage.googleapis.com/v1beta/models/' + (o.model || MODEL) + ':generateContent?key=' + encodeURIComponent(key);
-        var res = await (o.fetch || fetch)(url, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-                contents: [{ parts: [{ text: prompt }, { inline_data: { mime_type: image.mimeType, data: image.base64 } }] }],
-                generationConfig: { temperature: 0, maxOutputTokens: 32768, responseMimeType: 'application/json' }
-            })
-        });
+        var G = (typeof window !== 'undefined' && window.BSA && window.BSA.gemini) || null;
+        if (!G) throw new Error('AI 연결 모듈(js/shared/gemini-proxy.js)이 없습니다.');
+        var res = await G.generate(o.model || MODEL, {
+            contents: [{ parts: [{ text: prompt }, { inline_data: { mime_type: image.mimeType, data: image.base64 } }] }],
+            generationConfig: { temperature: 0, maxOutputTokens: 32768, responseMimeType: 'application/json' }
+        }, { fetch: o.fetch });
         if (!res.ok) {
             var errText = '';
             try { errText = await res.text(); } catch (_e) { /* ignore */ }

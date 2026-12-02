@@ -170,3 +170,28 @@ exports.syncCompanyClaims = functions.https.onRequest(async (req, res) => {
         res.status(500).json({ error: 'internal' });
     }
 });
+
+// ============================================================================
+// Gemini 서버 중계(2026-12-02, 보안 진단 A-3) — 본체는 gemini-proxy.js
+// 배포: firebase functions:secrets:set GEMINI_API_KEY  (사람이 키 붙여넣기)
+//       firebase deploy --only functions:gemini
+// 주소: https://asia-northeast3-building-safety-app-46821.cloudfunctions.net/gemini
+// ============================================================================
+const { onRequest } = require('firebase-functions/v2/https');
+const { defineSecret } = require('firebase-functions/params');
+const { handleGeminiRequest } = require('./gemini-proxy');
+
+const GEMINI_API_KEY = defineSecret('GEMINI_API_KEY');
+
+exports.gemini = onRequest({
+    region: 'asia-northeast3',
+    secrets: [GEMINI_API_KEY],
+    timeoutSeconds: 120,
+    memory: '512MiB',
+    maxInstances: 5,       // 비용 상한 — 사람당 분·일 제한(aiQuota)과 같이
+    invoker: 'public'      // 누구나 부를 수는 있지만, 함수 안에서 Firebase 로그인 토큰·회사 소속을 확인한다
+}, (req, res) => handleGeminiRequest(req, res, {
+    admin,
+    db: admin.firestore(),
+    apiKey: GEMINI_API_KEY.value()
+}));

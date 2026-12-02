@@ -39,22 +39,22 @@
   있어야 한다 — 경계를 그 안에 넣으면 `check`가 실패한다.
 - 자세한 사용법은 `scripts/app-parts.js` 머리 주석, Cursor 쪽 규칙은 `.cursor/rules/app-parts.mdc`.
 
-## ⚠️ Gemini API 키 — 공개 배포 전 반드시 다시 볼 것
+## Gemini API 키 — 서버에만 (2026-12-02 보안 진단 A-3)
 
-`app.js`의 `GEMINI_DIRECT_API_KEY`(R값 OCR)는 **브라우저에서 Gemini를 직접 호출**하는 구조라
-키가 F12(개발자도구)로 그대로 보인다. git에는 안 남지만(`scripts/prepare-pages.py`가 GitHub
-Actions 배포 시점에만 주입, [cloudflare-worker/README.md](cloudflare-worker/README.md) 0번
-참고), **브라우저 노출 자체는 막을 방법이 없다.**
+예전엔 배포 때 키를 공개 HTML(`window.GEMINI_DIRECT_API_KEY`)에 넣고 브라우저가 Gemini를 직접 불렀다 —
+누구나 F12로 키를 볼 수 있었고, `report-summary.html`·`struct-plan.html`은 로그인 없이 AI를 쓸 수 있었다.
 
-**왜 지금은 괜찮은가**: 로그인해야 쓰는 내부 직원 전용 도구라 사용자 수가 적고, AI Studio에
-월 지출 한도를 걸어둬서 유출돼도 피해가 제한됨. (이 키는 서비스 계정 인증 키라 Cloud Console의
-도메인/API 제한 자체를 못 건다 — 지출 한도가 유일한 안전장치.)
+**지금 구조**: 키는 Cloud Functions 비밀값(`GEMINI_API_KEY`, Secret Manager)에만 있다.
+브라우저는 `js/shared/gemini-proxy.js`(`BSA.gemini.generate`)로 Firebase 로그인 토큰을 붙여
+`functions/gemini-proxy.js`(함수 `gemini`, 서울 리전 asia-northeast3)를 부르고, 함수가
+로그인(익명 거부)·회사 소속·사람당 호출 수(분 20·일 600, `aiQuota/{uid}`)·모델·크기를 확인한 뒤 Gemini를 부른다.
+(Cloudflare Worker에서 Gemini를 부르면 엣지 위치 때문에 지역 제한에 걸렸다 — 서울 리전 함수는 괜찮다.)
 
-**이 앱을 회사 밖 불특정 다수/일반 사용자에게 배포하자는 이야기가 나오면, 진행 전에 반드시
-이 문제를 사용자에게 알릴 것.** 그때는 지금 구조로는 부족하고, Worker 쪽에서 Gemini를 안전하게
-부르는 방법(예: Vertex AI + OAuth, 또는 다른 OCR 벤더)으로 다시 바꿔야 한다.
-(배경: 원래 Worker에서 Gemini를 불렀는데 엣지 서버 위치 제한으로 거의 항상 실패해서 — 유료
-결제로도 해결 안 됨 — 어쩔 수 없이 브라우저 직접 호출로 옮긴 것. 2026-09-16.)
+- **키를 다시 HTML/JS에 넣지 않는다.** `scripts/prepare-pages.py`가 공개 파일에 키·직접 호출이 있으면 배포를 멈추고,
+  `scripts/test-gemini-proxy.js`도 잡는다.
+- 키 바꾸기: AI Studio에서 새 키 → `firebase functions:secrets:set GEMINI_API_KEY` → `firebase deploy --only functions:gemini`
+  → 옛 키 삭제. **함수는 main push로 자동 배포되지 않는다**(deploy-web.yml은 규칙·사이트만).
+- AI Studio 월 지출 한도는 그대로 걸어 둔다(마지막 안전장치).
 
 ### PowerShell 스크립트
 

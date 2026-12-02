@@ -98,8 +98,7 @@ jobs:
         run: node scripts/app-parts.js check
       - name: Prepare static site
         run: python3 scripts/prepare-pages.py
-        env:
-          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        # 2026-12-02: Gemini 키는 더 이상 사이트에 넣지 않는다(서버 함수 비밀값으로만, functions/gemini-proxy.js)
       - uses: actions/configure-pages@v6
       - uses: actions/upload-pages-artifact@v5
         with:

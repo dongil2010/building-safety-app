@@ -799,17 +799,16 @@
     // 배포 방법: cloudflare-worker/README.md 참고.
     const CLOUD_OCR_ENDPOINT = 'https://frosty-king-12ef.dongilgujo2010.workers.dev';
 
-    // 2026-09-16: Gemini를 Cloudflare Worker에서 부르면 Worker 엣지 서버 위치가 매번 달라지고
-    // 그중 일부가 Gemini API 미지원 지역이라 "User location is not supported"로 거의 항상
-    // 실패했다(유료 결제로도 해결 안 됨 — 위치 문제라 돈 문제가 아니었음). 실측 결과 Cloud
-    // Vision보다 Gemini가 도트프린터 숫자 인식률이 훨씬 높아서, Worker를 거치지 않고 사용자
-    // 브라우저(실제 국내 인터넷 회선)에서 직접 호출하기로 했다.
-    // 키는 절대 이 파일(소스)에 직접 적지 않는다 — GitHub Push Protection이 실제로 막았고,
-    // git 히스토리에 영원히 남는 문제도 있다. 대신 scripts/prepare-pages.py가 GitHub Actions의
-    // 리포지토리 Secret(GEMINI_API_KEY)을 배포 시점에만 window.GEMINI_DIRECT_API_KEY로 주입한다
-    // (.github/workflows/deploy-web.yml 참고). 로컬 개발 서버에는 이 값이 없어서 자동으로
-    // 빈 문자열이 되고, 그러면 기존 클라우드(Worker→Vision)로 그대로 폴백한다.
-    const GEMINI_DIRECT_API_KEY = (typeof window !== 'undefined' && window.GEMINI_DIRECT_API_KEY) || '';
+    // 2026-09-16: Gemini를 Cloudflare Worker에서 부르면 엣지 위치 때문에 지역 제한으로 거의 항상 실패해서
+    // 브라우저가 직접 불렀다(키를 공개 HTML에 주입). 2026-12-02 보안 진단 A-3: 키가 누구에게나 보여서
+    // 서버 중계(functions/gemini-proxy.js, 서울 리전 Cloud Functions)로 바꿨다. 키는 서버에만 있고,
+    // 브라우저는 로그인 토큰을 붙여 js/shared/gemini-proxy.js(BSA.gemini)로 부른다.
+    // 로그인 안 됐거나 실패하면 기존 클라우드(Worker→Cloud Vision)로 폴백한다.
+    function geminiProxyReady() {
+        return !!(window.BSA && window.BSA.gemini && typeof window.BSA.gemini.generate === 'function'
+            && window.firebase && window.firebase.apps && window.firebase.apps.length
+            && window.firebase.auth().currentUser && !window.firebase.auth().currentUser.isAnonymous);
+    }
 
     function rValueChipsHtml(slotIdx) {
         const readings = ndtStrengthSlots[slotIdx].readings;
@@ -2047,8 +2046,7 @@
         return (arr || []).filter(v => v !== null && v !== undefined && v !== '').length;
     }
 
-    // 브라우저에서 Gemini를 직접 호출한다(Cloudflare Worker를 거치지 않음 — GEMINI_DIRECT_API_KEY
-    // 선언부 주석 참고: Worker 엣지의 지역 차단을 피하기 위함). ocr-proxy.js의 scanWithGemini와
+    // 서버 중계(BSA.gemini → functions/gemini-proxy.js)로 Gemini를 부른다(geminiProxyReady 주석 참고). ocr-proxy.js의 scanWithGemini와
     // 동일한 프롬프트/파싱: R번호 자리(rIdx-1)에 값을 채우고 못 읽은 자리는 null로 둔 고정 길이
     // 20 배열을 돌려준다. 실패 시 예외를 던져서 호출부가 기존 클라우드(Worker→Vision)로 폴백한다.
     async function scanRValuesFromImageGeminiDirect(file) {
@@ -2068,20 +2066,15 @@
 오직 JSON 배열만 출력하고, 설명·코드블록·다른 텍스트는 절대 붙이지 마라.
 예: [[44,352],null,[42,336],[40,320],[47,376],[44,352],[40,320],[39,312],[39,312],[48,384],[42,336],[39,312],[42,336],[43,344],[49,392],[42,336],[43,344],[41,328],[40,320],[40,320]]`;
 
-        const geminiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=${GEMINI_DIRECT_API_KEY}`;
-        const res = await fetch(geminiUrl, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-                contents: [{
-                    parts: [
-                        { text: prompt },
-                        { inline_data: { mime_type: mimeType, data: base64Data } },
-                    ],
-                }],
-                generationConfig: { temperature: 0, maxOutputTokens: 1024 },
-            }),
-        });
+        const res = await window.BSA.gemini.generate('gemini-3.5-flash-lite', {
+            contents: [{
+                parts: [
+                    { text: prompt },
+                    { inline_data: { mime_type: mimeType, data: base64Data } },
+                ],
+            }],
+            generationConfig: { temperature: 0, maxOutputTokens: 1024 },
+        }, { noPrompt: true });
         if (!res.ok) {
             const errText = await res.text();
             throw new Error(`Gemini API 오류 (${res.status}): ${errText.slice(0, 300)}`);
@@ -2225,11 +2218,10 @@
         // 저장된 사진으로 다시 인식할 때(keepPhoto)는 사진을 새로 올리지 않는다.
         if (!(opts && opts.keepPhoto)) savePhotoForStrengthSlot(slotIdx, file);
 
-        // Gemini 직접 호출을 가장 먼저 시도한다 — Cloud Vision보다 인식률이 훨씬 높다(실측: 20개 중
-        // 9개 누락 → 거의 다 인식). GEMINI_DIRECT_API_KEY는 배포 시점에만 주입되므로(빌드 산출물
-        // 전용, git에는 없음) 로컬 개발 서버에서는 항상 비어있어 이 블록을 건너간다. 실패(오프라인/
-        // 주입 안 됨/일시 오류 등)하면 기존 클라우드(Worker→Cloud Vision)로 조용히 넘어간다.
-        if (GEMINI_DIRECT_API_KEY && navigator.onLine) {
+        // Gemini(서버 중계)를 가장 먼저 시도한다 — Cloud Vision보다 인식률이 훨씬 높다(실측: 20개 중
+        // 9개 누락 → 거의 다 인식). 로그인 안 됨·오프라인·일시 오류·호출 한도 초과면
+        // 기존 클라우드(Worker→Cloud Vision)로 조용히 넘어간다.
+        if (geminiProxyReady() && navigator.onLine) {
             if (statusEl) statusEl.textContent = '🔍 (Gemini) 사진에서 숫자를 인식하는 중입니다...';
             try {
                 const geminiScanned = await scanRValuesFromImageGeminiDirect(file);

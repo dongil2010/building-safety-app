@@ -266,7 +266,9 @@
 
     // ---------- AI 읽기(스캔본, 2026-10-16): 그림을 Gemini에 보여 기둥·거더·빔 위치를 받는다(js/core/struct-ai.js) ----------
     var AI = window.BSA.structAi || null;
-    function aiKey() { return window.GEMINI_DIRECT_API_KEY || ''; }
+    // 2026-12-02: 키는 서버에만(js/shared/gemini-proxy.js) — 로그인만 확인한다. callGemini의 첫 인자는 안 쓴다
+    function aiKey() { return ''; }
+    async function aiSignedIn() { return !!(window.BSA && window.BSA.gemini && await window.BSA.gemini.ensureSignedIn()); }
     var AI_STEPS = ['기둥', '거더', '빔'];
     var AI_BTN = { '기둥': 'btnAiCol', '거더': 'btnAiGir', '빔': 'btnAiBeam' };
     var AI_NEXT = { '기둥': '거더', '거더': '빔', '빔': '' };
@@ -347,7 +349,7 @@
         var keep = cur.filter(function (m) { return m.type !== step; });   // 이 종류는 새로 받은 것으로 바꾼다
         var known = keep.filter(function (m) { return !m.excluded; });
         var r = st.region || { x0: 0, y0: 0, x1: st.base.width / st.scale, y1: st.base.height / st.scale };
-        if (!aiKey()) { setStatus('AI 키가 없습니다. 배포된 사이트(github.io)에서만 AI로 읽을 수 있습니다.', 'warn'); return; }
+        if (!(await aiSignedIn())) { setStatus('AI로 읽으려면 회사 계정으로 로그인해야 합니다.', 'warn'); return; }
         if (step === '거더' && !known.some(function (m) { return m.type === '기둥'; })) { setStatus('기둥이 없습니다. 먼저 「AI ① 기둥」을 누르세요.', 'warn'); return; }
         if (step === '빔' && !known.some(function (m) { return m.type === '거더'; })) { setStatus('거더가 없습니다. 먼저 「AI ② 거더」를 누르세요.', 'warn'); return; }
         var crop = { x0: r.x0, y0: r.y0, w: r.x1 - r.x0, h: r.y1 - r.y0 };

@@ -1081,9 +1081,10 @@
 
     /** 최종안 의견 AI로 쓰기: 최종안에 담은 항목마다 AI 의견 한 줄과 ②⑥ 보수방안을 받는다(비교표 AI안 칸에 나온다) */
     async function runAiFinal() {
-        const key = window.GEMINI_DIRECT_API_KEY || '';
-        if (!key) {
-            setAiNote('이 화면에는 AI 키가 없습니다. 배포된 사이트(GitHub Pages)에서 열어야 쓸 수 있습니다.', 'err');
+        // 2026-12-02: 키는 서버에만(js/shared/gemini-proxy.js). 회사 계정으로 로그인해야 쓴다
+        const key = '';
+        if (!(window.BSA && window.BSA.gemini) || !(await window.BSA.gemini.ensureSignedIn())) {
+            setAiNote('AI를 쓰려면 회사 계정으로 로그인해야 합니다.', 'err');
             return;
         }
         showFinal();
@@ -1131,9 +1132,10 @@
 
     /** AI안 만들기: ① 결함 전체에서 주요 점검결과를 고르게 하고 ② 고른 항목으로 의견을 쓰게 한다 */
     async function runAi() {
-        const key = window.GEMINI_DIRECT_API_KEY || '';
-        if (!key) {
-            setAiNote('이 화면에는 AI 키가 없습니다. 배포된 사이트(GitHub Pages)에서 열어야 쓸 수 있습니다.', 'err');
+        // 2026-12-02: 키는 서버에만(js/shared/gemini-proxy.js). 회사 계정으로 로그인해야 쓴다
+        const key = '';
+        if (!(window.BSA && window.BSA.gemini) || !(await window.BSA.gemini.ensureSignedIn())) {
+            setAiNote('AI를 쓰려면 회사 계정으로 로그인해야 합니다.', 'err');
             return;
         }
         const pick = aiPickInput();

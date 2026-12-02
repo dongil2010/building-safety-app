@@ -1,0 +1,181 @@
+/**
+ * Gemini 부르기 — 서버 중계(2026-12-02, 보안 진단 A-3).
+ *
+ * 예전엔 배포 때 Gemini 키를 공개 HTML에 넣고(window.GEMINI_DIRECT_API_KEY) 브라우저가 직접 불렀다.
+ * 사이트를 연 누구나 키를 가져가거나, 로그인 없는 페이지(report-summary.html·struct-plan.html)에서
+ * 바로 유료 AI를 쓸 수 있었다. 이제 키는 서버(functions/gemini-proxy.js)에만 있고, 여기서는
+ * Firebase 로그인 토큰을 붙여 그 함수를 부른다. 함수가 회사 소속·호출 수를 확인한다.
+ *
+ * 쓰는 곳: app/05-ndt-strength.js(R값 OCR), js/core/struct-ai.js·js/struct-plan-page.js(구조도),
+ *          js/report/summary-ai.js·summary-page.js(보고서 의견 초안)
+ *
+ * BSA.gemini.generate(model, request) → fetch Response 와 같은 모양(ok·status·text()·json())
+ *   request = Gemini generateContent 본문({ contents, generationConfig })
+ * BSA.gemini.ensureSignedIn() → 로그인 안 돼 있으면 작은 로그인 창(이 탭에서만 유지)
+ */
+(function () {
+    'use strict';
+
+    var ENDPOINT = 'https://asia-northeast3-building-safety-app-46821.cloudfunctions.net/gemini';
+    // 본 앱(app/15-firebase-sync.js)과 같은 공개 설정 — report-summary.html·struct-plan.html처럼
+    // Firebase를 안 띄우는 페이지에서만 여기서 띄운다.
+    var FIREBASE_CONFIG = {
+        apiKey: 'AIzaSyACD8js2jI40ypk_2y7Ewm9G7a0KKOQ1uQ',
+        authDomain: 'building-safety-app-46821.firebaseapp.com',
+        projectId: 'building-safety-app-46821',
+        storageBucket: 'building-safety-app-46821.firebasestorage.app',
+        messagingSenderId: '552684445343',
+        appId: '1:552684445343:web:ee6d32378296996f200caa'
+    };
+    var ID_EMAIL_DOMAIN = 'bsa-id.local';
+    var LOGIN_ID_RE = /^[a-z][a-z0-9]{3,19}$/;
+
+    function fb() { return (typeof window !== 'undefined' && window.firebase) || null; }
+
+    function authOrNull() {
+        var f = fb();
+        if (!f || typeof f.auth !== 'function') return null;
+        try {
+            if (!f.apps || !f.apps.length) f.initializeApp(FIREBASE_CONFIG);
+            return f.auth();
+        } catch (_e) {
+            return null;
+        }
+    }
+
+    /** 첫 로그인 상태 확인이 끝날 때까지(최대 ms) 기다린다 */
+    function waitForAuthReady(auth, ms) {
+        return new Promise(function (resolve) {
+            var done = false;
+            var unsub = null;
+            var t = setTimeout(function () { finish(auth.currentUser); }, ms || 4000);
+            function finish(u) {
+                if (done) return;
+                done = true;
+                clearTimeout(t);
+                try { if (unsub) unsub(); } catch (_e) { /* ignore */ }
+                resolve(u || null);
+            }
+            try { unsub = auth.onAuthStateChanged(function (u) { finish(u); }); } catch (_e) { finish(auth.currentUser); }
+        });
+    }
+
+    function usable(u) { return !!(u && !u.isAnonymous); }
+
+    function toEmail(raw) {
+        var v = String(raw || '').trim();
+        if (!v) return { error: '아이디(또는 이메일)를 입력해 주세요.' };
+        if (v.indexOf('@') >= 0) return { email: v };
+        var id = v.toLowerCase();
+        if (!LOGIN_ID_RE.test(id)) return { error: '아이디는 영문으로 시작하는 영문·숫자 4~20자입니다.' };
+        return { email: id + '@' + ID_EMAIL_DOMAIN };
+    }
+
+    /** 작은 로그인 창(DOM만, innerHTML에 사용자 값 안 넣음) */
+    function promptLogin(auth) {
+        return new Promise(function (resolve) {
+            var wrap = document.createElement('div');
+            wrap.setAttribute('role', 'dialog');
+            wrap.style.cssText = 'position:fixed;inset:0;background:rgba(15,23,42,.45);display:flex;align-items:center;justify-content:center;z-index:99999;';
+            var box = document.createElement('form');
+            box.style.cssText = 'background:#fff;color:#0f172a;padding:20px;border-radius:10px;width:min(340px,92vw);box-shadow:0 10px 30px rgba(0,0,0,.25);font-family:inherit;display:flex;flex-direction:column;gap:10px;';
+            var h = document.createElement('div');
+            h.textContent = 'AI를 쓰려면 로그인해 주세요';
+            h.style.cssText = 'font-weight:700;font-size:15px;';
+            var p = document.createElement('div');
+            p.textContent = '본 앱과 같은 아이디·비밀번호입니다. 이 창(탭)에서만 로그인이 유지됩니다.';
+            p.style.cssText = 'font-size:12px;color:#475569;';
+            var id = document.createElement('input');
+            id.type = 'text'; id.autocomplete = 'username'; id.placeholder = '아이디 또는 이메일';
+            var pw = document.createElement('input');
+            pw.type = 'password'; pw.autocomplete = 'current-password'; pw.placeholder = '비밀번호';
+            [id, pw].forEach(function (el) { el.style.cssText = 'padding:9px 10px;border:1px solid #cbd5e1;border-radius:6px;font-size:14px;'; });
+            var err = document.createElement('div');
+            err.style.cssText = 'color:#dc2626;font-size:12px;min-height:16px;';
+            var row = document.createElement('div');
+            row.style.cssText = 'display:flex;gap:8px;justify-content:flex-end;';
+            var cancel = document.createElement('button');
+            cancel.type = 'button'; cancel.textContent = '취소';
+            var ok = document.createElement('button');
+            ok.type = 'submit'; ok.textContent = '로그인';
+            [cancel, ok].forEach(function (b) { b.style.cssText = 'padding:8px 14px;border-radius:6px;border:1px solid #cbd5e1;background:#fff;cursor:pointer;font-size:14px;'; });
+            ok.style.background = '#2563eb'; ok.style.color = '#fff'; ok.style.borderColor = '#2563eb';
+            row.appendChild(cancel); row.appendChild(ok);
+            [h, p, id, pw, err, row].forEach(function (el) { box.appendChild(el); });
+            wrap.appendChild(box);
+            document.body.appendChild(wrap);
+            setTimeout(function () { try { id.focus(); } catch (_e) { /* ignore */ } }, 0);
+
+            function close(u) { try { wrap.remove(); } catch (_e) { /* ignore */ } resolve(u || null); }
+            cancel.onclick = function () { close(null); };
+            box.onsubmit = function (ev) {
+                ev.preventDefault();
+                var parsed = toEmail(id.value);
+                if (parsed.error) { err.textContent = parsed.error; return; }
+                ok.disabled = true;
+                err.textContent = '';
+                var f = fb();
+                Promise.resolve()
+                    .then(function () { return auth.setPersistence(f.auth.Auth.Persistence.SESSION); })
+                    .then(function () { return auth.signInWithEmailAndPassword(parsed.email, pw.value); })
+                    .then(function (cred) { close(cred && cred.user); })
+                    .catch(function (e) {
+                        ok.disabled = false;
+                        var code = e && e.code;
+                        err.textContent = (code === 'auth/wrong-password' || code === 'auth/user-not-found' || code === 'auth/invalid-credential' || code === 'auth/invalid-login-credentials')
+                            ? '아이디 또는 비밀번호가 맞지 않습니다.'
+                            : (code === 'auth/too-many-requests' ? '잠시 뒤 다시 시도해 주세요.' : '로그인하지 못했습니다. 인터넷 연결을 확인해 주세요.');
+                    });
+            };
+        });
+    }
+
+    var _signInPromise = null;
+    /** 로그인된(익명 아닌) 사용자. 없으면 로그인 창. 끝내 없으면 null */
+    function ensureSignedIn(opts) {
+        var auth = authOrNull();
+        if (!auth) return Promise.resolve(null);
+        if (usable(auth.currentUser)) return Promise.resolve(auth.currentUser);
+        if (_signInPromise) return _signInPromise;
+        _signInPromise = waitForAuthReady(auth, 4000).then(function (u) {
+            if (usable(u)) return u;
+            if (opts && opts.noPrompt) return null;
+            return promptLogin(auth);
+        }).finally(function () { _signInPromise = null; });
+        return _signInPromise;
+    }
+
+    function errorResponse(status, message) {
+        var body = JSON.stringify({ error: { code: status, message: message } });
+        return {
+            ok: false, status: status,
+            text: function () { return Promise.resolve(body); },
+            json: function () { return Promise.resolve(JSON.parse(body)); }
+        };
+    }
+
+    /** 서버 중계로 Gemini generateContent. 반환은 fetch Response 모양 */
+    async function generate(model, request, opts) {
+        var o = opts || {};
+        var user = await ensureSignedIn({ noPrompt: !!o.noPrompt });
+        if (!user) return errorResponse(401, '로그인이 필요합니다 — 로그인한 뒤 다시 눌러 주세요.');
+        var token = await user.getIdToken();
+        try {
+            return await (o.fetch || fetch)(ENDPOINT, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
+                body: JSON.stringify({ model: model, request: request }),
+                signal: o.signal
+            });
+        } catch (e) {
+            return errorResponse(0, '서버에 연결하지 못했습니다(인터넷 확인): ' + (e && e.message ? e.message : e));
+        }
+    }
+
+    var api = { ENDPOINT: ENDPOINT, generate: generate, ensureSignedIn: ensureSignedIn, _toEmail: toEmail };
+    if (typeof window !== 'undefined') {
+        window.BSA = window.BSA || {};
+        window.BSA.gemini = api;
+    }
+    if (typeof module !== 'undefined' && module.exports) module.exports = api;
+})();
