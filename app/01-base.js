@@ -5980,13 +5980,8 @@ document.addEventListener('DOMContentLoaded', () => {
     window.hydrateFloorDrawingFromCloud = hydrateFloorDrawingFromCloud;
     window.forgetDeletedDrawingFloor = forgetDeletedDrawingFloor;
 
-    function withTimeout(promise, ms, label) {
-        let timer = 0;
-        const timeout = new Promise((_, reject) => {
-            timer = setTimeout(() => reject(new Error(label || 'timeout')), ms);
-        });
-        return Promise.race([Promise.resolve(promise), timeout]).finally(() => clearTimeout(timer));
-    }
+    // 2026-12-02 D-1: withTimeout 본문은 app/06-defect-edit.js 한 곳에만 둔다. 같은 클로저에 두 번 선언하면
+    // 뒤 것이 앞 것을 조용히 덮어써서(호이스팅) 여기 본문은 원래 쓰이지 않았다 — 동작은 그대로.
     /** 탭/브릿지 모듈에서도 쓰는 공개 타임아웃 */
     window.withTimeoutMs = withTimeout;
 

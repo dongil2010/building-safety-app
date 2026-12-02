@@ -1,5 +1,5 @@
 // @@app-parts 자동 생성 파일 — 여기를 고치지 말고 app/ 조각을 고친 뒤 `node scripts/app-parts.js join` (CLAUDE.md 「app.js 조각」)
-// @@app-part 01-base.js sha=5f6bb425752e — 원본은 app/01-base.js (여기 말고 거기서 고칠 것)
+// @@app-part 01-base.js sha=43dcbcfc636b — 원본은 app/01-base.js (여기 말고 거기서 고칠 것)
 /* ==========================================================================
    스마트 건축물 안전점검 현장점검 시스템 — UI 부트스트랩
    전역 상태·IndexedDB·이미지 헬퍼: js/core/state.js
@@ -5981,13 +5981,8 @@ document.addEventListener('DOMContentLoaded', () => {
     window.hydrateFloorDrawingFromCloud = hydrateFloorDrawingFromCloud;
     window.forgetDeletedDrawingFloor = forgetDeletedDrawingFloor;
 
-    function withTimeout(promise, ms, label) {
-        let timer = 0;
-        const timeout = new Promise((_, reject) => {
-            timer = setTimeout(() => reject(new Error(label || 'timeout')), ms);
-        });
-        return Promise.race([Promise.resolve(promise), timeout]).finally(() => clearTimeout(timer));
-    }
+    // 2026-12-02 D-1: withTimeout 본문은 app/06-defect-edit.js 한 곳에만 둔다. 같은 클로저에 두 번 선언하면
+    // 뒤 것이 앞 것을 조용히 덮어써서(호이스팅) 여기 본문은 원래 쓰이지 않았다 — 동작은 그대로.
     /** 탭/브릿지 모듈에서도 쓰는 공개 타임아웃 */
     window.withTimeoutMs = withTimeout;
 
@@ -38694,7 +38689,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         }
     }
 
-// @@app-part 09-settings-input-camera.js sha=473c54a0b73b — 원본은 app/09-settings-input-camera.js (여기 말고 거기서 고칠 것)
+// @@app-part 09-settings-input-camera.js sha=4dd52cb4ebfa — 원본은 app/09-settings-input-camera.js (여기 말고 거기서 고칠 것)
     // --- 카테고리별 핀/박스 색상 설정 모달 ---
     // 결함 색상은 getDefectColor()가 쓰는 등급·상태 키와 맞춰야 도면에 바로 반영됨
     const STYLE_COLOR_FIELDS = [
@@ -44212,9 +44207,8 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
     const PHONE_RELAY_MAX_MS = 30 * 60 * 1000;
     window._phoneRelayInbox = window._phoneRelayInbox || [];
 
-    function isDefectModalOpen() {
-        return !!(elements.defectModal && elements.defectModal.classList.contains('open'));
-    }
+    // 2026-12-02 D-1: isDefectModalOpen은 이 파일 위쪽 한 곳(요소 없으면 id로 찾고 display:flex도 봄)만 둔다.
+    // 여기 두 번째 선언이 앞 것을 덮어써서 앞의 더 튼튼한 확인이 한 번도 쓰이지 않았다.
 
     function updatePhoneRelayButtonLabel() {
         const waiting = (window._phoneRelayInbox || []).length;

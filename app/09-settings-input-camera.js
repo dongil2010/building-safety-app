@@ -5516,9 +5516,8 @@
     const PHONE_RELAY_MAX_MS = 30 * 60 * 1000;
     window._phoneRelayInbox = window._phoneRelayInbox || [];
 
-    function isDefectModalOpen() {
-        return !!(elements.defectModal && elements.defectModal.classList.contains('open'));
-    }
+    // 2026-12-02 D-1: isDefectModalOpen은 이 파일 위쪽 한 곳(요소 없으면 id로 찾고 display:flex도 봄)만 둔다.
+    // 여기 두 번째 선언이 앞 것을 덮어써서 앞의 더 튼튼한 확인이 한 번도 쓰이지 않았다.
 
     function updatePhoneRelayButtonLabel() {
         const waiting = (window._phoneRelayInbox || []).length;
