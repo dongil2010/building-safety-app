@@ -3733,6 +3733,8 @@
         syncAreaBboxFromPoints(defect);
     }
 
+    const AREA_RESIZE_MIN_PX = 2;
+
     /** 영역 리사이즈. 반대편을 넘기면 잡은 핸들이 반대 점으로 넘어감. 반환: 다음 프레임용 필드 */
     function applyAreaResizeLocal(defect, imgX, imgY, xField, yField) {
         if (!defect) return { xField: xField || null, yField: yField || null };
@@ -3773,20 +3775,22 @@
             dragMaxY = false; dragMinY = true;
         }
 
-        if (lx2 - lx1 < 12) {
-            if (dragMinX) lx1 = lx2 - 12;
-            else if (dragMaxX) lx2 = lx1 + 12;
+        // 최소 크기: 예전 12px이라 가는 네모(벽·보 따라 긴 띠)를 더 얇게 못 줄였다 → 2px(2026-12-02)
+        const MIN = AREA_RESIZE_MIN_PX, HALF = MIN / 2;
+        if (lx2 - lx1 < MIN) {
+            if (dragMinX) lx1 = lx2 - MIN;
+            else if (dragMaxX) lx2 = lx1 + MIN;
             else {
                 const m = (lx1 + lx2) / 2;
-                lx1 = m - 6; lx2 = m + 6;
+                lx1 = m - HALF; lx2 = m + HALF;
             }
         }
-        if (ly2 - ly1 < 12) {
-            if (dragMinY) ly1 = ly2 - 12;
-            else if (dragMaxY) ly2 = ly1 + 12;
+        if (ly2 - ly1 < MIN) {
+            if (dragMinY) ly1 = ly2 - MIN;
+            else if (dragMaxY) ly2 = ly1 + MIN;
             else {
                 const m = (ly1 + ly2) / 2;
-                ly1 = m - 6; ly2 = m + 6;
+                ly1 = m - HALF; ly2 = m + HALF;
             }
         }
 

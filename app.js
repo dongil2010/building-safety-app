@@ -25671,7 +25671,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         return bestKey;
     }
 
-// @@app-part 06-defect-edit.js sha=6e7b2349f7db — 원본은 app/06-defect-edit.js (여기 말고 거기서 고칠 것)
+// @@app-part 06-defect-edit.js sha=ab5e777a823a — 원본은 app/06-defect-edit.js (여기 말고 거기서 고칠 것)
     // --- 결함 회차 일괄 재지정 모달 ---
     // 건물 전체(또는 현재 층)가 잘못된 회차로 통째로 등록됐을 때, 결함들의 surveyRound를
     // 한번에 올바른 값으로 옮기는 관리자용 복구 기능. 결함 내용은 건드리지 않고 회차 값만 바꾼다.
@@ -29406,6 +29406,8 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         syncAreaBboxFromPoints(defect);
     }
 
+    const AREA_RESIZE_MIN_PX = 2;
+
     /** 영역 리사이즈. 반대편을 넘기면 잡은 핸들이 반대 점으로 넘어감. 반환: 다음 프레임용 필드 */
     function applyAreaResizeLocal(defect, imgX, imgY, xField, yField) {
         if (!defect) return { xField: xField || null, yField: yField || null };
@@ -29446,20 +29448,22 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             dragMaxY = false; dragMinY = true;
         }
 
-        if (lx2 - lx1 < 12) {
-            if (dragMinX) lx1 = lx2 - 12;
-            else if (dragMaxX) lx2 = lx1 + 12;
+        // 최소 크기: 예전 12px이라 가는 네모(벽·보 따라 긴 띠)를 더 얇게 못 줄였다 → 2px(2026-12-02)
+        const MIN = AREA_RESIZE_MIN_PX, HALF = MIN / 2;
+        if (lx2 - lx1 < MIN) {
+            if (dragMinX) lx1 = lx2 - MIN;
+            else if (dragMaxX) lx2 = lx1 + MIN;
             else {
                 const m = (lx1 + lx2) / 2;
-                lx1 = m - 6; lx2 = m + 6;
+                lx1 = m - HALF; lx2 = m + HALF;
             }
         }
-        if (ly2 - ly1 < 12) {
-            if (dragMinY) ly1 = ly2 - 12;
-            else if (dragMaxY) ly2 = ly1 + 12;
+        if (ly2 - ly1 < MIN) {
+            if (dragMinY) ly1 = ly2 - MIN;
+            else if (dragMaxY) ly2 = ly1 + MIN;
             else {
                 const m = (ly1 + ly2) / 2;
-                ly1 = m - 6; ly2 = m + 6;
+                ly1 = m - HALF; ly2 = m + HALF;
             }
         }
 
