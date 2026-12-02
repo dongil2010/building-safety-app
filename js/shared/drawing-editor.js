@@ -293,6 +293,8 @@
             lwUnit: long / 4000,
             lw: Math.max(0.5, long / 4000),
             objs: [],
+            guides: loadGuides(info), // 가이드선(무한 보조선) [{x1,y1,x2,y2}] — 붙이기 전용, 저장 도면에는 안 나감
+            gsel: -1, // 고른 가이드선 번호
             undo: [],
             redo: [],
             tool: 'select',
@@ -310,6 +312,22 @@
             dirtyFrame: false,
             savedJson: '[]'
         };
+    }
+
+    // 가이드선은 층마다 이 기기에 남겨 둔다(편집기를 다시 열어도 그대로)
+    function guidesKey(info) { return 'bsaDrawingEditorGuides:' + (info.buildingId || '') + '|' + (info.floorCode || ''); }
+    function loadGuides(info) {
+        try {
+            var a = JSON.parse(localStorage.getItem(guidesKey(info)) || '[]');
+            return Array.isArray(a) ? a.filter(function (g) { return g && isFinite(g.x1) && isFinite(g.y1) && isFinite(g.x2) && isFinite(g.y2); }) : [];
+        } catch (_e) { return []; }
+    }
+    function persistGuides() {
+        if (!S) return;
+        try {
+            if (S.guides.length) localStorage.setItem(guidesKey(S.info), JSON.stringify(S.guides));
+            else localStorage.removeItem(guidesKey(S.info));
+        } catch (_e) { /* 저장 공간 부족 등 — 이번 편집 동안만 */ }
     }
 
     // ---------- DOM ----------
@@ -374,10 +392,11 @@
         { id: 'wipe', label: '영역 지우기', ic: '▭' },
         { id: 'wall', label: '벽체', ic: '▬', key: 'W' },
         { id: 'line', label: '선', ic: '╱', key: 'L' },
-        { id: 'text', label: '글자', ic: 'T', key: 'T' }
+        { id: 'text', label: '글자', ic: 'T', key: 'T' },
+        { id: 'guide', label: '가이드선', ic: '┼', key: 'G' }
     ];
     // 도구 단축키 — e.code(자판 위치)로 봐서 한글 입력 상태(ㄷ·ㅈ·ㅣ·ㅅ)여도 똑같이 바뀐다
-    var TOOL_KEYS = { KeyE: 'erase', KeyW: 'wall', KeyL: 'line', KeyT: 'text' };
+    var TOOL_KEYS = { KeyE: 'erase', KeyW: 'wall', KeyL: 'line', KeyT: 'text', KeyG: 'guide' };
 
     function buildDom() {
         injectCss();
@@ -390,6 +409,7 @@
             '  <button type="button" class="bde-b" data-act="undo" title="되돌리기 (Ctrl+Z)">↶ 되돌리기</button>' +
             '  <button type="button" class="bde-b" data-act="redo" title="다시 하기 (Ctrl+Y)">↷</button>' +
             '  <button type="button" class="bde-b" data-act="fit" title="화면에 맞추기">맞춤</button>' +
+            '  <button type="button" class="bde-b" data-act="clearGuides" title="가이드선을 모두 지웁니다(저장 도면에는 원래 안 나갑니다)">가이드 지우기</button>' +
             '  <label class="bde-opt" title="벽체·선을 끌 때 이 각도 단위로 붙입니다(자유 = 아무 각도). Shift를 누르면 반대로. 그린 뒤 속성 칸에서 각도를 숫자로 바꿀 수 있습니다">각도 <select data-opt="angleStep"><option value="0">자유</option><option value="15">15°</option><option value="45">45°</option><option value="90">90°</option></select></label>' +
             '  <label class="bde-opt" title="지우개 굵기">지우개 <input type="range" data-opt="eraser" min="1" max="60"></label>' +
             '  <label class="bde-opt" title="벽체 두께 — 벽을 골라 두었으면 그 벽도 바뀝니다(문 아래 벽 뚫기 폭도 이 값)">벽 두께 <input type="range" data-opt="wallTh" min="1" max="40"><span class="bde-val" data-val="wallTh"></span></label>' +
@@ -441,6 +461,7 @@
         canvas.addEventListener('pointermove', onPointerMove);
         canvas.addEventListener('pointerup', onPointerUp);
         canvas.addEventListener('pointercancel', onPointerUp);
+        canvas.addEventListener('pointerleave', function () { if (S && !S.drag) { S.hover = null; S.snapMark = null; requestDraw(); } });
         canvas.addEventListener('wheel', onWheel, { passive: false });
         canvas.addEventListener('contextmenu', function (e) { e.preventDefault(); });
         canvas.addEventListener('dblclick', onDblClick);
@@ -620,6 +641,19 @@
     /** 선택 표시·손잡이·지우개 미리보기(화면 크기 기준 굵기) */
     function drawOverlay(c) {
         var px = 1 / S.view.scale;
+        // 가이드선: 도면 끝까지 이어지는 점선(화면에만, 저장 안 됨)
+        var big = (S.info.refW + S.info.refH) * 4;
+        var drawGuide = function (g, on) {
+            var d = guideDir(g);
+            c.save();
+            c.strokeStyle = on ? '#2563eb' : 'rgba(8,145,178,0.85)';
+            c.lineWidth = (on ? 2 : 1) * px;
+            c.setLineDash([9 * px, 5 * px]);
+            line(c, g.x1 - d.x * big, g.y1 - d.y * big, g.x1 + d.x * big, g.y1 + d.y * big);
+            c.restore();
+        };
+        S.guides.forEach(function (g, i) { drawGuide(g, i === S.gsel); });
+        if (S.drag && S.drag.kind === 'guide' && S.drag.len > 0) drawGuide(S.drag.preview, true);
         var o = S.objs[S.sel];
         if (o) {
             c.save();
@@ -657,10 +691,17 @@
             c.restore();
         }
         if (S.snapMark) {
+            // 끝점·가이드 교차점 = 네모, 가이드선 위 = X
+            var m = S.snapMark;
             c.save();
             c.strokeStyle = '#f59e0b';
             c.lineWidth = 2 * px;
-            c.strokeRect(S.snapMark.x - 6 * px, S.snapMark.y - 6 * px, 12 * px, 12 * px);
+            if (m.kind === 'guide') {
+                line(c, m.x - 6 * px, m.y - 6 * px, m.x + 6 * px, m.y + 6 * px);
+                line(c, m.x - 6 * px, m.y + 6 * px, m.x + 6 * px, m.y - 6 * px);
+            } else {
+                c.strokeRect(m.x - 6 * px, m.y - 6 * px, 12 * px, 12 * px);
+            }
             c.restore();
         }
     }
@@ -744,18 +785,184 @@
         return null;
     }
 
-    /** 끝점 붙이기: 다른 벽·선 끝점 가까이면 그 점으로 */
-    function snapPoint(p, skipIdx) {
-        var best = null, bd = 12 / S.view.scale;
+    // ---------- 가이드선 ----------
+    function guideDir(g) {
+        var dx = g.x2 - g.x1, dy = g.y2 - g.y1, L = Math.hypot(dx, dy) || 1;
+        return { x: dx / L, y: dy / L };
+    }
+    function guideDist(g, p) { var d = guideDir(g); return Math.abs((p.x - g.x1) * d.y - (p.y - g.y1) * d.x); }
+    function guideProject(g, p) {
+        var d = guideDir(g);
+        var t = (p.x - g.x1) * d.x + (p.y - g.y1) * d.y;
+        return { x: g.x1 + d.x * t, y: g.y1 + d.y * t };
+    }
+    /** 무한 직선 a1-a2 와 b1-b2 의 교점(평행이면 null) */
+    function lineCross(a1, a2, b1, b2) {
+        var d1x = a2.x - a1.x, d1y = a2.y - a1.y, d2x = b2.x - b1.x, d2y = b2.y - b1.y;
+        var den = d1x * d2y - d1y * d2x;
+        if (Math.abs(den) <= 1e-9 * (Math.hypot(d1x, d1y) * Math.hypot(d2x, d2y) || 1)) return null;
+        var t = ((b1.x - a1.x) * d2y - (b1.y - a1.y) * d2x) / den;
+        return { x: a1.x + d1x * t, y: a1.y + d1y * t };
+    }
+    function gA(g) { return { x: g.x1, y: g.y1 }; }
+    function gB(g) { return { x: g.x2, y: g.y2 }; }
+    function hitGuide(p) {
+        var tol = 6 / S.view.scale, best = -1, bd = tol;
+        S.guides.forEach(function (g, i) { var d = guideDist(g, p); if (d <= bd) { bd = d; best = i; } });
+        return best;
+    }
+
+    /**
+     * 붙일 점 찾기(우선순위): 벽·선 끝점 → 가이드선끼리 교차점 → 가이드선 위.
+     * skipIdx = 빼고 볼 개체, skipGuide = 빼고 볼 가이드. 없으면 null.
+     */
+    function findSnap(p, skipIdx, skipGuide) {
+        var tol = 12 / S.view.scale, best = null, bd = tol;
         S.objs.forEach(function (o, i) {
             if (i === skipIdx || (o.t !== 'wall' && o.t !== 'line')) return;
             [[o.x1, o.y1], [o.x2, o.y2]].forEach(function (q) {
                 var d = Math.hypot(p.x - q[0], p.y - q[1]);
-                if (d < bd) { bd = d; best = { x: q[0], y: q[1] }; }
+                if (d < bd) { bd = d; best = { x: q[0], y: q[1], kind: 'end' }; }
             });
         });
-        S.snapMark = best;
-        return best || p;
+        if (best) return best;
+        var G = S.guides;
+        for (var i = 0; i < G.length; i++) {
+            if (i === skipGuide) continue;
+            for (var j = i + 1; j < G.length; j++) {
+                if (j === skipGuide) continue;
+                var q = lineCross(gA(G[i]), gB(G[i]), gA(G[j]), gB(G[j]));
+                if (!q) continue;
+                var d = Math.hypot(p.x - q.x, p.y - q.y);
+                if (d < bd) { bd = d; best = { x: q.x, y: q.y, kind: 'cross' }; }
+            }
+        }
+        if (best) return best;
+        bd = 10 / S.view.scale;
+        G.forEach(function (g, gi) {
+            if (gi === skipGuide) return;
+            var dd = guideDist(g, p);
+            if (dd < bd) { bd = dd; var r = guideProject(g, p); best = { x: r.x, y: r.y, kind: 'guide' }; }
+        });
+        return best;
+    }
+
+    /**
+     * 점 붙이기. from이 있으면(끌어 그리는 중) 각도 붙이기도 같이 — 각도 방향 그대로 가이드선과 만나는 점에 붙는다.
+     * free(Alt)면 아무 데도 안 붙음(각도 붙이기만).
+     */
+    function snapPoint(p, skipIdx, from, shift, free) {
+        S.snapMark = null;
+        if (!free) {
+            var s = findSnap(p, skipIdx, -1);
+            if (s && s.kind !== 'guide') { S.snapMark = s; return s; }
+        }
+        var q = from ? orthoPoint(from, p, shift) : p;
+        if (free) return q;
+        var tol = 10 / S.view.scale, best = null, bd = tol;
+        S.guides.forEach(function (g) {
+            var d = guideDist(g, q);
+            if (d >= bd) return;
+            var r = null;
+            if (from && q !== p) {
+                r = lineCross(from, q, gA(g), gB(g));
+                if (r && Math.hypot(r.x - q.x, r.y - q.y) > tol * 3) r = null; // 거의 나란하면 각도보다 가이드 우선
+            }
+            if (!r) r = guideProject(g, q);
+            bd = d;
+            best = { x: r.x, y: r.y, kind: 'guide' };
+        });
+        if (best) { S.snapMark = best; return best; }
+        return q;
+    }
+
+    /** 옮길 때 붙일 기준점들(선·벽 = 양 끝·가운데, 기호 = 가운데·네 모서리·네 변 가운데, 글자 = 가운데) */
+    function keyPoints(o) {
+        if (o.t === 'line' || o.t === 'wall') {
+            return [{ x: o.x1, y: o.y1 }, { x: o.x2, y: o.y2 }, { x: (o.x1 + o.x2) / 2, y: (o.y1 + o.y2) / 2 }];
+        }
+        if (o.t === 'text') return [{ x: o.x, y: o.y }];
+        if (o.t === 'sym') {
+            var a = ((o.rot || 0) * Math.PI) / 180, ca = Math.cos(a), sa = Math.sin(a);
+            var out = [];
+            [-0.5, 0, 0.5].forEach(function (fx) {
+                [-0.5, 0, 0.5].forEach(function (fy) {
+                    var lx = fx * o.w, ly = fy * o.h;
+                    out.push({ x: o.x + lx * ca - ly * sa, y: o.y + lx * sa + ly * ca });
+                });
+            });
+            return out;
+        }
+        return [];
+    }
+    /** 개체 o(옮기기 전)를 dx,dy 옮길 때 기준점 하나가 끝점·가이드에 붙도록 고친 이동량 */
+    function snapMoveDelta(o, dx, dy, skipIdx, free) {
+        S.snapMark = null;
+        if (free) return { dx: dx, dy: dy };
+        var best = null, bd = Infinity;
+        keyPoints(o).forEach(function (kp) {
+            var pt = { x: kp.x + dx, y: kp.y + dy };
+            var s = findSnap(pt, skipIdx, -1);
+            if (!s) return;
+            var d = Math.hypot(s.x - pt.x, s.y - pt.y) * (s.kind === 'guide' ? 1.2 : 1); // 같은 거리면 점(끝점·교차점) 먼저
+            if (d < bd) { bd = d; best = { s: s, pt: pt }; }
+        });
+        if (!best) return { dx: dx, dy: dy };
+        S.snapMark = best.s;
+        return { dx: dx + best.s.x - best.pt.x, dy: dy + best.s.y - best.pt.y };
+    }
+    function translateObj(o, dx, dy) {
+        if (o.t === 'sym' || o.t === 'text') { o.x += dx; o.y += dy; }
+        else if (o.t === 'line' || o.t === 'wall') { o.x1 += dx; o.y1 += dy; o.x2 += dx; o.y2 += dy; }
+        else if (o.t === 'erase') o.pts = o.pts.map(function (q) { return [q[0] + dx, q[1] + dy]; });
+    }
+    function objCenter(o) {
+        if (o.t === 'sym' || o.t === 'text') return { x: o.x, y: o.y };
+        if (o.t === 'line' || o.t === 'wall') return { x: (o.x1 + o.x2) / 2, y: (o.y1 + o.y2) / 2 };
+        var b = eraseBounds(o);
+        return { x: b.x + b.w / 2, y: b.y + b.h / 2 };
+    }
+
+    // ---------- 복사·붙여넣기 (Ctrl+C / Ctrl+X / Ctrl+V) ----------
+    // 편집기 안 전용 클립보드 — 다른 층 편집기로 옮겨 붙여도 된다(창을 닫아도 남음)
+    var _clip = null, _pasteN = 0, _lastPasteAt = null;
+    function toast(msg, kind) { if (window.showToast) window.showToast(msg, kind || 'info', 1800); }
+    function copySel(cut) {
+        var o = S.objs[S.sel];
+        if (!o) { toast(S.gsel >= 0 ? '가이드선은 복사하지 않습니다. 개체를 골라 주세요.' : '복사할 개체를 먼저 눌러 고르세요.'); return; }
+        _clip = JSON.parse(JSON.stringify(o));
+        _pasteN = 0;
+        _lastPasteAt = null;
+        if (cut) { act('del'); toast('잘라 냈습니다 — Ctrl+V로 마우스 자리에 붙여넣기'); }
+        else toast('복사했습니다 — Ctrl+V로 마우스 자리에 붙여넣기');
+    }
+    function paste() {
+        if (!_clip) { toast('복사한 개체가 없습니다. 개체를 고르고 Ctrl+C 하세요.'); return; }
+        var c = JSON.parse(JSON.stringify(_clip));
+        var cc = objCenter(c);
+        var step = S.unit * 0.8;
+        var dx, dy;
+        if (S.hover) {
+            // 마우스 자리에 가운데가 오게. 마우스를 안 움직이고 또 붙이면 조금씩 비켜 놓는다
+            var same = _lastPasteAt && Math.hypot(S.hover.x - _lastPasteAt.x, S.hover.y - _lastPasteAt.y) < 2 / S.view.scale;
+            _pasteN = same ? _pasteN + 1 : 0;
+            _lastPasteAt = { x: S.hover.x, y: S.hover.y };
+            var m = snapMoveDelta(c, S.hover.x - cc.x, S.hover.y - cc.y, -1, false);
+            dx = m.dx + step * _pasteN;
+            dy = m.dy + step * _pasteN;
+            S.snapMark = null;
+        } else {
+            // 마우스가 도면 밖이면 원래 자리에서 비켜서
+            _pasteN++;
+            dx = dy = step * _pasteN;
+        }
+        translateObj(c, dx, dy);
+        pushUndo();
+        S.objs.push(c);
+        S.sel = S.objs.length - 1;
+        if (S.tool !== 'select') setTool('select');
+        renderProps();
+        requestDraw();
     }
     function orthoPoint(a, p, shift) {
         var deg = S.angleStep || 0;
@@ -770,7 +977,14 @@
     }
 
     // ---------- 되돌리기 ----------
-    function snapshot() { return JSON.stringify(S.objs); }
+    // 되돌리기 기록에는 가이드선도 같이(가이드 긋기·옮기기·지우기도 Ctrl+Z로 되돌림)
+    function snapshot() { return JSON.stringify({ o: S.objs, g: S.guides }); }
+    function restoreSnap(s) {
+        var d = JSON.parse(s);
+        S.objs = d.o || [];
+        S.guides = d.g || [];
+        S.gsel = -1;
+    }
     function pushUndo(snap) {
         S.undo.push(snap || snapshot());
         if (S.undo.length > 200) S.undo.shift();
@@ -779,7 +993,8 @@
     function doUndo() {
         if (!S.undo.length) return;
         S.redo.push(snapshot());
-        S.objs = JSON.parse(S.undo.pop());
+        restoreSnap(S.undo.pop());
+        persistGuides();
         S.sel = -1;
         renderProps();
         requestDraw();
@@ -787,25 +1002,29 @@
     function doRedo() {
         if (!S.redo.length) return;
         S.undo.push(snapshot());
-        S.objs = JSON.parse(S.redo.pop());
+        restoreSnap(S.redo.pop());
+        persistGuides();
         S.sel = -1;
         renderProps();
         requestDraw();
     }
-    function isDirty() { return S && snapshot() !== S.savedJson; }
+    // 저장할 것이 바뀌었는지 — 가이드선은 저장 도면에 안 들어가니 개체만 본다
+    function isDirty() { return S && JSON.stringify(S.objs) !== S.savedJson; }
 
     // ---------- 도구 ----------
     function setTool(t) {
         S.tool = t;
+        S.snapMark = null;
         root.querySelectorAll('.bde-tool').forEach(function (b) { b.classList.toggle('on', b.getAttribute('data-tool') === t); });
         canvas.style.cursor = t === 'select' ? 'default' : (t === 'erase' ? 'none' : 'crosshair');
         var tips = {
-            select: '개체를 눌러 고르고 끌어서 옮깁니다. 빈 곳을 끌면 화면 이동, 휠·두 손가락으로 확대. Delete 삭제, R 회전, F 뒤집기, Ctrl+D 복제. 도구: E 지우개, W 벽체, L 선, T 글자, Esc 선택·이동',
+            select: '개체를 눌러 고르고 끌어서 옮깁니다. 빈 곳을 끌면 화면 이동, 휠·두 손가락으로 확대. Delete 삭제, R 회전, F 뒤집기, Ctrl+C·Ctrl+V 복사·붙여넣기(마우스 자리), Ctrl+X 잘라 내기, Ctrl+D 복제. 도구: E 지우개, W 벽체, L 선, T 글자, G 가이드선, Esc 선택·이동',
             erase: '끌어서 기존 도면 선을 흰색으로 지웁니다 (굵기는 위 「지우개」)',
             wipe: '사각형으로 끌어 그 안의 기존 선(벽·문 등)을 한 번에 지웁니다',
-            wall: '시작점에서 끝점까지 끌어 벽체를 그립니다 (두께·벽 속은 위 설정, 끝점은 다른 벽 끝에 붙음)',
-            line: '끌어서 선을 그립니다',
-            text: '글자를 넣을 곳을 누르세요 (실 이름 등)'
+            wall: '시작점에서 끝점까지 끌어 벽체를 그립니다 (두께·벽 속은 위 설정, 끝점은 다른 벽 끝·가이드선에 붙음)',
+            line: '끌어서 선을 그립니다 (끝점은 다른 선 끝·가이드선에 붙음, Alt 누르면 안 붙음)',
+            text: '글자를 넣을 곳을 누르세요 (실 이름 등)',
+            guide: '끌어서 가이드선(끝없는 보조 점선)을 긋습니다. 벽·선·기호를 그리거나 옮길 때 가이드선과 교차점에 붙습니다(Alt 누르면 안 붙음). 저장 도면에는 안 나갑니다. 선택·이동에서 가이드를 눌러 옮기거나 Delete로 지웁니다'
         };
         if (t.indexOf('sym:') === 0) {
             var sym = SYMBOLS[t.slice(4)];
@@ -859,7 +1078,7 @@
         if (S.pointers.size === 2) {
             // 두 손가락: 하던 그리기는 취소하고 확대·이동
             if (S.drag && S.drag.undoSnap && S.drag.kind !== 'pan') {
-                S.objs = JSON.parse(S.drag.undoSnap);
+                restoreSnap(S.drag.undoSnap);
                 S.undo.pop();
             }
             S.drag = null;
@@ -895,26 +1114,44 @@
             }
             if (t === 'select') {
                 S.sel = -1;
+                var gi = hitGuide(p);
+                if (gi >= 0) {
+                    // 가이드선을 눌렀으면 고르고 끌어서 옮긴다
+                    S.gsel = gi;
+                    renderProps();
+                    S.drag = { kind: 'gmove', start: p, orig: JSON.parse(JSON.stringify(S.guides[gi])), undoSnap: snapshot() };
+                    pushUndo(S.drag.undoSnap);
+                    requestDraw();
+                    return;
+                }
+                S.gsel = -1;
                 renderProps();
                 S.drag = { kind: 'pan', sx: e.clientX, sy: e.clientY, ox: S.view.ox, oy: S.view.oy };
                 requestDraw();
                 return;
             }
-            placeSymbol(t.slice(4), p);
+            placeSymbol(t.slice(4), snapPoint(p, -1, null, false, e.altKey));
             return;
         }
-        if (t === 'text') { addText(p); return; }
+        if (t === 'text') { addText(snapPoint(p, -1, null, false, e.altKey)); return; }
+        if (t === 'guide') {
+            var ga = snapPoint(p, -1, null, false, e.altKey);
+            S.drag = { kind: 'guide', start: ga, len: 0, preview: { x1: ga.x, y1: ga.y, x2: ga.x + 1, y2: ga.y } };
+            requestDraw();
+            return;
+        }
         if (t === 'erase') {
             S.drag = { kind: 'erase', preview: { t: 'erase', w: S.eraserSize, pts: [[p.x, p.y]] } };
             requestDraw();
             return;
         }
         if (t === 'wipe') {
-            S.drag = { kind: 'wipe', start: p, preview: { t: 'sym', k: 'wipe', x: p.x, y: p.y, w: 0, h: 0, rot: 0 } };
+            var wa = snapPoint(p, -1, null, false, e.altKey);
+            S.drag = { kind: 'wipe', start: wa, preview: { t: 'sym', k: 'wipe', x: wa.x, y: wa.y, w: 0, h: 0, rot: 0 } };
             return;
         }
         if (t === 'wall' || t === 'line') {
-            var a = snapPoint(p, -1);
+            var a = snapPoint(p, -1, null, false, e.altKey);
             var base = t === 'wall'
                 ? { t: 'wall', x1: a.x, y1: a.y, x2: a.x, y2: a.y, th: S.wallTh, fill: S.wallFill, lw: S.lw }
                 : { t: 'line', x1: a.x, y1: a.y, x2: a.x, y2: a.y, lw: S.lw };
@@ -940,18 +1177,40 @@
             return;
         }
         var g = S.drag;
-        if (!g) { if (S.tool === 'erase') requestDraw(); return; }
+        if (!g) {
+            if (S.tool === 'erase') requestDraw();
+            else if (S.tool !== 'select' && S.tool !== 'wipe') {
+                // 그리기 도구: 누르기 전에도 붙을 자리를 미리 보여 준다
+                snapPoint(p, -1, null, false, e.altKey);
+                requestDraw();
+            }
+            return;
+        }
         if (g.kind === 'pan') {
             S.view.ox = g.ox + (e.clientX - g.sx);
             S.view.oy = g.oy + (e.clientY - g.sy);
         } else if (g.kind === 'move') {
-            var o = S.objs[S.sel], dx = p.x - g.start.x, dy = p.y - g.start.y;
-            if (o.t === 'sym' || o.t === 'text') { o.x = g.orig.x + dx; o.y = g.orig.y + dy; }
-            else if (o.t === 'line' || o.t === 'wall') {
-                o.x1 = g.orig.x1 + dx; o.y1 = g.orig.y1 + dy; o.x2 = g.orig.x2 + dx; o.y2 = g.orig.y2 + dy;
-            } else if (o.t === 'erase') {
-                o.pts = g.orig.pts.map(function (q) { return [q[0] + dx, q[1] + dy]; });
-            }
+            // 끝점·가운데·모서리가 다른 끝점·가이드선에 붙게(Alt = 안 붙음)
+            var mv = snapMoveDelta(g.orig, p.x - g.start.x, p.y - g.start.y, S.sel, e.altKey);
+            var moved = JSON.parse(JSON.stringify(g.orig));
+            translateObj(moved, mv.dx, mv.dy);
+            S.objs[S.sel] = moved;
+        } else if (g.kind === 'gmove') {
+            var gdx = p.x - g.start.x, gdy = p.y - g.start.y;
+            if (!e.altKey) {
+                // 잡은 점이 벽·선 끝점이나 다른 가이드에 붙게
+                var gp = { x: p.x, y: p.y };
+                var gs = findSnap(gp, -1, S.gsel);
+                S.snapMark = gs;
+                if (gs) { gdx += gs.x - gp.x; gdy += gs.y - gp.y; }
+            } else S.snapMark = null;
+            var gg = S.guides[S.gsel];
+            gg.x1 = g.orig.x1 + gdx; gg.y1 = g.orig.y1 + gdy; gg.x2 = g.orig.x2 + gdx; gg.y2 = g.orig.y2 + gdy;
+        } else if (g.kind === 'guide') {
+            var gq = snapPoint(p, -1, g.start, e.shiftKey, e.altKey);
+            g.len = Math.hypot(gq.x - g.start.x, gq.y - g.start.y);
+            if (g.len > 0) { g.preview.x2 = gq.x; g.preview.y2 = gq.y; }
+            statusEl.textContent = '가이드선 각도 ' + fmt(segAngle(g.preview)) + '° (Shift: 각도 붙이기 ' + (S.angleStep ? '끔' : '켬') + ', Alt: 안 붙음)';
         } else if (g.kind === 'handle') {
             var ob = S.objs[S.sel];
             if (g.h === 'resize') {
@@ -969,8 +1228,7 @@
                 renderProps();
             } else {
                 var other = g.h === 'p1' ? { x: ob.x2, y: ob.y2 } : { x: ob.x1, y: ob.y1 };
-                var q = snapPoint(p, S.sel);
-                if (q === p) q = orthoPoint(other, p, e.shiftKey);
+                var q = snapPoint(p, S.sel, other, e.shiftKey, e.altKey);
                 if (g.h === 'p1') { ob.x1 = q.x; ob.y1 = q.y; } else { ob.x2 = q.x; ob.y2 = q.y; }
                 renderProps();
             }
@@ -978,13 +1236,13 @@
             var last = g.preview.pts[g.preview.pts.length - 1];
             if (Math.hypot(p.x - last[0], p.y - last[1]) > 1 / S.view.scale) g.preview.pts.push([p.x, p.y]);
         } else if (g.kind === 'wipe') {
-            g.preview.x = (g.start.x + p.x) / 2;
-            g.preview.y = (g.start.y + p.y) / 2;
-            g.preview.w = Math.abs(p.x - g.start.x);
-            g.preview.h = Math.abs(p.y - g.start.y);
+            var wp = snapPoint(p, -1, null, false, e.altKey);
+            g.preview.x = (g.start.x + wp.x) / 2;
+            g.preview.y = (g.start.y + wp.y) / 2;
+            g.preview.w = Math.abs(wp.x - g.start.x);
+            g.preview.h = Math.abs(wp.y - g.start.y);
         } else if (g.kind === 'draw') {
-            var q2 = snapPoint(p, -1);
-            if (q2 === p) q2 = orthoPoint(g.start, p, e.shiftKey);
+            var q2 = snapPoint(p, -1, g.start, e.shiftKey, e.altKey);
             g.preview.x2 = q2.x; g.preview.y2 = q2.y;
             statusEl.textContent = '각도 ' + fmt(segAngle(g.preview)) + '° · 길이 ' + fmt(segLen(g.preview)) + ' (Shift: 각도 붙이기 ' + (S.angleStep ? '끔' : '켬') + ')';
         }
@@ -1000,8 +1258,16 @@
         S.snapMark = null;
         if (!g) return;
         var minLen = 3 / S.view.scale;
-        if (g.kind === 'move' || g.kind === 'handle') {
+        if (g.kind === 'move' || g.kind === 'handle' || g.kind === 'gmove') {
             if (snapshot() === g.undoSnap) S.undo.pop(); // 실제로 바뀐 것이 없으면 되돌리기 기록 안 함
+            if (g.kind === 'gmove') persistGuides();
+        } else if (g.kind === 'guide') {
+            if (g.len > minLen) {
+                pushUndo();
+                S.guides.push(g.preview);
+                persistGuides();
+            }
+            setTool('guide');
         } else if (g.kind === 'erase') {
             pushUndo();
             S.objs.push(g.preview);
@@ -1062,6 +1328,15 @@
     }
     function renderProps() {
         var o = S && S.objs[S.sel];
+        if (o) S.gsel = -1; // 개체와 가이드선은 하나만 고른다
+        var gd = S && !o && S.guides[S.gsel];
+        if (gd) {
+            propsEl.innerHTML = '<div class="bde-row"><b>가이드선</b> <span style="color:#64748b">끌어서 옮기기 · 저장 도면에 안 나감</span></div>' +
+                '<div class="bde-row" title="가이드선 각도(오른쪽 0°, 위로 +)">각도 <input type="number" step="1" data-p="gang" value="' + fmt(segAngle(gd)) + '">° <button data-a="gang:0">─ 0°</button><button data-a="gang:90">│ 90°</button></div>' +
+                '<div class="bde-row"><button data-a="gdel" class="bde-del">이 가이드 삭제</button><button data-a="gclear">가이드 모두 지우기</button></div>';
+            propsEl.hidden = false;
+            return;
+        }
         if (!o) { propsEl.hidden = true; propsEl.innerHTML = ''; return; }
         var name = o.t === 'sym' ? (SYMBOLS[o.k] ? SYMBOLS[o.k].label : o.k)
             : ({ wall: '벽체', line: '선', erase: '지우개 자국', text: '글자' })[o.t];
@@ -1084,6 +1359,7 @@
             if (o.t === 'wall') h += '<div class="bde-row">두께 <input type="number" step="1" min="0.5" data-p="th" value="' + fmt(o.th) + '"></div>';
             h += '<div class="bde-row" title="시작점(첫 점)을 기준으로 돌리고 늘립니다. 각도는 오른쪽이 0°, 위로 갈수록 +">각도 <input type="number" step="1" data-p="ang" value="' + fmt(segAngle(o)) + '">° 길이 <input type="number" step="1" min="1" data-p="len" value="' + fmt(segLen(o)) + '"></div>';
             h += '<div class="bde-row">' + (o.t === 'wall' ? '테두리 ' : '') + '굵기 <input type="number" step="0.5" min="0.1" data-p="lw" value="' + fmt(o.lw || S.lw) + '"> <button data-a="ang:0">─ 0°</button><button data-a="ang:90">│ 90°</button></div>';
+            h += '<div class="bde-row" title="이 선(벽은 가운데 선) 방향 그대로 가이드선을 하나 긋습니다"><button data-a="toGuide">이 선으로 가이드 긋기</button></div>';
         }
         if (o.t === 'wall') {
             h += '<div class="bde-row">벽 속 <button data-a="fill:white">비움</button><button data-a="fill:hatch">빗금</button><button data-a="fill:solid">채움</button></div>';
@@ -1092,7 +1368,7 @@
             h += '<div class="bde-row">크기 <input type="number" data-p="size" value="' + fmt(o.size) + '"> 회전 <input type="number" data-p="rot" value="' + fmt(o.rot || 0) + '">°</div>';
             h += '<div class="bde-row"><button data-a="tsize:0.7">작게</button><button data-a="tsize:1.2">보통</button><button data-a="tsize:2">크게</button><button data-a="rotL">⟲90</button><button data-a="rotR">⟳90</button></div>';
         }
-        h += '<div class="bde-row"><button data-a="dup">복제</button><button data-a="front">맨 앞</button><button data-a="del" class="bde-del">삭제</button></div>';
+        h += '<div class="bde-row"><button data-a="copy" title="Ctrl+C — 붙여넣기는 Ctrl+V(마우스 자리)">복사</button><button data-a="dup">복제</button><button data-a="front">맨 앞</button><button data-a="del" class="bde-del">삭제</button></div>';
         propsEl.innerHTML = h;
         propsEl.hidden = false;
     }
@@ -1100,6 +1376,16 @@
     function onPropInput(e) {
         var el = e.target;
         var key = el.getAttribute('data-p');
+        if (key === 'gang' && S && S.guides[S.gsel]) {
+            var gv = parseFloat(el.value);
+            if (!isFinite(gv)) return;
+            if (!_propUndoArmed) { pushUndo(); _propUndoArmed = true; setTimeout(function () { _propUndoArmed = false; }, 800); }
+            var gd = S.guides[S.gsel];
+            setSeg(gd, gv, Math.max(segLen(gd), S.unit * 10));
+            persistGuides();
+            requestDraw();
+            return;
+        }
         var o = S && S.objs[S.sel];
         if (!key || !o) return;
         if (!_propUndoArmed) { pushUndo(); _propUndoArmed = true; setTimeout(function () { _propUndoArmed = false; }, 800); }
@@ -1126,6 +1412,23 @@
         act(b.getAttribute('data-a'));
     }
     function act(a) {
+        if (a === 'gclear') { clearGuides(); return; }
+        if (a === 'copy') { copySel(false); return; }
+        var gd = S.guides[S.gsel];
+        if (gd && !S.objs[S.sel]) {
+            if (a === 'del' || a === 'gdel') {
+                pushUndo();
+                S.guides.splice(S.gsel, 1);
+                S.gsel = -1;
+            } else if (a.indexOf('gang:') === 0) {
+                pushUndo();
+                setSeg(gd, Number(a.slice(5)), Math.max(segLen(gd), S.unit * 10));
+            } else return;
+            persistGuides();
+            renderProps();
+            requestDraw();
+            return;
+        }
         var o = S.objs[S.sel];
         if (!o) return;
         if (a === 'del') {
@@ -1135,12 +1438,15 @@
         } else if (a === 'dup') {
             pushUndo();
             var c = JSON.parse(JSON.stringify(o));
-            var d = S.unit * 0.8;
-            if (c.t === 'sym' || c.t === 'text') { c.x += d; c.y += d; }
-            else if (c.t === 'line' || c.t === 'wall') { c.x1 += d; c.y1 += d; c.x2 += d; c.y2 += d; }
-            else if (c.t === 'erase') c.pts = c.pts.map(function (q) { return [q[0] + d, q[1] + d]; });
+            translateObj(c, S.unit * 0.8, S.unit * 0.8);
             S.objs.push(c);
             S.sel = S.objs.length - 1;
+        } else if (a === 'toGuide') {
+            if ((o.t !== 'wall' && o.t !== 'line') || segLen(o) <= 0) return;
+            pushUndo();
+            S.guides.push({ x1: o.x1, y1: o.y1, x2: o.x2, y2: o.y2 });
+            persistGuides();
+            toast('가이드선을 그었습니다');
         } else if (a === 'front') {
             pushUndo();
             S.objs.splice(S.sel, 1);
@@ -1186,8 +1492,19 @@
         if (a === 'undo') doUndo();
         else if (a === 'redo') doRedo();
         else if (a === 'fit') fitView();
+        else if (a === 'clearGuides') clearGuides();
         else if (a === 'save') save();
         else if (a === 'close') close();
+    }
+    function clearGuides() {
+        if (!S.guides.length) { toast('지울 가이드선이 없습니다.'); return; }
+        pushUndo();
+        S.guides = [];
+        S.gsel = -1;
+        persistGuides();
+        renderProps();
+        requestDraw();
+        toast('가이드선을 모두 지웠습니다 (Ctrl+Z로 되돌리기)');
     }
     function onOptChange(e) {
         if (!S) return;
@@ -1256,6 +1573,9 @@
         }
         if (mod && (k === 'z' || k === 'Z') && !e.shiftKey) doUndo();
         else if (mod && (k === 'y' || k === 'Y' || ((k === 'z' || k === 'Z') && e.shiftKey))) doRedo();
+        else if (mod && !e.shiftKey && !e.altKey && (e.code === 'KeyC' || k === 'c' || k === 'C')) copySel(false);
+        else if (mod && !e.shiftKey && !e.altKey && (e.code === 'KeyX' || k === 'x' || k === 'X')) copySel(true);
+        else if (mod && !e.shiftKey && !e.altKey && (e.code === 'KeyV' || k === 'v' || k === 'V')) paste();
         else if (mod && (k === 'd' || k === 'D')) act('dup');
         else if (mod && (k === 's' || k === 'S')) save();
         else if (k === 'Delete' || k === 'Backspace') act('del');
@@ -1263,7 +1583,7 @@
         else if (!mod && (k === 'f' || k === 'F')) act('flip');
         else if (k === 'Escape') {
             // ESC: 선택을 풀고 「선택·이동」 도구로 — 편집 창은 닫지 않는다(닫기는 「닫기」 버튼으로만)
-            if (S.sel >= 0) { S.sel = -1; renderProps(); requestDraw(); }
+            if (S.sel >= 0 || S.gsel >= 0) { S.sel = -1; S.gsel = -1; renderProps(); requestDraw(); }
             if (S.tool !== 'select') setTool('select');
         } else if (!mod && !e.altKey && TOOL_KEYS[e.code]) setTool(TOOL_KEYS[e.code]); // 한글 입력 상태여도 같은 자판 위치로 동작
         else if (k === ' ') { S.spaceDown = true; canvas.style.cursor = 'grab'; }
@@ -1346,7 +1666,7 @@
             await new Promise(function (r) { setTimeout(r, 30); });
             var payload = S.dxf ? { pdfFile: await buildDxfPdfFile() } : exportDataUrl();
             var res = await bridge.save(S.info.buildingId, S.info.floorCode, payload);
-            S.savedJson = snapshot();
+            S.savedJson = JSON.stringify(S.objs);
             window.showToast && window.showToast(res && res.uploaded
                 ? '편집한 도면을 저장했습니다. 점검 도면에 반영됐습니다.'
                 : '편집한 도면을 이 기기에 저장했습니다. (서버 올리기는 연결되면 다시 시도)', res && res.uploaded ? 'success' : 'warning', 5000);
@@ -1372,6 +1692,7 @@
     }
     function hide() {
         var wasDxf = !!(S && S.dxf);
+        persistGuides();
         if (root) root.hidden = true;
         S = null;
         document.documentElement.style.overflow = '';
