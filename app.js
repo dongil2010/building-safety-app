@@ -1,5 +1,5 @@
 // @@app-parts 자동 생성 파일 — 여기를 고치지 말고 app/ 조각을 고친 뒤 `node scripts/app-parts.js join` (CLAUDE.md 「app.js 조각」)
-// @@app-part 01-base.js sha=4e1307cdc69d — 원본은 app/01-base.js (여기 말고 거기서 고칠 것)
+// @@app-part 01-base.js sha=5f6bb425752e — 원본은 app/01-base.js (여기 말고 거기서 고칠 것)
 /* ==========================================================================
    스마트 건축물 안전점검 현장점검 시스템 — UI 부트스트랩
    전역 상태·IndexedDB·이미지 헬퍼: js/core/state.js
@@ -1418,6 +1418,36 @@ document.addEventListener('DOMContentLoaded', () => {
         return false;
     }
 
+    /**
+     * 2026-12-02 B-1 후속: 공용(가입 전) 칸 정리.
+     * 예전 로그아웃은 회사 데이터를 공용 칸(building_safety_app_state_v2)에 저장했다 — 그 기기에서 회사 없는 계정이
+     * 로그인하면 그 데이터가 보였다. 회사별 칸이 하나라도 있는 기기는 공용 칸을 쓸 일이 없다
+     * (가입 전 데이터 이관은 회사별 칸이 하나도 없을 때만 한다 — loadStateFromLocalStorage) → 지운다.
+     * IndexedDB 예비 저장본(state:…)·공용 칸의 못 올린 층·오프라인 표시도 같이.
+     */
+    async function clearLegacySharedStateIfCompanyScoped() {
+        if (!hasAnyCompanyScopedLocalState()) return false;
+        let removed = false;
+        try {
+            if (localStorage.getItem(LOCAL_STATE_KEY_LEGACY) != null) {
+                localStorage.removeItem(LOCAL_STATE_KEY_LEGACY);
+                removed = true;
+            }
+            localStorage.removeItem('bsa_dirty_floors_v1');
+            localStorage.removeItem('bsa_offline_pending_flush_v1');
+        } catch (_e) { /* ignore */ }
+        try {
+            _idbStateFallbackKeys.delete(LOCAL_STATE_KEY_LEGACY);
+            // IndexedDB가 막혀 있어도 로그인을 붙잡지 않게 3초까지만 기다린다
+            await Promise.race([
+                localBackupIo().del('state:' + LOCAL_STATE_KEY_LEGACY),
+                new Promise((r) => setTimeout(r, 3000))
+            ]);
+        } catch (_e) { /* ignore */ }
+        if (removed) console.info('[기기 저장] 공용 칸에 남은 옛 회사 데이터를 지웠습니다(회사별 칸 사용 중).');
+        return removed;
+    }
+
     function clearInspectionStateInMemory() {
         window.state.buildings = [];
         window.state.defects = {};
@@ -1467,6 +1497,7 @@ document.addEventListener('DOMContentLoaded', () => {
         clearInspectionStateInMemory();
         resetCompanyScopedSettingsToDefaults();
         if (changing) window._photoCache = {};
+        await clearLegacySharedStateIfCompanyScoped();
         // 2026-10-20 기기 저장 공간이 차서 IndexedDB 예비 저장본에 남긴 것이 더 새 것이면 그걸 읽는다
         const raw = (companyId || uid) ? await readIdbStateFallbackIfNewer(getLocalStorageStateKey(companyId || null)) : null;
         if (companyId && typeof loadStateFromLocalStorage === 'function') {

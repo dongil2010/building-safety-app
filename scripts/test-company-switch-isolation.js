@@ -85,6 +85,9 @@ vm.runInContext(`
 let _suppressSyncOnSave = false;
 ${block}
 async function readIdbStateFallbackIfNewer() { return null; }
+const _idbStateFallbackKeys = new Set();
+const __idbDeleted = [];
+function localBackupIo() { return { del: async (k) => { __idbDeleted.push(k); } }; }
 async function prepareCompanySyncRuntimeForSwitch(prev) { __calls.push('prepare:' + prev + ':memory=' + JSON.stringify(window.state.buildings)); }
 // 진짜 저장처럼: 메모리 주인 회사 칸에 쓴다
 function saveStateToLocalStorage() {
@@ -97,7 +100,7 @@ function loadStateFromLocalStorage(o) {
     window.state.buildings = p.buildings || [];
     if (p.styleColors) window.state.styleColors = p.styleColors;
 }
-this.__api = { switchCompanyLocalDataContext, isLocalDataContextFor, getActive: () => _activeLocalStateCompanyId };
+this.__api = { switchCompanyLocalDataContext, isLocalDataContextFor, getActive: () => _activeLocalStateCompanyId, idbDeleted: __idbDeleted };
 `.replace('__calls', '__calls'), Object.assign(ctx, { __calls: calls }));
 
 (async () => {
@@ -138,6 +141,27 @@ this.__api = { switchCompanyLocalDataContext, isLocalDataContextFor, getActive: 
     await api.switchCompanyLocalDataContext('A', 'u1');
     assert.strictEqual(S.buildings[0].id, 'bA');
     assert.strictEqual(JSON.stringify(S.styleColors), JSON.stringify({ defect: '#00ff00' }));
+
+    // ---- 6) 공용(가입 전) 칸 정리 ----
+    // 옛 로그아웃이 남긴 회사 데이터가 공용 칸에 있음 + 회사별 칸 있음 → 회사 없는 계정이 로그인해도 안 보임
+    ls.set('building_safety_app_state_v2', JSON.stringify({ buildings: [{ id: 'leakedA' }] }));
+    ls.set('bsa_dirty_floors_v1', JSON.stringify(['leakedA_1F']));
+    S.companyId = null;
+    await api.switchCompanyLocalDataContext(null, 'u3');
+    assert.ok(!ls.has('building_safety_app_state_v2'), '공용 칸 지움');
+    assert.ok(!ls.has('bsa_dirty_floors_v1'), '공용 칸 못 올린 층 지움');
+    assert.ok(api.idbDeleted.includes('state:building_safety_app_state_v2'), 'IndexedDB 예비 저장본도 지움');
+    assert.strictEqual(JSON.stringify(S.buildings), JSON.stringify([]), '회사 없는 계정에 옛 회사 건물 안 보임');
+    assert.ok(ls.has('building_safety_app_state_v2_c_A') && ls.has('building_safety_app_state_v2_c_B'), '회사별 칸은 그대로');
+
+    // 회사별 칸이 하나도 없는 기기: 가입 전 데이터는 지우지 않고 첫 회사로 옮긴다(기존 이관 그대로)
+    ls.clear();
+    ls.set('building_safety_app_state_v2', JSON.stringify({ buildings: [{ id: 'preJoin' }] }));
+    S.companyId = 'C';
+    await api.switchCompanyLocalDataContext('C', 'u4');
+    // (이관 자체는 진짜 loadStateFromLocalStorage가 한다 — 여기선 정리가 이관 전에 지우지 않는지만)
+    assert.strictEqual(JSON.parse(ls.get('building_safety_app_state_v2')).buildings[0].id, 'preJoin', '회사별 칸 없으면 공용 칸 안 지움');
+    assert.ok(/if \(!saved && companyId && !hasAnyCompanyScopedLocalState\(\)\)/.test(app), '가입 전 데이터 이관 조건 그대로');
 
     console.log('test-company-switch-isolation: ok');
 })().catch((e) => { console.error(e); process.exit(1); });
