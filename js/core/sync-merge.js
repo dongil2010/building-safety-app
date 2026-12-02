@@ -476,6 +476,10 @@
             var win = tl > ts ? localRec : serverRec;
             var lose = win === localRec ? serverRec : localRec;
             if (win[k] !== undefined) merged[k] = win[k];
+            // 2026-12-02 B-5: 이긴 쪽이 그 칸을 **지운 기록**(fieldAt[칸])이 있으면 지운 채로 둔다. 예전엔 반대쪽 옛 값을
+            // 되살려서 보수 사진 연결·그리드 위치처럼 지운 칸이 다른 기기와 합치면 다시 생겼다.
+            // 칸 기록이 없으면(옛 기기·그 칸을 모르는 기기) 예전처럼 반대쪽 값을 둔다.
+            else if (win.fieldAt && Number(win.fieldAt[k]) > 0 && Number(win.fieldAt[k]) >= (win === localRec ? ts : tl)) delete merged[k];
             else if (lose[k] !== undefined) merged[k] = lose[k];
             var t = Math.max(ts, tl);
             if (t > base) fieldAt[k] = t;

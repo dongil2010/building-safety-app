@@ -1718,6 +1718,8 @@
                 if (!id || !liveBldg) return;
                 if (!await window.confirmDelete('이 전경사진을 삭제할까요?')) return;
                 liveBldg.overviewPhotos = getBuildingOverviewPhotos(liveBldg).filter((p) => p.id !== id);
+                // 2026-12-02 B-5: 지운 표시를 남긴다 — 옛 목록을 가진 다른 기기와 합칠 때 되살아나지 않게
+                liveBldg.overviewPhotosDeleted = Object.assign({}, liveBldg.overviewPhotosDeleted, { [id]: bsaSyncNow() });
                 await deleteOverviewPhotoStorage(liveBldg.id, id);
                 if (typeof saveStateToLocalStorage === 'function') saveStateToLocalStorage();
                 renderOverviewPhotosList({ force: true });

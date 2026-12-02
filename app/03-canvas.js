@@ -587,15 +587,17 @@
 
     async function markFloorPdfRemoved(bldg, floorCode) {
         await forgetLocalFloorPdf(bldg, floorCode);
-        bldg.floorPdfRemovedAt = Object.assign({}, bldg.floorPdfRemovedAt, { [floorCode]: Date.now() });
+        bldg.floorPdfRemovedAt = Object.assign({}, bldg.floorPdfRemovedAt, { [floorCode]: bsaSyncNow() });
         markBuildingMetaDirty(bldg);
         await deleteFloorDrawingPdfFromCloud(bldg.id, floorCode);
     }
 
-    /** 그 층에 다시 PDF를 넣으면 표시를 푼다 (0으로 — 빈 값은 병합에서 원격 값에 밀린다) */
+    /** 그 층에 다시 PDF를 넣으면 표시를 푼다.
+     *  2026-12-02 B-5: 0 대신 **음수 시각(-푼 시각)** — 층마다 「뺌(+시각)」과 「다시 넣음(-시각)」 중 더 나중 것을 고를 수
+     *  있게(mergeFloorPdfRemovedMaps). 옛 버전 앱은 「> 0이면 뺀 것」만 보므로 음수도 「안 뺌」으로 읽는다. */
     function clearFloorPdfRemoved(bldg, floorCode) {
         if (!isFloorPdfRemovedHere(bldg, floorCode)) return;
-        bldg.floorPdfRemovedAt = Object.assign({}, bldg.floorPdfRemovedAt, { [floorCode]: 0 });
+        bldg.floorPdfRemovedAt = Object.assign({}, bldg.floorPdfRemovedAt, { [floorCode]: -bsaSyncNow() });
         _droppedRemovedPdfKeys.delete(`${bldg.id}_${floorCode}`);
         markBuildingMetaDirty(bldg);
     }

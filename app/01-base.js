@@ -4226,7 +4226,9 @@ document.addEventListener('DOMContentLoaded', () => {
                 merged.floorsList = window.getBuildingAvailableFloors(merged);
             }
             stripDeletedDrawingFloorsFromBuilding(merged);
-            merged.overviewPhotos = mergeOverviewPhotoLists(localMatch?.overviewPhotos, b.overviewPhotos);
+            // 2026-12-02 B-5: 지운 전경사진 표시(overviewPhotosDeleted)는 합집합, 지운 사진은 어느 쪽에 있어도 뺀다
+            merged.overviewPhotosDeleted = mergeOverviewPhotoTombs(localMatch?.overviewPhotosDeleted, b.overviewPhotosDeleted);
+            merged.overviewPhotos = mergeOverviewPhotoLists(localMatch?.overviewPhotos, b.overviewPhotos, merged.overviewPhotosDeleted);
             // 전차 종합결론: 합집합 + 지운 표시(다른 기기의 옛 목록이 지운 그림을 되살리지 않게)
             if (window.BSA && window.BSA.prevSummary && (localMatch?.prevSummaryImages || b.prevSummaryImages
                 || localMatch?.prevSummaryDeleted || b.prevSummaryDeleted)) {
@@ -4255,6 +4257,11 @@ document.addEventListener('DOMContentLoaded', () => {
                     b.floorDxfAt
                 );
             }
+            // 2026-12-02 B-5: PDF 뺀 표시도 층마다 — 예전엔 칸 통째로 나중 것이 이겨서, 두 기기가 서로 다른 층의
+            // PDF를 비슷한 때 빼면 한 층의 표시가 사라져 그 층 옛 PDF가 다른 기기에 남았다.
+            if (localMatch || b.floorPdfRemovedAt) {
+                merged.floorPdfRemovedAt = mergeFloorPdfRemovedMaps(localMatch && localMatch.floorPdfRemovedAt, b.floorPdfRemovedAt);
+            }
             if (_legendLayout && typeof _legendLayout.overlayOnMerged === 'function') {
                 _legendLayout.overlayOnMerged(merged, localMatch);
             } else if (localMatch) {
@@ -4270,10 +4277,48 @@ document.addEventListener('DOMContentLoaded', () => {
         return [...localOnly, ...mergedRemote];
     }
 
-    function mergeOverviewPhotoLists(localList, remoteList) {
+    /**
+     * 층별 PDF 뺀 표시 합치기 — 값: +시각 = 그때 뺌, -시각 = 그때 다시 넣음, 0 = 시각 모르는 옛 「다시 넣음」.
+     * 층마다 절댓값(일어난 시각)이 더 큰 쪽. 같으면 뺀 쪽(옛 PDF로 핀이 어긋나는 것보다 안전).
+     */
+    function mergeFloorPdfRemovedMaps(a, b) {
+        const out = {};
+        [a, b].forEach((m) => {
+            if (!m || typeof m !== 'object') return;
+            Object.keys(m).forEach((k) => {
+                const v = Number(m[k]) || 0;
+                if (!(k in out)) { out[k] = v; return; }
+                const cur = out[k];
+                if (Math.abs(v) > Math.abs(cur) || (Math.abs(v) === Math.abs(cur) && v > cur)) out[k] = v;
+            });
+        });
+        return out;
+    }
+    window.bsaMergeFloorPdfRemovedMaps = mergeFloorPdfRemovedMaps;
+
+    /** 지운 전경사진 표시 { 사진ID: 지운 시각 } — 합집합(같은 ID는 더 나중 시각) */
+    function mergeOverviewPhotoTombs(a, b) {
+        const out = {};
+        [a, b].forEach((m) => {
+            if (!m || typeof m !== 'object') return;
+            Object.keys(m).forEach((k) => {
+                const t = Number(m[k]) || 0;
+                if (k && t > 0) out[k] = Math.max(out[k] || 0, t);
+            });
+        });
+        return out;
+    }
+    window.bsaMergeOverviewPhotoTombs = mergeOverviewPhotoTombs;
+
+    /**
+     * 전경사진 목록 합치기. 2026-12-02 B-5: 예전엔 합집합만 해서, 한 기기에서 지운 사진이 옛 목록을 가진
+     * 다른 기기와 합치면 다시 나타났다(사진 파일은 이미 지워져 깨진 칸). 지운 표시(tombs)에 있는 사진은 뺀다.
+     */
+    function mergeOverviewPhotoLists(localList, remoteList, tombs) {
+        const dead = tombs || {};
         const byId = new Map();
         (remoteList || []).forEach((p) => {
-            if (!p || !p.id) return;
+            if (!p || !p.id || dead[p.id]) return;
             byId.set(p.id, {
                 id: p.id,
                 caption: p.caption != null ? String(p.caption) : '',
@@ -4281,7 +4326,7 @@ document.addEventListener('DOMContentLoaded', () => {
             });
         });
         (localList || []).forEach((p) => {
-            if (!p || !p.id) return;
+            if (!p || !p.id || dead[p.id]) return;
             const prev = byId.get(p.id) || { id: p.id, caption: '' };
             byId.set(p.id, {
                 id: p.id,
