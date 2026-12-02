@@ -1,7 +1,7 @@
 /**
  * 마킹 DXF 쓰기 (2026-11-12) — 순수 모듈(화면·DOM 없음)
  * 벡터 PDF 내보내기와 같은 「그리기 계획」(plans, legendPlan)을 AutoCAD 2018(AC1032) ASCII DXF 글자로 바꾼다.
- * - 쓰는 객체: LINE, LWPOLYLINE, CIRCLE, HATCH, TEXT, SOLID
+ * - 쓰는 객체: LINE, LWPOLYLINE, CIRCLE, HATCH, TEXT, SOLID, WIPEOUT(글자 뒤 객체 가리기 — 테두리 숨김)
  * - 한글은 \U+XXXX 로 적어 파일 전체가 ASCII → 어느 캐드에서나 안 깨짐
  * - 좌표: 호출쪽이 toWorld(ix, iy)로 「그림 픽셀 → DXF 좌표(y 위로)」를 준다. unitPerPx = 픽셀 1칸의 DXF 길이.
  */
@@ -17,7 +17,8 @@
         { name: 'BSA_NDT', aci: 5 },
         { name: 'BSA_REF', aci: 8 },
         { name: 'BSA_DRAWING', aci: 7 },
-        { name: 'BSA_TITLE', aci: 7 }
+        { name: 'BSA_TITLE', aci: 7 },
+        { name: 'BSA_WIPEOUT', aci: 7 }
     ];
     var FONT_FILE = 'malgun.ttf';
     var TEXT_STYLE = 'BSA_KR';
@@ -209,7 +210,8 @@
         return {
             ents: [],
             ext: { minX: Infinity, minY: Infinity, maxX: -Infinity, maxY: -Infinity },
-            nextHandle: FIRST_DYNAMIC_HANDLE
+            nextHandle: FIRST_DYNAMIC_HANDLE,
+            hasWipeout: false
         };
     }
 
@@ -304,6 +306,58 @@
             if (!a || !b || !c || !d) return;
             head('SOLID', layer, aci, null, 'AcDbTrace');
             pt(10, a); pt(11, b); pt(12, d); pt(13, c);
+        }
+
+        /**
+         * 객체 가리기(WIPEOUT) — 마킹·범례·비파괴 글자 뒤 도면 선을 가린다(2026-12-02 사용자 요청).
+         * pts = 캐드 좌표 다각형(3점 이상). 그리기 순서대로 덮으므로 가릴 글자·틀보다 먼저 쓴다.
+         * 테두리는 WIPEOUTVARIABLES(70=0)로 숨긴다 — assembleDxf 가 OBJECTS 에 넣는다.
+         */
+        function addWipeout(pts) {
+            if (!pts || pts.length < 3) return;
+            var minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+            for (var i = 0; i < pts.length; i++) {
+                var q = pts[i];
+                if (!q || !finite(q.x, q.y)) return;
+                if (q.x < minX) minX = q.x; if (q.x > maxX) maxX = q.x;
+                if (q.y < minY) minY = q.y; if (q.y > maxY) maxY = q.y;
+            }
+            var sx = maxX - minX, sy = maxY - minY;
+            if (!(sx > 0) || !(sy > 0) || !isFinite(sx) || !isFinite(sy)) return;
+            sink.hasWipeout = true;
+            head('WIPEOUT', 'BSA_WIPEOUT', 0, null, 'AcDbWipeout');
+            g(90, 0);
+            pt(10, { x: minX, y: minY });
+            g(11, num(sx)); g(21, '0'); g(31, '0');
+            g(12, '0'); g(22, num(sy)); g(32, '0');
+            g(13, '1'); g(23, '1');
+            g(340, '0');
+            g(70, 7);
+            g(280, 1);
+            g(281, 50); g(282, 50); g(283, 0);
+            g(290, 0);
+            g(360, '0');
+            g(71, 2);
+            // 경계 점: 그림 단위 공간(가운데 0, -0.5~0.5, v 는 아래로 +) — 닫힌 다각형이라 첫 점을 끝에 한 번 더
+            g(91, pts.length + 1);
+            pts.concat([pts[0]]).forEach(function (p) {
+                g(14, num((p.x - minX) / sx - 0.5));
+                g(24, num(0.5 - (p.y - minY) / sy));
+            });
+            grow(maxX, maxY);
+        }
+
+        /** 글자(기준점 c, 높이 h, 폭 w, 각 angDeg, 가로 맞춤 ha 0 왼·1 가운데·2 오른, 세로 va 0 기준선·2 가운데) 뒤 가리개 */
+        function addTextWipeout(c, h, w, angDeg, ha, va) {
+            if (!c || !(h > 0) || !(w > 0)) return;
+            var pad = h * 0.3;
+            var x0 = ha === 1 ? -w / 2 : (ha === 2 ? -w : 0);
+            // 한글 글자 높이는 대문자 높이보다 크다 — 위 1.25h, 아래 0.3h(기준선 아래 획)
+            var y0 = va === 2 ? -h * 0.7 : -h * 0.3, y1 = va === 2 ? h * 0.75 : h * 1.25;
+            var a = (Number(angDeg) || 0) * Math.PI / 180, ca = Math.cos(a), sa = Math.sin(a);
+            addWipeout([[x0 - pad, y0 - pad], [x0 + w + pad, y0 - pad], [x0 + w + pad, y1 + pad], [x0 - pad, y1 + pad]].map(function (v) {
+                return { x: c.x + v[0] * ca - v[1] * sa, y: c.y + v[0] * sa + v[1] * ca };
+            }));
         }
 
         /**
@@ -562,6 +616,7 @@
             if (!finite(p.boxX, p.boxY, p.boxW, p.boxH)) return;
             var bx = Number(p.boxX), by = Number(p.boxY), bw = Number(p.boxW), bh = Number(p.boxH);
             var l = bx - bw / 2, r = bx + bw / 2, t = by - bh / 2, b = by + bh / 2;
+            addWipeout([W(l, t), W(r, t), W(r, b), W(l, b)]); // 박스 안 도면 선 가리기
             addPoly('BSA_PIN_BOX', aci, [W(l, t), W(r, t), W(r, b), W(l, b)], true);
             var textAci = p.fill ? 7 : aci;
             if (p.typeCallout && p.typeLabel) {
@@ -623,6 +678,7 @@
                 var dirPt = W(op.x + Math.cos(op.angle * Math.PI / 180), op.y + Math.sin(op.angle * Math.PI / 180));
                 var ang = dirPt ? Math.atan2(dirPt.y - tp.y, dirPt.x - tp.x) * 180 / Math.PI : 0;
                 var ha = op.anchor === 'middle' ? 1 : (op.anchor === 'end' ? 2 : 0);
+                addTextWipeout(tp, th, estTextWidth(op.str, th), ang, ha, 0);
                 head('TEXT', NL, hexToAci(col), null, 'AcDbText');
                 pt(10, tp);
                 g(40, num(th));
@@ -646,6 +702,7 @@
             var headerAci = 7; // 「구분·내 용」 머리글도 흰색
             var legFont = Math.max(4, Number(legendPlan.fontSize) || 12) * upp;
 
+            addWipeout([W(lx, ly), W(lx + lw, ly), W(lx + lw, ly + lh), W(lx, ly + lh)]); // 범례 표 뒤 도면 선 가리기
             addPoly('BSA_LEGEND', grayAci, [W(lx, ly), W(lx + lw, ly), W(lx + lw, ly + lh), W(lx, ly + lh)], true);
             addLine('BSA_LEGEND', grayAci, W(lx + col1W, ly), W(lx + col1W, ly + lh));
             addLine('BSA_LEGEND', grayAci, W(lx, ly + headerH), W(lx + lw, ly + headerH));
@@ -693,6 +750,12 @@
             nextHandle += 1;
             return h;
         });
+        var wipeVarsHandle = null, varDictHandle = null, wipeFrameHandle = null;
+        if (sink.hasWipeout) {
+            wipeVarsHandle = nextHandle.toString(16).toUpperCase(); nextHandle += 1;
+            varDictHandle = nextHandle.toString(16).toUpperCase(); nextHandle += 1;
+            wipeFrameHandle = nextHandle.toString(16).toUpperCase(); nextHandle += 1;
+        }
         var handseed = nextHandle.toString(16).toUpperCase();
 
         var out = [];
@@ -736,8 +799,12 @@
             ['MLEADERSTYLE', 'AcDbMLeaderStyle', 'ACDB_MLEADERSTYLE_CLASS', 4095],
             ['ACDBPLACEHOLDER', 'AcDbPlaceHolder', 'ObjectDBX Classes', 0],
             ['LAYOUT', 'AcDbLayout', 'ObjectDBX Classes', 0]
-        ].forEach(function (c) {
-            o(0, 'CLASS'); o(1, c[0]); o(2, c[1]); o(3, c[2]); o(90, c[3]); o(91, 0); o(280, 0); o(281, 0);
+        ].concat(sink.hasWipeout ? [ // AutoCAD 2021 이 DXFOUT 으로 쓴 값 그대로
+            ['DICTIONARYVAR', 'AcDbDictionaryVar', 'ObjectDBX Classes', 0, 0],
+            ['WIPEOUT', 'AcDbWipeout', 'WipeOut|Product Desc: Object Enabler for WipeOut entity | Company: Autodesk, Inc. | WEB Address: www.autodesk.com', 2175, 1],
+            ['WIPEOUTVARIABLES', 'AcDbWipeoutVariables', '"WipeOut|Product Desc:     WipeOut Dbx Application|Company:          Autodesk, Inc.|WEB Address:      www.autodesk.com"', 0, 0]
+        ] : []).forEach(function (c) {
+            o(0, 'CLASS'); o(1, c[0]); o(2, c[1]); o(3, c[2]); o(90, c[3]); o(91, 0); o(280, 0); o(281, c[4] || 0);
         });
         o(0, 'ENDSEC');
 
@@ -826,7 +893,17 @@
             ['ACAD_COLOR', 'B'], ['ACAD_GROUP', 'C'], ['ACAD_LAYOUT', 'D'], ['ACAD_MATERIAL', 'E'],
             ['ACAD_MLEADERSTYLE', 'F'], ['ACAD_MLINESTYLE', '10'], ['ACAD_PLOTSETTINGS', '11'],
             ['ACAD_PLOTSTYLENAME', '12'], ['ACAD_SCALELIST', '14'], ['ACAD_TABLESTYLE', '15'], ['ACAD_VISUALSTYLE', '16']
-        ].forEach(function (kv) { ob(3, kv[0]); ob(350, kv[1]); });
+        ].concat(wipeVarsHandle ? [['ACAD_WIPEOUT_VARS', wipeVarsHandle], ['AcDbVariableDictionary', varDictHandle]] : []).forEach(function (kv) { ob(3, kv[0]); ob(350, kv[1]); });
+        if (wipeVarsHandle) {
+            // 객체 가리기 테두리: 0 = 안 보이고 출력도 안 함(WIPEOUTFRAME)
+            ob(0, 'WIPEOUTVARIABLES'); ob(5, wipeVarsHandle); ob(102, '{ACAD_REACTORS'); ob(330, 'A'); ob(102, '}'); ob(330, 'A');
+            ob(100, 'AcDbWipeoutVariables'); ob(70, 0);
+            // AutoCAD 2021+ 는 테두리 설정을 변수 사전의 WIPEOUTFRAME 에서 읽는다
+            ob(0, 'DICTIONARY'); ob(5, varDictHandle); ob(102, '{ACAD_REACTORS'); ob(330, 'A'); ob(102, '}'); ob(330, 'A');
+            ob(100, 'AcDbDictionary'); ob(281, 1); ob(3, 'WIPEOUTFRAME'); ob(350, wipeFrameHandle);
+            ob(0, 'DICTIONARYVAR'); ob(5, wipeFrameHandle); ob(102, '{ACAD_REACTORS'); ob(330, varDictHandle); ob(102, '}'); ob(330, varDictHandle);
+            ob(100, 'DictionaryVariables'); ob(280, 0); ob(1, '0');
+        }
         ['B', 'C', '11', '14', '15', '16'].forEach(function (dh) {
             ob(0, 'DICTIONARY'); ob(5, dh); ob(330, 'A'); ob(100, 'AcDbDictionary'); ob(281, 1);
         });

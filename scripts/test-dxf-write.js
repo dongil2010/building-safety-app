@@ -510,7 +510,11 @@ console.log('test-dxf-write: ok');
     const ent = L.indexOf('ENTITIES');
     const endEnt = L.indexOf('ENDSEC', ent);
     const xs = [];
-    for (let i = ent + 1; i < endEnt; i += 2) if (L[i] === '10' || L[i] === '11') xs.push(Number(L[i + 1]));
+    let curType = '';
+    for (let i = ent + 1; i < endEnt; i += 2) {
+        if (L[i] === '0') curType = L[i + 1];
+        if (curType !== 'WIPEOUT' && (L[i] === '10' || L[i] === '11')) xs.push(Number(L[i + 1])); // 가리기 11 = 폭 벡터
+    }
     const real = xs.filter((x) => x !== 0); // HATCH 고도 10 0 은 뺀다
     assert.strictEqual(Math.min(...real), 490, '첫 장은 원래 좌표 그대로(박스 왼쪽 490)');
     assert.ok(real.some((x) => x > 600 + 8), '둘째 장은 첫 장 오른쪽(간격 띄움)');
@@ -534,4 +538,30 @@ console.log('test-dxf-write: ok');
     const one = api.buildSheetsDxf([sheet(0)]);
     assert.strictEqual(one, api.buildMarkingDxf(sheet(0)), '한 장은 그대로');
     console.log('여러 장 나란히: ok');
+})();
+
+// 2026-12-02 마킹·범례·비파괴 글자 뒤 객체 가리기(WIPEOUT) — 글자보다 먼저, 테두리 숨김(WIPEOUTVARIABLES 70=0)
+(function () {
+    const t = api.buildMarkingDxf({
+        plans: [{ color: '#ef4444', fontSize: 10, boxX: 50, boxY: 50, boxW: 40, boxH: 14, label: 'NO.01' }],
+        legendPlan: { items: [{ color: '#ef4444', colorName: '빨강', label: '균열' }], boxX: 0, boxY: 0, boxW: 80, boxH: 30, headerRowH: 15, rowH: 15, fontSize: 10 },
+        vectorOps: [{ t: 'text', str: 'UT-1', x: 10, y: 90, size: 10, angle: 30, anchor: 'start', fill: { color: '#2563eb', alpha: 1 } }],
+        toWorld: (x, y) => ({ x: x, y: -y }), unitPerPx: 1
+    });
+    const L = t.split(String.fromCharCode(13, 10));
+    const types = [];
+    for (let i = L.indexOf('ENTITIES') + 1; i < L.indexOf('ENDSEC', L.indexOf('ENTITIES')); i += 2) if (L[i] === '0') types.push(L[i + 1]);
+    assert.strictEqual(types.filter((x) => x === 'WIPEOUT').length, 3, '핀 박스·범례·비파괴 글자 가리기 3개');
+    assert.ok(types.indexOf('WIPEOUT') < types.indexOf('TEXT'), '가리기가 글자보다 먼저');
+    assert.ok(L.includes('ACAD_WIPEOUT_VARS') && L.includes('AcDbWipeoutVariables'), '가리기 변수 객체');
+    const vi = L.lastIndexOf('AcDbWipeoutVariables');
+    assert.deepStrictEqual([L[vi + 1], L[vi + 2]], ['70', '0'], '테두리 숨김');
+    assert.ok(L.includes('BSA_WIPEOUT'), '가리기 레이어');
+    const mp = parse(t);
+    const hs = collectHandles(mp);
+    assert.strictEqual(new Set(hs).size, hs.length, '핸들 중복 없음');
+    // 가리기가 없으면 클래스·변수 객체도 안 넣는다
+    const plain = api.buildMarkingDxf({ plans: [], refSegments: [{ x1: 0, y1: 0, x2: 10, y2: 0 }], unitPerPx: 1 });
+    assert.ok(!plain.includes('AcDbWipeout') && !plain.includes('ACAD_WIPEOUT_VARS'), '가리기 없는 파일은 그대로');
+    console.log('글자 뒤 객체 가리기: ok');
 })();
