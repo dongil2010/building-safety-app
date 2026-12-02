@@ -25,6 +25,19 @@ public final class SnapProtocol {
     /** 핫스팟 없이 같은 Wi-Fi(공유기)로 받을 때의 QR: BSARELAY:H:192.168.0.12;P:8888;N:기기이름;S:와이파이이름;; */
     public static final String LAN_QR_PREFIX = "BSARELAY:";
     public static final byte[] MAGIC = { 'S', 'N', 'A', 'P' };
+    /**
+     * 2026-12-03 보안 진단 A-7: 우리 앱끼리는 "BSA1" + 1회용 토큰(16바이트)을 붙여 보낸다.
+     * 토큰은 받는 기기가 받기를 시작할 때마다 새로 만들고 「같은 Wi-Fi」 QR(K:)로만 건넨다 — 같은 Wi-Fi 의 다른 사람은 모른다.
+     * 토큰이 틀린 연결은 받지 않는다. 받는 기기의 알림(비콘)에도 토큰 증명(K:)을 붙여, 토큰을 가진 보내는 기기는
+     * 증명이 맞는 알림만 믿는다(가짜 알림으로 사진을 가로채지 못하게).
+     */
+    public static final byte[] MAGIC_AUTH = { 'B', 'S', 'A', '1' };
+    public static final int TOKEN_BYTES = 16;
+    /**
+     * 토큰 없는 SnapSync 규격 연결도 받을까(외부 SnapSync 앱·QR 없이 찾은 연결·휴대폰 핫스팟 QR 연결).
+     * true = 호환 유지(지금). false 로 바꾸면 토큰을 가진 우리 앱 연결만 받는다 — 핫스팟 QR 에도 토큰을 실어야 한다.
+     */
+    public static final boolean ALLOW_UNTOKENED = true;
     public static final int ACK_SUCCESS = 0x01;
     public static final int ACK_FAILURE = 0x00;
     public static final String BEACON_PREFIX = "SNAP_SYNC_SERVER|";
@@ -44,7 +57,83 @@ public final class SnapProtocol {
     public static final class Header {
         public final String fileName;
         public final long size;
-        public Header(String fileName, long size) { this.fileName = fileName; this.size = size; }
+        /** BSA1 연결이면 토큰, SnapSync(SNAP) 연결이면 null */
+        public final byte[] token;
+        public Header(String fileName, long size) { this(fileName, size, null); }
+        public Header(String fileName, long size, byte[] token) { this.fileName = fileName; this.size = size; this.token = token; }
+    }
+
+    /** 새 1회용 토큰(16진수 32자) */
+    public static String newToken() {
+        byte[] b = new byte[TOKEN_BYTES];
+        new java.security.SecureRandom().nextBytes(b);
+        return toHex(b);
+    }
+
+    public static boolean isTokenHex(String s) {
+        return s != null && s.matches("[0-9a-fA-F]{" + (TOKEN_BYTES * 2) + "}");
+    }
+
+    public static byte[] tokenBytes(String hex) {
+        if (!isTokenHex(hex)) return null;
+        byte[] out = new byte[TOKEN_BYTES];
+        for (int i = 0; i < TOKEN_BYTES; i++) out[i] = (byte) Integer.parseInt(hex.substring(i * 2, i * 2 + 2), 16);
+        return out;
+    }
+
+    /** 시간으로 새지 않는 비교 */
+    public static boolean tokenMatches(byte[] a, byte[] b) {
+        return a != null && b != null && a.length == TOKEN_BYTES && java.security.MessageDigest.isEqual(a, b);
+    }
+
+    /**
+     * 받는 기기가 이 연결을 받아도 되는가. expected: 이번 받기의 토큰.
+     * 토큰이 붙어 왔으면 반드시 맞아야 하고, 안 붙었으면 ALLOW_UNTOKENED 일 때만.
+     */
+    public static boolean acceptConnection(Header h, byte[] expected, boolean allowUntokened) {
+        if (h == null) return false;
+        if (h.token != null) return tokenMatches(h.token, expected);
+        return allowUntokened;
+    }
+
+    /** 받은 파일 앞부분이 사진(JPEG·PNG·WEBP·HEIC/HEIF)인가 */
+    public static boolean looksLikeImage(byte[] head, int n) {
+        if (head == null || n < 4) return false;
+        int b0 = head[0] & 0xff, b1 = head[1] & 0xff, b2 = head[2] & 0xff, b3 = head[3] & 0xff;
+        if (b0 == 0xFF && b1 == 0xD8 && b2 == 0xFF) return true;                       // JPEG
+        if (b0 == 0x89 && b1 == 'P' && b2 == 'N' && b3 == 'G') return true;            // PNG
+        if (n >= 12 && b0 == 'R' && b1 == 'I' && b2 == 'F' && b3 == 'F'
+                && head[8] == 'W' && head[9] == 'E' && head[10] == 'B' && head[11] == 'P') return true; // WEBP
+        if (n >= 12 && head[4] == 'f' && head[5] == 't' && head[6] == 'y' && head[7] == 'p') {
+            String brand = new String(head, 8, 4, StandardCharsets.US_ASCII);
+            return brand.startsWith("hei") || brand.startsWith("hev") || brand.equals("mif1") || brand.equals("msf1") || brand.equals("avif");
+        }
+        return false;
+    }
+
+    static String toHex(byte[] b) {
+        StringBuilder sb = new StringBuilder(b.length * 2);
+        for (byte x : b) sb.append(String.format(java.util.Locale.ROOT, "%02x", x & 0xff));
+        return sb.toString();
+    }
+
+    /** 알림용 토큰 증명: HMAC-SHA256(토큰, "ip|port") 앞 16자 */
+    public static String beaconProof(String tokenHex, String ip, int port) {
+        byte[] key = tokenBytes(tokenHex);
+        if (key == null) return "";
+        try {
+            javax.crypto.Mac mac = javax.crypto.Mac.getInstance("HmacSHA256");
+            mac.init(new javax.crypto.spec.SecretKeySpec(key, "HmacSHA256"));
+            return toHex(mac.doFinal((ip + "|" + port).getBytes(StandardCharsets.UTF_8))).substring(0, 16);
+        } catch (Exception e) {
+            return "";
+        }
+    }
+
+    public static boolean beaconProofOk(String tokenHex, String ip, int port, String proof) {
+        String want = beaconProof(tokenHex, ip, port);
+        if (want.isEmpty() || proof == null || proof.length() != want.length()) return false;
+        return java.security.MessageDigest.isEqual(want.getBytes(StandardCharsets.US_ASCII), proof.toLowerCase(java.util.Locale.ROOT).getBytes(StandardCharsets.US_ASCII));
     }
 
     /** 규격에 안 맞는 연결. 실패 답(0x00)을 보내고 끊는다. */
@@ -58,9 +147,20 @@ public final class SnapProtocol {
     }
 
     public static void writeHeader(DataOutputStream out, String fileName, long size) throws IOException {
+        writeHeader(out, fileName, size, null);
+    }
+
+    /** token 이 있으면 BSA1+토큰(우리 앱끼리), 없으면 SnapSync 규격 그대로 */
+    public static void writeHeader(DataOutputStream out, String fileName, long size, byte[] token) throws IOException {
         if (size <= 0 || size > MAX_FILE_BYTES) throw new ProtocolException("size out of range: " + size);
+        if (token != null && token.length != TOKEN_BYTES) throw new ProtocolException("bad token");
         byte[] name = sanitizeFileName(fileName).getBytes(StandardCharsets.UTF_8);
-        out.write(MAGIC);
+        if (token != null) {
+            out.write(MAGIC_AUTH);
+            out.write(token);
+        } else {
+            out.write(MAGIC);
+        }
         out.writeInt(name.length);
         out.write(name);
         out.writeLong(size);
@@ -76,14 +176,24 @@ public final class SnapProtocol {
         } catch (EOFException e) {
             throw new ProtocolException("short magic");
         }
-        if (!Arrays.equals(magic, MAGIC)) throw new ProtocolException("bad magic");
+        byte[] token = null;
+        if (Arrays.equals(magic, MAGIC_AUTH)) {
+            token = new byte[TOKEN_BYTES];
+            try {
+                in.readFully(token);
+            } catch (EOFException e) {
+                throw new ProtocolException("short token");
+            }
+        } else if (!Arrays.equals(magic, MAGIC)) {
+            throw new ProtocolException("bad magic");
+        }
         int len = in.readInt();
         if (len <= 0 || len > MAX_NAME_BYTES) throw new ProtocolException("bad name length: " + len);
         byte[] nameBytes = new byte[len];
         in.readFully(nameBytes);
         long size = in.readLong();
         if (size <= 0 || size > MAX_FILE_BYTES) throw new ProtocolException("bad size: " + size);
-        return new Header(sanitizeFileName(new String(nameBytes, StandardCharsets.UTF_8)), size);
+        return new Header(sanitizeFileName(new String(nameBytes, StandardCharsets.UTF_8)), size, token);
     }
 
     /** 정확히 size 바이트를 옮긴다. 모자라면 EOFException. */
@@ -120,8 +230,15 @@ public final class SnapProtocol {
     }
 
     public static String beacon(String deviceName, String ip, int port) {
+        return beacon(deviceName, ip, port, null);
+    }
+
+    /** tokenHex 가 있으면 끝에 |K:증명 — SnapSync 는 앞 세 칸만 읽어 그대로 호환 */
+    public static String beacon(String deviceName, String ip, int port, String tokenHex) {
         String name = deviceName == null || deviceName.trim().isEmpty() ? "Android" : deviceName.replace('|', '_').trim();
-        return BEACON_PREFIX + name + "|" + ip + "|" + port;
+        String base = BEACON_PREFIX + name + "|" + ip + "|" + port;
+        String proof = tokenHex == null ? "" : beaconProof(tokenHex, ip, port);
+        return proof.isEmpty() ? base : base + "|K:" + proof;
     }
 
     /** {이름, IP, 포트} 또는 null. */
@@ -134,7 +251,10 @@ public final class SnapProtocol {
         int port;
         try { port = Integer.parseInt(parts[2].trim()); } catch (NumberFormatException e) { port = DEFAULT_PORT; }
         if (port <= 0 || port > 65535) port = DEFAULT_PORT;
-        return new String[] { parts[0], ip, String.valueOf(port) };
+        String proof = "";
+        if (parts.length > 3 && parts[3].startsWith("K:")) proof = parts[3].substring(2).trim();
+        // {이름, IP, 포트, 토큰 증명(없으면 "")}
+        return new String[] { parts[0], ip, String.valueOf(port), proof };
     }
 
     public static boolean isIpv4(String s) {
@@ -185,8 +305,14 @@ public final class SnapProtocol {
 
     /** 「같은 Wi-Fi」 QR. name·wifiSsid 는 화면 안내용(없어도 됨). */
     public static String lanQr(String ip, int port, String name, String wifiSsid) {
+        return lanQr(ip, port, name, wifiSsid, null);
+    }
+
+    /** token: 이번 받기의 1회용 토큰(16진수). 보내는 우리 앱이 이걸로 받는 기기를 확인하고 보낼 때 붙인다. */
+    public static String lanQr(String ip, int port, String name, String wifiSsid, String token) {
         StringBuilder b = new StringBuilder(LAN_QR_PREFIX);
         b.append("H:").append(escape(ip)).append(";P:").append(port).append(';');
+        if (token != null && isTokenHex(token)) b.append("K:").append(token).append(';');
         if (name != null && !name.isEmpty()) b.append("N:").append(escape(name)).append(';');
         if (wifiSsid != null && !wifiSsid.isEmpty()) b.append("S:").append(escape(wifiSsid)).append(';');
         return b.append(';').toString();
@@ -197,7 +323,7 @@ public final class SnapProtocol {
         if (content == null) return null;
         String c = content.trim();
         if (!c.regionMatches(true, 0, LAN_QR_PREFIX, 0, LAN_QR_PREFIX.length())) return null;
-        String ip = null, name = "", ssid = "";
+        String ip = null, name = "", ssid = "", token = "";
         int port = DEFAULT_PORT;
         for (String f : splitFields(c.substring(LAN_QR_PREFIX.length()))) {
             if (f.length() < 2 || f.charAt(1) != ':') continue;
@@ -208,9 +334,11 @@ public final class SnapProtocol {
                 try { port = Integer.parseInt(v.trim()); } catch (NumberFormatException e) { return null; }
             } else if (k == 'N') name = v;
             else if (k == 'S') ssid = v;
+            else if (k == 'K') token = isTokenHex(v.trim()) ? v.trim().toLowerCase(java.util.Locale.ROOT) : "";
         }
         if (!isIpv4(ip) || port < 1 || port > 65535) return null;
-        return new String[] { ip, String.valueOf(port), name, ssid };
+        // {ip, port, name, ssid, 토큰(없으면 "")}
+        return new String[] { ip, String.valueOf(port), name, ssid, token };
     }
 
     private static java.util.List<String> splitFields(String body) {

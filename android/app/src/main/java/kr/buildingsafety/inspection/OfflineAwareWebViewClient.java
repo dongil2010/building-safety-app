@@ -45,6 +45,11 @@ public class OfflineAwareWebViewClient extends BridgeWebViewClient {
     private static final String APP_BASE = "/building-safety-app/";
     private static final int FAST_CONNECT_MS = 2500;
     private static final int FAST_READ_MS = 6000;
+    /** 2026-12-03 보안 진단 D-4: 한 파일 최대 크기(app.js 약 5MB) — 넘으면 저장하지 않고 WebView 에 맡긴다(메모리 폭주 방지) */
+    static final int MAX_BODY_BYTES = 20 * 1024 * 1024;
+    /** 바깥 서버로 넘겨도 되는 요청 머리글만(쿠키·인증 정보는 넘기지 않는다) */
+    private static final java.util.Set<String> FORWARD_HEADERS = new java.util.HashSet<>(java.util.Arrays.asList(
+            "accept", "accept-language", "user-agent", "referer", "origin", "sec-fetch-dest", "sec-fetch-mode", "sec-fetch-site"));
     private final Context ctx;
     private final Bridge bridge;
     private final File cacheDir;
@@ -74,7 +79,8 @@ public class OfflineAwareWebViewClient extends BridgeWebViewClient {
     }
 
     private boolean isCacheable(Uri u) {
-        if (u == null || u.getScheme() == null || !u.getScheme().startsWith("http")) return false;
+        // 2026-12-03 보안 진단 D-4: https 만 저장한다 — http 응답이 같은 저장 키로 https 사본을 덮어쓰지 못하게(캐시 오염)
+        if (u == null || u.getScheme() == null || !"https".equalsIgnoreCase(u.getScheme())) return false;
         String host = u.getHost() == null ? "" : u.getHost().toLowerCase(Locale.ROOT);
         if (isAppUrl(u)) {
             String p = u.getPath();
@@ -116,8 +122,9 @@ public class OfflineAwareWebViewClient extends BridgeWebViewClient {
         File body = new File(cacheDir, key);
         File meta = new File(cacheDir, key + ".mime");
         if (hasInternet()) {
+            HttpURLConnection c = null;
             try {
-                HttpURLConnection c = (HttpURLConnection) new URL(u.toString()).openConnection();
+                c = (HttpURLConnection) new URL(u.toString()).openConnection();
                 // 2026-11-06 saved copy exists: don't make a weak signal hold up app start, use the copy
                 boolean hasCopy = body.exists();
                 c.setConnectTimeout(hasCopy ? FAST_CONNECT_MS : 8000);
@@ -125,7 +132,7 @@ public class OfflineAwareWebViewClient extends BridgeWebViewClient {
                 c.setInstanceFollowRedirects(true);
                 for (Map.Entry<String, String> h : request.getRequestHeaders().entrySet()) {
                     String k = h.getKey();
-                    if (k == null || k.equalsIgnoreCase("Accept-Encoding") || k.equalsIgnoreCase("Range") || k.equalsIgnoreCase("If-None-Match") || k.equalsIgnoreCase("If-Modified-Since")) continue;
+                    if (k == null || !FORWARD_HEADERS.contains(k.toLowerCase(Locale.ROOT))) continue;
                     c.setRequestProperty(k, h.getValue());
                 }
                 String[] old = readMeta(meta);
@@ -133,20 +140,21 @@ public class OfflineAwareWebViewClient extends BridgeWebViewClient {
                 if (body.exists() && old[2].length() > 0) c.setRequestProperty("If-Modified-Since", old[2]);
                 int code = c.getResponseCode();
                 if (code == 304 && body.exists()) {
-                    c.disconnect();
                     return respond(u, readAll(new FileInputStream(body)), old[0]);
                 }
                 if (code == 200) {
                     String mime = c.getContentType();
-                    byte[] data = readAll(c.getInputStream());
+                    if (c.getContentLength() > MAX_BODY_BYTES) return null; // 너무 크면 WebView 가 직접 받게
+                    byte[] data = readAll(c.getInputStream(), MAX_BODY_BYTES);
+                    if (data == null) return null;
                     save(body, meta, data, mime, c.getHeaderField("ETag"), c.getHeaderField("Last-Modified"));
-                    c.disconnect();
                     return respond(u, data, mime);
                 }
-                c.disconnect();
                 if (code >= 400 && code < 500) return null; // let the WebView show the real error
             } catch (Exception ignored) {
                 // network flaked -> fall through to saved copy
+            } finally {
+                if (c != null) c.disconnect();
             }
         }
         if (body.exists()) {
@@ -180,7 +188,8 @@ public class OfflineAwareWebViewClient extends BridgeWebViewClient {
         }
         Map<String, String> headers = new HashMap<>();
         headers.put("Cache-Control", "no-cache");
-        headers.put("Access-Control-Allow-Origin", "*");
+        // 앱 자기 파일은 같은 출처라 필요 없다. 바깥 라이브러리(CDN)는 원래 서버도 * 를 주고, 글꼴·모듈은 이게 있어야 읽힌다.
+        if (!isAppUrl(u)) headers.put("Access-Control-Allow-Origin", "*");
         return new WebResourceResponse(mime, enc, 200, "OK", headers, in);
     }
 
@@ -228,21 +237,49 @@ public class OfflineAwareWebViewClient extends BridgeWebViewClient {
         return out;
     }
 
-    private static void save(File body, File meta, byte[] data, String mime, String etag, String lastMod) {
+    /**
+     * 2026-12-03 보안 진단 D-4: 예전엔 고정 이름(.tmp)에 써서 같은 파일을 동시에 받으면 서로 덮어 사본이 깨졌고,
+     * 이름 바꾸기 실패도 보지 않았다. 요청마다 다른 임시 이름에 다 쓴 뒤 바꾼다(실패하면 임시 파일을 지우고 예전 사본 유지).
+     */
+    static void save(File body, File meta, byte[] data, String mime, String etag, String lastMod) {
+        writeAtomically(body, data);
         try {
-            File tmp = new File(body.getPath() + ".tmp");
-            try (FileOutputStream o = new FileOutputStream(tmp)) { o.write(data); }
-            //noinspection ResultOfMethodCallIgnored
-            tmp.renameTo(body);
-            try (FileOutputStream o = new FileOutputStream(meta)) { o.write(((mime == null ? "" : mime) + "\n" + (etag == null ? "" : etag) + "\n" + (lastMod == null ? "" : lastMod)).getBytes("UTF-8")); }
+            writeAtomically(meta, ((mime == null ? "" : mime) + "\n" + (etag == null ? "" : etag) + "\n" + (lastMod == null ? "" : lastMod)).getBytes("UTF-8"));
         } catch (Exception ignored) { }
     }
 
+    static boolean writeAtomically(File target, byte[] data) {
+        File tmp = new File(target.getPath() + "." + java.util.UUID.randomUUID() + ".tmp");
+        try {
+            try (FileOutputStream o = new FileOutputStream(tmp)) { o.write(data); }
+            if (tmp.renameTo(target)) return true;
+            // 일부 기기는 있는 파일 위로 이름 바꾸기가 안 된다 — 지우고 한 번 더
+            //noinspection ResultOfMethodCallIgnored
+            target.delete();
+            return tmp.renameTo(target);
+        } catch (Exception e) {
+            return false;
+        } finally {
+            if (tmp.exists()) //noinspection ResultOfMethodCallIgnored
+                tmp.delete();
+        }
+    }
+
     private static byte[] readAll(InputStream in) throws java.io.IOException {
+        return readAll(in, Integer.MAX_VALUE);
+    }
+
+    /** 최대 max 바이트까지. 넘으면 null(그 응답은 저장·가로채기 안 함). */
+    static byte[] readAll(InputStream in, int max) throws java.io.IOException {
         try (InputStream i = in; ByteArrayOutputStream bo = new ByteArrayOutputStream()) {
             byte[] buf = new byte[16384];
             int n;
-            while ((n = i.read(buf)) >= 0) bo.write(buf, 0, n);
+            long total = 0;
+            while ((n = i.read(buf)) >= 0) {
+                total += n;
+                if (total > max) return null;
+                bo.write(buf, 0, n);
+            }
             return bo.toByteArray();
         }
     }

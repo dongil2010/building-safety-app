@@ -170,10 +170,12 @@ async function main() {
     const build = lib.readWebBuild(fs.readFileSync(path.join(ROOT, 'app.js'), 'utf8'));
     if (!build) fail('app.js 에서 앱 번호를 읽지 못했습니다.');
     const notes = process.env.BSA_RELEASE_NOTES || '';
-    const manifest = lib.manifestFor(build, notes);
+    const apkBytes = fs.readFileSync(APK_PATH);
+    const sha256 = require('crypto').createHash('sha256').update(apkBytes).digest('hex');
+    const manifest = lib.manifestFor(build, notes, sha256);
     const token = await accessToken();
     console.log('Storage에 올리는 중: ' + lib.APK_OBJECT + ' (앱 번호 ' + build.versionCode + ')');
-    await uploadObject(token, lib.APK_OBJECT, fs.readFileSync(APK_PATH), 'application/vnd.android.package-archive');
+    await uploadObject(token, lib.APK_OBJECT, apkBytes, 'application/vnd.android.package-archive');
     await uploadObject(token, lib.MANIFEST_OBJECT, Buffer.from(JSON.stringify(manifest, null, 2) + '\n', 'utf8'), 'application/json');
     console.log('올렸습니다. 폰 앱을 다시 열면 번호 ' + build.versionCode + ' (' + build.versionName + ') 를 받습니다.');
 }

@@ -236,7 +236,8 @@ function mockPlugin(inbox) {
         assert.ok(/HOTSPOT_STOPPED_EARLY/.test(recv3) && /earlyStopRetried = true/.test(recv3), '켜지자마자 꺼지면 한 번 다시');
         assert.ok(/HOTSPOT_NO_CONFIG/.test(recv3), '켜졌는데 이름을 못 읽음');
         assert.ok(/o\.put\("lanQrDataUrl", lq\)/.test(recv3) && /SnapProtocol\.lanQr\(lan\[0\], serverPort/.test(recv3), '같은 Wi-Fi QR');
-        assert.ok(/SnapProtocol\.beacon\(device, ip, serverPort\)/.test(recv3), '알림에 실제 포트');
+        // 2026-12-03 A-7: 끝에 이번 받기 토큰(알림 증명용)
+        assert.ok(/SnapProtocol\.beacon\(device, ip, serverPort, sessionToken\)/.test(recv3), '알림에 실제 포트');
         assert.ok(/private void acceptLoop\(int gen, ServerSocket ss\)/.test(recv3), '예전 서버 스레드가 새 서버를 끄지 않음');
         assert.ok(/public void receiverStartLan\(PluginCall call\)/.test(plugin3) && /SnapProtocol\.parseLanQr\(text\)/.test(plugin3) && /connectLan\(/.test(plugin3));
         assert.ok(/RelayDiag\.installCrashHook\(ctx\(\)\)/.test(plugin3) && /private void failSoft\(/.test(plugin3), '어떤 예외도 화면에 이유로');

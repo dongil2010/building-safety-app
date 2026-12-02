@@ -70,6 +70,11 @@ public final class SenderHub {
     private final Map<String, Integer> beaconPorts = Collections.synchronizedMap(new LinkedHashMap<>());
     /** 「같은 Wi-Fi」 QR 로 받은 받는 기기 주소(핫스팟 없이 공유기로). 있으면 Wi-Fi 를 바꾸지 않고 여기로 보낸다. */
     private volatile String directIp;
+    /**
+     * 2026-12-03 보안 진단 A-7: 「같은 Wi-Fi」 QR 에서 받은 1회용 토큰(없으면 null — 핫스팟 QR·SnapSync 호환).
+     * 있으면 ① 보낼 때 토큰을 붙이고 ② QR 주소나 토큰 증명이 맞는 알림을 보낸 기기에만 보낸다(가짜 알림·추측 주소로 안 보냄).
+     */
+    private volatile String pairToken;
 
     // 2026-10-20 「QR 찍어도 핫스팟 연결을 못해」 — 연결 시도 기록·실패 이유·수동 연결(설정에서 직접) 안내
     private volatile String qrSsid;
@@ -198,6 +203,7 @@ public final class SenderHub {
     public synchronized boolean connect(Context context, String wifiSsid, String pass, String auth, boolean hidden, boolean allowAuto) {
         app = context.getApplicationContext();
         directIp = null;
+        pairToken = null;
         start(context);
         releaseRequest();
         ssid = wifiSsid;
@@ -377,7 +383,14 @@ public final class SenderHub {
 
     /** 「같은 Wi-Fi」 QR: 지금 붙어 있는 Wi-Fi 그대로, 받는 기기 주소로 바로 보낸다. */
     public synchronized void connectLan(Context context, String ip, int port, String receiverLabel, String wifiName) {
+        connectLan(context, ip, port, receiverLabel, wifiName, null);
+    }
+
+    public synchronized void connectLan(Context context, String ip, int port, String receiverLabel, String wifiName, String token) {
         app = context.getApplicationContext();
+        pairToken = SnapProtocol.isTokenHex(token) ? token.toLowerCase(java.util.Locale.ROOT) : null;
+        beaconIps.clear();   // 토큰 전에 들은 (확인 안 된) 알림은 버린다
+        beaconPorts.clear();
         releaseRequest();
         qrSsid = null;
         manual = false;
@@ -539,6 +552,20 @@ public final class SenderHub {
             }
             message = "받는 기기(" + direct + ")에 닿지 않습니다. 두 기기가 같은 Wi-Fi(공유기)에 연결돼 있는지 보세요. 게스트 Wi-Fi·기기 간 차단(AP 격리)이 켜진 공유기는 안 됩니다.";
         }
+        if (pairToken != null) {
+            // 토큰으로 짝지었으면 토큰 증명이 맞는 알림을 보낸 기기만(udpLoop 가 걸러 둠) — 추측 주소로는 안 보낸다
+            for (String ip : candidates) {
+                if (!active) return false;
+                Integer bp = beaconPorts.get(ip);
+                int port = bp == null ? SnapProtocol.DEFAULT_PORT : bp;
+                if (reachable(net, ip, port)) {
+                    receiverIp = ip;
+                    receiverPort = port;
+                    return true;
+                }
+            }
+            return false;
+        }
         candidates.addAll(gatewayIps(net));
         candidates.addAll(subnetGuesses(net));
         candidates.add(FALLBACK_IP);
@@ -651,7 +678,8 @@ public final class SenderHub {
             s.connect(new InetSocketAddress(ip, receiverPort), 5000);
             DataOutputStream out = new DataOutputStream(new java.io.BufferedOutputStream(s.getOutputStream(), 64 * 1024));
             DataInputStream in = new DataInputStream(s.getInputStream());
-            SnapProtocol.writeHeader(out, name, size);
+            String tok = pairToken;
+            SnapProtocol.writeHeader(out, name, size, tok == null ? null : SnapProtocol.tokenBytes(tok));
             try (InputStream fin = new FileInputStream(file)) {
                 SnapProtocol.copyExactly(fin, out, size);
             }
@@ -721,6 +749,8 @@ public final class SenderHub {
                     try { ds.receive(p); } catch (SocketTimeoutException e) { continue; }
                     String[] b = SnapProtocol.parseBeacon(new String(p.getData(), 0, p.getLength(), StandardCharsets.UTF_8));
                     if (b == null) continue;
+                    String tok = pairToken;
+                    if (tok != null && !SnapProtocol.beaconProofOk(tok, b[1], Integer.parseInt(b[2]), b[3])) continue; // 토큰 증명 없는 알림은 믿지 않음
                     beaconIps.remove(b[1]);
                     beaconIps.put(b[1], System.currentTimeMillis());
                     try { beaconPorts.put(b[1], Integer.parseInt(b[2])); } catch (Exception ignored) { }

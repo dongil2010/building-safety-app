@@ -50,7 +50,9 @@
             versionCode: isFinite(code) ? code : 0,
             versionName: name,
             apkUrl: apkUrl,
-            notes: obj.notes == null ? '' : String(obj.notes).trim()
+            notes: obj.notes == null ? '' : String(obj.notes).trim(),
+            // 2026-12-03 보안 진단 A-2: 받은 APK 가 이것과 같아야 설치(AppUpdatePlugin)
+            sha256: /^[0-9a-f]{64}$/.test(String(obj.sha256 || '')) ? String(obj.sha256) : ''
         };
     }
 
@@ -115,7 +117,7 @@
         var plugin = updatePlugin();
         if (isNativeAndroid() && plugin && typeof plugin.downloadAndInstall === 'function') {
             try {
-                await plugin.downloadAndInstall({ url: manifest.apkUrl });
+                await plugin.downloadAndInstall(manifest.sha256 ? { url: manifest.apkUrl, sha256: manifest.sha256 } : { url: manifest.apkUrl });
                 return { ok: true, via: 'plugin' };
             } catch (e) {
                 var msg = (e && (e.message || e.errorMessage)) || String(e || '');
@@ -162,7 +164,7 @@
         var yes = await ask(lines);
         if (!yes) return { skipped: 'declined', manifest: manifest };
         try {
-            await plugin.downloadAndInstall({ url: manifest.apkUrl });
+            await plugin.downloadAndInstall(manifest.sha256 ? { url: manifest.apkUrl, sha256: manifest.sha256 } : { url: manifest.apkUrl });
             return { ok: true, manifest: manifest };
         } catch (e) {
             var msg = (e && (e.message || e.errorMessage)) || String(e || '');

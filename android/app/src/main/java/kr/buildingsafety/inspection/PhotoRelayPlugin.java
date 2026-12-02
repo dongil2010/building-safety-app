@@ -339,7 +339,7 @@ public class PhotoRelayPlugin extends Plugin implements RelayEvents {
         String[] lan = SnapProtocol.parseLanQr(text);
         if (lan != null) {
             // 같은 Wi-Fi QR: Wi-Fi 를 바꾸지 않고 그 주소로 바로
-            SenderHub.get().connectLan(ctx(), lan[0], Integer.parseInt(lan[1]), lan[2], lan[3]);
+            SenderHub.get().connectLan(ctx(), lan[0], Integer.parseInt(lan[1]), lan[2], lan[3], lan.length > 4 ? lan[4] : null);
             JSObject o = new JSObject();
             o.put("mode", "lan");
             o.put("receiverIp", lan[0]);

@@ -2,6 +2,7 @@ package kr.buildingsafety.inspection.relay;
 
 import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
@@ -201,5 +202,94 @@ public class SnapProtocolTest {
         assertEquals("nopass", p.get(0).auth);
         assertEquals("5GHz", SenderHub.bandOf(5180));
         assertEquals("2.4GHz", SenderHub.bandOf(2437));
+    }
+
+    // ---- 2026-12-03 보안 진단 A-7: 1회용 토큰·사진 내용 검사 ----
+
+    @Test
+    public void tokenFrameRoundTripAndCheck() throws Exception {
+        String tok = SnapProtocol.newToken();
+        assertTrue(SnapProtocol.isTokenHex(tok));
+        byte[] key = SnapProtocol.tokenBytes(tok);
+        ByteArrayOutputStream bos = new ByteArrayOutputStream();
+        DataOutputStream dos = new DataOutputStream(bos);
+        byte[] body = new byte[] { (byte) 0xFF, (byte) 0xD8, (byte) 0xFF, 1, 2, 3 };
+        SnapProtocol.writeHeader(dos, "a.jpg", body.length, key);
+        dos.write(body);
+        dos.flush();
+        byte[] frame = bos.toByteArray();
+        assertEquals('B', frame[0]);
+        SnapProtocol.Header h = SnapProtocol.readHeader(new DataInputStream(new ByteArrayInputStream(frame)));
+        assertEquals("a.jpg", h.fileName);
+        assertEquals(body.length, h.size);
+        assertArrayEquals(key, h.token);
+        assertTrue("맞는 토큰", SnapProtocol.acceptConnection(h, key, false));
+        assertFalse("다른 받기의 토큰", SnapProtocol.acceptConnection(h, SnapProtocol.tokenBytes(SnapProtocol.newToken()), true));
+    }
+
+    @Test
+    public void untokenedSnapSyncFollowsCompatSwitch() throws Exception {
+        byte[] body = new byte[] { (byte) 0xFF, (byte) 0xD8, (byte) 0xFF, 0 };
+        SnapProtocol.Header h = SnapProtocol.readHeader(new DataInputStream(new ByteArrayInputStream(snapSyncFrame("x.jpg", body))));
+        assertNull(h.token);
+        byte[] key = SnapProtocol.tokenBytes(SnapProtocol.newToken());
+        assertTrue("호환 켜짐", SnapProtocol.acceptConnection(h, key, true));
+        assertFalse("호환 꺼짐", SnapProtocol.acceptConnection(h, key, false));
+        // 토큰 없이 쓰면 SnapSync 규격 그대로(바이트 단위 같음)
+        ByteArrayOutputStream bos = new ByteArrayOutputStream();
+        DataOutputStream dos = new DataOutputStream(bos);
+        SnapProtocol.writeHeader(dos, "x.jpg", body.length);
+        dos.write(body);
+        dos.flush();
+        assertArrayEquals(snapSyncFrame("x.jpg", body), bos.toByteArray());
+    }
+
+    @Test
+    public void shortTokenIsProtocolError() throws Exception {
+        byte[] bad = new byte[] { 'B', 'S', 'A', '1', 1, 2, 3 };
+        try {
+            SnapProtocol.readHeader(new DataInputStream(new ByteArrayInputStream(bad)));
+            fail("짧은 토큰");
+        } catch (SnapProtocol.ProtocolException expected) { /* ok */ }
+    }
+
+    @Test
+    public void lanQrCarriesToken() {
+        String tok = SnapProtocol.newToken();
+        String qr = SnapProtocol.lanQr("192.168.0.12", 8888, "Tab", "Site", tok);
+        String[] r = SnapProtocol.parseLanQr(qr);
+        assertEquals("192.168.0.12", r[0]);
+        assertEquals(tok, r[4]);
+        // 옛 QR(토큰 없음)도 읽힘
+        assertEquals("", SnapProtocol.parseLanQr(SnapProtocol.lanQr("192.168.0.12", 8888, "Tab", "Site"))[4]);
+        // 이상한 토큰은 무시
+        assertEquals("", SnapProtocol.parseLanQr("BSARELAY:H:192.168.0.12;P:8888;K:xyz;;")[4]);
+    }
+
+    @Test
+    public void beaconProof() {
+        String tok = SnapProtocol.newToken();
+        String b = SnapProtocol.beacon("Tab", "192.168.0.12", 8888, tok);
+        String[] p = SnapProtocol.parseBeacon(b);
+        assertEquals("192.168.0.12", p[1]);
+        assertTrue(SnapProtocol.beaconProofOk(tok, p[1], 8888, p[3]));
+        assertFalse("다른 토큰", SnapProtocol.beaconProofOk(SnapProtocol.newToken(), p[1], 8888, p[3]));
+        assertFalse("주소 바꿔치기", SnapProtocol.beaconProofOk(tok, "192.168.0.66", 8888, p[3]));
+        String[] plain = SnapProtocol.parseBeacon(SnapProtocol.beacon("Tab", "192.168.0.12", 8888));
+        assertEquals("", plain[3]);
+        assertFalse("증명 없는 알림", SnapProtocol.beaconProofOk(tok, plain[1], 8888, plain[3]));
+        // SnapSync 처럼 앞 세 칸만 읽어도 그대로
+        assertTrue(b.startsWith("SNAP_SYNC_SERVER|Tab|192.168.0.12|8888"));
+    }
+
+    @Test
+    public void imageMagicCheck() {
+        assertTrue(SnapProtocol.looksLikeImage(new byte[] { (byte) 0xFF, (byte) 0xD8, (byte) 0xFF, (byte) 0xE0 }, 4));
+        assertTrue(SnapProtocol.looksLikeImage(new byte[] { (byte) 0x89, 'P', 'N', 'G' }, 4));
+        assertTrue(SnapProtocol.looksLikeImage("RIFF0000WEBP".getBytes(StandardCharsets.US_ASCII), 12));
+        assertTrue(SnapProtocol.looksLikeImage("0000ftypheic".getBytes(StandardCharsets.US_ASCII), 12));
+        assertFalse(SnapProtocol.looksLikeImage("<html><script>".getBytes(StandardCharsets.US_ASCII), 14));
+        assertFalse(SnapProtocol.looksLikeImage("PK\u0003\u0004apk...".getBytes(StandardCharsets.US_ASCII), 12));
+        assertFalse(SnapProtocol.looksLikeImage(new byte[] { 1, 2 }, 2));
     }
 }

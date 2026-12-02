@@ -27,13 +27,19 @@ function nextBuild(versionCode, versionName) {
     return { versionCode: code, versionName: parts.join('.') };
 }
 
-function manifestFor(build, notes) {
-    return {
+/** sha256: APK 파일 SHA-256(16진수 64자) — 앱(AppUpdatePlugin)이 받은 파일과 맞는지 확인한다(2026-12-03 보안 진단 A-2) */
+function manifestFor(build, notes, sha256) {
+    const out = {
         versionCode: build.versionCode,
         versionName: build.versionName,
         apkPath: APK_OBJECT,
         notes: notes == null ? '' : String(notes)
     };
+    if (sha256) {
+        if (!/^[0-9a-f]{64}$/.test(String(sha256))) throw new Error('sha256 형식 오류');
+        out.sha256 = String(sha256);
+    }
+    return out;
 }
 
 module.exports = {

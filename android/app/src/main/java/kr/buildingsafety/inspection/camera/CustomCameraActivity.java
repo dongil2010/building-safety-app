@@ -229,6 +229,8 @@ public class CustomCameraActivity extends AppCompatActivity {
     private File shotFile;
     private Bitmap shotBitmap;
     private Bitmap shotDisplay;
+    /** 2026-12-03 보안 진단 D-4: 렌즈를 바꿀 때마다(bind) 배율 감시가 하나씩 쌓였다 — 앞 것을 떼고 붙인다 */
+    private androidx.lifecycle.LiveData<ZoomState> zoomLive;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -795,7 +797,9 @@ public class CustomCameraActivity extends AppCompatActivity {
         camMin = 1f;
         camMax = 1f;
         readRange(info, info.getZoomState().getValue());
-        info.getZoomState().observe(this, z -> {
+        if (zoomLive != null) zoomLive.removeObservers(this);
+        zoomLive = info.getZoomState();
+        zoomLive.observe(this, z -> {
             if (camera == null || camera.getCameraInfo() != info) return;
             readRange(info, z);
         });
@@ -1594,7 +1598,10 @@ public class CustomCameraActivity extends AppCompatActivity {
                     Matrix m = new Matrix();
                     m.postRotate(displayAngle);
                     Bitmap display = Bitmap.createBitmap(bmp, 0, 0, bmp.getWidth(), bmp.getHeight(), m, true);
-                    runOnUiThread(() -> showReview(bmp, display, f));
+                    // 2026-12-03 보안 진단 D-4: 파일로 저장했으니 원본 그림은 바로 놓는다(큰 사진에서 원본+확인용 두 장이 동시에 남아 메모리 부족)
+                    final Bitmap keep;
+                    if (display != bmp) { bmp.recycle(); keep = null; } else { keep = bmp; }
+                    runOnUiThread(() -> showReview(keep, display, f));
                 } catch (Throwable e) {
                     try { image.close(); } catch (Exception ignored) { }
                     runOnUiThread(() -> shotFailed(e.getMessage()));
@@ -1649,13 +1656,19 @@ public class CustomCameraActivity extends AppCompatActivity {
     private void shotFailed(String message) {
         busy = false;
         shutter.setAlpha(1f);
+        if (isFinishing() || isDestroyed()) return; // 닫히는 화면에 알림을 띄우면 죽는다
         Toast.makeText(this, "촬영하지 못했습니다" + (message == null ? "" : ": " + message), Toast.LENGTH_SHORT).show();
     }
 
     private void showReview(Bitmap bmp, Bitmap display, File f) {
         busy = false;
         shutter.setAlpha(1f);
-        if (isFinishing() || isDestroyed()) { f.delete(); return; }
+        if (isFinishing() || isDestroyed()) {
+            f.delete();
+            if (display != null) display.recycle();
+            if (bmp != null && bmp != display) bmp.recycle();
+            return;
+        }
         shotBitmap = bmp;
         shotDisplay = display;
         shotFile = f;
@@ -1789,6 +1802,14 @@ public class CustomCameraActivity extends AppCompatActivity {
         handler.removeCallbacksAndMessages(null);
         if (shotFile != null) shotFile.delete(); // 확인하지 않고 닫힌 사진
         if (io != null) io.shutdown();
+        // 2026-12-03 보안 진단 D-4: 화면을 닫을 때 들고 있던 그림을 모두 놓는다
+        if (zoomLive != null) zoomLive.removeObservers(this);
+        if (reviewImage != null) reviewImage.setImageDrawable(null);
+        if (shotDisplay != null && shotDisplay != shotBitmap) shotDisplay.recycle();
+        shotDisplay = null;
+        if (shotBitmap != null) { shotBitmap.recycle(); shotBitmap = null; }
+        if (freezeView != null) { freezeView.animate().cancel(); freezeView.setImageDrawable(null); }
+        if (freezeBitmap != null) { freezeBitmap.recycle(); freezeBitmap = null; }
     }
 
     private int dp(int v) {

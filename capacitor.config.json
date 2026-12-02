@@ -17,7 +17,7 @@
     ]
   },
   "android": {
-    "allowMixedContent": true,
+    "allowMixedContent": false,
     "backgroundColor": "#ffffff"
   },
   "plugins": {

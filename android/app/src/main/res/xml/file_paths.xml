@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- 2026-12-03 보안 진단 A-7: 예전엔 외부 저장소 전체(external-path ".")를 공유 주소로 만들 수 있었다.
+     이 앱이 실제로 공유하는 곳만: 앱 전용 외부 폴더(Capacitor 카메라: Pictures/), 앱 캐시(전송 촬영·업데이트 APK). -->
 <paths xmlns:android="http://schemas.android.com/apk/res/android">
-    <external-path name="my_images" path="." />
+    <external-files-path name="my_images" path="." />
     <cache-path name="my_cache_images" path="." />
 </paths>

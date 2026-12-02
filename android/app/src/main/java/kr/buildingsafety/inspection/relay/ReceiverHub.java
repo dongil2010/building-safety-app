@@ -89,6 +89,8 @@ public final class ReceiverHub {
     private volatile String lastError;
     /** 실제로 연 받기 포트(8888 이 막히면 8890…). 알림·같은 Wi-Fi QR 에 실린다. */
     private volatile int serverPort = SnapProtocol.DEFAULT_PORT;
+    /** 2026-12-03 보안 진단 A-7: 이번 받기의 1회용 토큰(받기 서버를 열 때마다 새로). 「같은 Wi-Fi」 QR 로만 건넨다. */
+    private volatile String sessionToken = SnapProtocol.newToken();
     private volatile String serverError;
     private volatile String serverErrorCode;
     private int generation;
@@ -392,6 +394,7 @@ public final class ReceiverHub {
         serverErrorCode = null;
         serverSocket = ss;
         serverPort = ss.getLocalPort();
+        sessionToken = SnapProtocol.newToken();
         running = true;
         clientPool = Executors.newFixedThreadPool(3);
         final ServerSocket bound = ss;
@@ -453,6 +456,13 @@ public final class ReceiverHub {
                 ack(out, false);
                 return;
             }
+            // 토큰이 붙어 왔으면 이번 받기 토큰과 맞아야 한다(틀리면 거절). 안 붙은 SnapSync 연결은 호환 설정에 따라.
+            if (!SnapProtocol.acceptConnection(h, SnapProtocol.tokenBytes(sessionToken), SnapProtocol.ALLOW_UNTOKENED)) {
+                ack(out, false);
+                lastError = "확인되지 않은 기기의 사진 전송을 거절했습니다(QR 을 다시 찍어 연결하세요).";
+                emitStatus();
+                return;
+            }
             File dir = inboxDir(app);
             if (dir.getUsableSpace() < h.size + MIN_FREE_BYTES) {
                 ack(out, false);
@@ -464,6 +474,13 @@ public final class ReceiverHub {
             part = new File(dir, base + ".part");
             try (OutputStream fo = new FileOutputStream(part)) {
                 SnapProtocol.copyExactly(in, fo, h.size);
+            }
+            // 사진이 아닌 내용(아무 바이트나 밀어 넣기)은 갤러리·앱에 넣지 않는다
+            if (!isImageFile(part)) {
+                ack(out, false);
+                lastError = "사진(JPEG·PNG·HEIC)이 아닌 파일이라 받지 않았습니다.";
+                emitStatus();
+                return;
             }
             File done = new File(dir, base);
             if (!part.renameTo(done)) throw new java.io.IOException("rename failed");
@@ -481,6 +498,18 @@ public final class ReceiverHub {
             if (part != null) part.delete();
             closeQuietly(socket);
         }
+    }
+
+    private static boolean isImageFile(File f) {
+        byte[] head = new byte[16];
+        int n = 0;
+        try (java.io.InputStream in = new java.io.FileInputStream(f)) {
+            int r;
+            while (n < head.length && (r = in.read(head, n, head.length - n)) > 0) n += r;
+        } catch (Exception e) {
+            return false;
+        }
+        return SnapProtocol.looksLikeImage(head, n);
     }
 
     private static void ack(DataOutputStream out, boolean ok) {
@@ -629,7 +658,7 @@ public final class ReceiverHub {
             o.put("lanIp", lan[0]);
             o.put("lanSsid", lan[1]);
             if (running) {
-                String lt = SnapProtocol.lanQr(lan[0], serverPort, Build.MODEL, lan[1]);
+                String lt = SnapProtocol.lanQr(lan[0], serverPort, Build.MODEL, lan[1], sessionToken);
                 o.put("lanQrText", lt);
                 String lq = QrImage.dataUrl(lt, 720);
                 if (lq != null) o.put("lanQrDataUrl", lq);
@@ -709,7 +738,7 @@ public final class ReceiverHub {
         while (running) {
             for (InterfaceAddress a : lanAddresses()) {
                 String ip = a.getAddress().getHostAddress();
-                byte[] data = SnapProtocol.beacon(device, ip, serverPort).getBytes(StandardCharsets.UTF_8);
+                byte[] data = SnapProtocol.beacon(device, ip, serverPort, sessionToken).getBytes(StandardCharsets.UTF_8);
                 try (DatagramSocket ds = new DatagramSocket(new InetSocketAddress(a.getAddress(), 0))) {
                     ds.setBroadcast(true);
                     InetAddress bc = a.getBroadcast();
@@ -745,7 +774,7 @@ public final class ReceiverHub {
                 InetAddress from = p.getAddress();
                 for (InterfaceAddress a : lanAddresses()) {
                     if (!sameSubnet(a, from)) continue;
-                    byte[] data = SnapProtocol.beacon(device, a.getAddress().getHostAddress(), serverPort).getBytes(StandardCharsets.UTF_8);
+                    byte[] data = SnapProtocol.beacon(device, a.getAddress().getHostAddress(), serverPort, sessionToken).getBytes(StandardCharsets.UTF_8);
                     try { ds.send(new DatagramPacket(data, data.length, from, SnapProtocol.DISCOVERY_PORT)); } catch (Exception ignored) { }
                 }
             }
