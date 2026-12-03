@@ -21,6 +21,13 @@
 
     var SHARD_FIELDS = ['buildings', 'deletedBuildingIds'];
     var THRESHOLD_BYTES = 800 * 1024;   // Firestore 크기 셈(숫자 8B 등)과 JSON 차이 여유
+    /**
+     * 2026-12-03 조각 끄기 기준. 예전엔 한 번 나누면(목차가 있으면) 루트가 작아져도 계속 나눴다 — 건물은 11-04에
+     * 건물 문서로 옮겨 조각엔 지운 건물 목록(1KB)만 남았는데도 동기화마다 새 조각을 만들고, 두 기기가 같이 쓰면
+     * 정리가 못 따라가 버려진 조각이 254개 쌓였다. 루트가 이보다 작으면 조각을 끄고 칸을 루트에 직접 쓴다.
+     * (나누는 기준 THRESHOLD_BYTES와 사이를 두어, 경계에서 켰다 껐다 하지 않게)
+     */
+    var UNSHARD_BYTES = 400 * 1024;
     var PART_BYTES = 700 * 1024;
     var SUBCOLLECTION = 'rootShards';
 
@@ -106,6 +113,14 @@
         });
         var bytes = jsonBytes(mainRest) + jsonBytes(shardObj);
         var threshold = o.thresholdBytes || THRESHOLD_BYTES;
+        var unshardBelow = o.unshardBytes != null ? Number(o.unshardBytes) : UNSHARD_BYTES;
+        // 2026-12-03 목차가 있어도 루트가 작아졌으면 조각을 끈다 — 목차가 다루던 칸이 이번 쓰기에 모두(배열로) 있을 때만
+        // (없는 칸이 있으면 루트에 직접 쓸 내용이 없어 조각을 끄면 그 칸이 사라진다)
+        if (prev && !o.force && bytes < unshardBelow) {
+            var prevFields = Array.isArray(prev.fields) && prev.fields.length ? prev.fields : fieldsList;
+            var allHere = prevFields.every(function (k) { return dataToSync && Array.isArray(dataToSync[k]); });
+            if (allHere) return { sharded: false, unshard: true, bytes: bytes, fields: prevFields, prev: { writeId: String(prev.writeId), n: Number(prev.n) || 0 } };
+        }
         var want = !!o.force || !!prev || bytes > threshold;
         if (!want || !fields.length) return { sharded: false, bytes: bytes };
         var writeId = o.writeId || newWriteId(o.now);
@@ -277,6 +292,22 @@
     async function writeRootDoc(docRef, dataToSync, ctx) {
         var c = ctx || {};
         var plan = planRootWrite(dataToSync, c);
+        if (plan.unshard) {
+            // 조각 끄기: 칸을 루트에 직접 쓰고 목차를 지운다. 서버 조각 내용(펼친 보기)과 합쳐서 — 지운 건물 목록이 빠지지 않게
+            var ex = c.expandedServer || null;
+            plan.fields.forEach(function (k) {
+                if (k === 'deletedBuildingIds' && ex && Array.isArray(ex[k])) {
+                    var seen = {}, out = [];
+                    dataToSync[k].concat(ex[k]).forEach(function (id) { if (id && !seen[id]) { seen[id] = true; out.push(id); } });
+                    dataToSync[k] = out;
+                }
+            });
+            dataToSync.rootShards = c.deleteSentinel();
+            if (typeof c.commitRoot === 'function') await c.commitRoot(dataToSync);
+            else await docRef.set(dataToSync, { merge: true });
+            cacheClear();
+            return plan;
+        }
         if (plan.sharded) {
             var col = docRef.collection(SUBCOLLECTION);
             for (var i = 0; i < plan.parts.length; i++) {
@@ -299,13 +330,46 @@
         return plan;
     }
 
+    /**
+     * 2026-12-03 버려진 조각 정리. 조각 묶음은 목차가 가리키는 것(keep) 말고는 다시 읽히지 않는다(조각 없음 복구의
+     * 삭제 기록 되찾기도 목차에 합쳐진 뒤엔 필요 없음). 지금 쓰는 중인 다른 기기의 조각을 지우지 않게 olderThanMs 넘은 것만.
+     * opts: { keep:[writeId], olderThanMs, now, limit } → { deleted, kept, listed } (목록을 못 읽으면 null)
+     */
+    async function cleanupStaleShards(docRef, opts) {
+        var o = opts || {};
+        var col = docRef && typeof docRef.collection === 'function' ? docRef.collection(SUBCOLLECTION) : null;
+        if (!col || typeof col.get !== 'function') return null;
+        var keep = {};
+        (o.keep || []).forEach(function (w) { if (w) keep[String(w)] = true; });
+        var now = Number(o.now) || Date.now();
+        var older = Number(o.olderThanMs) >= 0 ? Number(o.olderThanMs) : 60 * 60 * 1000;
+        var limit = Number(o.limit) > 0 ? Number(o.limit) : 500;
+        var qs = await col.get(o.getOpts);
+        var docs = qs && qs.docs ? qs.docs : [];
+        var res = { deleted: 0, kept: 0, listed: docs.length };
+        for (var i = 0; i < docs.length; i++) {
+            var d = docs[i];
+            var v = d && typeof d.data === 'function' ? d.data() : null;
+            var w = v && v.writeId ? String(v.writeId) : '';
+            var at = Number(v && v.at) || 0;
+            if ((w && keep[w]) || !at || now - at < older || res.deleted >= limit) { res.kept++; continue; }
+            try {
+                var ref = d.ref && typeof d.ref.delete === 'function' ? d.ref : col.doc(d.id);
+                await ref.delete();
+                res.deleted++;
+            } catch (_e) { res.kept++; }
+        }
+        return res;
+    }
+
     function isDocTooLargeError(err) {
         var msg = String((err && err.message) || err || '');
         return /exceeds the maximum allowed size|cannot be written because its size|maximum allowed size of 1,?048,?576/i.test(msg);
     }
 
     var api = {
-        SHARD_FIELDS: SHARD_FIELDS, THRESHOLD_BYTES: THRESHOLD_BYTES, PART_BYTES: PART_BYTES, SUBCOLLECTION: SUBCOLLECTION,
+        SHARD_FIELDS: SHARD_FIELDS, THRESHOLD_BYTES: THRESHOLD_BYTES, UNSHARD_BYTES: UNSHARD_BYTES, PART_BYTES: PART_BYTES, SUBCOLLECTION: SUBCOLLECTION,
+        cleanupStaleShards: cleanupStaleShards,
         utf8Bytes: utf8Bytes, jsonBytes: jsonBytes, splitUtf8: splitUtf8, planRootWrite: planRootWrite,
         assembleShards: assembleShards, mergeExpanded: mergeExpanded, expandRootData: expandRootData,
             recoverDeletedIdsFromAllShards: recoverDeletedIdsFromAllShards,

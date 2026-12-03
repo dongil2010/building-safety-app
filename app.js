@@ -75987,7 +75987,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         }
     };
 
-// @@app-part 16-backup-auth-init.js sha=8af663971a24 — 원본은 app/16-backup-auth-init.js (여기 말고 거기서 고칠 것)
+// @@app-part 16-backup-auth-init.js sha=0b875250b030 — 원본은 app/16-backup-auth-init.js (여기 말고 거기서 고칠 것)
     // ==========================================================================
     // 건물 백업(체크포인트) — 2026-09-27
     // safety_app/{회사}/buildingCheckpoints/{id}          요약 + 이 백업이 쓰는 사진 id(photoIds)
@@ -80169,6 +80169,34 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         }
     }
     /** 동기화 쓰기에 쓸 서버 기준 루트 문서: 리스너가 서버에서 받은 것이 있으면 그것, 없으면 서버에서 직접 */
+    /**
+     * 2026-12-03 버려진 루트 조각 정리(js/core/root-doc-shards.js cleanupStaleShards).
+     * 조각을 끈 쓰기 직후엔 목차가 없으니 10분 넘은 조각 전부, 그 밖엔 이 기기에서 하루 한 번 목차(지금·이전)가 안 가리키는 1시간 넘은 조각.
+     * 목록 읽기는 조각이 없으면 1회뿐이라 하루 한 번 돌려도 싸다. 실패해도 동기화와 무관(다음에 다시).
+     */
+    async function cleanupStaleRootShardsAfterWrite(docRef, plan) {
+        const S = rootDocShardsApi();
+        if (!S || typeof S.cleanupStaleShards !== 'function' || !docRef || !plan) return null;
+        const cid = (window.state && window.state.companyId) || '';
+        const gcKey = `bsa_rootshards_gc_${cid}`;
+        let last = 0;
+        try { last = Number(localStorage.getItem(gcKey)) || 0; } catch (_e) { last = 0; }
+        const now = Date.now();
+        const due = plan.unshard || (now - last > 24 * 60 * 60 * 1000);
+        if (!due) return null;
+        const keep = [];
+        if (plan.sharded && plan.manifest) {
+            keep.push(plan.manifest.writeId);
+            if (plan.manifest.prev && plan.manifest.prev.writeId) keep.push(plan.manifest.prev.writeId);
+        }
+        const res = await S.cleanupStaleShards(docRef, {
+            keep, now, olderThanMs: plan.unshard ? 10 * 60 * 1000 : 60 * 60 * 1000, getOpts: { source: 'server' }
+        });
+        try { localStorage.setItem(gcKey, String(now)); } catch (_e) { /* ignore */ }
+        if (res && (res.deleted || plan.unshard)) console.info(plan.unshard ? '[루트 조각] 조각을 끄고 루트에 직접 씀 — 버려진 조각 정리:' : '[루트 조각] 버려진 조각 정리:', res);
+        return res;
+    }
+
     async function serverRootDataForWrite(docRef) {
         // 2026-11-04 건물마다 문서로 나눈 회사: 건물 문서를 서버에서 아직 못 받았으면 캐시 말고 서버에서
         const splitNotReady = _lastRootRaw && _lastRootRaw.rootSplit && !_bldgDocsFromServer;
@@ -80774,14 +80802,18 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                     const S = rootDocShardsApi();
                     // 남은 공통 칸(삭제 기록 등)이 그래도 크면 조각으로
                     if (S) {
-                        await S.writeRootDoc(docRef, dataToSync, {
+                        const rootPlan = await S.writeRootDoc(docRef, dataToSync, {
                             fields: ['deletedBuildingIds'], serverRaw: rootGuardRaw || {},
+                            // 2026-12-03 조각을 끌 때 서버 조각 내용(지운 건물 목록)과 합쳐 루트에 쓰게
+                            expandedServer: rootGuardData || null,
                             deleteSentinel: () => firebase.firestore.FieldValue.delete(),
                             // 2026-11-10 목차 쓰기는 트랜잭션으로 — 기기 대기열에 남았다가 며칠 뒤 옛 목차가 올라가 최신 목차를 덮지 않게
                             commitRoot: (typeof db.runTransaction === 'function')
                                 ? (data) => db.runTransaction(async (tx) => { tx.set(docRef, data, { merge: true }); })
                                 : null
                         });
+                        // 2026-12-03 버려진 조각 정리 — 조각을 끈 직후(10분 넘은 것 전부), 그 밖엔 기기마다 하루 한 번(목차가 안 가리키는 1시간 넘은 것)
+                        cleanupStaleRootShardsAfterWrite(docRef, rootPlan).catch((e) => console.warn('[루트 조각] 정리 실패(다음에 다시):', e));
                     } else {
                         await docRef.set(dataToSync, { merge: true });
                     }

@@ -93,11 +93,11 @@ const settings = { styleColors: { a: '#fff' }, floorGridLines: { k1: { xs: [1, 2
         assert.deepStrictEqual(exp.buildings, JSON.parse(JSON.stringify(big)), '왕복 동일');
         assert.deepStrictEqual(exp.deletedBuildingIds, ['gone1']);
 
-        // 3) 한 번 나눴으면 작아져도 계속 나눔 + 전전 조각 정리
-        const p2 = await S.writeRootDoc(root, { buildings: big.slice(0, 3), deletedBuildingIds: ['gone1'] }, { serverRaw: (await root.get()).data(), deleteSentinel: () => DEL, writeId: 'wB' });
+        // 3) 한 번 나눴으면 나눈 채로(루트가 클 때) + 전전 조각 정리 — 2026-12-03부터 작아지면 끈다(아래 10번). 여기선 끄기 기준 0으로 사슬만 본다
+        const p2 = await S.writeRootDoc(root, { buildings: big.slice(0, 3), deletedBuildingIds: ['gone1'] }, { serverRaw: (await root.get()).data(), deleteSentinel: () => DEL, writeId: 'wB', unshardBytes: 0 });
         assert.strictEqual(p2.sharded, true, '목차 있으면 계속');
         assert.deepStrictEqual(p2.deleteIds, [], '바로 전(wA) 조각은 남김');
-        const p3 = await S.writeRootDoc(root, { buildings: big.slice(0, 2), deletedBuildingIds: [] }, { serverRaw: (await root.get()).data(), deleteSentinel: () => DEL, writeId: 'wC' });
+        const p3 = await S.writeRootDoc(root, { buildings: big.slice(0, 2), deletedBuildingIds: [] }, { serverRaw: (await root.get()).data(), deleteSentinel: () => DEL, writeId: 'wC', unshardBytes: 0 });
         assert.ok(p3.deleteIds.length && p3.deleteIds.every((id) => id.startsWith('wA_')), '전전(wA) 조각 정리');
         assert.ok(!db.docs.has('safety_app/c2/rootShards/wA_0') && db.docs.has('safety_app/c2/rootShards/wB_0'));
 
@@ -112,7 +112,7 @@ const settings = { styleColors: { a: '#fff' }, floorGridLines: { k1: { xs: [1, 2
         assert.deepStrictEqual(exp4.deletedBuildingIds.slice().sort(), ['old9'], '삭제 기록 합집합(조각 [] + 옛 칸)');
         // 다음 새 버전 쓰기는 합친 목록을 조각으로 쓰고 옛 칸을 지운다
         const merged = { buildings: exp4.buildings, deletedBuildingIds: exp4.deletedBuildingIds };
-        await S.writeRootDoc(root, merged, { serverRaw: raw4, deleteSentinel: () => DEL, writeId: 'wD' });
+        await S.writeRootDoc(root, merged, { serverRaw: raw4, deleteSentinel: () => DEL, writeId: 'wD', unshardBytes: 0 });
         S._cacheClear();
         const raw5 = (await root.get()).data();
         assert.ok(!raw5.buildings && !raw5.deletedBuildingIds);
@@ -130,7 +130,7 @@ const settings = { styleColors: { a: '#fff' }, floorGridLines: { k1: { xs: [1, 2
         const healed = await S.expandRootData(root, raw5, { strict: true, onDangling: () => { dangling++; } });
         assert.ok(Array.isArray(healed.buildings) && healed.buildings.length === 2 && dangling === 1, '조각 없음 → 이전 목차(wC)로 이어 감');
         // 이어서 쓰면 새 목차·조각이 생겨 다음부터 정상
-        await S.writeRootDoc(root, { buildings: healed.buildings, deletedBuildingIds: healed.deletedBuildingIds || [] }, { serverRaw: raw5, deleteSentinel: () => DEL, writeId: 'wE' });
+        await S.writeRootDoc(root, { buildings: healed.buildings, deletedBuildingIds: healed.deletedBuildingIds || [] }, { serverRaw: raw5, deleteSentinel: () => DEL, writeId: 'wE', unshardBytes: 0 });
         S._cacheClear();
         const raw6 = (await root.get()).data();
         const exp6 = await S.expandRootData(root, raw6, { strict: true });
@@ -146,7 +146,7 @@ const settings = { styleColors: { a: '#fff' }, floorGridLines: { k1: { xs: [1, 2
         const db = makeDb(); const root = db.ref('safety_app/c5');
         const del = () => DEL;
         await S.writeRootDoc(root, { deletedBuildingIds: ['d1'] }, { fields: ['deletedBuildingIds'], force: true, deleteSentinel: del, writeId: 'w1' });
-        await S.writeRootDoc(root, { deletedBuildingIds: ['d1', 'd2'] }, { fields: ['deletedBuildingIds'], serverRaw: (await root.get()).data(), deleteSentinel: del, writeId: 'w2' });
+        await S.writeRootDoc(root, { deletedBuildingIds: ['d1', 'd2'] }, { fields: ['deletedBuildingIds'], serverRaw: (await root.get()).data(), deleteSentinel: del, writeId: 'w2', unshardBytes: 0 });
         // 다른 기기가 d3을 더해 올린 조각(w3)은 서버에 있는데, 목차는 조각이 사라진 옛 것(wX)으로 되돌아간 상태
         await db.ref('safety_app/c5/rootShards/w3_0').set({ writeId: 'w3', i: 0, n: 1, p: JSON.stringify({ deletedBuildingIds: ['d1', 'd2', 'd3'] }), at: 3 });
         await db.ref('safety_app/c5/rootShards/half_0').set({ writeId: 'half', i: 0, n: 2, p: '{"deletedBuildingIds":["zz"', at: 4 });   // 반만 쓴 묶음은 버린다
@@ -202,8 +202,75 @@ const settings = { styleColors: { a: '#fff' }, floorGridLines: { k1: { xs: [1, 2
     assert.ok(S.isDocTooLargeError({ message: "Document 'projects/p/databases/(default)/documents/safety_app/lv5' cannot be written because its size (1,048,588 bytes) exceeds the maximum allowed size of 1,048,576 bytes." }));
     assert.ok(!S.isDocTooLargeError({ code: 'permission-denied', message: 'Missing or insufficient permissions' }));
 
+    // 10) 2026-12-03 루트가 작아지면 조각을 끈다 + 버려진 조각 정리 (실제 회사: 조각 254개 중 252개 버려짐, 내용은 지운 건물 35개뿐)
+    {
+        S._cacheClear();
+        const db = makeDb(); const root = db.ref('safety_app/c10');
+        const NOW = 1796000000000, MIN = 60 * 1000;
+        // 서버: 목차 wP(이전 wO) + 버려진 묶음 5개(옛것) + 방금 다른 기기가 쓴 묶음 1개(1분 전)
+        const put = (w, ids, at) => db.ref('safety_app/c10/rootShards/' + w + '_0').set({ writeId: w, i: 0, n: 1, p: JSON.stringify({ deletedBuildingIds: ids }), at });
+        await put('wO', ['a'], NOW - 300 * MIN);
+        await put('wP', ['a', 'b'], NOW - 200 * MIN);
+        for (let k = 0; k < 5; k++) await put('orph' + k, ['a'], NOW - (100 + k) * MIN);
+        await put('fresh', ['a', 'b'], NOW - 1 * MIN);
+        await root.set({ companyName: '회사', rootShards: { v: 1, writeId: 'wP', n: 1, fields: ['deletedBuildingIds'], at: NOW - 200 * MIN, prev: { writeId: 'wO', n: 1 } } }, { merge: true });
+        const raw0 = (await root.get()).data();
+        const expanded = await S.expandRootData(root, raw0, { strict: true });
+        assert.deepStrictEqual(expanded.deletedBuildingIds, ['a', 'b']);
+        // 이 기기 목록엔 'b'가 아직 없음 — 조각을 끌 때 서버 조각 내용과 합쳐야 한다
+        const commits = [];
+        const opsBefore = db.ops.length;
+        const plan = await S.writeRootDoc(root, { deletedBuildingIds: ['a', 'c'], companyName: '회사' }, {
+            fields: ['deletedBuildingIds'], serverRaw: raw0, expandedServer: expanded, deleteSentinel: () => DEL,
+            commitRoot: async (data) => { commits.push(data); await root.set(data, { merge: true }); }
+        });
+        assert.ok(plan.unshard && !plan.sharded, '작아서 조각을 끔');
+        assert.strictEqual(commits.length, 1, '루트 쓰기는 트랜잭션 한 번');
+        const raw1 = (await root.get()).data();
+        assert.ok(!raw1.rootShards, '목차 지움');
+        assert.deepStrictEqual(raw1.deletedBuildingIds.slice().sort(), ['a', 'b', 'c'], '서버 조각의 b + 이 기기의 c 모두 루트에 직접');
+        assert.ok(!db.ops.slice(opsBefore).some((o) => o[0] === 'set' && /\/rootShards\//.test(o[1])), '새 조각을 만들지 않음');
+        S._cacheClear();
+        const exp1 = await S.expandRootData(root, raw1, { strict: true });
+        assert.deepStrictEqual(exp1.deletedBuildingIds.slice().sort(), ['a', 'b', 'c'], '목차 없이 루트 칸으로 읽힘');
+        // 정리: 10분 넘은 조각 전부, 방금 쓴 다른 기기 것(1분 전)은 남김
+        const gc = await S.cleanupStaleShards(root, { keep: [], olderThanMs: 10 * MIN, now: NOW });
+        assert.deepStrictEqual({ deleted: gc.deleted, kept: gc.kept, listed: gc.listed }, { deleted: 7, kept: 1, listed: 8 });
+        assert.ok(db.docs.has('safety_app/c10/rootShards/fresh_0') && !db.docs.has('safety_app/c10/rootShards/wP_0'));
+        // 다음 쓰기: 목차가 없고 작으니 예전처럼 한 번에(조각 없음)
+        const plan2 = await S.writeRootDoc(root, { deletedBuildingIds: ['a', 'b', 'c'] }, { fields: ['deletedBuildingIds'], serverRaw: raw1, deleteSentinel: () => DEL });
+        assert.ok(!plan2.sharded && !plan2.unshard);
+        // 하루 한 번 정리: 목차가 가리키는 것(keep)은 안 지움
+        await put('k1', ['a'], NOW - 300 * MIN);
+        const gc2 = await S.cleanupStaleShards(root, { keep: ['k1'], olderThanMs: 60 * MIN, now: NOW });
+        assert.ok(db.docs.has('safety_app/c10/rootShards/k1_0') && gc2.kept >= 1);
+        // 목록을 못 읽는 docRef면 null(동기화엔 영향 없음)
+        assert.strictEqual(await S.cleanupStaleShards({ collection: () => ({}) }, {}), null);
+    }
+    // 10-2) 끄지 않는 경우: 목차가 다루던 칸이 이번 쓰기에 없음 / 루트가 아직 큼
+    {
+        S._cacheClear();
+        const db = makeDb(); const root = db.ref('safety_app/c11');
+        await S.writeRootDoc(root, { deletedBuildingIds: ['a'] }, { fields: ['deletedBuildingIds'], force: true, deleteSentinel: () => DEL, writeId: 'w1' });
+        const raw = (await root.get()).data();
+        const p = S.planRootWrite({ companyName: 'x' }, { fields: ['deletedBuildingIds'], serverRaw: raw });
+        assert.ok(!p.unshard, '지운 건물 목록이 없는 쓰기는 조각을 끄지 않음(끄면 목록이 사라짐)');
+        const bigDel = Array.from({ length: 30000 }, (_, i) => 'bldg-' + (1790000000000 + i));
+        const p2 = S.planRootWrite({ deletedBuildingIds: bigDel }, { fields: ['deletedBuildingIds'], serverRaw: raw });
+        assert.ok(p2.bytes >= S.UNSHARD_BYTES && p2.sharded && !p2.unshard, '루트가 아직 크면 계속 나눔 ' + p2.bytes);
+        assert.ok(S.UNSHARD_BYTES < S.THRESHOLD_BYTES, '끄는 기준 < 나누는 기준(경계에서 켰다 껐다 안 함)');
+    }
+
     // 9) 앱 연결
     const app = fs.readFileSync(path.join(ROOT, 'app.js'), 'utf8');
+    assert.ok(/expandedServer: rootGuardData \|\| null,/.test(app), '조각 끌 때 서버 조각 내용과 합침');
+    assert.ok(/cleanupStaleRootShardsAfterWrite\(docRef, rootPlan\)\.catch\(/.test(app), '쓰기 뒤 정리(실패해도 동기화 계속)');
+    {
+        const gcFn = app.slice(app.indexOf('async function cleanupStaleRootShardsAfterWrite('), app.indexOf('async function serverRootDataForWrite('));
+        assert.ok(/const due = plan\.unshard \|\| \(now - last > 24 \* 60 \* 60 \* 1000\);/.test(gcFn), '끈 직후 또는 하루 한 번');
+        assert.ok(/olderThanMs: plan\.unshard \? 10 \* 60 \* 1000 : 60 \* 60 \* 1000/.test(gcFn), '10분/1시간 여유');
+        assert.ok(/keep\.push\(plan\.manifest\.writeId\)/.test(gcFn) && /keep\.push\(plan\.manifest\.prev\.writeId\)/.test(gcFn), '목차가 가리키는 지금·이전 조각은 남김');
+    }
     assert.ok(app.includes('.writeRootDoc(docRef, dataToSync'), '남은 공통 칸은 조각 경유'); // 나머지 앱 연결은 test-building-docs.js
     assert.ok(/commitRoot:[\s\S]{0,200}db\.runTransaction\(async \(tx\) => \{ tx\.set\(docRef, data, \{ merge: true \}\); \}\)/.test(app), '목차 쓰기는 트랜잭션');
     assert.ok(/js\/core\/root-doc-shards\.js\?v=/.test(fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8')));
