@@ -104,12 +104,15 @@
     function emptyStore() { return { v: 1, base: {}, at: {}, dirty: {} }; }
     function normalizeStore(s) {
         if (!s || typeof s !== 'object' || !s.base || typeof s.base !== 'object') return null;
-        return {
+        var out = {
             v: 1,
             base: s.base,
             at: (s.at && typeof s.at === 'object') ? s.at : {},
             dirty: (s.dirty && typeof s.dirty === 'object') ? s.dirty : {}
         };
+        // 2026-12-03 일부러 여러 칸 지우기 허용 시각(「기본 세팅 복원」 뒤 새로고침해도 유지)
+        if (Number(s.bulkDeleteOkUntil) > 0) out.bulkDeleteOkUntil = Number(s.bulkDeleteOkUntil);
+        return out;
     }
     /** 기록이 없으면(처음) 지금 기기 값을 기준으로 — 「바뀐 칸 없음」에서 시작 */
     function initStore(flatLocal) {
@@ -196,6 +199,13 @@
     var MASS_DELETE_KEYS = ['grids', 'floorGridLines', 'floorPrintCrops', 'floorDrawingRotations',
         'floorDrawingDarken', 'floorMapStyleSettings'];
     var MASS_DELETE_LIMIT = 3;
+    /**
+     * 2026-12-03 회사 설정(부재·결함·원인 프리셋·숨김·즐겨찾기·순서·핀 색 등) 대량 삭제 보류.
+     * 12-03 09:31:00.403 한 번의 쓰기로 515칸이 지워졌다(저장본 없이 켜진 기기의 빈 설정이 「지운 칸」으로 올라감).
+     * 층별 설정이 아닌 칸을 한 번에 BULK_DELETE_LIMIT개 이상 지우는 쓰기는 사고로 보고 보류한다.
+     * 「앱 기본 세팅으로 복원」·「서버 프리셋 불러오기」처럼 일부러 여러 칸을 지울 때는 호출한 쪽이 opts.allowBulk 를 준다.
+     */
+    var BULK_DELETE_LIMIT = 10;
 
     /**
      * plan(planWrite 결과)에서 대량 삭제 쓰기를 빼낸다.
@@ -229,6 +239,16 @@
             var wiped = holdPath[pathOf(key, null)] === 'wipe';
             if (wiped || delByKey[key].length >= limit) delByKey[key].forEach(function (p) { holdPath[p] = 'del'; });
         });
+        // 층별이 아닌 회사 설정: 서버에 있는 칸을 한 쓰기에서 여럿 지우면(키를 합쳐 셈) 보류 — 일부러 지울 때(allowBulk)만 통과
+        if (!o.allowBulk) {
+            var bulkLimit = Number(o.bulkLimit) > 0 ? Number(o.bulkLimit) : BULK_DELETE_LIMIT;
+            var others = [];
+            writes.forEach(function (w) {
+                if (guarded(w.key) || w.value !== undefined) return;
+                if (serverFlat[w.path] !== undefined) others.push(w.path);
+            });
+            if (others.length >= bulkLimit) others.forEach(function (p) { holdPath[p] = 'del'; });
+        }
         var kept = [];
         var held = [];
         writes.forEach(function (w) {
@@ -240,7 +260,9 @@
                 sub: w.sub,
                 value: why === 'wipe' ? clone(serverData[w.key]) : clone(serverFlat[w.path]),
                 serverAt: serverStampOf(serverData, w.path),
-                wipe: why === 'wipe'
+                wipe: why === 'wipe',
+                // 층별 설정(MASS_DELETE_KEYS)인지 — 알림 문구를 나눈다
+                floor: guarded(w.key)
             });
         });
         return { writes: kept, held: held };
@@ -385,7 +407,7 @@
         initStore: initStore, normalizeStore: normalizeStore, trackLocal: trackLocal,
         planWrite: planWrite, afterWrite: afterWrite, afterAdopt: afterAdopt, applyIncoming: applyIncoming,
         holdMassDeletes: holdMassDeletes, afterHold: afterHold,
-        MASS_DELETE_KEYS: MASS_DELETE_KEYS, MASS_DELETE_LIMIT: MASS_DELETE_LIMIT,
+        MASS_DELETE_KEYS: MASS_DELETE_KEYS, MASS_DELETE_LIMIT: MASS_DELETE_LIMIT, BULK_DELETE_LIMIT: BULK_DELETE_LIMIT,
         buildUpdateArgs: buildUpdateArgs, setPath: setPath, splitPath: splitPath
     };
     if (root) {

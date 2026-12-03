@@ -48,6 +48,7 @@ function run({ quota, now }) {
         let state = window.state;
         let db = {};
         let _suppressSyncOnSave = false;
+        let _companySwitchInProgress = false;   // 2026-12-03 회사 전환 중 저장 건너뛰기(app/01-base.js)
         let _localStorageSaveFailedNotified = ctx.notified || false;
         let _localStorageSaveFailedAt = ctx.failedAt || 0;
         function persistLocalImagesToIndexedDb() {}

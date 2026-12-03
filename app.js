@@ -1,5 +1,5 @@
 // @@app-parts 자동 생성 파일 — 여기를 고치지 말고 app/ 조각을 고친 뒤 `node scripts/app-parts.js join` (CLAUDE.md 「app.js 조각」)
-// @@app-part 01-base.js sha=a5a44db99539 — 원본은 app/01-base.js (여기 말고 거기서 고칠 것)
+// @@app-part 01-base.js sha=aa44ccefd024 — 원본은 app/01-base.js (여기 말고 거기서 고칠 것)
 /* ==========================================================================
    스마트 건축물 안전점검 현장점검 시스템 — UI 부트스트랩
    전역 상태·IndexedDB·이미지 헬퍼: js/core/state.js
@@ -1347,6 +1347,13 @@ document.addEventListener('DOMContentLoaded', () => {
     const LOCAL_STATE_KEY_LEGACY = 'building_safety_app_state_v2';
     const LOCAL_STATE_KEY_COMPANY_PREFIX = 'building_safety_app_state_v2_c_';
     let _activeLocalStateCompanyId = null;
+    // 2026-12-03 회사 전환 중(메모리를 비우고 기기 저장본을 읽는 사이)에는 저장·설정 추적을 하지 않는다.
+    // 그 사이(IndexedDB를 기다리는 몇 초) 저장이 돌면 빈 메모리가 이 회사 저장본 자리에 써지고(저장본이 커서
+    // IndexedDB 예비본에만 있던 기기는 예비본까지 지워짐), 설정 추적은 회사 설정 전부를 「지운 칸」으로 적었다
+    // (12-03 09:31 회사 프리셋·핀 색 515칸이 서버에서 한 번에 지워짐).
+    let _companySwitchInProgress = false;
+    // 마지막으로 읽은 기기 저장본의 저장 시각(__savedAt). 0 = 저장본을 못 읽음(없음·읽기 실패)
+    let _lastLoadedStateSavedAt = 0;
 
     /** 메모리에 든 점검 데이터가 지금 회사(window.state.companyId)의 것인가.
      *  회사가 바뀌는 사이(로그인·회사 나가기·계정 삭제 뒤 다른 계정)에는 잠깐 어긋난다 — 그동안은
@@ -1493,17 +1500,32 @@ document.addEventListener('DOMContentLoaded', () => {
             try { saveStateToLocalStorage(); } catch (e) { /* ignore */ }
             _suppressSyncOnSave = prevSuppress;
         }
-        _activeLocalStateCompanyId = companyId || null;
-        clearInspectionStateInMemory();
-        resetCompanyScopedSettingsToDefaults();
-        if (changing) window._photoCache = {};
-        await clearLegacySharedStateIfCompanyScoped();
-        // 2026-10-20 기기 저장 공간이 차서 IndexedDB 예비 저장본에 남긴 것이 더 새 것이면 그걸 읽는다
-        const raw = (companyId || uid) ? await readIdbStateFallbackIfNewer(getLocalStorageStateKey(companyId || null)) : null;
-        if (companyId && typeof loadStateFromLocalStorage === 'function') {
-            loadStateFromLocalStorage({ companyId, raw });
-        } else if (!companyId && uid && typeof loadStateFromLocalStorage === 'function') {
-            loadStateFromLocalStorage({ companyId: null, raw });
+        // 여기부터 저장본을 다 읽을 때까지는 저장·설정 추적 금지(위 _companySwitchInProgress 설명)
+        _companySwitchInProgress = true;
+        try {
+            _activeLocalStateCompanyId = companyId || null;
+            clearInspectionStateInMemory();
+            resetCompanyScopedSettingsToDefaults();
+            if (changing) window._photoCache = {};
+            await clearLegacySharedStateIfCompanyScoped();
+            // 2026-10-20 기기 저장 공간이 차서 IndexedDB 예비 저장본에 남긴 것이 더 새 것이면 그걸 읽는다
+            const raw = (companyId || uid) ? await readIdbStateFallbackIfNewer(getLocalStorageStateKey(companyId || null)) : null;
+            _lastLoadedStateSavedAt = 0;
+            let loadedState = false;
+            if (companyId && typeof loadStateFromLocalStorage === 'function') {
+                loadStateFromLocalStorage({ companyId, raw });
+                loadedState = true;
+            } else if (!companyId && uid && typeof loadStateFromLocalStorage === 'function') {
+                loadStateFromLocalStorage({ companyId: null, raw });
+                loadedState = true;
+            }
+            // 2026-12-03 저장본을 못 읽었으면 그 회사의 설정 추적 기록(「전에 본 칸」)을 버린다 — 남겨 두면
+            // 빈 설정이 「지운 칸」으로 서버에 올라간다. 서버 값을 그대로 받게 된다.
+            if (loadedState && companyId && typeof reconcileCompanySettingsStoreAfterLoad === 'function') {
+                reconcileCompanySettingsStoreAfterLoad(companyId, _lastLoadedStateSavedAt);
+            }
+        } finally {
+            _companySwitchInProgress = false;
         }
         // 큰 데이터(SAFETY357 그림·다른 회사 저장본)를 IndexedDB로 옮겨 자리를 만든다(확인 뒤에만 지움)
         setTimeout(() => { try { window.bsaFreeLocalStorage && window.bsaFreeLocalStorage(); } catch (_e) { /* ignore */ } }, 8000);
@@ -3313,6 +3335,11 @@ document.addEventListener('DOMContentLoaded', () => {
     if (typeof window.saveStateToLocalStorage !== 'function') window.saveStateToLocalStorage = saveStateToLocalStorage;
 
     function saveStateToLocalStorage() {
+        // 2026-12-03 회사 전환 중(메모리를 비우고 저장본을 읽는 사이)에는 저장하지 않는다 — 빈 메모리가 저장본을 덮는다
+        if (_companySwitchInProgress) {
+            console.info('[기기 저장] 회사 데이터 전환 중이라 이번 저장은 건너뜁니다.');
+            return;
+        }
         try {
             const rawBuildings = window.state.buildings || [];
             const rawDefects = window.state.defects || {};
@@ -3546,6 +3573,8 @@ document.addEventListener('DOMContentLoaded', () => {
             let defectGroupRepairPending = false;
             if (saved) {
                 const parsed = JSON.parse(saved);
+                // 2026-12-03 읽은 저장본의 저장 시각(옛 저장본은 시각이 없어 1) — 설정 추적 기록과 짝 확인용
+                _lastLoadedStateSavedAt = Number(parsed && parsed.__savedAt) || 1;
                 if (parsed.buildings && Array.isArray(parsed.buildings)) {
                     window.state.buildings = parsed.buildings.map(bldg => {
                         stripDeletedDrawingFloorsFromBuilding(bldg);
@@ -33913,7 +33942,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         refreshDefectQuickPickBar();
     }
 
-// @@app-part 08-defect-presets.js sha=1d2e7f547a90 — 원본은 app/08-defect-presets.js (여기 말고 거기서 고칠 것)
+// @@app-part 08-defect-presets.js sha=550fd18af359 — 원본은 app/08-defect-presets.js (여기 말고 거기서 고칠 것)
     // --- Dynamic Defect Type Presets & Custom Adding ---
     const STEEL_MEMBER_DEFECTS = [
         '상태양호',
@@ -38610,6 +38639,8 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                 : (ctx.favField === 'type' ? 'favoriteDefectTypes' : 'favoriteDefectCauses');
             if (window.state[favKey] && typeof window.state[favKey] === 'object') delete window.state[favKey][ctx.favBucket];
         }
+        // 2026-12-03 일부러 여러 칸을 지우는 것 — 회사 설정 대량 삭제 보류(company-settings-merge)를 이번만 푼다
+        if (typeof allowBulkCompanySettingsDelete === 'function') allowBulkCompanySettingsDelete();
         saveStateToLocalStorage();
         _lastSyncedUserDefectPinJson = '';
         scheduleSyncUserDefectPinPresets();
@@ -38672,6 +38703,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         if (!ok) return;
 
         applyBuiltInDefectPinDefaults();
+        if (typeof allowBulkCompanySettingsDelete === 'function') allowBulkCompanySettingsDelete();
         saveStateToLocalStorage();
         _lastSyncedUserDefectPinJson = '';
         scheduleSyncUserDefectPinPresets();
@@ -38774,6 +38806,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         applyBuiltInDefectPinDefaults(); // 먼저 초기화
         DEFECT_SETTINGS_PRESET_KEYS.forEach((k) => { if (data[k] !== undefined) window.state[k] = data[k]; });
         migrateDefectComponentStateShape();
+        if (typeof allowBulkCompanySettingsDelete === 'function') allowBulkCompanySettingsDelete();
         saveStateToLocalStorage();
         _lastSyncedUserDefectPinJson = '';
         scheduleSyncUserDefectPinPresets();
@@ -75954,7 +75987,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         }
     };
 
-// @@app-part 16-backup-auth-init.js sha=ca5a0f3c0f79 — 원본은 app/16-backup-auth-init.js (여기 말고 거기서 고칠 것)
+// @@app-part 16-backup-auth-init.js sha=8af663971a24 — 원본은 app/16-backup-auth-init.js (여기 말고 거기서 고칠 것)
     // ==========================================================================
     // 건물 백업(체크포인트) — 2026-09-27
     // safety_app/{회사}/buildingCheckpoints/{id}          요약 + 이 백업이 쓰는 사진 id(photoIds)
@@ -79485,7 +79518,49 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         if (!_companySettingsStore || !_companySettingsStoreKey) return;
         try { localStorage.setItem(_companySettingsStoreKey, JSON.stringify(_companySettingsStore)); } catch (_e) { /* 용량 부족 무시 */ }
     }
+    /**
+     * 2026-12-03 기기 저장본을 못 읽고 켜졌으면(loadedSavedAt 0) 그 회사의 설정 추적 기록을 버린다.
+     * 기록의 「전에 본 칸」은 저장본과 같이 쌓여 온 것이라, 저장본 없이 기록만 남으면 지금 빈 설정이 전부
+     * 「지운 칸」으로 서버에 올라갔다(12-03 09:31 회사 프리셋·핀 색 515칸). 버리면 다음 동기화에서 서버 값을 그대로 받는다.
+     * 반환: 기록을 버렸으면 true
+     */
+    function reconcileCompanySettingsStoreAfterLoad(companyId, loadedSavedAt) {
+        if (!companyId || Number(loadedSavedAt) > 0) return false;
+        const key = `bsa_settings_sync_v1_${companyId}`;
+        let had = false;
+        try {
+            had = localStorage.getItem(key) != null;
+            if (had) localStorage.removeItem(key);
+        } catch (_e) { /* ignore */ }
+        if (_companySettingsStoreKey === key) {
+            _companySettingsStore = null;
+            _companySettingsStoreKey = '';
+        }
+        if (had) {
+            console.warn('[설정 병합] 기기 저장본 없이 켜져 설정 추적 기록을 버렸습니다(서버 설정을 그대로 받음):', key);
+            try {
+                if (window.BSA && window.BSA.errorLog && typeof window.BSA.errorLog.record === 'function') {
+                    window.BSA.errorLog.record({
+                        kind: 'settings-store-reset',
+                        message: '[설정 병합] 기기 저장본 없이 켜져 설정 추적 기록을 버림',
+                        source: 'reconcileCompanySettingsStoreAfterLoad'
+                    });
+                }
+            } catch (_e) { /* 기록 실패는 무시 */ }
+        }
+        return had;
+    }
+    /** 「앱 기본 세팅으로 복원」·「서버 프리셋 불러오기」처럼 일부러 회사 설정 여러 칸을 지울 때 — 다음 올리기에서 대량 삭제 보류를 풀어 준다(10분) */
+    function allowBulkCompanySettingsDelete() {
+        const s = companySettingsStore();
+        if (!s) return;
+        s.bulkDeleteOkUntil = Date.now() + 10 * 60 * 1000;
+        saveCompanySettingsStore();
+    }
+    window.bsaAllowBulkCompanySettingsDelete = allowBulkCompanySettingsDelete;
     function trackCompanySettingsLocal() {
+        // 2026-12-03 회사 전환 중(메모리를 비우고 저장본을 읽는 사이)에는 기록하지 않는다 — 빈 설정이 「지운 칸」이 된다
+        if (_companySwitchInProgress) return false;
         // 회사 전환 사이(메모리 = 앞 회사)에는 기록하지 않는다 — 앞 회사 설정이 새 회사의 「바뀐 칸」이 되던 것(B-1)
         if (typeof isLocalDataContextCurrent === 'function' && !isLocalDataContextCurrent()) return false;
         const api = companySettingsApi();
@@ -79504,30 +79579,46 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         const api = companySettingsApi();
         const store = companySettingsStore();
         if (!api || !store || !docRef) return { writes: 0, adopted: 0 };
+        if (_companySwitchInProgress) return { writes: 0, adopted: 0 };
         trackCompanySettingsLocal();
         const plan = api.planWrite(store, api.flatten(window.state), serverData || {});
         // 2026-11-09 층별 설정(행·열 등)을 한 번에 여러 층 지우는 쓰기는 사고로 보고 올리지 않는다 — 서버 값으로 기기를 되돌림
         // (11-06 53개 건물 행·열 일괄 소실). js/core/company-settings-merge.js holdMassDeletes
+        // 2026-12-03 회사 프리셋·핀 색 등도 한 번에 여러 칸 지우면 보류(12-03 515칸). 일부러 지울 때만 allowBulk.
+        const allowBulk = Number(store.bulkDeleteOkUntil) > Date.now();
         if (typeof api.holdMassDeletes === 'function') {
-            const guard = api.holdMassDeletes(plan, serverData || {});
+            const guard = api.holdMassDeletes(plan, serverData || {}, { allowBulk });
             if (guard.held.length) {
                 plan.writes = guard.writes;
                 guard.held.forEach((h) => api.setPath(window.state, h.key, h.sub, h.value));
                 api.afterHold(store, guard.held);
                 saveCompanySettingsStore();
                 const paths = guard.held.map((h) => h.path);
-                console.error('[설정 병합] 층별 설정 대량 삭제를 막고 서버 값으로 되돌림:', paths);
+                const floorN = guard.held.filter((h) => h.floor !== false).length;
+                const otherN = paths.length - floorN;
+                console.error('[설정 병합] 설정 대량 삭제를 막고 서버 값으로 되돌림:', paths);
                 try {
                     if (window.BSA && window.BSA.errorLog && typeof window.BSA.errorLog.record === 'function') {
-                        window.BSA.errorLog.record({
-                            message: `[설정 병합] 층별 설정 대량 삭제 차단 ${paths.length}칸`,
-                            stack: paths.slice(0, 40).join('\n'),
-                            source: 'company-settings-mass-delete'
-                        });
+                        if (floorN) {
+                            window.BSA.errorLog.record({
+                                message: `[설정 병합] 층별 설정 대량 삭제 차단 ${floorN}칸`,
+                                stack: guard.held.filter((h) => h.floor !== false).map((h) => h.path).slice(0, 40).join('\n'),
+                                source: 'company-settings-mass-delete'
+                            });
+                        }
+                        if (otherN) {
+                            window.BSA.errorLog.record({
+                                message: `[설정 병합] 회사 설정 대량 삭제 차단 ${otherN}칸`,
+                                stack: guard.held.filter((h) => h.floor === false).map((h) => h.path).slice(0, 40).join('\n'),
+                                source: 'company-settings-mass-delete'
+                            });
+                        }
                     }
                 } catch (_e) { /* 기록 실패는 무시 */ }
                 if (typeof window.showToast === 'function') {
-                    window.showToast(`이 기기에서 행·열 등 층 설정 ${paths.length}칸이 한꺼번에 비어 서버에 올리지 않고 서버 값으로 되돌렸습니다.`, 'warning', 9000);
+                    const what = floorN && otherN ? `층 설정·결함 세팅 등 ${paths.length}칸`
+                        : (floorN ? `행·열 등 층 설정 ${paths.length}칸` : `결함 세팅·핀 색 등 회사 설정 ${paths.length}칸`);
+                    window.showToast(`이 기기에서 ${what}이 한꺼번에 비어 서버에 올리지 않고 서버 값으로 되돌렸습니다.`, 'warning', 9000);
                 }
                 _suppressSyncOnSave = true;
                 if (typeof saveStateToLocalStorage === 'function') saveStateToLocalStorage();
@@ -79567,6 +79658,8 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         await docRef.update(...args);
         }
         api.afterWrite(store, plan.writes);
+        // 일부러 지우기 허용은 한 번 올리면 끝
+        if (allowBulk) delete store.bulkDeleteOkUntil;
         saveCompanySettingsStore();
         return { writes: plan.writes.length, adopted: plan.adopt.length };
     }
@@ -79656,7 +79749,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             isChanged = true;
         }
         const csApi = companySettingsApi();
-        const csStore = csApi ? companySettingsStore() : null;
+        const csStore = (csApi && !_companySwitchInProgress) ? companySettingsStore() : null;
         if (csApi && csStore) {
             // 2026-10-19 칸별: 아직 안 올린 이 기기 칸만 남기고 나머지는 서버 값
             const inc = csApi.applyIncoming(csStore, window.state, data, bsaSyncNow());

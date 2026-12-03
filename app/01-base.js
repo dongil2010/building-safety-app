@@ -1346,6 +1346,13 @@ document.addEventListener('DOMContentLoaded', () => {
     const LOCAL_STATE_KEY_LEGACY = 'building_safety_app_state_v2';
     const LOCAL_STATE_KEY_COMPANY_PREFIX = 'building_safety_app_state_v2_c_';
     let _activeLocalStateCompanyId = null;
+    // 2026-12-03 회사 전환 중(메모리를 비우고 기기 저장본을 읽는 사이)에는 저장·설정 추적을 하지 않는다.
+    // 그 사이(IndexedDB를 기다리는 몇 초) 저장이 돌면 빈 메모리가 이 회사 저장본 자리에 써지고(저장본이 커서
+    // IndexedDB 예비본에만 있던 기기는 예비본까지 지워짐), 설정 추적은 회사 설정 전부를 「지운 칸」으로 적었다
+    // (12-03 09:31 회사 프리셋·핀 색 515칸이 서버에서 한 번에 지워짐).
+    let _companySwitchInProgress = false;
+    // 마지막으로 읽은 기기 저장본의 저장 시각(__savedAt). 0 = 저장본을 못 읽음(없음·읽기 실패)
+    let _lastLoadedStateSavedAt = 0;
 
     /** 메모리에 든 점검 데이터가 지금 회사(window.state.companyId)의 것인가.
      *  회사가 바뀌는 사이(로그인·회사 나가기·계정 삭제 뒤 다른 계정)에는 잠깐 어긋난다 — 그동안은
@@ -1492,17 +1499,32 @@ document.addEventListener('DOMContentLoaded', () => {
             try { saveStateToLocalStorage(); } catch (e) { /* ignore */ }
             _suppressSyncOnSave = prevSuppress;
         }
-        _activeLocalStateCompanyId = companyId || null;
-        clearInspectionStateInMemory();
-        resetCompanyScopedSettingsToDefaults();
-        if (changing) window._photoCache = {};
-        await clearLegacySharedStateIfCompanyScoped();
-        // 2026-10-20 기기 저장 공간이 차서 IndexedDB 예비 저장본에 남긴 것이 더 새 것이면 그걸 읽는다
-        const raw = (companyId || uid) ? await readIdbStateFallbackIfNewer(getLocalStorageStateKey(companyId || null)) : null;
-        if (companyId && typeof loadStateFromLocalStorage === 'function') {
-            loadStateFromLocalStorage({ companyId, raw });
-        } else if (!companyId && uid && typeof loadStateFromLocalStorage === 'function') {
-            loadStateFromLocalStorage({ companyId: null, raw });
+        // 여기부터 저장본을 다 읽을 때까지는 저장·설정 추적 금지(위 _companySwitchInProgress 설명)
+        _companySwitchInProgress = true;
+        try {
+            _activeLocalStateCompanyId = companyId || null;
+            clearInspectionStateInMemory();
+            resetCompanyScopedSettingsToDefaults();
+            if (changing) window._photoCache = {};
+            await clearLegacySharedStateIfCompanyScoped();
+            // 2026-10-20 기기 저장 공간이 차서 IndexedDB 예비 저장본에 남긴 것이 더 새 것이면 그걸 읽는다
+            const raw = (companyId || uid) ? await readIdbStateFallbackIfNewer(getLocalStorageStateKey(companyId || null)) : null;
+            _lastLoadedStateSavedAt = 0;
+            let loadedState = false;
+            if (companyId && typeof loadStateFromLocalStorage === 'function') {
+                loadStateFromLocalStorage({ companyId, raw });
+                loadedState = true;
+            } else if (!companyId && uid && typeof loadStateFromLocalStorage === 'function') {
+                loadStateFromLocalStorage({ companyId: null, raw });
+                loadedState = true;
+            }
+            // 2026-12-03 저장본을 못 읽었으면 그 회사의 설정 추적 기록(「전에 본 칸」)을 버린다 — 남겨 두면
+            // 빈 설정이 「지운 칸」으로 서버에 올라간다. 서버 값을 그대로 받게 된다.
+            if (loadedState && companyId && typeof reconcileCompanySettingsStoreAfterLoad === 'function') {
+                reconcileCompanySettingsStoreAfterLoad(companyId, _lastLoadedStateSavedAt);
+            }
+        } finally {
+            _companySwitchInProgress = false;
         }
         // 큰 데이터(SAFETY357 그림·다른 회사 저장본)를 IndexedDB로 옮겨 자리를 만든다(확인 뒤에만 지움)
         setTimeout(() => { try { window.bsaFreeLocalStorage && window.bsaFreeLocalStorage(); } catch (_e) { /* ignore */ } }, 8000);
@@ -3312,6 +3334,11 @@ document.addEventListener('DOMContentLoaded', () => {
     if (typeof window.saveStateToLocalStorage !== 'function') window.saveStateToLocalStorage = saveStateToLocalStorage;
 
     function saveStateToLocalStorage() {
+        // 2026-12-03 회사 전환 중(메모리를 비우고 저장본을 읽는 사이)에는 저장하지 않는다 — 빈 메모리가 저장본을 덮는다
+        if (_companySwitchInProgress) {
+            console.info('[기기 저장] 회사 데이터 전환 중이라 이번 저장은 건너뜁니다.');
+            return;
+        }
         try {
             const rawBuildings = window.state.buildings || [];
             const rawDefects = window.state.defects || {};
@@ -3545,6 +3572,8 @@ document.addEventListener('DOMContentLoaded', () => {
             let defectGroupRepairPending = false;
             if (saved) {
                 const parsed = JSON.parse(saved);
+                // 2026-12-03 읽은 저장본의 저장 시각(옛 저장본은 시각이 없어 1) — 설정 추적 기록과 짝 확인용
+                _lastLoadedStateSavedAt = Number(parsed && parsed.__savedAt) || 1;
                 if (parsed.buildings && Array.isArray(parsed.buildings)) {
                     window.state.buildings = parsed.buildings.map(bldg => {
                         stripDeletedDrawingFloorsFromBuilding(bldg);

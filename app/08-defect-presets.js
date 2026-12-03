@@ -4695,6 +4695,8 @@
                 : (ctx.favField === 'type' ? 'favoriteDefectTypes' : 'favoriteDefectCauses');
             if (window.state[favKey] && typeof window.state[favKey] === 'object') delete window.state[favKey][ctx.favBucket];
         }
+        // 2026-12-03 일부러 여러 칸을 지우는 것 — 회사 설정 대량 삭제 보류(company-settings-merge)를 이번만 푼다
+        if (typeof allowBulkCompanySettingsDelete === 'function') allowBulkCompanySettingsDelete();
         saveStateToLocalStorage();
         _lastSyncedUserDefectPinJson = '';
         scheduleSyncUserDefectPinPresets();
@@ -4757,6 +4759,7 @@
         if (!ok) return;
 
         applyBuiltInDefectPinDefaults();
+        if (typeof allowBulkCompanySettingsDelete === 'function') allowBulkCompanySettingsDelete();
         saveStateToLocalStorage();
         _lastSyncedUserDefectPinJson = '';
         scheduleSyncUserDefectPinPresets();
@@ -4859,6 +4862,7 @@
         applyBuiltInDefectPinDefaults(); // 먼저 초기화
         DEFECT_SETTINGS_PRESET_KEYS.forEach((k) => { if (data[k] !== undefined) window.state[k] = data[k]; });
         migrateDefectComponentStateShape();
+        if (typeof allowBulkCompanySettingsDelete === 'function') allowBulkCompanySettingsDelete();
         saveStateToLocalStorage();
         _lastSyncedUserDefectPinJson = '';
         scheduleSyncUserDefectPinPresets();

@@ -3529,7 +3529,49 @@
         if (!_companySettingsStore || !_companySettingsStoreKey) return;
         try { localStorage.setItem(_companySettingsStoreKey, JSON.stringify(_companySettingsStore)); } catch (_e) { /* 용량 부족 무시 */ }
     }
+    /**
+     * 2026-12-03 기기 저장본을 못 읽고 켜졌으면(loadedSavedAt 0) 그 회사의 설정 추적 기록을 버린다.
+     * 기록의 「전에 본 칸」은 저장본과 같이 쌓여 온 것이라, 저장본 없이 기록만 남으면 지금 빈 설정이 전부
+     * 「지운 칸」으로 서버에 올라갔다(12-03 09:31 회사 프리셋·핀 색 515칸). 버리면 다음 동기화에서 서버 값을 그대로 받는다.
+     * 반환: 기록을 버렸으면 true
+     */
+    function reconcileCompanySettingsStoreAfterLoad(companyId, loadedSavedAt) {
+        if (!companyId || Number(loadedSavedAt) > 0) return false;
+        const key = `bsa_settings_sync_v1_${companyId}`;
+        let had = false;
+        try {
+            had = localStorage.getItem(key) != null;
+            if (had) localStorage.removeItem(key);
+        } catch (_e) { /* ignore */ }
+        if (_companySettingsStoreKey === key) {
+            _companySettingsStore = null;
+            _companySettingsStoreKey = '';
+        }
+        if (had) {
+            console.warn('[설정 병합] 기기 저장본 없이 켜져 설정 추적 기록을 버렸습니다(서버 설정을 그대로 받음):', key);
+            try {
+                if (window.BSA && window.BSA.errorLog && typeof window.BSA.errorLog.record === 'function') {
+                    window.BSA.errorLog.record({
+                        kind: 'settings-store-reset',
+                        message: '[설정 병합] 기기 저장본 없이 켜져 설정 추적 기록을 버림',
+                        source: 'reconcileCompanySettingsStoreAfterLoad'
+                    });
+                }
+            } catch (_e) { /* 기록 실패는 무시 */ }
+        }
+        return had;
+    }
+    /** 「앱 기본 세팅으로 복원」·「서버 프리셋 불러오기」처럼 일부러 회사 설정 여러 칸을 지울 때 — 다음 올리기에서 대량 삭제 보류를 풀어 준다(10분) */
+    function allowBulkCompanySettingsDelete() {
+        const s = companySettingsStore();
+        if (!s) return;
+        s.bulkDeleteOkUntil = Date.now() + 10 * 60 * 1000;
+        saveCompanySettingsStore();
+    }
+    window.bsaAllowBulkCompanySettingsDelete = allowBulkCompanySettingsDelete;
     function trackCompanySettingsLocal() {
+        // 2026-12-03 회사 전환 중(메모리를 비우고 저장본을 읽는 사이)에는 기록하지 않는다 — 빈 설정이 「지운 칸」이 된다
+        if (_companySwitchInProgress) return false;
         // 회사 전환 사이(메모리 = 앞 회사)에는 기록하지 않는다 — 앞 회사 설정이 새 회사의 「바뀐 칸」이 되던 것(B-1)
         if (typeof isLocalDataContextCurrent === 'function' && !isLocalDataContextCurrent()) return false;
         const api = companySettingsApi();
@@ -3548,30 +3590,46 @@
         const api = companySettingsApi();
         const store = companySettingsStore();
         if (!api || !store || !docRef) return { writes: 0, adopted: 0 };
+        if (_companySwitchInProgress) return { writes: 0, adopted: 0 };
         trackCompanySettingsLocal();
         const plan = api.planWrite(store, api.flatten(window.state), serverData || {});
         // 2026-11-09 층별 설정(행·열 등)을 한 번에 여러 층 지우는 쓰기는 사고로 보고 올리지 않는다 — 서버 값으로 기기를 되돌림
         // (11-06 53개 건물 행·열 일괄 소실). js/core/company-settings-merge.js holdMassDeletes
+        // 2026-12-03 회사 프리셋·핀 색 등도 한 번에 여러 칸 지우면 보류(12-03 515칸). 일부러 지울 때만 allowBulk.
+        const allowBulk = Number(store.bulkDeleteOkUntil) > Date.now();
         if (typeof api.holdMassDeletes === 'function') {
-            const guard = api.holdMassDeletes(plan, serverData || {});
+            const guard = api.holdMassDeletes(plan, serverData || {}, { allowBulk });
             if (guard.held.length) {
                 plan.writes = guard.writes;
                 guard.held.forEach((h) => api.setPath(window.state, h.key, h.sub, h.value));
                 api.afterHold(store, guard.held);
                 saveCompanySettingsStore();
                 const paths = guard.held.map((h) => h.path);
-                console.error('[설정 병합] 층별 설정 대량 삭제를 막고 서버 값으로 되돌림:', paths);
+                const floorN = guard.held.filter((h) => h.floor !== false).length;
+                const otherN = paths.length - floorN;
+                console.error('[설정 병합] 설정 대량 삭제를 막고 서버 값으로 되돌림:', paths);
                 try {
                     if (window.BSA && window.BSA.errorLog && typeof window.BSA.errorLog.record === 'function') {
-                        window.BSA.errorLog.record({
-                            message: `[설정 병합] 층별 설정 대량 삭제 차단 ${paths.length}칸`,
-                            stack: paths.slice(0, 40).join('\n'),
-                            source: 'company-settings-mass-delete'
-                        });
+                        if (floorN) {
+                            window.BSA.errorLog.record({
+                                message: `[설정 병합] 층별 설정 대량 삭제 차단 ${floorN}칸`,
+                                stack: guard.held.filter((h) => h.floor !== false).map((h) => h.path).slice(0, 40).join('\n'),
+                                source: 'company-settings-mass-delete'
+                            });
+                        }
+                        if (otherN) {
+                            window.BSA.errorLog.record({
+                                message: `[설정 병합] 회사 설정 대량 삭제 차단 ${otherN}칸`,
+                                stack: guard.held.filter((h) => h.floor === false).map((h) => h.path).slice(0, 40).join('\n'),
+                                source: 'company-settings-mass-delete'
+                            });
+                        }
                     }
                 } catch (_e) { /* 기록 실패는 무시 */ }
                 if (typeof window.showToast === 'function') {
-                    window.showToast(`이 기기에서 행·열 등 층 설정 ${paths.length}칸이 한꺼번에 비어 서버에 올리지 않고 서버 값으로 되돌렸습니다.`, 'warning', 9000);
+                    const what = floorN && otherN ? `층 설정·결함 세팅 등 ${paths.length}칸`
+                        : (floorN ? `행·열 등 층 설정 ${paths.length}칸` : `결함 세팅·핀 색 등 회사 설정 ${paths.length}칸`);
+                    window.showToast(`이 기기에서 ${what}이 한꺼번에 비어 서버에 올리지 않고 서버 값으로 되돌렸습니다.`, 'warning', 9000);
                 }
                 _suppressSyncOnSave = true;
                 if (typeof saveStateToLocalStorage === 'function') saveStateToLocalStorage();
@@ -3611,6 +3669,8 @@
         await docRef.update(...args);
         }
         api.afterWrite(store, plan.writes);
+        // 일부러 지우기 허용은 한 번 올리면 끝
+        if (allowBulk) delete store.bulkDeleteOkUntil;
         saveCompanySettingsStore();
         return { writes: plan.writes.length, adopted: plan.adopt.length };
     }
@@ -3700,7 +3760,7 @@
             isChanged = true;
         }
         const csApi = companySettingsApi();
-        const csStore = csApi ? companySettingsStore() : null;
+        const csStore = (csApi && !_companySwitchInProgress) ? companySettingsStore() : null;
         if (csApi && csStore) {
             // 2026-10-19 칸별: 아직 안 올린 이 기기 칸만 남기고 나머지는 서버 값
             const inc = csApi.applyIncoming(csStore, window.state, data, bsaSyncNow());

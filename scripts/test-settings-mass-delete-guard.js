@@ -162,6 +162,61 @@ const base = {
     assert.deepStrictEqual(server.doc.customDefectTypes, {}, '프리셋 복원은 그대로 올라감');
 }
 
+// 6-1) 2026-12-03 09:31 모양: 저장본 없이 켜진 기기의 빈 프리셋·핀 색이 한 번에 지워지던 것 → 보류
+{
+    const presets = {
+        customDefectTypes: { '마감재|보 도장': ['박리'], '비구조체|난간': ['파손'] },
+        customDefectCauses: { '박락': ['시공 미흡'], '구조체|벽체|균열': ['건조수축'] },
+        hiddenDefectCauses: { '균열': ['동결융해'], '파손': ['외부 충격'] },
+        favoriteDefectTypes: { '구조체|RC벽체': ['균열'], '비구조체|난간': ['녹'] },
+        defectCauseOrder: { '박리/탈락': ['a', 'b'], '단면 손실': ['c'] },
+        styleColors: { defectGoodGrade3: '#000000', defect: '#ff0000' }
+    };
+    const server = makeServer(Object.assign(clone(base), presets));
+    const A = makeDevice(server);
+    A.receive(10);
+    // 저장본 없이 켜짐 = 회사 설정이 기본값(빈 것)
+    Object.keys(presets).forEach((k) => { A.state[k] = {}; });
+    A.sync(100);
+    assert.strictEqual(A.held.length, 12, '12칸 삭제를 모두 막음');
+    assert.ok(A.held.every((h) => h.floor === false), '층별이 아닌 회사 설정으로 표시');
+    Object.keys(presets).forEach((k) => assert.deepStrictEqual(server.doc[k], presets[k], k + ' 서버 그대로'));
+    Object.keys(presets).forEach((k) => assert.deepStrictEqual(A.state[k], presets[k], k + ' 기기도 서버 값으로'));
+    assert.deepStrictEqual(A.sync(200).writes, [], '다음 동기화에도 쓸 것 없음');
+
+    // 일부러 지울 때(앱 기본 세팅으로 복원 등)는 allowBulk 로 통과
+    const plan = csm.planWrite(
+        (() => { const s = csm.initStore(csm.flatten(presets)); csm.trackLocal(s, {}, 300); return s; })(),
+        {},
+        Object.assign(clone(base), presets)
+    );
+    assert.strictEqual(csm.holdMassDeletes(plan, Object.assign(clone(base), presets)).held.length, 12);
+    const ok = csm.holdMassDeletes(plan, Object.assign(clone(base), presets), { allowBulk: true });
+    assert.strictEqual(ok.held.length, 0, 'allowBulk 이면 회사 설정 삭제는 통과');
+    assert.strictEqual(ok.writes.length, 12);
+}
+
+// 6-2) 기준(10칸) 아래 회사 설정 삭제는 그대로(목록에서 몇 개 지우는 정상 동작)
+{
+    const many = {};
+    for (let n = 0; n < 9; n++) many['c' + n] = ['x'];
+    const server = makeServer(Object.assign(clone(base), { customDefectCauses: many }));
+    const A = makeDevice(server);
+    A.receive(10);
+    A.state.customDefectCauses = {};
+    A.sync(100);
+    assert.strictEqual(A.held.length, 0, '9칸은 막지 않음');
+    assert.deepStrictEqual(server.doc.customDefectCauses, {});
+    assert.strictEqual(csm.BULK_DELETE_LIMIT, 10);
+}
+
+// 6-3) 일부러 지우기 허용 시각은 기기 저장 기록을 다시 읽어도 남는다
+{
+    const s = csm.normalizeStore({ base: {}, at: {}, dirty: {}, bulkDeleteOkUntil: 12345 });
+    assert.strictEqual(s.bulkDeleteOkUntil, 12345);
+    assert.strictEqual(csm.normalizeStore({ base: {} }).bulkDeleteOkUntil, undefined);
+}
+
 // 7) 기준 개수(3)와 대상 설정
 assert.strictEqual(csm.MASS_DELETE_LIMIT, 3);
 ['grids', 'floorGridLines', 'floorPrintCrops', 'floorDrawingRotations', 'floorDrawingDarken', 'floorMapStyleSettings']
@@ -174,7 +229,16 @@ const i = app.indexOf('async function writeCompanySettingsPerKey(');
 assert.ok(i > 0);
 const body = app.slice(i, app.indexOf('async function applyMergedRemoteData(', i));
 const at = (s) => body.indexOf(s);
-assert.ok(at('api.holdMassDeletes(plan, serverData || {})') > at('api.planWrite('), '계획 뒤에 보류 검사');
+assert.ok(at('api.holdMassDeletes(plan, serverData || {}, { allowBulk })') > at('api.planWrite('), '계획 뒤에 보류 검사');
+assert.ok(at('const allowBulk = Number(store.bulkDeleteOkUntil) > Date.now();') > 0, '일부러 지우기 허용은 기록의 시각으로');
+assert.ok(at('if (allowBulk) delete store.bulkDeleteOkUntil;') > at('api.afterWrite(store, plan.writes)'), '허용은 한 번 올리면 끝');
+// 「앱 기본 세팅으로 복원」 2곳 + 「서버 프리셋 불러오기」는 저장 전에 허용
+['async function resetOptionManagerCurrent(', 'async function resetOptionManagerAll(', '초기화하고 「${label}」으로 바꿀까요?'].forEach((h) => {
+    const s = app.indexOf(h);
+    assert.ok(s > 0, h);
+    const seg = app.slice(s, app.indexOf('saveStateToLocalStorage();', s));
+    assert.ok(seg.includes('allowBulkCompanySettingsDelete()'), h + ' — 저장 전에 일부러 지우기 허용');
+});
 assert.ok(at('plan.writes = guard.writes;') > 0, '막은 쓰기는 빠짐');
 assert.ok(at('api.setPath(window.state, h.key, h.sub, h.value)') > 0, '기기를 서버 값으로 되돌림');
 assert.ok(at('api.afterHold(store, guard.held)') > 0);
