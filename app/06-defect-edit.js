@@ -3735,6 +3735,37 @@
 
     const AREA_RESIZE_MIN_PX = 2;
 
+    /**
+     * 가까이 붙은 꼭짓점(얇은 네모의 위·아래 모서리, 다각형·선의 거의 겹친 점) 고르기(2026-12-03).
+     * 누를 때 하나로 정하면 늘 같은 쪽만 잡혀서, 넓게 벌렸다 다시 붙여야 했다 —
+     * 끌기 시작한 방향으로 고른다(위로 끌면 위쪽 점, 아래로 끌면 아래쪽 점). 방향이 애매하면 누른 곳에 가까운 점.
+     * cands: [{ x, y, ... }]
+     */
+    function pickAreaHandleByDrag(cands, grabX, grabY, curX, curY) {
+        if (!Array.isArray(cands) || !cands.length) return null;
+        if (cands.length === 1) return cands[0];
+        let mx = 0;
+        let my = 0;
+        cands.forEach((c) => { mx += c.x; my += c.y; });
+        mx /= cands.length;
+        my /= cands.length;
+        const vx = curX - grabX;
+        const vy = curY - grabY;
+        const vl = Math.hypot(vx, vy);
+        let best = null;
+        let bestScore = -Infinity;
+        cands.forEach((c) => {
+            const ox = c.x - mx;
+            const oy = c.y - my;
+            const ol = Math.hypot(ox, oy);
+            let score = (ol > 1e-9 && vl > 1e-9) ? (ox * vx + oy * vy) / (ol * vl) : 0;
+            // 방향이 거의 같으면(옆으로 끌기 등) 누른 곳에 가까운 점
+            score = Math.round(score * 100) / 100 - Math.hypot(grabX - c.x, grabY - c.y) * 1e-6;
+            if (score > bestScore) { bestScore = score; best = c; }
+        });
+        return best;
+    }
+
     /** 영역 리사이즈. 반대편을 넘기면 잡은 핸들이 반대 점으로 넘어감. 반환: 다음 프레임용 필드 */
     function applyAreaResizeLocal(defect, imgX, imgY, xField, yField) {
         if (!defect) return { xField: xField || null, yField: yField || null };

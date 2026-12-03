@@ -25853,7 +25853,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         return bestKey;
     }
 
-// @@app-part 06-defect-edit.js sha=ab5e777a823a — 원본은 app/06-defect-edit.js (여기 말고 거기서 고칠 것)
+// @@app-part 06-defect-edit.js sha=f0c88e30d7cf — 원본은 app/06-defect-edit.js (여기 말고 거기서 고칠 것)
     // --- 결함 회차 일괄 재지정 모달 ---
     // 건물 전체(또는 현재 층)가 잘못된 회차로 통째로 등록됐을 때, 결함들의 surveyRound를
     // 한번에 올바른 값으로 옮기는 관리자용 복구 기능. 결함 내용은 건드리지 않고 회차 값만 바꾼다.
@@ -29589,6 +29589,37 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
     }
 
     const AREA_RESIZE_MIN_PX = 2;
+
+    /**
+     * 가까이 붙은 꼭짓점(얇은 네모의 위·아래 모서리, 다각형·선의 거의 겹친 점) 고르기(2026-12-03).
+     * 누를 때 하나로 정하면 늘 같은 쪽만 잡혀서, 넓게 벌렸다 다시 붙여야 했다 —
+     * 끌기 시작한 방향으로 고른다(위로 끌면 위쪽 점, 아래로 끌면 아래쪽 점). 방향이 애매하면 누른 곳에 가까운 점.
+     * cands: [{ x, y, ... }]
+     */
+    function pickAreaHandleByDrag(cands, grabX, grabY, curX, curY) {
+        if (!Array.isArray(cands) || !cands.length) return null;
+        if (cands.length === 1) return cands[0];
+        let mx = 0;
+        let my = 0;
+        cands.forEach((c) => { mx += c.x; my += c.y; });
+        mx /= cands.length;
+        my /= cands.length;
+        const vx = curX - grabX;
+        const vy = curY - grabY;
+        const vl = Math.hypot(vx, vy);
+        let best = null;
+        let bestScore = -Infinity;
+        cands.forEach((c) => {
+            const ox = c.x - mx;
+            const oy = c.y - my;
+            const ol = Math.hypot(ox, oy);
+            let score = (ol > 1e-9 && vl > 1e-9) ? (ox * vx + oy * vy) / (ol * vl) : 0;
+            // 방향이 거의 같으면(옆으로 끌기 등) 누른 곳에 가까운 점
+            score = Math.round(score * 100) / 100 - Math.hypot(grabX - c.x, grabY - c.y) * 1e-6;
+            if (score > bestScore) { bestScore = score; best = c; }
+        });
+        return best;
+    }
 
     /** 영역 리사이즈. 반대편을 넘기면 잡은 핸들이 반대 점으로 넘어감. 반환: 다음 프레임용 필드 */
     function applyAreaResizeLocal(defect, imgX, imgY, xField, yField) {
@@ -38787,7 +38818,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         }
     }
 
-// @@app-part 09-settings-input-camera.js sha=23cb48686f1e — 원본은 app/09-settings-input-camera.js (여기 말고 거기서 고칠 것)
+// @@app-part 09-settings-input-camera.js sha=99e8aae0403c — 원본은 app/09-settings-input-camera.js (여기 말고 거기서 고칠 것)
     // --- 카테고리별 핀/박스 색상 설정 모달 ---
     // 결함 색상은 getDefectColor()가 쓰는 등급·상태 키와 맞춰야 도면에 바로 반영됨
     const STYLE_COLOR_FIELDS = [
@@ -40341,10 +40372,17 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                     const pts = getAreaPolyPoints(d);
                     const segCountHit = polyKindHit === 'polyline' ? pts.length - 1 : pts.length;
                     const vertR = 14;
+                    const vCands = [];
                     for (let vi = 0; vi < pts.length; vi++) {
-                        if (Math.hypot(imgX - pts[vi].x, imgY - pts[vi].y) <= vertR) {
-                            return { defect: d, part: 'AREA_VERTEX', vertexIndex: vi };
-                        }
+                        const dv = Math.hypot(imgX - pts[vi].x, imgY - pts[vi].y);
+                        if (dv <= vertR) vCands.push({ vertexIndex: vi, x: pts[vi].x, y: pts[vi].y, dist: dv });
+                    }
+                    if (vCands.length) {
+                        vCands.sort((a, b) => a.dist - b.dist);
+                        const v0 = vCands[0];
+                        const near = vCands.filter((c) => Math.hypot(c.x - v0.x, c.y - v0.y) <= vertR * 2);
+                        // 가까이 붙은 점이 여럿이면 끄는 방향으로 고른다(pickAreaHandleByDrag)
+                        return { defect: d, part: 'AREA_VERTEX', vertexIndex: v0.vertexIndex, handleCands: near.length > 1 ? near : null };
                     }
                     if (!insideForMove) {
                         const edgeTol = 10;
@@ -40368,16 +40406,29 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                         { lx: -hw, ly: hh, xField: minXField, yField: maxYField },
                         { lx: hw, ly: hh, xField: maxXField, yField: maxYField }
                     ];
+                    const cCands = [];
                     for (let ci = 0; ci < cornerDefs.length; ci++) {
                         const cdef = cornerDefs[ci];
                         const c = areaLocalToImg(d, cdef.lx, cdef.ly);
-                        if (Math.hypot(imgX - c.x, imgY - c.y) <= cornerR) {
-                            return { defect: d, part: 'AREA_RESIZE', resizeXField: cdef.xField, resizeYField: cdef.yField };
-                        }
+                        const dc = Math.hypot(imgX - c.x, imgY - c.y);
+                        if (dc <= cornerR) cCands.push({ xField: cdef.xField, yField: cdef.yField, x: c.x, y: c.y, dist: dc });
+                    }
+                    if (cCands.length) {
+                        cCands.sort((a, b) => a.dist - b.dist);
+                        const c0 = cCands[0];
+                        const near = cCands.filter((c) => Math.hypot(c.x - c0.x, c.y - c0.y) <= cornerR * 2);
+                        return {
+                            defect: d, part: 'AREA_RESIZE', resizeXField: c0.xField, resizeYField: c0.yField,
+                            handleCands: near.length > 1 ? near : null
+                        };
                     }
 
                     // 외곽선 바깥(또는 선 위) 밴드만 리사이즈 — 안쪽은 위에서 이동으로 처리
                     const edgeTol = 12;
+                    // 2026-12-03 얇은 네모: 위·아래(또는 좌·우) 변 띠가 겹쳐 누르기만 해도 크기가 바뀌었다 —
+                    // 그 방향 변 크기조절은 끄고(꼭짓점으로만), 띠 위를 누르면 이동
+                    const thinH = aabb.h < edgeTol * 2;
+                    const thinW = aabb.w < edgeTol * 2;
                     const loc = areaImgToLocal(d, imgX, imgY);
                     const onTop = loc.y <= -hh + 1 && loc.y >= -hh - edgeTol;
                     const onBot = loc.y >= hh - 1 && loc.y <= hh + edgeTol;
@@ -40385,16 +40436,15 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                     const onRight = loc.x >= hw - 1 && loc.x <= hw + edgeTol;
                     const alongX = loc.x >= -hw - edgeTol && loc.x <= hw + edgeTol;
                     const alongY = loc.y >= -hh - edgeTol && loc.y <= hh + edgeTol;
-                    if (onTop && alongX && loc.x >= -hw + cornerR && loc.x <= hw - cornerR) {
+                    if ((thinH || thinW) && alongX && alongY) {
+                        if (!bestArea) bestArea = { defect: d, part: 'AREA_MOVE' };
+                    } else if (onTop && alongX && loc.x >= -hw + cornerR && loc.x <= hw - cornerR) {
                         return { defect: d, part: 'AREA_RESIZE', resizeXField: null, resizeYField: minYField };
-                    }
-                    if (onBot && alongX && loc.x >= -hw + cornerR && loc.x <= hw - cornerR) {
+                    } else if (onBot && alongX && loc.x >= -hw + cornerR && loc.x <= hw - cornerR) {
                         return { defect: d, part: 'AREA_RESIZE', resizeXField: null, resizeYField: maxYField };
-                    }
-                    if (onLeft && alongY && loc.y >= -hh + cornerR && loc.y <= hh - cornerR) {
+                    } else if (onLeft && alongY && loc.y >= -hh + cornerR && loc.y <= hh - cornerR) {
                         return { defect: d, part: 'AREA_RESIZE', resizeXField: minXField, resizeYField: null };
-                    }
-                    if (onRight && alongY && loc.y >= -hh + cornerR && loc.y <= hh - cornerR) {
+                    } else if (onRight && alongY && loc.y >= -hh + cornerR && loc.y <= hh - cornerR) {
                         return { defect: d, part: 'AREA_RESIZE', resizeXField: maxXField, resizeYField: null };
                     }
                 }
@@ -41047,6 +41097,18 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                     activeVertexIndex = (hitPart === 'AREA_VERTEX' && Number.isInteger(pendingDragHit.hitInfo.vertexIndex))
                         ? pendingDragHit.hitInfo.vertexIndex
                         : -1;
+                    // 가까이 붙은 꼭짓점이 여럿이면 끌기 시작한 방향으로 하나 고른다(2026-12-03)
+                    const handleCands = pendingDragHit.hitInfo.handleCands;
+                    if (handleCands && handleCands.length > 1 && typeof pickAreaHandleByDrag === 'function') {
+                        const nowImg = clientToImgCoords(clientX, clientY);
+                        const picked = pickAreaHandleByDrag(handleCands, grabX, grabY, nowImg.x, nowImg.y);
+                        if (picked && hitPart === 'AREA_RESIZE') {
+                            activeResizeXField = picked.xField || null;
+                            activeResizeYField = picked.yField || null;
+                        } else if (picked && hitPart === 'AREA_VERTEX' && Number.isInteger(picked.vertexIndex)) {
+                            activeVertexIndex = picked.vertexIndex;
+                        }
+                    }
                     if (hitPart === 'TIP') {
                         pinDragOffsetX = grabX - (hitDefect.targetX !== undefined ? hitDefect.targetX : hitDefect.x);
                         pinDragOffsetY = grabY - (hitDefect.targetY !== undefined ? hitDefect.targetY : hitDefect.y);

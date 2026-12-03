@@ -1552,10 +1552,17 @@
                     const pts = getAreaPolyPoints(d);
                     const segCountHit = polyKindHit === 'polyline' ? pts.length - 1 : pts.length;
                     const vertR = 14;
+                    const vCands = [];
                     for (let vi = 0; vi < pts.length; vi++) {
-                        if (Math.hypot(imgX - pts[vi].x, imgY - pts[vi].y) <= vertR) {
-                            return { defect: d, part: 'AREA_VERTEX', vertexIndex: vi };
-                        }
+                        const dv = Math.hypot(imgX - pts[vi].x, imgY - pts[vi].y);
+                        if (dv <= vertR) vCands.push({ vertexIndex: vi, x: pts[vi].x, y: pts[vi].y, dist: dv });
+                    }
+                    if (vCands.length) {
+                        vCands.sort((a, b) => a.dist - b.dist);
+                        const v0 = vCands[0];
+                        const near = vCands.filter((c) => Math.hypot(c.x - v0.x, c.y - v0.y) <= vertR * 2);
+                        // 가까이 붙은 점이 여럿이면 끄는 방향으로 고른다(pickAreaHandleByDrag)
+                        return { defect: d, part: 'AREA_VERTEX', vertexIndex: v0.vertexIndex, handleCands: near.length > 1 ? near : null };
                     }
                     if (!insideForMove) {
                         const edgeTol = 10;
@@ -1579,16 +1586,29 @@
                         { lx: -hw, ly: hh, xField: minXField, yField: maxYField },
                         { lx: hw, ly: hh, xField: maxXField, yField: maxYField }
                     ];
+                    const cCands = [];
                     for (let ci = 0; ci < cornerDefs.length; ci++) {
                         const cdef = cornerDefs[ci];
                         const c = areaLocalToImg(d, cdef.lx, cdef.ly);
-                        if (Math.hypot(imgX - c.x, imgY - c.y) <= cornerR) {
-                            return { defect: d, part: 'AREA_RESIZE', resizeXField: cdef.xField, resizeYField: cdef.yField };
-                        }
+                        const dc = Math.hypot(imgX - c.x, imgY - c.y);
+                        if (dc <= cornerR) cCands.push({ xField: cdef.xField, yField: cdef.yField, x: c.x, y: c.y, dist: dc });
+                    }
+                    if (cCands.length) {
+                        cCands.sort((a, b) => a.dist - b.dist);
+                        const c0 = cCands[0];
+                        const near = cCands.filter((c) => Math.hypot(c.x - c0.x, c.y - c0.y) <= cornerR * 2);
+                        return {
+                            defect: d, part: 'AREA_RESIZE', resizeXField: c0.xField, resizeYField: c0.yField,
+                            handleCands: near.length > 1 ? near : null
+                        };
                     }
 
                     // 외곽선 바깥(또는 선 위) 밴드만 리사이즈 — 안쪽은 위에서 이동으로 처리
                     const edgeTol = 12;
+                    // 2026-12-03 얇은 네모: 위·아래(또는 좌·우) 변 띠가 겹쳐 누르기만 해도 크기가 바뀌었다 —
+                    // 그 방향 변 크기조절은 끄고(꼭짓점으로만), 띠 위를 누르면 이동
+                    const thinH = aabb.h < edgeTol * 2;
+                    const thinW = aabb.w < edgeTol * 2;
                     const loc = areaImgToLocal(d, imgX, imgY);
                     const onTop = loc.y <= -hh + 1 && loc.y >= -hh - edgeTol;
                     const onBot = loc.y >= hh - 1 && loc.y <= hh + edgeTol;
@@ -1596,16 +1616,15 @@
                     const onRight = loc.x >= hw - 1 && loc.x <= hw + edgeTol;
                     const alongX = loc.x >= -hw - edgeTol && loc.x <= hw + edgeTol;
                     const alongY = loc.y >= -hh - edgeTol && loc.y <= hh + edgeTol;
-                    if (onTop && alongX && loc.x >= -hw + cornerR && loc.x <= hw - cornerR) {
+                    if ((thinH || thinW) && alongX && alongY) {
+                        if (!bestArea) bestArea = { defect: d, part: 'AREA_MOVE' };
+                    } else if (onTop && alongX && loc.x >= -hw + cornerR && loc.x <= hw - cornerR) {
                         return { defect: d, part: 'AREA_RESIZE', resizeXField: null, resizeYField: minYField };
-                    }
-                    if (onBot && alongX && loc.x >= -hw + cornerR && loc.x <= hw - cornerR) {
+                    } else if (onBot && alongX && loc.x >= -hw + cornerR && loc.x <= hw - cornerR) {
                         return { defect: d, part: 'AREA_RESIZE', resizeXField: null, resizeYField: maxYField };
-                    }
-                    if (onLeft && alongY && loc.y >= -hh + cornerR && loc.y <= hh - cornerR) {
+                    } else if (onLeft && alongY && loc.y >= -hh + cornerR && loc.y <= hh - cornerR) {
                         return { defect: d, part: 'AREA_RESIZE', resizeXField: minXField, resizeYField: null };
-                    }
-                    if (onRight && alongY && loc.y >= -hh + cornerR && loc.y <= hh - cornerR) {
+                    } else if (onRight && alongY && loc.y >= -hh + cornerR && loc.y <= hh - cornerR) {
                         return { defect: d, part: 'AREA_RESIZE', resizeXField: maxXField, resizeYField: null };
                     }
                 }
@@ -2258,6 +2277,18 @@
                     activeVertexIndex = (hitPart === 'AREA_VERTEX' && Number.isInteger(pendingDragHit.hitInfo.vertexIndex))
                         ? pendingDragHit.hitInfo.vertexIndex
                         : -1;
+                    // 가까이 붙은 꼭짓점이 여럿이면 끌기 시작한 방향으로 하나 고른다(2026-12-03)
+                    const handleCands = pendingDragHit.hitInfo.handleCands;
+                    if (handleCands && handleCands.length > 1 && typeof pickAreaHandleByDrag === 'function') {
+                        const nowImg = clientToImgCoords(clientX, clientY);
+                        const picked = pickAreaHandleByDrag(handleCands, grabX, grabY, nowImg.x, nowImg.y);
+                        if (picked && hitPart === 'AREA_RESIZE') {
+                            activeResizeXField = picked.xField || null;
+                            activeResizeYField = picked.yField || null;
+                        } else if (picked && hitPart === 'AREA_VERTEX' && Number.isInteger(picked.vertexIndex)) {
+                            activeVertexIndex = picked.vertexIndex;
+                        }
+                    }
                     if (hitPart === 'TIP') {
                         pinDragOffsetX = grabX - (hitDefect.targetX !== undefined ? hitDefect.targetX : hitDefect.x);
                         pinDragOffsetY = grabY - (hitDefect.targetY !== undefined ? hitDefect.targetY : hitDefect.y);

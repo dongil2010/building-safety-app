@@ -23,4 +23,18 @@ assert(Math.abs((d.areaY2 - d.areaY1) - 4) < 1e-9, '4px 높이로 줄어듦: ' +
 // 더 끌어도 2px 아래로는 안 줄어듦(0으로 사라지지 않게)
 apply(d, 200, 0.5, null, 'areaY2');
 assert(Math.abs((d.areaY2 - d.areaY1) - 2) < 1e-9, '최소 2px: ' + (d.areaY2 - d.areaY1));
+
+// 가까이 붙은 꼭짓점: 끄는 방향으로 고르기(2026-12-03)
+const pick = new Function(extractFunction(src, 'function pickAreaHandleByDrag(') + ';return pickAreaHandleByDrag;')();
+const tl = { x: 0, y: 0, id: 'tl' }, bl = { x: 0, y: 3, id: 'bl' };
+assert.strictEqual(pick([tl, bl], 0, 1, 0, -20).id, 'tl', '위로 끌면 위쪽 점');
+assert.strictEqual(pick([tl, bl], 0, 1, 0, 25).id, 'bl', '아래로 끌면 아래쪽 점');
+assert.strictEqual(pick([tl, bl], 0, 2.6, -30, 2.6).id, 'bl', '옆으로 끌면 누른 곳에 가까운 점');
+assert.strictEqual(pick([tl, bl], 0, 0.2, -30, 0.2).id, 'tl');
+assert.strictEqual(pick([tl], 0, 0, 5, 5).id, 'tl');
+assert.strictEqual(pick([], 0, 0, 5, 5), null);
+// 선·다각형의 거의 겹친 점(왼쪽 점·오른쪽 점)
+const a = { x: 100, y: 50, id: 'a' }, b = { x: 104, y: 50, id: 'b' };
+assert.strictEqual(pick([a, b], 102, 50, 80, 50).id, 'a', '왼쪽으로 끌면 왼쪽 점');
+assert.strictEqual(pick([a, b], 102, 50, 130, 52).id, 'b', '오른쪽으로 끌면 오른쪽 점');
 console.log('test-area-resize-min: ok');
