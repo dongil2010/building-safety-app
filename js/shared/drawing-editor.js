@@ -1760,11 +1760,13 @@
     }
 
     function bindButton() {
-        var btn = document.getElementById('btnEditFloorDrawing');
-        if (btn && !btn._bdeBound) {
-            btn._bdeBound = true;
-            btn.addEventListener('click', function () { open(); });
-        }
+        ['btnEditFloorDrawing', 'mobileBtnEditFloorDrawing'].forEach(function (id) {
+            var btn = document.getElementById(id);
+            if (btn && !btn._bdeBound) {
+                btn._bdeBound = true;
+                btn.addEventListener('click', function () { open(); });
+            }
+        });
     }
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', bindButton); else bindButton();
 

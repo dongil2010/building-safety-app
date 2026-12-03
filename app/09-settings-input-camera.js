@@ -1075,12 +1075,9 @@
         const bulkDesktopLabel = document.getElementById('mapBulkEditToolbarLabel');
         const mobileBtn = document.getElementById('mobileBtnDeleteSelected');
         const mobileLabel = document.getElementById('mobileMapSelectionLabel');
-        const bulkMobileBtn = document.getElementById('mobileBtnBulkEditSelected');
-        const bulkMobileLabel = document.getElementById('mobileMapBulkEditLabel');
         if (desktopLabel) desktopLabel.textContent = label;
         if (mobileLabel) mobileLabel.textContent = label;
         if (bulkDesktopLabel) bulkDesktopLabel.textContent = bulkLabel;
-        if (bulkMobileLabel) bulkMobileLabel.textContent = bulkLabel;
         if (desktopBtn) {
             desktopBtn.hidden = n === 0;
             desktopBtn.disabled = n === 0;
@@ -1095,11 +1092,6 @@
             mobileBtn.hidden = n === 0;
             mobileBtn.disabled = n === 0;
             mobileBtn.title = n > 0 ? `선택한 결함 ${n}건 삭제` : '선택한 결함 삭제';
-        }
-        if (bulkMobileBtn) {
-            bulkMobileBtn.hidden = n < 2;
-            bulkMobileBtn.disabled = n < 2;
-            bulkMobileBtn.title = n > 1 ? `선택한 결함 ${n}건 일괄 수정` : '2개 이상 선택 시 일괄 수정';
         }
         syncDefectMergeButtons();
         // 결함목록: 선택됨은 바깥 고정 칸 — 본 목록 scrollTop은 선택 변경으로 움직이지 않음
@@ -1145,13 +1137,12 @@
                 ? `선택한 마킹 ${st.units}개를 가장 작은 번호칸 하나로 통합`
                 : ((st.plan && st.plan.reason) || '통합할 수 없습니다'))
             : '마킹 2개 이상 선택 시 통합';
-        ['btnMergeSelectedDefects', 'mobileBtnMergeSelected'].forEach((id) => {
-            const b = document.getElementById(id);
-            if (!b) return;
-            b.hidden = !showMerge;
-            b.disabled = !showMerge;
-            b.title = mergeTitle;
-        });
+        const mergeBtn = document.getElementById('btnMergeSelectedDefects');
+        if (mergeBtn) {
+            mergeBtn.hidden = !showMerge;
+            mergeBtn.disabled = !showMerge;
+            mergeBtn.title = mergeTitle;
+        }
         ['btnUnmergeSelectedDefects', 'mobileBtnUnmergeSelected'].forEach((id) => {
             const b = document.getElementById(id);
             if (!b) return;
@@ -1159,7 +1150,7 @@
             b.disabled = !showUnmerge;
         });
         const fab = document.getElementById('mobileMapFabBar');
-        if (fab) fab.classList.toggle('has-merge', showMerge || showUnmerge);
+        if (fab) fab.classList.toggle('has-merge', showUnmerge);
     }
 
     function syncMobileAddMarkingFab() {

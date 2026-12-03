@@ -4745,15 +4745,8 @@
             openBulkDefectEditModal();
         });
     }
-    const mobileBtnBulkEditSelected = document.getElementById('mobileBtnBulkEditSelected');
-    if (mobileBtnBulkEditSelected) {
-        mobileBtnBulkEditSelected.addEventListener('click', () => {
-            openBulkDefectEditModal();
-        });
-    }
     [
         ['btnMergeSelectedDefects', () => mergeSelectedDefects()],
-        ['mobileBtnMergeSelected', () => mergeSelectedDefects()],
         ['btnUnmergeSelectedDefects', () => unmergeSelectedDefects()],
         ['mobileBtnUnmergeSelected', () => unmergeSelectedDefects()]
     ].forEach(([id, fn]) => {

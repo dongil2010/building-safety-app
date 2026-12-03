@@ -38851,7 +38851,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         }
     }
 
-// @@app-part 09-settings-input-camera.js sha=99e8aae0403c — 원본은 app/09-settings-input-camera.js (여기 말고 거기서 고칠 것)
+// @@app-part 09-settings-input-camera.js sha=5366f840cd10 — 원본은 app/09-settings-input-camera.js (여기 말고 거기서 고칠 것)
     // --- 카테고리별 핀/박스 색상 설정 모달 ---
     // 결함 색상은 getDefectColor()가 쓰는 등급·상태 키와 맞춰야 도면에 바로 반영됨
     const STYLE_COLOR_FIELDS = [
@@ -39928,12 +39928,9 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         const bulkDesktopLabel = document.getElementById('mapBulkEditToolbarLabel');
         const mobileBtn = document.getElementById('mobileBtnDeleteSelected');
         const mobileLabel = document.getElementById('mobileMapSelectionLabel');
-        const bulkMobileBtn = document.getElementById('mobileBtnBulkEditSelected');
-        const bulkMobileLabel = document.getElementById('mobileMapBulkEditLabel');
         if (desktopLabel) desktopLabel.textContent = label;
         if (mobileLabel) mobileLabel.textContent = label;
         if (bulkDesktopLabel) bulkDesktopLabel.textContent = bulkLabel;
-        if (bulkMobileLabel) bulkMobileLabel.textContent = bulkLabel;
         if (desktopBtn) {
             desktopBtn.hidden = n === 0;
             desktopBtn.disabled = n === 0;
@@ -39948,11 +39945,6 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             mobileBtn.hidden = n === 0;
             mobileBtn.disabled = n === 0;
             mobileBtn.title = n > 0 ? `선택한 결함 ${n}건 삭제` : '선택한 결함 삭제';
-        }
-        if (bulkMobileBtn) {
-            bulkMobileBtn.hidden = n < 2;
-            bulkMobileBtn.disabled = n < 2;
-            bulkMobileBtn.title = n > 1 ? `선택한 결함 ${n}건 일괄 수정` : '2개 이상 선택 시 일괄 수정';
         }
         syncDefectMergeButtons();
         // 결함목록: 선택됨은 바깥 고정 칸 — 본 목록 scrollTop은 선택 변경으로 움직이지 않음
@@ -39998,13 +39990,12 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                 ? `선택한 마킹 ${st.units}개를 가장 작은 번호칸 하나로 통합`
                 : ((st.plan && st.plan.reason) || '통합할 수 없습니다'))
             : '마킹 2개 이상 선택 시 통합';
-        ['btnMergeSelectedDefects', 'mobileBtnMergeSelected'].forEach((id) => {
-            const b = document.getElementById(id);
-            if (!b) return;
-            b.hidden = !showMerge;
-            b.disabled = !showMerge;
-            b.title = mergeTitle;
-        });
+        const mergeBtn = document.getElementById('btnMergeSelectedDefects');
+        if (mergeBtn) {
+            mergeBtn.hidden = !showMerge;
+            mergeBtn.disabled = !showMerge;
+            mergeBtn.title = mergeTitle;
+        }
         ['btnUnmergeSelectedDefects', 'mobileBtnUnmergeSelected'].forEach((id) => {
             const b = document.getElementById(id);
             if (!b) return;
@@ -40012,7 +40003,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             b.disabled = !showUnmerge;
         });
         const fab = document.getElementById('mobileMapFabBar');
-        if (fab) fab.classList.toggle('has-merge', showMerge || showUnmerge);
+        if (fab) fab.classList.toggle('has-merge', showUnmerge);
     }
 
     function syncMobileAddMarkingFab() {
@@ -45921,7 +45912,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         });
     }
 
-// @@app-part 10-marking.js sha=f8e63891715d — 원본은 app/10-marking.js (여기 말고 거기서 고칠 것)
+// @@app-part 10-marking.js sha=bb9165aaf73e — 원본은 app/10-marking.js (여기 말고 거기서 고칠 것)
     // --- 9. BUTTON CONTROLS & LISTENERS ---
 
     // Main Navigation Tabs Click Listener
@@ -50668,15 +50659,8 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             openBulkDefectEditModal();
         });
     }
-    const mobileBtnBulkEditSelected = document.getElementById('mobileBtnBulkEditSelected');
-    if (mobileBtnBulkEditSelected) {
-        mobileBtnBulkEditSelected.addEventListener('click', () => {
-            openBulkDefectEditModal();
-        });
-    }
     [
         ['btnMergeSelectedDefects', () => mergeSelectedDefects()],
-        ['mobileBtnMergeSelected', () => mergeSelectedDefects()],
         ['btnUnmergeSelectedDefects', () => unmergeSelectedDefects()],
         ['mobileBtnUnmergeSelected', () => unmergeSelectedDefects()]
     ].forEach(([id, fn]) => {
