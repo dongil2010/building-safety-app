@@ -94,6 +94,54 @@
         return /조적|ALC|블록|블럭|벽돌/i.test(comp) && !/보도|점자|경계|포장|바닥/.test(comp);
     }
 
+    /**
+     * 2026-12-04 기둥·보-벽체 접합부(사용자 규칙: 비구조체, 10-31). 보고서 요약 summary-core isMemberWallJoint와 같은 판정에
+     * 「보(G)-벽체」처럼 괄호 붙은 보도 받는다.
+     */
+    function isMemberWallJoint(t) {
+        var v = s(t);
+        return /(기둥|보)(?:\([^)]*\))?\s*(?:[-–~·/]|와|과)\s*\S*벽/.test(v) ||
+            /벽체?\s*(?:[-–~·/]|와|과)\s*(기둥|보)(?![가-힣])/.test(v);
+    }
+    function isJointStructural(r) {
+        if (!r || r.good || trim(r.category) !== '구조체') return false;
+        var dt = squash(r.defectType);
+        if (!/이격|균열|들뜸|벌어짐|틈/.test(dt)) return false;
+        return isMemberWallJoint(r.component) || isMemberWallJoint(r.defectType);
+    }
+
+    /**
+     * 2026-12-04 중량물 설치(물탱크·냉각탑·공조설비·실외기 …) — 결함이 아니라 하중 기록이다.
+     * 사용자 규칙(12-02): 부재 「바닥」, 조사내용 「물탱크 설치」(용량은 괄호), 원인 빈칸. 「난간 미설치」「설치 불량」은 결함이라 뺀다.
+     */
+    var HEAVY_LOAD_RE = /(?:^|[\s,])(?:물탱크|냉각탑|공조\S*|실외기|중량물|저수조|고가수조|태양광\S*|발전기|변압기|큐비클|설비|장비|기계\S*|에어컨|송풍기|배기팬|환기팬)\s*설치\s*(?:\([^)]*\))?$/;
+    function isHeavyLoad(r) {
+        var dt = trim(r && r.defectType);
+        return !!dt && HEAVY_LOAD_RE.test(dt) && !/미설치|설치\s*(?:불량|미흡|상태)/.test(dt);
+    }
+
+    /**
+     * 2026-12-04 원인이 결함과 안 맞아 보이는 것 — 사용자 원인 표(feedback-defect-cause-wording)에서 확실한 짝만.
+     * 현장 판단으로 다르게 쓸 수 있어 「참고」로만 띄운다. [결함 판정, 원인 판정, 메시지]
+     */
+    var CAUSE_MISMATCH = [
+        [function (r, dt) { return /이격/.test(dt); },
+            function (c) { return /건조수축/.test(c) && !/이격|거동|접합/.test(c); },
+            '이격인데 원인이 「건조수축」입니다 — 회사 문구는 「이질재료 접합부 거동차이」입니다.'],
+        [function (r, dt) { return /누수|백태/.test(dt) && !/균열/.test(dt); },
+            function (c) { return /건조수축/.test(c) && !/누수|방수|배관|우수|수분|침투/.test(c); },
+            '누수·백태인데 원인이 「건조수축」입니다 — 회사 문구는 「상부 방수층 파손」 등입니다.'],
+        [function (r, dt) { return /타일/.test(dt + squash(r.component)); },
+            function (c) { return /건조수축/.test(c) && !/타일|시공|이격/.test(c); },
+            '타일 결함인데 원인이 「건조수축」입니다 — 회사 문구는 「타일 시공 미흡」입니다.'],
+        [function (r, dt) { return /녹|부식/.test(dt) && /철골|강재|철제|철물|강관|H형강|앵글/.test(squash(r.component) + dt); },
+            function (c) { return /철근/.test(c); },
+            '철골·철물의 녹인데 원인에 「철근」이 있습니다 — 철근 부식이 아닙니다.'],
+        [function (r, dt) { return /철근노출/.test(dt); },
+            function (c) { return /건조수축/.test(c) && !/피복|부식|시공|공극/.test(c); },
+            '철근노출인데 원인이 「건조수축」입니다 — 회사 문구는 「시공 미흡」·「철근 부식 팽창」 등입니다.']
+    ];
+
     function push(out, r, level, rule, msg, extra) {
         var it = { level: level, rule: rule, floorCode: r.floorCode || '', floorLabel: r.floorLabel || r.floorCode || '', no: s(r.no), id: r.id || '', msg: msg };
         if (extra) it.fix = extra;   // 2026-11-08 표기 통일 단추용 { field, from, to, fromCount, toCount }
@@ -104,8 +152,13 @@
     var TYPOS = [
         [/천정/, '천장', '표준어'],
         [/([가-힣]+)또는/, '$1 또는', '띄어쓰기'],
-        [/경과\s+년\s*수/, '경과년수', '붙여 씀']
+        [/경과\s+년\s*수/, '경과년수', '붙여 씀'],
+        // 2026-12-04 회사 표기(사용자 원인 표 12-02): 노후는 「증대」, 「시공 미흡」은 띄어 씀, 「보수부위」는 「기존 보수부위」
+        [/경과년수\s*증가/, '경과년수 증대', '회사 표기'],
+        [/시공미흡/, '시공 미흡', '회사 표기'],
+        [/(?<!기존\s?)보수\s?부위/, '기존 보수부위', '회사 표기']
     ];
+    function hasTypo(v) { return TYPOS.some(function (t) { return t[0].test(s(v)); }); }
 
     var TEXT_FIELDS = [['location', '위치'], ['component', '부재'], ['defectType', '결함 종류'], ['cause', '원인'], ['sizeText', '규모']];
 
@@ -129,9 +182,22 @@
                 if (noLoc) push(out, r, 'warn', 'empty-location', '위치가 비어 있습니다.');
                 if (noComp) push(out, r, 'warn', 'empty-component', '부재가 비어 있습니다.');
             }
-            if (!r.good && dt && !trim(r.cause)) push(out, r, 'error', 'empty-cause', '원인이 비어 있습니다.');
-            // 결함인데 원인이 「-」(물탱크 설치처럼 결함이 아닌 글이거나 원인을 안 적은 것)
+            var heavy = isHeavyLoad(r);
+            if (heavy) {
+                // 2026-12-04 중량물 설치는 원인 빈칸이 회사 규칙(12-02) — 빈칸은 정상, 「-」는 빈칸으로, 부재는 「바닥」
+                if (/^[-–—]+$/.test(trim(r.cause))) push(out, r, 'info', 'heavy-load', '중량물 설치는 원인을 「-」 대신 빈칸으로 둡니다(회사 규칙).');
+                if (!noComp && squash(r.component) !== '바닥') push(out, r, 'info', 'heavy-load', '중량물 설치는 부재를 「바닥」으로 적습니다(회사 규칙) — 지금 「' + trim(r.component) + '」.');
+            }
+            else if (!r.good && dt && !trim(r.cause)) push(out, r, 'error', 'empty-cause', '원인이 비어 있습니다.');
+            // 결함인데 원인이 「-」(결함이 아닌 글이거나 원인을 안 적은 것)
             else if (!r.good && dt && /^[-–—]+$/.test(trim(r.cause))) push(out, r, 'error', 'dash-cause', '원인이 「-」입니다 — 결함이면 원인을, 결함이 아니면 결함 종류를 「상태양호」로.');
+            // 2026-12-04 원인이 결함과 안 맞아 보임(확실한 짝만, 참고)
+            if (!r.good && !heavy && trim(r.cause)) {
+                var dtS = squash(dt), cS = squash(r.cause);
+                for (var ci = 0; ci < CAUSE_MISMATCH.length; ci++) {
+                    if (CAUSE_MISMATCH[ci][0](r, dtS) && CAUSE_MISMATCH[ci][1](cS)) { push(out, r, 'info', 'cause-mismatch', CAUSE_MISMATCH[ci][2] + ' (지금: 「' + trim(r.cause) + '」)'); break; }
+                }
+            }
 
             // ---- 균열폭·길이·개수 ----
             var widths = (Array.isArray(r.widths) ? r.widths : []).map(trim).filter(Boolean);
@@ -195,6 +261,8 @@
             // 한글 조사표 「비구조부재」 ○와 보고서 요약 분류가 이 체크를 그대로 따른다.
             var structMember = structuralMemberOf(r);
             if (structMember) push(out, r, 'warn', 'struct-member-nonstructural', '구조 부재(' + structMember + ')인데 비구조체로 체크되어 있습니다 — 한글 조사표·보고서 요약에 비구조체로 나갑니다.');
+            // 2026-12-04 기둥·보-벽체 접합부 이격·균열이 구조체(사용자 규칙 10-31: 비구조체)
+            if (isJointStructural(r)) push(out, r, 'warn', 'joint-structural', '기둥·보-벽체 접합부 결함인데 구조체로 체크되어 있습니다 — 회사 규칙상 비구조체입니다(한글 조사표 「구조부재」 칸에 ○로 나갑니다).');
             if (isMasonryStructural(r)) push(out, r, 'warn', 'masonry-structural', '조적·블록·ALC 벽체(「' + trim(r.component) + '」)인데 구조체로 체크되어 있습니다 — 한글 조사표·보고서 요약에 구조체로 나갑니다. 비구조체로 바꿔 주세요.');
             else if (isPlasterOnlyStructural(r)) push(out, r, 'warn', 'plaster-structural', '미장 결함인데 구조체로 체크되어 있습니다 — 미장은 대부분 비구조체입니다. 맞는지 확인하세요.');
             var comp = trim(r.component);
@@ -230,6 +298,39 @@
             else if (!prev) seenM[k] = r;
         });
 
+        // ---- 2026-12-04 같은 부재·결함인데 원인이 다름(같은 층 종류 안에서) — 적게 쓴 쪽을 알린다 ----
+        // 지하·지상·외부는 원인이 갈리는 게 정상(사용자 원인 표)이라 따로 비교하고, 문·창·개구부 쪽은 위치로 원인이 바뀌므로 뺀다.
+        var floorClass = function (r) {
+            var c = s(r.floorCode), l = s(r.floorLabel);
+            if (/^EXT/i.test(c) || /외부/.test(l)) return 'ext';
+            if (/^B\d/i.test(c) || /지하/.test(l)) return 'under';
+            return 'above';
+        };
+        var causeGroups = {};
+        rows.forEach(function (r) {
+            if (!r || r.good || isHeavyLoad(r)) return;
+            var c = squash(r.cause), comp = squash(r.component), d = squash(r.defectType);
+            if (!c || /^[-–—]+$/.test(c) || !comp || !d) return;
+            if (/개구부|응력/.test(c) || /문|창|개구부|인방/.test(comp + d + squash(r.location))) return;
+            var k = floorClass(r) + '|' + comp + '|' + d;
+            var g = causeGroups[k] = causeGroups[k] || { rows: [], count: {}, text: {} };
+            g.rows.push(r);
+            g.count[c] = (g.count[c] || 0) + 1;
+            if (!g.text[c]) g.text[c] = trim(r.cause);
+        });
+        Object.keys(causeGroups).forEach(function (k) {
+            var g = causeGroups[k], cs = Object.keys(g.count);
+            if (cs.length < 2) return;
+            cs.sort(function (a, b) { return g.count[b] - g.count[a]; });
+            var main = cs[0];
+            if (g.count[main] < 2 || g.count[main] === g.count[cs[1]]) return;   // 어느 쪽이 맞는지 모를 때는 안 띄움
+            g.rows.forEach(function (r) {
+                var c = squash(r.cause);
+                if (c === main) return;
+                push(out, r, 'info', 'cause-mixed', '같은 「' + trim(r.component) + ' ' + trim(r.defectType) + '」인데 원인이 다릅니다: 「' + trim(r.cause) + '」 — 다른 ' + g.count[main] + '곳은 「' + g.text[main] + '」.');
+            });
+        });
+
         // ---- 높이 단위 섞임: H:800mm / H:80cm ----
         var hUnits = {};
         rows.forEach(function (r) {
@@ -255,7 +356,9 @@
                 var g = groups[k], vars = Object.keys(g);
                 if (vars.length < 2) return;
                 vars.sort(function (a, b) { return g[b] - g[a]; });
-                var main = vars[0];
+                // 2026-12-04 회사 표기에 어긋나는 쪽(「시공미흡」)이 더 많아도 그쪽으로 맞추라고 권하지 않는다
+                var good = vars.filter(function (v) { return !hasTypo(v); });
+                var main = good.length ? good[0] : vars[0];
                 rows.forEach(function (r) {
                     var v = trim(r && r[f[0]]);
                     // 2026-11-08 위치는 한글 칸 글자(행·열 포함)라 결함 값과 달라 바로 고치기 단추를 달지 않는다
@@ -278,7 +381,7 @@
         return out.sort(function (x, y) { return (order[x.level] - order[y.level]); });
     }
 
-    var api = { reviewRows: reviewRows, findRepeat: findRepeat, num: num, nums: nums, CRACK_WIDTH_MAX_MM: CRACK_WIDTH_MAX_MM, CRACK_LENGTH_MAX_M: CRACK_LENGTH_MAX_M };
+    var api = { reviewRows: reviewRows, findRepeat: findRepeat, num: num, nums: nums, isMemberWallJoint: isMemberWallJoint, isHeavyLoad: isHeavyLoad, CRACK_WIDTH_MAX_MM: CRACK_WIDTH_MAX_MM, CRACK_LENGTH_MAX_M: CRACK_LENGTH_MAX_M };
     root.BsaReportReview = api;
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

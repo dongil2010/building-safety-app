@@ -51,7 +51,7 @@ assert.deepStrictEqual(rules([row({ crackLength: '0.5~1.2' })]), [], '길이 범
 assert.ok(rules([row({ widths: ['0.2', '0.4mm'] })]).length === 0, '여러 폭');
 assert.ok(rules([row({ widths: [], sizeText: '' })]).includes('empty-width'), '균열인데 폭 없음');
 assert.ok(!rules([row({ widths: [], sizeText: '0.3mm×1.2m' })]).includes('empty-width'), '규모 칸에 적었으면 괜찮음');
-assert.deepStrictEqual(rules([row({ defectType: '이격', widths: ['20'] })]), [], '이격폭은 균열폭 칸에 적어도 됨(범위 검사도 안 함)');
+assert.deepStrictEqual(rules([row({ defectType: '이격', widths: ['20'], cause: '이질재료 접합부 거동차이' })]), [], '이격폭은 균열폭 칸에 적어도 됨(범위 검사도 안 함)');
 assert.ok(rules([row({ defectType: '이격', widths: ['약2'] })]).includes('width-nan'), '이격폭도 숫자는 봄');
 assert.ok(rules([row({ defectType: '수직균열', widths: ['9'] })]).includes('width-range'), '수직균열도 균열(범위 검사)');
 
@@ -84,7 +84,7 @@ assert.deepStrictEqual(rules([row(goodRow), row(goodRow)]), [], '상태양호끼
 assert.deepStrictEqual(rules([row(Object.assign({}, goodRow, { defectType: '보수완료' })), row(Object.assign({}, goodRow, { defectType: '보수완료' }))]), [], '보수완료끼리도');
 
 // 표기 통일(띄어쓰기만 다름) — 적게 쓴 쪽
-out = R.reviewRows([row({ defectType: '철근노출', widths: [], location: 'a' }), row({ defectType: '철근노출', widths: [], location: 'b' }), row({ defectType: '철근 노출', widths: [], location: 'c' })]);
+out = R.reviewRows([row({ defectType: '철근노출', widths: [], location: 'a', cause: '시공 미흡' }), row({ defectType: '철근노출', widths: [], location: 'b', cause: '시공 미흡' }), row({ defectType: '철근 노출', widths: [], location: 'c', cause: '시공 미흡' })]);
 assert.deepStrictEqual(out.map((x) => x.rule), ['variant']);
 assert.strictEqual(out[0].no, String(n));
 
@@ -106,7 +106,10 @@ assert.ok(!rules([row({ location: '', gridSet: true })]).includes('empty-locatio
 assert.ok(rules([row({ location: '', gridSet: false })]).includes('empty-location'), '행·열 없는 층은 위치 빈칸 잡음');
 assert.deepStrictEqual(rules([row({ location: '', component: '', gridSet: true })]).filter((x) => /^empty-(pin|location|component)$/.test(x)), ['empty-component'], '행·열 층 빈 마킹은 부재만');
 // 결함인데 원인 「-」
-assert.ok(rules([row({ defectType: '물탱크 설치', cause: '-', widths: [], crackLength: '' })]).includes('dash-cause'));
+// 2026-12-04 중량물 설치는 원인 빈칸이 회사 규칙(12-02) — 「-」는 오류가 아니라 「빈칸으로」 참고
+assert.ok(!rules([row({ defectType: '물탱크 설치', cause: '-', widths: [], crackLength: '', component: '바닥' })]).includes('dash-cause'));
+assert.ok(rules([row({ defectType: '물탱크 설치', cause: '-', widths: [], crackLength: '', component: '바닥' })]).includes('heavy-load'));
+assert.ok(rules([row({ defectType: '난간 녹 발생', cause: '-', widths: [], crackLength: '' })]).includes('dash-cause'), '결함은 그대로 오류');
 assert.ok(!rules([row({ defectType: '상태양호', cause: '-', widths: [], crackLength: '', good: true })]).includes('dash-cause'), '양호는 「-」 정상');
 // 이격균열은 큰 폭 정상
 assert.ok(!rules([row({ defectType: '이격균열', widths: ['6.0'] })]).includes('width-range'));
@@ -203,8 +206,9 @@ assert.ok(app.includes("category: d.category == null ? '구조체' : String(d.ca
         row({ location: 'X1 / Y1' })
     ]);
     const v = res.filter((x) => x.rule === 'variant' && /원인/.test(x.msg));
-    assert.strictEqual(v.length, 1);
-    assert.deepStrictEqual(v[0].fix, { field: 'cause', label: '원인', from: '보수 시공 미흡', to: '보수 시공미흡', fromCount: 1, toCount: 2 });
+    // 2026-12-04 회사 표기(「시공 미흡」 띄어 씀)가 적어도 그쪽으로 맞추게 한다 — 예전엔 많이 쓴 「시공미흡」으로 맞추라고 했다
+    assert.strictEqual(v.length, 2);
+    assert.deepStrictEqual(v[0].fix, { field: 'cause', label: '원인', from: '보수 시공미흡', to: '보수 시공 미흡', fromCount: 2, toCount: 1 });
     const loc = res.find((x) => x.rule === 'variant' && /위치/.test(x.msg));
     assert.ok(loc && !loc.fix, '위치 표기는 단추 없음');
 }
@@ -248,5 +252,86 @@ assert.ok(rules([row({ component: '부재' })]).includes(CP), '「부재」만')
 assert.ok(rules([row({ component: '구조 부재' })]).includes(CP), '「구조 부재」');
 assert.ok(!rules([row({ component: '기둥' })]).includes(CP));
 assert.strictEqual(R.reviewRows([row({ component: '부재' })]).find((x) => x.rule === CP).level, 'warn');
+
+// ---- 2026-12-04 보고서 검토에서 반복해 나온 지적을 규칙으로 ----
+// 1) 기둥·보-벽체 접합부 이격·균열이 구조체(사용자 규칙 10-31: 비구조체) — 빛고을온학교·능주고 검토
+{
+    const JS = 'joint-structural';
+    const js = (o) => rules([row(Object.assign({ category: '구조체', widths: ['1.0'], crackLength: '', cause: '이질재료 접합부 거동차이' }, o))]);
+    assert.ok(js({ component: '기둥-벽체 접합부', defectType: '수직이격' }).includes(JS));
+    assert.ok(js({ component: '보(G)-벽체 접합부', defectType: '수평이격' }).includes(JS), '보(G) 괄호');
+    assert.ok(js({ component: '기둥-조적벽체 접합부', defectType: '이격균열' }).includes(JS));
+    assert.ok(js({ component: '벽체', defectType: '기둥-벽체 접합부 이격' }).includes(JS), '결함 칸에 접합부');
+    assert.ok(js({ component: '벽체-보 접합부', defectType: '수평균열' }).includes(JS), '벽체-보 순서');
+    assert.ok(!js({ component: '기둥-벽체 접합부', defectType: '수직이격', category: '비구조체' }).includes(JS), '비구조체는 정상');
+    assert.ok(!js({ component: '기둥-보 접합부', defectType: '균열' }).includes(JS), '기둥-보 접합부는 구조체가 맞음');
+    assert.ok(!js({ component: '기둥-벽체 접합부', defectType: '상태양호', good: true, cause: '', widths: [] }).includes(JS), '양호 행은 안 봄');
+    assert.ok(!js({ component: '기둥', defectType: '수직균열', cause: '건조수축' }).includes(JS));
+    const hit = R.reviewRows([row({ category: '구조체', component: '기둥-벽체 접합부', defectType: '수직이격', cause: '이질재료 접합부 거동차이' })]).find((x) => x.rule === JS);
+    assert.strictEqual(hit.level, 'warn');
+}
+// 2) 원인이 결함과 안 맞음(확실한 짝만, 참고)
+{
+    const CM = 'cause-mismatch';
+    const cm = (o) => rules([row(Object.assign({ widths: [], crackLength: '' }, o))]).includes(CM);
+    assert.ok(cm({ component: '기둥-벽체 접합부', defectType: '수직이격', cause: '건조수축 및 재료적 특성', category: '비구조체' }), '이격인데 건조수축(빛고을 1-18·1-19)');
+    assert.ok(!cm({ component: '기둥-벽체 접합부', defectType: '수직이격', cause: '이질재료 접합부 거동차이', category: '비구조체' }));
+    assert.ok(!cm({ component: '벽체', defectType: '이격', cause: '건조수축에 따른 접합부 이격' }), '원인에 이격·접합이 있으면 통과');
+    assert.ok(cm({ component: '슬래브', defectType: '누수흔적', cause: '건조수축 및 재료적 특성' }), '누수인데 건조수축');
+    assert.ok(!cm({ component: '슬래브', defectType: '균열 및 누수', cause: '건조수축 및 재료적 특성' }), '균열이 같이 있으면 건조수축 가능');
+    assert.ok(!cm({ component: '슬래브', defectType: '백태', cause: '상부 방수층 파손' }));
+    assert.ok(cm({ component: '기둥 타일', defectType: '균열', cause: '건조수축 및 재료적 특성', category: '마감재' }), '타일인데 건조수축');
+    assert.ok(!cm({ component: '기둥 타일', defectType: '균열', cause: '타일 시공 미흡 또는 기둥-벽체 이격에 따른 타일 결함', category: '마감재' }));
+    assert.ok(cm({ component: '철골보', defectType: '녹 발생', cause: '철근 부식' }), '철골 녹인데 철근 부식');
+    assert.ok(!cm({ component: '철골보', defectType: '녹 발생', cause: '도장 노후에 따른 부식' }));
+    assert.ok(cm({ component: '보', defectType: '철근노출', cause: '건조수축 및 재료적 특성' }), '철근노출인데 건조수축');
+    assert.ok(!cm({ component: '보', defectType: '철근노출', cause: '시공 미흡' }));
+    assert.ok(!cm({ component: '보', defectType: '철근노출', cause: '' }), '원인 빈칸은 empty-cause 쪽');
+    const hit = R.reviewRows([row({ component: '슬래브', defectType: '누수흔적', cause: '건조수축 및 재료적 특성', widths: [], crackLength: '' })]).find((x) => x.rule === CM);
+    assert.strictEqual(hit.level, 'info');
+    assert.ok(/지금: 「건조수축 및 재료적 특성」/.test(hit.msg));
+}
+// 3) 같은 부재·결함인데 원인이 다름 — 같은 층 종류(지하·지상·외부) 안에서, 적게 쓴 쪽만
+{
+    const CX = 'cause-mixed';
+    const j = (o) => row(Object.assign({ component: '기둥-벽체 접합부', defectType: '수직이격', category: '비구조체', widths: ['1.0'], crackLength: '', cause: '이질재료 접합부 거동차이' }, o));
+    let res = R.reviewRows([j({ location: 'a' }), j({ location: 'b', floorCode: '2F' }), j({ location: 'c', cause: '이질재료 거동차이' })]);
+    const mixed = res.filter((x) => x.rule === CX);
+    assert.strictEqual(mixed.length, 1, '적게 쓴 쪽 한 곳');
+    assert.ok(/다른 2곳은 「이질재료 접합부 거동차이」/.test(mixed[0].msg));
+    // 반반이면 어느 쪽이 맞는지 모르니 안 띄움
+    res = R.reviewRows([j({ location: 'a' }), j({ location: 'b', cause: '이질재료 거동차이' })]);
+    assert.ok(!res.some((x) => x.rule === CX), '1:1은 안 띄움');
+    // 지하·외부는 원인이 갈리는 게 정상 — 따로 비교
+    const pl = (o) => row(Object.assign({ component: '기둥', defectType: '미장 수평균열', category: '비구조체', widths: ['0.2'], crackLength: '' }, o));
+    res = R.reviewRows([pl({ floorCode: '1F', location: 'a', cause: '기둥-벽체 접합부 이격에 따른 미장 들뜸' }), pl({ floorCode: '2F', location: 'b', cause: '기둥-벽체 접합부 이격에 따른 미장 들뜸' }),
+        pl({ floorCode: 'B1F', floorLabel: '지하 1층', location: 'c', cause: '미장 시공 미흡에 따른 미장 들뜸' })]);
+    assert.ok(!res.some((x) => x.rule === CX), '지하는 따로');
+    // 문·창·개구부 쪽은 위치로 원인이 바뀌므로 뺀다
+    const wall = (o) => row(Object.assign({ component: '벽체', defectType: '수직균열', widths: ['0.3'], crackLength: '1.0', cause: '건조수축 및 재료적 특성' }, o));
+    res = R.reviewRows([wall({ location: 'a' }), wall({ location: 'b' }), wall({ location: '문 상부', cause: '개구부 주위 응력집중' })]);
+    assert.ok(!res.some((x) => x.rule === CX), '개구부 원인은 비교 안 함');
+}
+// 4) 회사 표기(원인 표 12-02)
+{
+    const typo = (cause) => R.reviewRows([row({ cause })]).filter((x) => x.rule === 'typo').map((x) => x.msg).join(' ');
+    assert.ok(/경과년수 증대/.test(typo('경과년수 증가에 따른 노후화')));
+    assert.ok(/시공 미흡/.test(typo('타일 시공미흡')));
+    assert.ok(/기존 보수부위/.test(typo('보수부위 들뜸')));
+    assert.ok(!/기존 보수부위/.test(typo('기존 보수부위 들뜸')), '이미 「기존」');
+    assert.ok(!/기존 보수부위/.test(typo('기존보수부위 들뜸')));
+    assert.strictEqual(typo('시공 미흡'), '');
+}
+// 5) 중량물 설치(12-02): 원인 빈칸 정상, 「-」·부재가 「바닥」이 아니면 참고
+{
+    const hv = (o) => R.reviewRows([row(Object.assign({ component: '바닥', defectType: '물탱크 설치(8ton)', cause: '', widths: [], crackLength: '' }, o))]);
+    assert.deepStrictEqual(hv({}).map((x) => x.rule), [], '바닥·빈칸 원인 = 정상');
+    assert.ok(hv({ cause: '-' }).some((x) => x.rule === 'heavy-load' && x.level === 'info'));
+    assert.ok(hv({ component: '옥상 슬래브' }).some((x) => x.rule === 'heavy-load' && /바닥/.test(x.msg)));
+    assert.ok(!hv({ defectType: '공조시설 설치' }).some((x) => x.rule === 'empty-cause'));
+    assert.ok(R.isHeavyLoad({ defectType: '실외기 설치' }) && R.isHeavyLoad({ defectType: '냉각탑 설치' }) && R.isHeavyLoad({ defectType: '공조설비 설치(기존)' }));
+    assert.ok(!R.isHeavyLoad({ defectType: '난간 미설치' }) && !R.isHeavyLoad({ defectType: '앵커 설치 불량' }), '결함은 아님');
+    assert.ok(R.reviewRows([row({ component: '난간', defectType: '난간 미설치', cause: '', widths: [], crackLength: '' })]).some((x) => x.rule === 'empty-cause'), '미설치는 원인 필요');
+}
 
 console.log('test-report-review: ok');

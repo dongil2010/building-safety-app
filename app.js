@@ -58617,7 +58617,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         }
     }
 
-// @@app-part 13-report-export.js sha=5fdd5f35513a — 원본은 app/13-report-export.js (여기 말고 거기서 고칠 것)
+// @@app-part 13-report-export.js sha=c4789368579d — 원본은 app/13-report-export.js (여기 말고 거기서 고칠 것)
     // --- REPORT PREVIEW MODAL (Instant Modal Open & Pure White Paper Theme) ---
     window.openReportPreviewModalFunc = async function(opts) {
         const manageLoading = !(opts && opts.skipLoading);
@@ -67509,7 +67509,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                     + '</li>';
             }).join('') + '</ul>';
         }
-        html += '<div class="report-review-foot">규칙으로만 훑습니다(오타·문맥은 못 잡음). 상태양호·보수완료 행은 원인·균열폭 검사에서 뺍니다. 줄을 누르면 그 결함으로 가고 이 창은 남습니다 — 고친 뒤 「다시 검사」.</div>';
+        html += '<div class="report-review-foot">규칙으로만 훑습니다(오타는 자주 틀리는 것만, 원인-결함 문맥은 확실한 짝만 봅니다). 상태양호·보수완료 행은 원인·균열폭 검사에서 뺍니다. 줄을 누르면 그 결함으로 가고 이 창은 남습니다 — 고친 뒤 「다시 검사」.</div>';
         panel.innerHTML = html;
         panel.hidden = false;
         syncReportReviewLayer();
