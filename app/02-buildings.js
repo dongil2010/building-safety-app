@@ -3362,7 +3362,17 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
     // Save New Building Action
     const btnSaveBuilding = document.getElementById('btnSaveBuilding');
     if (btnSaveBuilding) {
+        // 2026-12-04 저장을 두 번 누르면(도면 변환 중) 건물이 두 개 생겼다(광주학생교육문화회관 12-01 19:22·19:26) — 저장 중엔 다시 받지 않는다
+        let _saveBuildingBusy = false;
         btnSaveBuilding.addEventListener('click', async () => {
+            if (_saveBuildingBusy) {
+                window.showToast('건축물을 저장하는 중입니다 — 잠시 기다려 주세요.', 'info', 2500);
+                return;
+            }
+            _saveBuildingBusy = true;
+            try { await saveNewBuildingFromModal(); } finally { _saveBuildingBusy = false; }
+        });
+        const saveNewBuildingFromModal = async () => {
             if (await blockSaveForUnassignedDrawingFloors(window.selectedUploadedDrawings)) return;
             const siteNameInput = document.getElementById('inputBuildingSiteName');
             const dongInput = document.getElementById('inputBuildingDong');
@@ -3419,7 +3429,22 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                 }
             }
 
-            const similar = findSimilarBuildings(name, address);
+            // 2026-12-04 한 동짜리 현장에 같은 회차 건물이 이미 있으면 따로 분명히 경고(같은 이름 건물 두 개 → 목록 두 줄·작업이 갈림)
+            const sameRound = multiDong ? [] : findSameSiteRoundBuildings(siteName,
+                `${document.getElementById('inputBuildingInspectionYear')?.value || '2026년'}_${document.getElementById('inputBuildingInspectionPeriod')?.value || '하반기'}`);
+            if (sameRound.length) {
+                const lines = sameRound.map((b) => {
+                    const fl = (b.floorsList || []).length;
+                    const t = Number(String(b.id).replace(/^bldg-/, ''));
+                    const when = Number.isFinite(t) && t > 1e12 ? new Date(t).toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '';
+                    return `· ${(b.name || '').replace(/^🏢\s*/, '')} — ${fl ? `도면 ${fl}개 층` : '도면 없음'}${when ? ` · ${when} 등록` : ''}`;
+                }).join('\n');
+                const ok = await window.appConfirm(
+                    `같은 현장·같은 회차에 이미 건축물이 있습니다.\n${lines}\n\n새로 만들면 같은 이름 건물이 두 개가 되어 목록에 두 줄로 나오고, 한쪽에서 한 작업은 다른 쪽에서 안 보입니다.\n도면을 더 넣으려면 기존 건물의 「도면 수정」을, 다른 동이면 「여러 동」으로 등록하세요.\n\n그래도 새로 만들까요?`,
+                    { title: '같은 건축물이 이미 있음', okText: '그래도 새로 만들기', cancelText: '취소', danger: true });
+                if (!ok) return;
+            }
+            const similar = sameRound.length ? [] : findSimilarBuildings(name, address);
             if (similar.length > 0) {
                 const names = similar.map(b => (b.name || '').replace(/^🏢\s*/, '')).join(', ');
                 if (!await window.appConfirm(`비슷한 건축물이 이미 있습니다 (${names}).\n그래도 새로 등록하시겠습니까?`)) return;
@@ -3615,7 +3640,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             const notOnServer = floorsNotYetOnServer(newBldg, safeUploadedDrawings);
             if (notOnServer.length) showDrawingsNotOnServerWarning(name, notOnServer);
             else window.showToast(`'${name}' 건축물이 등록되었습니다${importNote}${extraNote}.`, 'success');
-        });
+        };
     }
 
     // --- 7-B. BUILDING EDIT & ADDITIONAL DRAWING INSERTION ENGINE (저층->고층 자동 정렬) ---

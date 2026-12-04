@@ -46,7 +46,9 @@ const stateSrc = fs.readFileSync(path.join(root, 'js', 'core', 'state.js'), 'utf
     assert.strictEqual(calls.toast.length, 1);
 
     // 저장 단추 두 곳 모두 맨 앞에서 확인
-    assert.ok(/btnSaveBuilding\.addEventListener\('click', async \(\) => \{\s*if \(await blockSaveForUnassignedDrawingFloors\(window\.selectedUploadedDrawings\)\) return;/.test(app), '새 건물 저장');
+    // 2026-12-04 저장 두 번 막기로 본문이 saveNewBuildingFromModal 로 옮겨감 — 그 맨 앞에서 확인
+    assert.ok(/btnSaveBuilding\.addEventListener\('click', async \(\) => \{[\s\S]{0,400}await saveNewBuildingFromModal\(\);/.test(app), '새 건물 저장 → 본문 함수');
+    assert.ok(/const saveNewBuildingFromModal = async \(\) => \{\s*if \(await blockSaveForUnassignedDrawingFloors\(window\.selectedUploadedDrawings\)\) return;/.test(app), '새 건물 저장');
     assert.ok(/const bldg = window\.currentEditingBuilding;\s*if \(!bldg\) return;\s*if \(await blockSaveForUnassignedDrawingFloors\(window\.selectedEditUploadedDrawings\)\) return;/.test(app), '도면 수정 저장');
 
     // ---- 2) 3종 번호 접두사 ----

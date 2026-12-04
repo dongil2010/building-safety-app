@@ -530,6 +530,16 @@ document.addEventListener('DOMContentLoaded', () => {
         }
     }
 
+    /** 2026-12-04 같은 현장·같은 회차의 (지우지 않은) 건물 — 한 동짜리 현장에 두 번 만드는 것을 막는 경고용 */
+    function findSameSiteRoundBuildings(siteName, roundKey) {
+        const site = String(siteName || '').trim();
+        if (!site || !roundKey) return [];
+        const list = (typeof filterActiveBuildings === 'function')
+            ? filterActiveBuildings(window.state.buildings || [], window.state.deletedBuildingIds)
+            : (window.state.buildings || []);
+        return list.filter((b) => b && getBuildingSiteName(b) === site && getBuildingSurveyRoundKey(b) === roundKey);
+    }
+
     function findSimilarBuildings(name, address, excludeId) {
         const norm = (s) => String(s || '').trim().toLowerCase().replace(/^🏢\s*/, '');
         const n = norm(name);

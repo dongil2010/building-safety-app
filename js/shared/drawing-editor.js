@@ -1186,6 +1186,14 @@
             }
             return;
         }
+        // 2026-12-04 끄는 도중 대상이 사라짐(지우기·되돌리기·선택 바뀜) — 끌기를 그만둔다.
+        // 현장 오류 기록 12-01·12-02 「Cannot read properties of undefined」(크기 조절·옮기기 중)
+        if (((g.kind === 'move' || g.kind === 'handle') && !S.objs[S.sel]) || (g.kind === 'gmove' && !S.guides[S.gsel])) {
+            S.drag = null;
+            S.snapMark = null;
+            requestDraw();
+            return;
+        }
         if (g.kind === 'pan') {
             S.view.ox = g.ox + (e.clientX - g.sx);
             S.view.oy = g.oy + (e.clientY - g.sy);
