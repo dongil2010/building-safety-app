@@ -194,6 +194,15 @@ assert.notDeepStrictEqual(d.getDefectTypePresetForRaw('마감재', '기둥 타�
     }));
     assert.deepStrictEqual(confirmed, []);
     assert.deepStrictEqual(cancelled, ['기둥 타일'], '취소는 이전 값 유지');
+
+    confirmed.length = 0;
+    chooser.open({ base: '벽체', previousValue: '', onConfirm: (v) => confirmed.push(v) });
+    const plain = bodyKids[bodyKids.length - 1].querySelector('[data-plain]');
+    assert.strictEqual(plain.textContent, '벽체만', '마감 없이 고르는 단추');
+    (plain.listeners.click || []).forEach((fn) => fn({
+        preventDefault() {}, stopPropagation() {}, stopImmediatePropagation() {}
+    }));
+    assert.deepStrictEqual(confirmed, ['벽체']);
     global.document = prevDoc;
 })();
 

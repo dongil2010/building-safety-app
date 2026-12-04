@@ -1,6 +1,7 @@
 /**
  * 마감재 부재: 기둥/벽체/보/슬래브는 바탕만 고르는 단추.
  * 자식 팝업에서 타일·도장·마감을 고르면 「기둥 타일」처럼 합친 이름만 저장한다.
+ * 2026-12-04 마감재 옆 「벽체만」처럼 마감 없이 바탕 이름 그대로 고르는 단추도 둔다.
  * 맨몸 기둥·보·슬래브는 마감재 재사용 목록에 넣지 않는다.
  */
 (function (root) {
@@ -171,6 +172,12 @@
             btn.textContent = m;
             host.appendChild(btn);
         });
+        var plain = document.createElement('button');
+        plain.type = 'button';
+        plain.className = 'bsa-finish-chooser-choice';
+        plain.setAttribute('data-plain', '1');
+        plain.textContent = base + '만';
+        host.appendChild(plain);
         document.body.appendChild(overlay);
 
         active = {
@@ -195,6 +202,11 @@
                 stopFromParent(e);
                 finish('confirm', combine(base, btn.getAttribute('data-material')));
             });
+        });
+        plain.addEventListener('click', function (e) {
+            if (e.preventDefault) e.preventDefault();
+            stopFromParent(e);
+            finish('confirm', base);
         });
         overlay.querySelector('.bsa-finish-chooser-cancel').addEventListener('click', function (e) {
             if (e.preventDefault) e.preventDefault();

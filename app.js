@@ -30720,7 +30720,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         ctx.restore();
     }
 
-// @@app-part 07-defect-component.js sha=d8466eaebac1 — 원본은 app/07-defect-component.js (여기 말고 거기서 고칠 것)
+// @@app-part 07-defect-component.js sha=8a66f76bfdeb — 원본은 app/07-defect-component.js (여기 말고 거기서 고칠 것)
     // --- Dynamic Defect Component(부재 명칭) — 분류별 플랫 프리셋 ---
     // 2026-09-28 접합부는 거더/빔 구분이 필요 없음 — 큰보·작은보 → 보, 철골거더·철골빔 → 철골보
     // 2026-11-04 보(G)·보(B) 다시 넣음(사용자) — 통계 평가 표가 접합부 결함을 맞닿은 부재 줄(큰보·작은보·슬래브…)에 같이 세서
@@ -33287,18 +33287,12 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
 
     /**
      * 단계 선택: 대분류가 있어야 부재, 실제 부재가 있어야 결함내용.
-     * 마감재 바탕(기둥/벽체/보/슬래브)만 고른 상태는 부재 완료가 아님(재료 팝업 확정 후).
+     * 2026-12-04 마감재도 바탕 이름(기둥/벽체/보/슬래브)만으로 부재 완료 — 선택 창 「벽체만」이나 직접 입력.
      * 숨겨도 입력값은 지우지 않는다.
      */
     function isCompletedDefectMember(component, category) {
         const name = String(component == null ? '' : component).trim();
         if (!name) return false;
-        const cat = typeof readDefectCategoryUi === 'function' ? readDefectCategoryUi(category) : String(category || '').trim();
-        if (cat === '마감재' && typeof isFinishMemberBaseName === 'function'
-            && isFinishMemberBaseName(name)
-            && !(typeof isFinishCombinedMemberName === 'function' && isFinishCombinedMemberName(name))) {
-            return false;
-        }
         return true;
     }
 

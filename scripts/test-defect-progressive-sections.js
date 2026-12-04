@@ -57,10 +57,10 @@ function extractNamed(name) {
     assert.strictEqual(api.isCompletedDefectMember('   ', '비구조체'), false);
     assert.strictEqual(api.isCompletedDefectMember('기둥', '구조체'), true, '구조체 기둥은 완료');
     assert.strictEqual(api.isCompletedDefectMember('난간', '비구조체'), true);
-    assert.strictEqual(api.isCompletedDefectMember('기둥', '마감재'), false, '마감재 바탕만은 미완료');
-    assert.strictEqual(api.isCompletedDefectMember('벽체', '마감재'), false);
-    assert.strictEqual(api.isCompletedDefectMember('보', '마감재'), false);
-    assert.strictEqual(api.isCompletedDefectMember('슬래브', '마감재'), false);
+    assert.strictEqual(api.isCompletedDefectMember('기둥', '마감재'), true, '마감재 바탕 이름만도 부재 완료');
+    assert.strictEqual(api.isCompletedDefectMember('벽체', '마감재'), true);
+    assert.strictEqual(api.isCompletedDefectMember('보', '마감재'), true);
+    assert.strictEqual(api.isCompletedDefectMember('슬래브', '마감재'), true);
     assert.strictEqual(api.isCompletedDefectMember('기둥 타일', '마감재'), true, '재료 확정 후 완료');
     assert.strictEqual(api.isCompletedDefectMember('벽체 도장', '마감재'), true);
     assert.strictEqual(api.isCompletedDefectMember('천장마감', '마감재'), true, '합친 바탕이 아닌 마감 부재');
@@ -143,8 +143,8 @@ function extractNamed(name) {
     api.syncDefectProgressiveSections();
     v = vis();
     assert.strictEqual(v.comp, true);
-    assert.strictEqual(v.type, false, '마감재 바탕만: 결함내용 숨김');
-    assert.strictEqual(els.defectComponentInput.value, '기둥', '바탕 이름 유지(팝업 취소와 같음)');
+    assert.strictEqual(v.type, true, '마감재 바탕 이름만도 결함내용 표시');
+    assert.strictEqual(els.defectComponentInput.value, '기둥', '바탕 이름 유지');
 
     setState('마감재', '기둥 타일', '균열');
     api.syncDefectProgressiveSections();

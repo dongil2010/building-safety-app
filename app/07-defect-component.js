@@ -2565,18 +2565,12 @@
 
     /**
      * 단계 선택: 대분류가 있어야 부재, 실제 부재가 있어야 결함내용.
-     * 마감재 바탕(기둥/벽체/보/슬래브)만 고른 상태는 부재 완료가 아님(재료 팝업 확정 후).
+     * 2026-12-04 마감재도 바탕 이름(기둥/벽체/보/슬래브)만으로 부재 완료 — 선택 창 「벽체만」이나 직접 입력.
      * 숨겨도 입력값은 지우지 않는다.
      */
     function isCompletedDefectMember(component, category) {
         const name = String(component == null ? '' : component).trim();
         if (!name) return false;
-        const cat = typeof readDefectCategoryUi === 'function' ? readDefectCategoryUi(category) : String(category || '').trim();
-        if (cat === '마감재' && typeof isFinishMemberBaseName === 'function'
-            && isFinishMemberBaseName(name)
-            && !(typeof isFinishCombinedMemberName === 'function' && isFinishCombinedMemberName(name))) {
-            return false;
-        }
         return true;
     }
 
