@@ -1,5 +1,5 @@
 // @@app-parts 자동 생성 파일 — 여기를 고치지 말고 app/ 조각을 고친 뒤 `node scripts/app-parts.js join` (CLAUDE.md 「app.js 조각」)
-// @@app-part 01-base.js sha=eef4b434fed2 — 원본은 app/01-base.js (여기 말고 거기서 고칠 것)
+// @@app-part 01-base.js sha=5f5c8deb9115 — 원본은 app/01-base.js (여기 말고 거기서 고칠 것)
 /* ==========================================================================
    스마트 건축물 안전점검 현장점검 시스템 — UI 부트스트랩
    전역 상태·IndexedDB·이미지 헬퍼: js/core/state.js
@@ -4510,6 +4510,10 @@ document.addEventListener('DOMContentLoaded', () => {
     window.permanentlyDeleteBuilding = async function(bldg, opts) {
         opts = opts || {};
         if (!bldg || !bldg.id) return false;
+        // 2026-12-06 회차 보관으로 이 기기에서 내린 건물이면 받아 온다 — 아래 사진 삭제가 결함 목록을 보고 지운다(못 받으면 사진은 클라우드에 남을 뿐)
+        if (typeof window.ensureBuildingUnarchived === 'function') {
+            try { await window.ensureBuildingUnarchived(bldg); } catch (_e) { /* 사진만 남음 */ }
+        }
         // 백업을 먼저 지운다 — 남아 있으면 아래 사진 삭제가 "백업이 쓰는 사진"으로 보고 지우지 않는다
         try {
             await deleteAllBuildingBackups(bldg.id);
@@ -6241,7 +6245,7 @@ document.addEventListener('DOMContentLoaded', () => {
         }
     }
 
-// @@app-part 02-buildings.js sha=7649c54084c1 — 원본은 app/02-buildings.js (여기 말고 거기서 고칠 것)
+// @@app-part 02-buildings.js sha=47cb57f6d644 — 원본은 app/02-buildings.js (여기 말고 거기서 고칠 것)
     // --- 5. TAB MANAGER (진입 로직은 js/tabs/*.js) ---
     // ---- 마지막 작업 위치 기억·복원 (js/core/last-location.js, 2026-10-28) ----
     // 로그인 직후 복원 시도가 끝나기 전에는 기록·삭제를 하지 않는다(부팅 중 switchTab('tab-home')이 기록을 지우지 않게).
@@ -7193,12 +7197,16 @@ document.addEventListener('DOMContentLoaded', () => {
                             value="${escapeHtml(roundDate)}" aria-label="${escapeHtml(roundLabel)} 점검일" style="height:28px;font-size:0.78rem;padding:0 0.25rem;max-width:9.5rem;">
                     </label>`;
                 if (roundDate) metaHint = `점검일 ${roundDate} · ${metaHint}`;
+                // 2026-12-06 회차 보관: 이 기기에서 내려 둔 회차 표시(열 때 서버에서 받음)
+                const archivedTag = (typeof window.isBuildingArchived === 'function' && members.length
+                    && members.every((b) => b && window.isBuildingArchived(b.id)))
+                    ? `<span class="round-archived-tag" title="보고서를 다 낸 회차라 이 기기 저장본에서 내려 두었습니다. 열면 서버에서 받아 옵니다(인터넷 필요).">보관됨</span>` : '';
                 // 단일: 회차 = 점검 시작 + 도면·전경. 여러 동: 회차 = 동 선택으로 진입
                 if (multiDong) {
                     return `
                         <div class="building-row building-row-round${roundRowMobileCls}" data-round-key="${safeRound}">
                             <div class="building-row-info" data-action="open-round" data-site-key="${safeSite}" data-round-key="${safeRound}">
-                                <span class="building-row-name">${escapeHtml(roundLabel)}</span>
+                                <span class="building-row-name">${escapeHtml(roundLabel)}${archivedTag}</span>
                                 <span class="building-row-meta">${escapeHtml(metaHint)} · 동 선택</span>
                             </div>
                             <div class="building-row-actions building-row-actions-compact">
@@ -7232,7 +7240,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                 return `
                     <div class="building-row building-row-round building-row-round-single${roundRowMobileCls}" data-round-key="${safeRound}" data-id="${safeId}">
                         <div class="building-row-info" data-action="inspect" data-bldg-id="${safeId}">
-                            <span class="building-row-name">${escapeHtml(rowLabel)}</span>
+                            <span class="building-row-name">${escapeHtml(rowLabel)}${(dupCount > 1 && window.isBuildingArchived && window.isBuildingArchived(b0.id)) || (dupCount === 1 && archivedTag) ? `<span class="round-archived-tag" title="보고서를 다 낸 회차라 이 기기 저장본에서 내려 두었습니다. 열면 서버에서 받아 옵니다(인터넷 필요).">보관됨</span>` : ''}</span>
                             <span class="building-row-meta">${escapeHtml(rowHint)}</span>
                         </div>
                         <div class="building-row-actions building-row-actions-compact">
@@ -7533,6 +7541,23 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             return;
         }
 
+        // 2026-12-06 회차 보관: 이 기기에서 내린 끝난 회차면 서버에서 전 층을 먼저 받는다.
+        // 못 받으면 열지 않는다 — 빈 층에 다시 마킹하는 일을 막는다.
+        if (typeof window.isBuildingArchived === 'function' && window.isBuildingArchived(bldg.id)) {
+            if (navigator.onLine === false) {
+                await window.appAlert('보관된 회차입니다(보고서를 다 낸 회차라 이 기기에서 내려 두었습니다).\n인터넷에 연결한 뒤 다시 열어 주세요 — 열 때 서버에서 받아 옵니다.', { title: '보관된 회차' });
+                return;
+            }
+            window.showLoading('보관된 회차를 서버에서 받는 중…');
+            let restored = false;
+            try { restored = await window.ensureBuildingUnarchived(bldg); } finally { window.hideLoading(); }
+            if (!restored) {
+                await window.appAlert('보관된 회차를 서버에서 받지 못했습니다. 인터넷·로그인을 확인하고 다시 열어 주세요.', { title: '보관된 회차' });
+                return;
+            }
+        }
+        if (typeof window.noteBuildingOpenedForArchive === 'function') window.noteBuildingOpenedForArchive(bldg.id);
+
         if (window.state.currentBuildingId && window.state.currentFloor) {
             saveFloorMapStyleSettings(window.state.currentFloor, window.state.currentBuildingId);
         }
@@ -7655,6 +7680,9 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
 
         if (canFetchDrawings && typeof pruneStaleIndexedDbInspectionData === 'function') {
             pruneStaleIndexedDbInspectionData().catch(() => {});
+        }
+        if (canFetchDrawings && typeof window.runRoundArchive === 'function') {
+            setTimeout(() => { window.runRoundArchive().catch(() => {}); }, 30 * 1000);
         }
 
         (async () => {
@@ -8802,6 +8830,13 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
 
     async function cloneBuildingDataFromSource(sourceBldg, targetBldg, options, onProgress) {
         if (!sourceBldg || !targetBldg || !options) return;
+        // 2026-12-06 회차 보관: 원본이 이 기기에서 내려 둔 회차면 서버에서 받는다. 못 받으면 멈춘다(결함 0건이 조용히 복사되지 않게)
+        if (typeof window.isBuildingArchived === 'function' && window.isBuildingArchived(sourceBldg.id)) {
+            onProgress?.('보관된 회차를 서버에서 받는 중…');
+            if (!(await window.ensureBuildingUnarchived(sourceBldg))) {
+                throw new Error('원본 회차가 이 기기에서 내려 둔(보관된) 회차인데 서버에서 받지 못했습니다. 인터넷 연결 후 다시 해 주세요.');
+            }
+        }
         const srcPrefix = `${sourceBldg.id}_`;
         const newId = targetBldg.id;
         const merge = !!options.merge;
@@ -19624,7 +19659,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         if (btn) btn.focus();
     };
     window.closeNdtFloorSurveyModal = closeNdtFloorSurveyModal;
-// @@app-part 05-ndt-strength.js sha=43592379073f — 원본은 app/05-ndt-strength.js (여기 말고 거기서 고칠 것)
+// @@app-part 05-ndt-strength.js sha=e67fc38d2c80 — 원본은 app/05-ndt-strength.js (여기 말고 거기서 고칠 것)
     // --- 콘크리트 강도(반발경도) 추정 엔진 ---
     // 회사에서 쓰던 엑셀(반발경도-고강도포함) 자료를 그대로 옮겼다.
     // 각 행: [R, 0도 보정값, +90도 보정값, +45도 보정값, -45도 보정값, -90도 보정값]
@@ -25164,6 +25199,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         const curYear = sourceBldg.inspectionYear || '2026년';
         const curPeriod = sourceBldg.inspectionPeriod || '하반기';
         const next = getNextSurveyRoundParts(curYear, curPeriod);
+        if (typeof window.ensureArchivedReady === 'function' && !(await window.ensureArchivedReady([sourceBldg], '다음 회차 시작'))) return;
         const defectCount = countBuildingDefects(sourceBldg);
         const siteLabel = normalizeSiteVaultKey(sourceBldg.name);
 
@@ -25200,6 +25236,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         const nextPeriod = period || '하반기';
         const toKey = `${nextYear}_${nextPeriod}`;
         const siteLabel = getBuildingSiteName(sourceBldg);
+        if (typeof window.ensureArchivedReady === 'function' && !(await window.ensureArchivedReady([sourceBldg], '회차 만들기'))) return null;
         const defectCount = countBuildingDefects(sourceBldg);
 
         window.showLoading('회차 현장 생성 중…');
@@ -25850,6 +25887,8 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         const latestKey = getBuildingSurveyRoundKey(sourceBldg);
         const peers = getSiteBuildingsSorted(siteKey).filter((b) => getBuildingSurveyRoundKey(b) === latestKey);
         const sources = peers.length ? peers : [sourceBldg];
+        // 2026-12-06 회차 보관: 기준 회차가 이 기기에서 내려 둔 회차면 먼저 받는다(결함 0건 복사 방지)
+        if (typeof window.ensureArchivedReady === 'function' && !(await window.ensureArchivedReady(sources, '회차 추가'))) return;
         const defectCount = sources.reduce((n, b) => n + countBuildingDefects(b), 0);
         const dongHint = sources.length > 1
             ? `\n· 포함 동: ${sources.map(formatDongRowLabel).join(', ')} (${sources.length}개 동 모두 복사)`
@@ -76000,7 +76039,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         }
     };
 
-// @@app-part 16-backup-auth-init.js sha=0b875250b030 — 원본은 app/16-backup-auth-init.js (여기 말고 거기서 고칠 것)
+// @@app-part 16-backup-auth-init.js sha=749d5ca4dff5 — 원본은 app/16-backup-auth-init.js (여기 말고 거기서 고칠 것)
     // ==========================================================================
     // 건물 백업(체크포인트) — 2026-09-27
     // safety_app/{회사}/buildingCheckpoints/{id}          요약 + 이 백업이 쓰는 사진 id(photoIds)
@@ -76123,7 +76162,9 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         }
         const failed = [];
         let merged = 0;
-        const codesAll = buildingFloorCodesForBackup(bldg);
+        // 2026-12-06 회차 보관: 보관할 때 내린 층(층 목록에 없는 층 포함)도 받는다
+        const codesAll = Array.from(new Set(buildingFloorCodesForBackup(bldg).concat(
+            typeof archivedFloorCodesOf === 'function' ? archivedFloorCodesOf(bldg.id) : [])));
         // 2026-10-20 회차 손글씨 메모 자리도 같이 받는다(층 목록에는 안 넣음)
         if (typeof pullRoundSketchMemos === 'function') { try { await pullRoundSketchMemos(bldg); } catch (_e) { /* 메모만 실패 */ } }
         let codeDone = 0;
@@ -76143,7 +76184,10 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         });
         tellProgress(codesAll.length);
         if (merged && typeof saveStateToLocalStorage === 'function') saveStateToLocalStorage();
-        if (!failed.length) _buildingFloorsFreshAt.set(bldg.id, Date.now());
+        if (!failed.length) {
+            _buildingFloorsFreshAt.set(bldg.id, Date.now());
+            if (typeof unmarkBuildingArchived === 'function') unmarkBuildingArchived(bldg.id);
+        }
         return { ok: !failed.length, skipped: null, failed };
     }
     window.refreshBuildingFloorsFromServer = refreshBuildingFloorsFromServer;
@@ -78280,6 +78324,231 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
     }
     window.pruneStaleIndexedDbInspectionData = pruneStaleIndexedDbInspectionData;
     window.touchBuildingAccess = touchBuildingAccess;
+
+    // ---- 2026-12-06 회차 보관 (js/core/round-archive.js) ----
+    // 끝난 회차(보고서 작성완료 / 같은 현장 옛 회차, 14일 안 연 것)의 층 데이터를 기기 저장본에서 내리고 서버에만 둔다.
+    // 보관 표시는 이 기기 localStorage에만 — 서버에는 아무것도 쓰지 않는다. 열 때 서버에서 전 층을 받아 푼다.
+    let _roundArchiveInFlight = null;
+    function roundArchiveApi() { return window.BSA && window.BSA.roundArchive; }
+    function roundArchiveCompanyId() { return _activeLocalStateCompanyId || window.state.companyId || ''; }
+    function readRoundArchiveStore() {
+        const RA = roundArchiveApi();
+        if (!RA) return { archived: {}, opened: {}, codes: {} };
+        let raw = null;
+        try { raw = localStorage.getItem(RA.storeKey(roundArchiveCompanyId())); } catch (_e) { raw = null; }
+        const s = RA.parseStore(raw);
+        // 보관할 때 내린 층 코드(층 목록에 없는 층도 다시 받으려고)
+        try { const p = raw ? JSON.parse(raw) : null; s.codes = (p && p.codes && typeof p.codes === 'object') ? p.codes : {}; } catch (_e) { s.codes = {}; }
+        return s;
+    }
+    function writeRoundArchiveStore(s) {
+        const RA = roundArchiveApi();
+        if (!RA) return;
+        try { localStorage.setItem(RA.storeKey(roundArchiveCompanyId()), JSON.stringify(s)); } catch (e) { console.warn('[회차 보관] 기록 저장 실패:', e); }
+    }
+    function isBuildingArchived(bldgOrId) {
+        const id = bldgOrId && typeof bldgOrId === 'object' ? bldgOrId.id : bldgOrId;
+        if (!id) return false;
+        return !!readRoundArchiveStore().archived[String(id)];
+    }
+    window.isBuildingArchived = isBuildingArchived;
+    function archivedFloorCodesOf(bldgId) {
+        const s = readRoundArchiveStore();
+        if (!s.archived[String(bldgId)]) return [];
+        const arr = s.codes[String(bldgId)];
+        return Array.isArray(arr) ? arr.map(String).filter((c) => c && c !== 'ROUND_SKETCH_MEMO') : [];
+    }
+    /** 건물을 열었다 — 보관 대상 판정용(이 기기 기준) */
+    function noteBuildingOpenedForArchive(bldgId) {
+        if (!bldgId || !roundArchiveApi()) return;
+        const s = readRoundArchiveStore();
+        s.opened[String(bldgId)] = Date.now();
+        writeRoundArchiveStore(s);
+    }
+    window.noteBuildingOpenedForArchive = noteBuildingOpenedForArchive;
+    /** 서버에서 전 층을 받았다 → 보관 풀기 (refreshBuildingFloorsFromServer가 부른다) */
+    function unmarkBuildingArchived(bldgId) {
+        const s = readRoundArchiveStore();
+        const id = String(bldgId || '');
+        if (!id || !s.archived[id]) return false;
+        delete s.archived[id];
+        delete s.codes[id];
+        s.opened[id] = Date.now();
+        writeRoundArchiveStore(s);
+        console.info('[회차 보관] 서버에서 다시 받아 보관을 풀었습니다:', id);
+        return true;
+    }
+    /**
+     * 보관된 건물이면 서버에서 전 층을 받아 푼다. 반환: true(쓸 수 있음) / false(오프라인·실패 — 쓰면 안 됨)
+     */
+    async function ensureBuildingUnarchived(bldg) {
+        if (!bldg || !bldg.id || !isBuildingArchived(bldg.id)) return true;
+        if (typeof navigator !== 'undefined' && navigator.onLine === false) return false;
+        if (!db || !window.state.companyId) return false;
+        let res = null;
+        try { res = await refreshBuildingFloorsFromServer(bldg, { force: true }); } catch (e) { console.warn('[회차 보관] 다시 받기 실패:', e); }
+        return !!(res && res.ok) && !isBuildingArchived(bldg.id);
+    }
+    window.ensureBuildingUnarchived = ensureBuildingUnarchived;
+    /**
+     * 회차 복사·다음 회차 만들기처럼 다른 건물의 기기 데이터를 읽는 작업 앞에서: 보관된 건물을 모두 받아 온다.
+     * 못 받으면 알리고 false — 작업을 멈춘다(결함 0건이 조용히 복사되는 일을 막는다).
+     */
+    async function ensureArchivedReady(bldgs, what) {
+        const list = (bldgs || []).filter((b) => b && b.id && isBuildingArchived(b.id));
+        if (!list.length) return true;
+        const label = what || '이 작업';
+        if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+            await window.appAlert(`보관된 회차(이 기기에서 내려 둔 끝난 회차)의 자료가 필요합니다.\n인터넷에 연결한 뒤 ${label}을(를) 다시 해 주세요.`, { title: '보관된 회차' });
+            return false;
+        }
+        window.showLoading('보관된 회차를 서버에서 받는 중…');
+        let ok = true;
+        try {
+            for (const b of list) { if (!(await ensureBuildingUnarchived(b))) { ok = false; break; } }
+        } finally { window.hideLoading(); }
+        if (!ok) await window.appAlert(`보관된 회차를 서버에서 받지 못해 ${label}을(를) 멈췄습니다. 인터넷·로그인을 확인하고 다시 해 주세요.`, { title: '보관된 회차' });
+        return ok;
+    }
+    window.ensureArchivedReady = ensureArchivedReady;
+
+    /** 한 건물: 서버 층 묶음을 읽어 기기 것이 전부 있는지 확인 → 맞으면 층 데이터를 뺀다. 반환: { ok, why } */
+    async function archiveOneBuilding(bldg, otherIds) {
+        const RA = roundArchiveApi();
+        const prefix = `${bldg.id}_`;
+        const keys = RA.floorKeysOf(window.state, bldg.id, otherIds);
+        if (!keys.length) return { ok: false, why: 'empty' };
+        const codes = keys.map((k) => k.slice(prefix.length)).filter(Boolean);
+        const read = new Map();
+        await runPool(codes, FLOOR_READ_CONCURRENCY, async (code) => {
+            try { read.set(code, { bundle: await readFloorBundleStrict(bldg, code) }); } catch (_e) { read.set(code, { failed: true }); }
+        });
+        // 읽는 동안 상황이 바뀌었으면 그만 — 이 건물을 열었거나 고쳤다
+        if (window.state.currentBuildingId === bldg.id) return { ok: false, why: 'opened' };
+        if (Array.from(_dirtyFloorKeys).some((k) => String(k).startsWith(prefix))) return { ok: false, why: 'dirty-floors' };
+        if (_companySwitchInProgress || !isLocalDataContextCurrent()) return { ok: false, why: 'context' };
+        try {
+            const j = typeof syncJournal === 'function' ? syncJournal() : null;
+            if (j && j.pendingEntries().some((e) => e.fk && String(e.fk).startsWith(prefix))) return { ok: false, why: 'unconfirmed-changes' };
+        } catch (_e) { return { ok: false, why: 'journal' }; }
+        for (const code of codes) {
+            const r = read.get(code);
+            if (!r || r.failed) return { ok: false, why: `read-failed:${code}` };
+            const miss = RA.missingOnServer(window.state, `${prefix}${code}`, r.bundle);
+            if (miss.length) return { ok: false, why: `missing-on-server:${code}:${miss.length}` };
+        }
+        const res = RA.evictBuilding(window.state, bldg.id, otherIds);
+        return { ok: true, why: '', codes, removed: res.removed };
+    }
+
+    /**
+     * 보관 실행. opts.manual: 콘솔·설정에서 직접(14일 조건 무시하려면 opts.idleMs). 반환: { archived:[id], kept:[{id,why}], skipped }
+     * 자동은 앱 켠 뒤·건물 들어갈 때(캐시 정리와 같은 시점), 하루 한 번 넘게는 서버를 읽지 않는다.
+     */
+    async function runRoundArchive(opts) {
+        const o = opts || {};
+        const RA = roundArchiveApi();
+        if (!RA) return { archived: [], kept: [], skipped: 'nomodule' };
+        if (typeof navigator !== 'undefined' && navigator.onLine === false) return { archived: [], kept: [], skipped: 'offline' };
+        if (!db || !window.state.companyId) return { archived: [], kept: [], skipped: 'nologin' };
+        if (_companySwitchInProgress || !isLocalDataContextCurrent()) return { archived: [], kept: [], skipped: 'context' };
+        const purgeGuard = window.BSA && window.BSA.cachePurgeGuard;
+        if (purgeGuard) {
+            let why = '';
+            try {
+                why = purgeGuard.pruneBlockReason({
+                    offlineReturnPending: localStorage.getItem('bsa_offline_worked_v1') === '1',
+                    offlineReturnRunning: !!_offlineReturnRunning,
+                    syncing: !!(_syncInFlight || isRemoteSyncing),
+                    dirtyCount: _dirtyFloorKeys.size,
+                    photoSavesPending: (window._defectPhotoSaves && window._defectPhotoSaves.size) || 0
+                });
+            } catch (_e) { why = 'unknown'; }
+            if (why) return { archived: [], kept: [], skipped: why };
+        }
+        const lastKey = `bsa_round_archive_last_${roundArchiveCompanyId()}`;
+        if (!o.manual) {
+            const last = Number(localStorage.getItem(lastKey)) || 0;
+            if (Date.now() - last < 6 * 60 * 60 * 1000) return { archived: [], kept: [], skipped: 'recent' };
+        }
+        if (_roundArchiveInFlight) return _roundArchiveInFlight;
+        _roundArchiveInFlight = (async () => {
+            try { localStorage.setItem(lastKey, String(Date.now())); } catch (_e) { /* ignore */ }
+            const buildings = (window.state.buildings || []).filter((b) => b && b.id);
+            const allIds = buildings.map((b) => String(b.id));
+            const store = readRoundArchiveStore();
+            // bsa_building_access_v1(24시간 캐시용)은 쓰지 않는다 — 로그인 때마다 지금 시각으로 다시 채워져 늘 「최근」이 된다
+            const RD = window.BSA && window.BSA.roundDone;
+            const sel = RA.selectCandidates(buildings, {
+                now: Date.now(),
+                idleMs: o.idleMs,
+                currentId: window.state.currentBuildingId || null,
+                store,
+                fallbackOpenedAt: (b) => {
+                    const d = typeof getBuildingInspectionDate === 'function' ? getBuildingInspectionDate(b) : (b.date || '');
+                    const t = d ? Date.parse(String(d).replace(/\./g, '-')) : NaN;
+                    return Number.isFinite(t) ? t : 0;
+                },
+                isTrashed: (b) => (typeof isBuildingTrashed === 'function' ? isBuildingTrashed(b) : false),
+                hasFloorData: (b) => RA.hasFloorData(window.state, b.id, allIds),
+                deps: {
+                    roundKeyOf: getBuildingSurveyRoundKey,
+                    roundRank: getSurveyRoundOrderRank,
+                    siteKeyOf: (b) => (typeof getBuildingSiteName === 'function' ? getBuildingSiteName(b) : (b.siteName || b.name || '')),
+                    isReportDone: (b) => !!(RD && RD.isDone(b, 'report'))
+                }
+            });
+            if (Object.keys(sel.seed).length) {
+                Object.assign(store.opened, sel.seed);
+                writeRoundArchiveStore(store);
+            }
+            const ids = sel.archive.map((c) => c.id);
+            const kept = [];
+            let targets = ids;
+            if (purgeGuard && ids.length) {
+                const pick = purgeGuard.selectPurgeable(ids, await collectPurgeProtection(ids));
+                targets = pick.purge;
+                pick.kept.forEach((k) => kept.push(k));
+            }
+            const archived = [];
+            for (const id of targets) {
+                const bldg = (window.state.buildings || []).find((b) => b && b.id === id);
+                if (!bldg) continue;
+                let r;
+                try { r = await archiveOneBuilding(bldg, allIds); } catch (e) { r = { ok: false, why: 'error:' + ((e && e.message) || e) }; }
+                if (!r.ok) { kept.push({ id, why: r.why }); continue; }
+                const s = readRoundArchiveStore();
+                s.archived[id] = Date.now();
+                s.codes[id] = r.codes;
+                writeRoundArchiveStore(s);
+                archived.push(id);
+            }
+            if (archived.length) {
+                // 서버에 올릴 것이 생긴 게 아니다 — 저장만(올리기 예약 없이)
+                _suppressSyncOnSave = true;
+                try { if (typeof saveStateToLocalStorage === 'function') saveStateToLocalStorage(); } finally { _suppressSyncOnSave = false; }
+                console.info(`[회차 보관] 끝난 회차 ${archived.length}개의 층 데이터를 이 기기에서 내렸습니다(서버에는 그대로):`, archived);
+                if (typeof renderBuildingSelector === 'function') { try { renderBuildingSelector(); } catch (_e) { /* ignore */ } }
+            }
+            if (kept.length) console.info('[회차 보관] 이번에 남긴 건물:', kept);
+            return { archived, kept, skipped: null };
+        })().catch((e) => {
+            console.warn('[회차 보관] 실패:', e);
+            return { archived: [], kept: [], skipped: 'error', error: e };
+        }).finally(() => { _roundArchiveInFlight = null; });
+        return _roundArchiveInFlight;
+    }
+    window.runRoundArchive = runRoundArchive;
+    /** 콘솔: bsaRoundArchiveReport() — 보관된 건물 목록 */
+    window.bsaRoundArchiveReport = function () {
+        const s = readRoundArchiveStore();
+        const rows = Object.keys(s.archived).map((id) => {
+            const b = (window.state.buildings || []).find((x) => x && x.id === id);
+            return { id, 이름: b ? (b.name || '') : '(목록에 없음)', 보관: new Date(s.archived[id]).toLocaleString(), 층: (s.codes[id] || []).length };
+        });
+        try { console.table(rows); } catch (_e) { console.log(rows); }
+        return rows;
+    };
 
     async function hydrateBuildingPdfsFromSiteVault(bldg) {
         if (!bldg) return;
@@ -82270,6 +82539,8 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         if (typeof pruneStaleIndexedDbInspectionData === 'function' && navigator.onLine !== false) {
             pruneStaleIndexedDbInspectionData().catch(() => {});
         }
+        // 2026-12-06 회차 보관 — 첫 동기화가 끝날 즈음(동기화 중이면 스스로 건너뛰고 건물 들어갈 때 다시 본다)
+        if (typeof runRoundArchive === 'function') setTimeout(() => { runRoundArchive().catch(() => {}); }, 90 * 1000);
         if (typeof hydrateAllBuildingPdfsFromCloud === 'function') {
             hydrateAllBuildingPdfsFromCloud().catch((e) => console.warn('서버 PDF 일괄 조회 실패:', e));
         }

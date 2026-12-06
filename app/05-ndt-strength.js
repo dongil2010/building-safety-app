@@ -5538,6 +5538,7 @@
         const curYear = sourceBldg.inspectionYear || '2026년';
         const curPeriod = sourceBldg.inspectionPeriod || '하반기';
         const next = getNextSurveyRoundParts(curYear, curPeriod);
+        if (typeof window.ensureArchivedReady === 'function' && !(await window.ensureArchivedReady([sourceBldg], '다음 회차 시작'))) return;
         const defectCount = countBuildingDefects(sourceBldg);
         const siteLabel = normalizeSiteVaultKey(sourceBldg.name);
 
@@ -5574,6 +5575,7 @@
         const nextPeriod = period || '하반기';
         const toKey = `${nextYear}_${nextPeriod}`;
         const siteLabel = getBuildingSiteName(sourceBldg);
+        if (typeof window.ensureArchivedReady === 'function' && !(await window.ensureArchivedReady([sourceBldg], '회차 만들기'))) return null;
         const defectCount = countBuildingDefects(sourceBldg);
 
         window.showLoading('회차 현장 생성 중…');
@@ -6224,6 +6226,8 @@
         const latestKey = getBuildingSurveyRoundKey(sourceBldg);
         const peers = getSiteBuildingsSorted(siteKey).filter((b) => getBuildingSurveyRoundKey(b) === latestKey);
         const sources = peers.length ? peers : [sourceBldg];
+        // 2026-12-06 회차 보관: 기준 회차가 이 기기에서 내려 둔 회차면 먼저 받는다(결함 0건 복사 방지)
+        if (typeof window.ensureArchivedReady === 'function' && !(await window.ensureArchivedReady(sources, '회차 추가'))) return;
         const defectCount = sources.reduce((n, b) => n + countBuildingDefects(b), 0);
         const dongHint = sources.length > 1
             ? `\n· 포함 동: ${sources.map(formatDongRowLabel).join(', ')} (${sources.length}개 동 모두 복사)`

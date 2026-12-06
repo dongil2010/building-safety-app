@@ -4509,6 +4509,10 @@ document.addEventListener('DOMContentLoaded', () => {
     window.permanentlyDeleteBuilding = async function(bldg, opts) {
         opts = opts || {};
         if (!bldg || !bldg.id) return false;
+        // 2026-12-06 회차 보관으로 이 기기에서 내린 건물이면 받아 온다 — 아래 사진 삭제가 결함 목록을 보고 지운다(못 받으면 사진은 클라우드에 남을 뿐)
+        if (typeof window.ensureBuildingUnarchived === 'function') {
+            try { await window.ensureBuildingUnarchived(bldg); } catch (_e) { /* 사진만 남음 */ }
+        }
         // 백업을 먼저 지운다 — 남아 있으면 아래 사진 삭제가 "백업이 쓰는 사진"으로 보고 지우지 않는다
         try {
             await deleteAllBuildingBackups(bldg.id);

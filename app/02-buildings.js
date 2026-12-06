@@ -950,12 +950,16 @@
                             value="${escapeHtml(roundDate)}" aria-label="${escapeHtml(roundLabel)} 점검일" style="height:28px;font-size:0.78rem;padding:0 0.25rem;max-width:9.5rem;">
                     </label>`;
                 if (roundDate) metaHint = `점검일 ${roundDate} · ${metaHint}`;
+                // 2026-12-06 회차 보관: 이 기기에서 내려 둔 회차 표시(열 때 서버에서 받음)
+                const archivedTag = (typeof window.isBuildingArchived === 'function' && members.length
+                    && members.every((b) => b && window.isBuildingArchived(b.id)))
+                    ? `<span class="round-archived-tag" title="보고서를 다 낸 회차라 이 기기 저장본에서 내려 두었습니다. 열면 서버에서 받아 옵니다(인터넷 필요).">보관됨</span>` : '';
                 // 단일: 회차 = 점검 시작 + 도면·전경. 여러 동: 회차 = 동 선택으로 진입
                 if (multiDong) {
                     return `
                         <div class="building-row building-row-round${roundRowMobileCls}" data-round-key="${safeRound}">
                             <div class="building-row-info" data-action="open-round" data-site-key="${safeSite}" data-round-key="${safeRound}">
-                                <span class="building-row-name">${escapeHtml(roundLabel)}</span>
+                                <span class="building-row-name">${escapeHtml(roundLabel)}${archivedTag}</span>
                                 <span class="building-row-meta">${escapeHtml(metaHint)} · 동 선택</span>
                             </div>
                             <div class="building-row-actions building-row-actions-compact">
@@ -989,7 +993,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                 return `
                     <div class="building-row building-row-round building-row-round-single${roundRowMobileCls}" data-round-key="${safeRound}" data-id="${safeId}">
                         <div class="building-row-info" data-action="inspect" data-bldg-id="${safeId}">
-                            <span class="building-row-name">${escapeHtml(rowLabel)}</span>
+                            <span class="building-row-name">${escapeHtml(rowLabel)}${(dupCount > 1 && window.isBuildingArchived && window.isBuildingArchived(b0.id)) || (dupCount === 1 && archivedTag) ? `<span class="round-archived-tag" title="보고서를 다 낸 회차라 이 기기 저장본에서 내려 두었습니다. 열면 서버에서 받아 옵니다(인터넷 필요).">보관됨</span>` : ''}</span>
                             <span class="building-row-meta">${escapeHtml(rowHint)}</span>
                         </div>
                         <div class="building-row-actions building-row-actions-compact">
@@ -1290,6 +1294,23 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             return;
         }
 
+        // 2026-12-06 회차 보관: 이 기기에서 내린 끝난 회차면 서버에서 전 층을 먼저 받는다.
+        // 못 받으면 열지 않는다 — 빈 층에 다시 마킹하는 일을 막는다.
+        if (typeof window.isBuildingArchived === 'function' && window.isBuildingArchived(bldg.id)) {
+            if (navigator.onLine === false) {
+                await window.appAlert('보관된 회차입니다(보고서를 다 낸 회차라 이 기기에서 내려 두었습니다).\n인터넷에 연결한 뒤 다시 열어 주세요 — 열 때 서버에서 받아 옵니다.', { title: '보관된 회차' });
+                return;
+            }
+            window.showLoading('보관된 회차를 서버에서 받는 중…');
+            let restored = false;
+            try { restored = await window.ensureBuildingUnarchived(bldg); } finally { window.hideLoading(); }
+            if (!restored) {
+                await window.appAlert('보관된 회차를 서버에서 받지 못했습니다. 인터넷·로그인을 확인하고 다시 열어 주세요.', { title: '보관된 회차' });
+                return;
+            }
+        }
+        if (typeof window.noteBuildingOpenedForArchive === 'function') window.noteBuildingOpenedForArchive(bldg.id);
+
         if (window.state.currentBuildingId && window.state.currentFloor) {
             saveFloorMapStyleSettings(window.state.currentFloor, window.state.currentBuildingId);
         }
@@ -1412,6 +1433,9 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
 
         if (canFetchDrawings && typeof pruneStaleIndexedDbInspectionData === 'function') {
             pruneStaleIndexedDbInspectionData().catch(() => {});
+        }
+        if (canFetchDrawings && typeof window.runRoundArchive === 'function') {
+            setTimeout(() => { window.runRoundArchive().catch(() => {}); }, 30 * 1000);
         }
 
         (async () => {
@@ -2559,6 +2583,13 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
 
     async function cloneBuildingDataFromSource(sourceBldg, targetBldg, options, onProgress) {
         if (!sourceBldg || !targetBldg || !options) return;
+        // 2026-12-06 회차 보관: 원본이 이 기기에서 내려 둔 회차면 서버에서 받는다. 못 받으면 멈춘다(결함 0건이 조용히 복사되지 않게)
+        if (typeof window.isBuildingArchived === 'function' && window.isBuildingArchived(sourceBldg.id)) {
+            onProgress?.('보관된 회차를 서버에서 받는 중…');
+            if (!(await window.ensureBuildingUnarchived(sourceBldg))) {
+                throw new Error('원본 회차가 이 기기에서 내려 둔(보관된) 회차인데 서버에서 받지 못했습니다. 인터넷 연결 후 다시 해 주세요.');
+            }
+        }
         const srcPrefix = `${sourceBldg.id}_`;
         const newId = targetBldg.id;
         const merge = !!options.merge;

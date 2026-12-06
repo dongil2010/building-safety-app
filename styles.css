@@ -18473,6 +18473,8 @@ input.ndt-mo-locked { background: var(--bg-secondary, #f2f2f2); color: var(--tex
 /* 2026-10-21 회차별 작성완료 배지·체크 */
 .round-done-badges { display: inline-flex; flex-wrap: wrap; gap: 0.25rem; margin-left: 0.4rem; vertical-align: middle; }
 .round-done-badge { display: inline-flex; align-items: center; padding: 0.1rem 0.45rem; border-radius: 999px; font-size: 0.72rem; font-weight: 700; line-height: 1.4; white-space: nowrap; color: #fff; }
+/* 2026-12-06 회차 보관 — 이 기기에서 내려 둔 회차(열면 서버에서 받음) */
+.round-archived-tag { display: inline-flex; align-items: center; margin-left: 0.35rem; padding: 0.05rem 0.4rem; border-radius: 999px; font-size: 0.68rem; font-weight: 600; line-height: 1.4; white-space: nowrap; color: #64748b; background: #f1f5f9; border: 1px solid #cbd5e1; vertical-align: middle; }
 .round-done-badge-report { background: #16a34a; }
 .round-done-badge-map { background: #2563eb; }
 .round-done-badge-wip { background: #d97706; }
