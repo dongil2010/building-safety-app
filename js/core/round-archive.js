@@ -5,7 +5,8 @@
  *  saveStateToLocalStorage가 고칠 때마다 전체를 다시 썼다(버벅임·저장 실패 위험).
  *
  * 규칙(사용자 승인 2026-12-06):
- *  - 대상: ① 보고서 작성완료 체크된 회차 ② 같은 현장에 더 새 회차가 있는 옛 회차 — 둘 다 이 기기에서 14일 넘게 안 연 것.
+ *  - 대상: ① 보고서 작성완료 체크된 회차 — 이 기기에서 7일 넘게 안 연 것(2026-12-08 사용자: 14→7일)
+ *          ② 같은 현장에 더 새 회차가 있는 옛 회차 — 14일 넘게 안 연 것.
  *  - 지금 연 건물·휴지통 건물·오프라인 준비한 건물·안 올라간 층/사진/일지가 있는 건물은 내리지 않는다(cache-purge-guard).
  *  - 내리기 전에 서버 층 묶음을 다시 읽어 이 기기의 결함·비파괴·메모 id가 전부 서버에 있는지(또는 서버 묘비) 확인한다.
  *  - 내리는 것은 층 단위 데이터(결함·비파괴·메모·스케치·가이드·구조 부재와 그 묘비)뿐. 건물 목록·메타·회사 설정은 그대로.
@@ -20,6 +21,8 @@
 
     var DAY_MS = 24 * 60 * 60 * 1000;
     var IDLE_MS = 14 * DAY_MS;
+    // 2026-12-08 사용자: 보고서 작성완료 회차는 7일 안 열면 내린다(옛 회차는 그대로 14일)
+    var IDLE_REPORT_DONE_MS = 7 * DAY_MS;
     var STORE_PREFIX = 'bsa_round_archive_v1_';
 
     /** 층 키(「건물id_층」)로 묶인 state 맵 — 서버 층 묶음(writeFloorSyncBundle pack)에 실리는 것만 */
@@ -119,7 +122,8 @@
     function selectCandidates(buildings, ctx) {
         var c = ctx || {};
         var now = Number(c.now) || Date.now();
-        var idle = Number(c.idleMs) > 0 ? Number(c.idleMs) : IDLE_MS;
+        // idleMs를 주면(콘솔·시험) 두 이유 모두 그 값, 안 주면 작성완료 7일·옛 회차 14일
+        var idleFixed = Number(c.idleMs) > 0 ? Number(c.idleMs) : 0;
         var store = normalizeStore(c.store);
         var archive = [];
         var seed = {};
@@ -135,9 +139,10 @@
                 if (!(opened > 0) || opened > now) opened = now;
                 seed[id] = opened;
             }
-            if (now - opened < idle) return;
             var why = finishedReason(b, buildings, Object.assign({ isTrashed: c.isTrashed }, c.deps || {}));
             if (!why) return;
+            var idle = idleFixed || (why === 'report-done' ? IDLE_REPORT_DONE_MS : IDLE_MS);
+            if (now - opened < idle) return;
             if (c.hasFloorData && !c.hasFloorData(b)) return;
             archive.push({ id: id, why: why });
         });
@@ -206,7 +211,7 @@
     }
 
     var api = {
-        IDLE_MS: IDLE_MS, FLOOR_MAP_FIELDS: FLOOR_MAP_FIELDS, VERIFY_KINDS: VERIFY_KINDS,
+        IDLE_MS: IDLE_MS, IDLE_REPORT_DONE_MS: IDLE_REPORT_DONE_MS, FLOOR_MAP_FIELDS: FLOOR_MAP_FIELDS, VERIFY_KINDS: VERIFY_KINDS,
         storeKey: storeKey, normalizeStore: normalizeStore, parseStore: parseStore,
         keyBelongsTo: keyBelongsTo, hasFloorData: hasFloorData, finishedReason: finishedReason,
         selectCandidates: selectCandidates, missingOnServer: missingOnServer,

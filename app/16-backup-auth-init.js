@@ -2401,7 +2401,7 @@
     }
 
     /**
-     * 보관 실행. opts.manual: 콘솔·설정에서 직접(14일 조건 무시하려면 opts.idleMs). 반환: { archived:[id], kept:[{id,why}], skipped }
+     * 보관 실행. opts.manual: 콘솔·설정에서 직접(7·14일 조건 대신 쓰려면 opts.idleMs). 반환: { archived:[id], kept:[{id,why}], skipped }
      * 자동은 앱 켠 뒤·건물 들어갈 때(캐시 정리와 같은 시점), 하루 한 번 넘게는 서버를 읽지 않는다.
      */
     async function runRoundArchive(opts) {

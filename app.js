@@ -76039,7 +76039,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         }
     };
 
-// @@app-part 16-backup-auth-init.js sha=749d5ca4dff5 — 원본은 app/16-backup-auth-init.js (여기 말고 거기서 고칠 것)
+// @@app-part 16-backup-auth-init.js sha=2cce1b1e7402 — 원본은 app/16-backup-auth-init.js (여기 말고 거기서 고칠 것)
     // ==========================================================================
     // 건물 백업(체크포인트) — 2026-09-27
     // safety_app/{회사}/buildingCheckpoints/{id}          요약 + 이 백업이 쓰는 사진 id(photoIds)
@@ -78442,7 +78442,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
     }
 
     /**
-     * 보관 실행. opts.manual: 콘솔·설정에서 직접(14일 조건 무시하려면 opts.idleMs). 반환: { archived:[id], kept:[{id,why}], skipped }
+     * 보관 실행. opts.manual: 콘솔·설정에서 직접(7·14일 조건 대신 쓰려면 opts.idleMs). 반환: { archived:[id], kept:[{id,why}], skipped }
      * 자동은 앱 켠 뒤·건물 들어갈 때(캐시 정리와 같은 시점), 하루 한 번 넘게는 서버를 읽지 않는다.
      */
     async function runRoundArchive(opts) {

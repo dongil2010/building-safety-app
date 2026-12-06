@@ -95,6 +95,20 @@ CSM.KEYS.forEach((k) => assert.ok(RA.FLOOR_MAP_FIELDS.indexOf(k) < 0, '회사 �
         now, store: { opened: { x: now - 60 * DAY } }, deps, hasFloorData: () => false
     });
     assert.deepStrictEqual(sel3.archive, []);
+
+    // 2026-12-08 사용자: 작성완료는 7일, 옛 회차는 14일
+    assert.strictEqual(RA.IDLE_REPORT_DONE_MS, 7 * DAY);
+    assert.strictEqual(RA.IDLE_MS, 14 * DAY);
+    const pick = (opened) => RA.selectCandidates([
+        { id: 'd', site: 'T', rk: '2026년_상반기', done: true },
+        { id: 'o', site: 'S', rk: '2025년_상반기' }, { id: 'n', site: 'S', rk: '2026년_상반기' }
+    ], { now, store: { opened: { d: now - opened, o: now - opened, n: now } }, deps, hasFloorData: () => true }).archive.map((c) => c.id + ':' + c.why).sort();
+    assert.deepStrictEqual(pick(6 * DAY), [], '6일: 둘 다 아직');
+    assert.deepStrictEqual(pick(8 * DAY), ['d:report-done'], '8일: 작성완료만');
+    assert.deepStrictEqual(pick(15 * DAY), ['d:report-done', 'o:older-round'], '15일: 옛 회차도');
+    // idleMs를 주면 두 이유 모두 그 값
+    const fixed = RA.selectCandidates([{ id: 'd', site: 'T', rk: '2026년_상반기', done: true }], { now, idleMs: 10 * DAY, store: { opened: { d: now - 8 * DAY } }, deps, hasFloorData: () => true });
+    assert.deepStrictEqual(fixed.archive, []);
 }
 
 // ---------- ① 내린 층은 서버로 삭제가 올라가지 않는다 ----------
