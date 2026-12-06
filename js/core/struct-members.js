@@ -19,8 +19,8 @@
     'use strict';
 
     // 저장된 자료가 가질 수 있는 종류(옛 벽·슬래브 자료도 깨지지 않게 그대로).
-    // 통심선(2026-10-17): 구조도 없는 층에서 평면도 위에 먼저 긋는 그리드 선 — 세로선은 w<h, 가로선은 w>h 인 가는 막대로 둔다.
-    //   부재가 아니라 개수·평가에 안 들어가고(ACTIVE 밖), 기둥을 찍거나 옮길 때 교차점에 붙는 기준이 된다.
+    // 통심선(2026-10-17~12-06): 예전에 구조 부재 안에 따로 긋던 그리드 선. 2026-12-06 앱 「행·열(통심) 선」으로 통일하며 긋는 메뉴는 없앴고,
+    //   서버·기기에 남은 옛 자료가 깨지지 않게 종류만 남겨 둔다(화면·개수·복사에서 뺌, 지우지 않음).
     var TYPES = ['기둥', '벽', '거더', '빔', '슬래브', '통심선'];
     var ACTIVE_TYPES = ['기둥', '거더', '빔'];                   // 지금 화면에서 다루는 종류(벽·슬래브는 우선 뺌, 2026-10-14)
     var GRID_TYPE = '통심선';
@@ -116,7 +116,7 @@
     }
 
     /**
-     * 다른 층에 복사(2026-11-04): fromKey 층의 부재·통심선을 같은 도면 좌표로 toKey 층에 새 id로 넣는다.
+     * 다른 층에 복사(2026-11-04): fromKey 층의 부재를 같은 도면 좌표로 toKey 층에 새 id로 넣는다.
      * 층마다 기준점 두 개를 다시 찍지 않으려는 것 — 어긋나면 그 층에서 「전체 옮기기」로 맞춘다.
      * 받는 층에 이미 그린 게 있으면 overwrite일 때만 지우고(묘비) 넣고, 아니면 건너뛴다.
      * 구조도 그림(overlay)은 복사하지 않는다.
@@ -124,9 +124,10 @@
      */
     function copyFloor(st, fromKey, toKey, opts) {
         var o = opts || {};
-        var src = listFor(st, fromKey);
+        // 옛 통심선(2026-12-06 없앰)은 옮기지 않는다 — 행·열 선은 행·열 「다른 층 복사」로
+        var src = listFor(st, fromKey).filter(function (d) { return !isLegacyGrid(d); });
         if (!src.length || !toKey || toKey === fromKey) return { skipped: true, changes: [] };
-        var old = listFor(st, toKey);
+        var old = listFor(st, toKey).filter(function (d) { return !isLegacyGrid(d); });
         if (old.length && !o.overwrite) return { skipped: true, existing: old.length, changes: [] };
         var changes = [];
         old.forEach(function (d) {
@@ -344,59 +345,109 @@
         });
         return out;
     }
-    // ---------- 통심선(2026-10-17) ----------
-    /** 통심선 방향: 세로선 'v'(x 위치) · 가로선 'h'(y 위치) */
-    function gridAxis(d) { return d.h >= d.w ? 'v' : 'h'; }
-    function gridPos(d) { return gridAxis(d) === 'v' ? d.x : d.y; }
-    /** 통심선 이름: 세로선은 왼쪽부터 X1, X2…, 가로선은 위부터 Y1, Y2… → { id: 'X1' } */
-    function gridLabels(grids) {
-        var out = {};
-        ['v', 'h'].forEach(function (ax) {
-            (grids || []).filter(function (g) { return gridAxis(g) === ax; })
-                .sort(function (a, b) { return gridPos(a) - gridPos(b); })
-                .forEach(function (g, i) { out[g.id] = (ax === 'v' ? 'X' : 'Y') + (i + 1); });
-        });
-        return out;
-    }
-    /** 통심선 한 줄(전체 길이 W 또는 H에 걸침)의 저장 모습. axis 'v'|'h', pos = x 또는 y */
-    function gridRecord(axis, pos, imgW, imgH) {
-        return axis === 'v' ? { type: GRID_TYPE, label: '', x: pos, y: imgH / 2, w: 1, h: imgH }
-            : { type: GRID_TYPE, label: '', x: imgW / 2, y: pos, w: imgW, h: 1 };
-    }
-    /**
-     * 기둥 자리를 통심선에 붙인다: x는 세로선, y는 가로선 중 reach 안에서 가장 가까운 것(따로따로 — 둘 다 붙으면 교차점).
-     * → { x, y, onX(붙은 세로선 x|null), onY }
-     */
-    function snapToGrid(x, y, grids, reach) {
-        var bx = x, by = y, dx = reach, dy = reach, onX = null, onY = null;
-        (grids || []).forEach(function (g) {
-            var v = gridPos(g);
-            if (gridAxis(g) === 'v') { if (Math.abs(v - x) <= dx) { dx = Math.abs(v - x); bx = v; onX = v; } }
-            else if (Math.abs(v - y) <= dy) { dy = Math.abs(v - y); by = v; onY = v; }
-        });
-        return { x: bx, y: by, onX: onX, onY: onY };
-    }
-
-    /**
-     * 통심선 교차점 중 기둥이 아직 없는 곳(2026-10-17, 「교차점 기둥」 한 번에 넣기).
-     * 이미 기둥 가운데가 교차점에서 (그 기둥 반폭) 안이면 있는 것으로 본다. → [{ x, y }]
-     */
-    function emptyGridCrossings(grids, members) {
-        var xs = [], ys = [];
-        (grids || []).forEach(function (g) {
-            var arr = gridAxis(g) === 'v' ? xs : ys, v = gridPos(g);
-            if (!arr.some(function (q) { return Math.abs(q - v) < 0.5; })) arr.push(v);
-        });
-        var cols = (members || []).filter(function (d) { return d && d.type === '기둥'; });
-        var out = [];
-        xs.sort(function (a, b) { return a - b; }).forEach(function (x) {
-            ys.slice().sort(function (a, b) { return a - b; }).forEach(function (y) {
-                var taken = cols.some(function (d) { return Math.abs(d.x - x) <= Math.max(d.w / 2, 1) && Math.abs(d.y - y) <= Math.max(d.h / 2, 1); });
-                if (!taken) out.push({ x: x, y: y });
+    // ---------- 행·열(통심) 선 읽기(2026-12-06) ----------
+    // 예전엔 구조 부재 안에 「통심선」을 따로 그었지만(2026-10-17, type '통심선'), 앱의 「행·열(통심) 선」과 겹쳐 없앴다.
+    // 이제 기둥 붙이기·「교차점 기둥 넣기」는 그 층 행·열 선(state.floorGridLines, 이미지 좌표 꺾은선 pts)을 읽기만 한다.
+    // 옛 '통심선' 자료는 지우지 않고 화면·개수·복사에서만 뺀다(사용자 결정: 옮기지 않음).
+    function finitePt(p) { return !!p && Number.isFinite(Number(p.x)) && Number.isFinite(Number(p.y)); }
+    /** 행·열 자료(normalizeGrid 모양) → { col: [꺾은선 pts…], row: [...] }. 숨긴 행·열(visible:false)·크기 맞추기 전(pendingScale)은 없음으로 */
+    function gridLineSets(grid) {
+        var out = { col: [], row: [] };
+        if (!grid || typeof grid !== 'object' || grid.visible === false || grid.pendingScale) return out;
+        (grid.groups || []).forEach(function (gr) {
+            var ax = gr && gr.axis === 'row' ? 'row' : 'col';
+            ((gr && gr.lines) || []).forEach(function (ln) {
+                var pts = ((ln && ln.pts) || []).filter(finitePt).map(function (p) { return { x: Number(p.x), y: Number(p.y) }; });
+                if (pts.length >= 2) out[ax].push(pts);
             });
         });
         return out;
     }
+    /** 점 p에서 꺾은선 pts까지 가장 가까운 점 → { x, y, d } */
+    function nearestOnLine(p, pts) {
+        var best = null;
+        for (var i = 0; i + 1 < pts.length; i++) {
+            var a = pts[i], b = pts[i + 1], vx = b.x - a.x, vy = b.y - a.y, L = vx * vx + vy * vy;
+            var t = L > 0 ? Math.max(0, Math.min(1, ((p.x - a.x) * vx + (p.y - a.y) * vy) / L)) : 0;
+            var q = { x: a.x + vx * t, y: a.y + vy * t };
+            q.d = Math.hypot(p.x - q.x, p.y - q.y);
+            if (!best || q.d < best.d) best = q;
+        }
+        return best;
+    }
+    /** 꺾은선 두 개가 만나는 점들 */
+    function lineCrossings(A, Bp) {
+        var out = [];
+        for (var i = 0; i + 1 < A.length; i++) {
+            for (var j = 0; j + 1 < Bp.length; j++) {
+                var p = A[i], r = { x: A[i + 1].x - p.x, y: A[i + 1].y - p.y };
+                var q = Bp[j], s = { x: Bp[j + 1].x - q.x, y: Bp[j + 1].y - q.y };
+                var den = r.x * s.y - r.y * s.x;
+                if (Math.abs(den) < 1e-9) continue;   // 나란함
+                var t = ((q.x - p.x) * s.y - (q.y - p.y) * s.x) / den, u = ((q.x - p.x) * r.y - (q.y - p.y) * r.x) / den;
+                if (t >= -1e-9 && t <= 1 + 1e-9 && u >= -1e-9 && u <= 1 + 1e-9) out.push({ x: p.x + r.x * t, y: p.y + r.y * t });
+            }
+        }
+        return out;
+    }
+    /** 열 선 × 행 선 교차점 전부(0.5 안으로 겹치는 점은 하나로), 왼→오른·위→아래 순 → [{ x, y }] */
+    function gridCrossings(sets) {
+        var out = [];
+        ((sets && sets.col) || []).forEach(function (c) {
+            ((sets && sets.row) || []).forEach(function (r) {
+                lineCrossings(c, r).forEach(function (p) {
+                    if (!out.some(function (o) { return Math.abs(o.x - p.x) < 0.5 && Math.abs(o.y - p.y) < 0.5; })) out.push(p);
+                });
+            });
+        });
+        return out.sort(function (a, b) { return (a.x - b.x) || (a.y - b.y); });
+    }
+    /**
+     * 기둥 자리를 행·열 선에 붙인다: 열 선·행 선 중 reach 안에서 가장 가까운 것을 따로 고르고,
+     * 둘 다 있으면 두 선이 만나는 점(교차점), 하나만 있으면 그 선 위 가장 가까운 점. 기운·꺾인 선도 그대로.
+     * weak = { p: 원래 자리, reach }: 원래 자리가 올라 있던 선은 그 작은 거리 안에서만 붙는다(옮길 때 조금만 끌어도 빠져나오게).
+     * → { x, y, onCol, onRow } (안 붙으면 x·y 그대로, on* false)
+     */
+    function snapToGridLines(x, y, sets, reach, weak) {
+        var p = { x: x, y: y };
+        var pick = function (lines) {
+            var best = null;
+            (lines || []).forEach(function (pts) {
+                var q = nearestOnLine(p, pts);
+                if (!q) return;
+                var lim = reach;
+                if (weak && weak.p) { var w = nearestOnLine(weak.p, pts); if (w && w.d < 0.5) lim = Math.min(reach, weak.reach); }
+                if (q.d <= lim && (!best || q.d < best.q.d)) best = { q: q, pts: pts };
+            });
+            return best;
+        };
+        var c = pick(sets && sets.col), r = pick(sets && sets.row);
+        if (c && r) {
+            var cross = null;
+            lineCrossings(c.pts, r.pts).forEach(function (k) {
+                var d = Math.hypot(k.x - x, k.y - y);
+                if (d <= reach * 1.5 && (!cross || d < cross.d)) cross = { x: k.x, y: k.y, d: d };
+            });
+            if (cross) return { x: cross.x, y: cross.y, onCol: true, onRow: true };
+            if (r.q.d < c.q.d) c = null; else r = null;   // 두 선이 이 근처에서 안 만나면 더 가까운 선 하나에만
+        }
+        var one = c || r;
+        if (!one) return { x: x, y: y, onCol: false, onRow: false };
+        return { x: one.q.x, y: one.q.y, onCol: !!c, onRow: !!r };
+    }
+
+    /**
+     * 교차점 중 기둥이 아직 없는 곳(「교차점 기둥 넣기」). points = gridCrossings 결과.
+     * 이미 기둥 가운데가 교차점에서 (그 기둥 반폭) 안이면 있는 것으로 본다. → [{ x, y }]
+     */
+    function emptyCrossings(points, members) {
+        var cols = (members || []).filter(function (d) { return d && d.type === '기둥'; });
+        return (points || []).filter(function (q) {
+            return !cols.some(function (d) { return Math.abs(d.x - q.x) <= Math.max(d.w / 2, 1) && Math.abs(d.y - q.y) <= Math.max(d.h / 2, 1); });
+        }).map(function (q) { return { x: q.x, y: q.y }; });
+    }
+    /** 옛 '통심선' 자료인지(화면·개수·복사에서 뺄 때) */
+    function isLegacyGrid(d) { return !!d && d.type === GRID_TYPE; }
 
     /** 점 p를 중심 c로 ang(라디안) 돌린 점 */
     function rotateAbout(p, c, ang) {
@@ -596,7 +647,7 @@
         applyRecord: applyRecord, clear: clear, copyFloor: copyFloor, beamThickness: beamThickness, unifyThickness: unifyThickness, countsByType: countsByType, countSlabPanels: countSlabPanels, fitTwoPoints: fitTwoPoints, applyFit: applyFit, importMembers: importMembers,
         hitTest: hitTest, splitRun: splitRun, columnLines: columnLines, rotateAbout: rotateAbout,
         toLocal: toLocal, barEnds: barEnds, faceDist: faceDist, slantedRun: slantedRun,
-        GRID_TYPE: GRID_TYPE, gridAxis: gridAxis, gridPos: gridPos, gridLabels: gridLabels, gridRecord: gridRecord, snapToGrid: snapToGrid, emptyGridCrossings: emptyGridCrossings, columnSize: columnSize, unifyColumns: unifyColumns, overlayFor: overlayFor, setOverlay: setOverlay, removeOverlay: removeOverlay,
+        GRID_TYPE: GRID_TYPE, isLegacyGrid: isLegacyGrid, gridLineSets: gridLineSets, nearestOnLine: nearestOnLine, lineCrossings: lineCrossings, gridCrossings: gridCrossings, snapToGridLines: snapToGridLines, emptyCrossings: emptyCrossings, columnSize: columnSize, unifyColumns: unifyColumns, overlayFor: overlayFor, setOverlay: setOverlay, removeOverlay: removeOverlay,
         saveHandoff: saveHandoff, loadHandoff: loadHandoff, packFor: packFor, packHasContent: packHasContent, mergePackIntoState: mergePackIntoState };
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
     if (root) { root.BSA = root.BSA || {}; root.BSA.structMembers = api; }

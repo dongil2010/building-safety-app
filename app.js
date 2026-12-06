@@ -30794,7 +30794,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         ctx.restore();
     }
 
-// @@app-part 07-defect-component.js sha=8a66f76bfdeb — 원본은 app/07-defect-component.js (여기 말고 거기서 고칠 것)
+// @@app-part 07-defect-component.js sha=93569fee1504 — 원본은 app/07-defect-component.js (여기 말고 거기서 고칠 것)
     // --- Dynamic Defect Component(부재 명칭) — 분류별 플랫 프리셋 ---
     // 2026-09-28 접합부는 거더/빔 구분이 필요 없음 — 큰보·작은보 → 보, 철골거더·철골빔 → 철골보
     // 2026-11-04 보(G)·보(B) 다시 넣음(사용자) — 통계 평가 표가 접합부 결함을 맞닿은 부재 줄(큰보·작은보·슬래브…)에 같이 세서
@@ -32366,10 +32366,19 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         floorKey: currentMemoFloorKey,
         canvas: () => elements.planCanvas,
         hasDrawing: () => !!state.bgImage,
-        // 도면 원본 크기(통심선을 도면 끝에서 끝까지 긋는 데 씀, 2026-10-17)
+        // 도면 원본 크기(2026-10-17)
         imgSize: () => {
             const im = state.bgImage;
             return im ? { w: im.naturalWidth || im.width || 0, h: im.naturalHeight || im.height || 0 } : { w: 0, h: 0 };
+        },
+        // 2026-12-06 이 층 행·열(통심) 선 — 구조 부재가 기둥 붙이기·「교차점 기둥 넣기」에 읽기만 한다(예전 구조 부재 「통심선」 대신).
+        //   회사 공통 설정(floorGridLines)이라 여기선 절대 쓰지 않는다: 정리한 사본을 돌려주고 state 값은 그대로 둔다.
+        gridLines: () => {
+            const G = window.BSA && window.BSA.gridLines;
+            const key = currentMemoFloorKey();
+            const raw = key && state.floorGridLines && state.floorGridLines[key];
+            if (!G || !raw || typeof raw !== 'object') return null;
+            try { return G.normalizeGrid(raw); } catch (_e) { return null; }
         },
         onMapTab: () => state.currentTab !== 'tab-ndt',
         // 편집 중 손가락 이동·두 손가락 확대(2026-10-20) — 편집 막이 도면을 덮어 도면 쪽 터치 처리가 안 받으므로 여기서 직접 바꾼다

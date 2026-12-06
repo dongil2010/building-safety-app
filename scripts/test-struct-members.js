@@ -300,55 +300,84 @@ assert.ok(!layer.includes('now = alignColumn(d.x, d.y'), '옮길 때는 찍을 �
 assert.ok(layer.includes('var al = alignColumnMove(d.x, d.y, Math.max(d.w, d.h), padM, d.id, dr.orig);'), '끄는 동안 줄 맞춤');
 {
     // alignColumnMove를 떼어 내 실제로 돌려 본다
-    const src = layer.slice(layer.indexOf('function alignColumnMove('), layer.indexOf('function addLinePoint('));
+    const src = layer.slice(layer.indexOf('function withGridSnap('), layer.indexOf('function addLinePoint('));
     const cols = [{ id: 'a', type: '기둥', x: 100, y: 0 }, { id: 'b', type: '기둥', x: 100, y: 50 }, { id: 'm', type: '기둥', x: 130, y: 100 }];
-    let grids = [];
-    const f = new Function('list', 'gridList', 'api', 'ui', src + '; return alignColumnMove;')(() => cols, () => grids, S, {});
+    let grid = null;
+    const f = new Function('list', 'gridSets', 'api', 'ui', src + '; return alignColumnMove;')(() => cols, () => S.gridLineSets(grid), S, {});
     const orig = { x: 100, y: 100 };   // 옮기는 기둥(c)은 원래 x=100 줄, m은 먼저 옮겨 x=130 새 줄
     assert.deepStrictEqual(f(108, 100, 10, 2, 'c', orig), { x: 108, y: 100 }, '원래 줄(100)에서 8 떨어지면 안 붙음(약하게)');
     assert.deepStrictEqual(f(101, 140, 10, 2, 'c', orig), { x: 100, y: 140 }, '원래 줄에 아주 가까우면 붙음(세로로만 옮길 때)');
     assert.deepStrictEqual(f(127, 100, 10, 2, 'c', orig), { x: 130, y: 100 }, '먼저 옮긴 기둥의 새 줄(130)에 붙음');
     assert.deepStrictEqual(f(118, 77, 10, 2, 'c', orig), { x: 118, y: 77 }, '어느 줄에서도 멀면 그대로');
-    // 통심선(2026-10-17)도 다른 줄처럼 붙음
-    grids = [{ id: 'X9', type: '통심선', ...S.gridRecord('v', 160, 1000, 800) }, { id: 'Y9', type: '통심선', ...S.gridRecord('h', 80, 1000, 800) }];
-    assert.deepStrictEqual(f(157, 76, 10, 2, 'c', orig), { x: 160, y: 80 }, '통심선 교차점에 붙음');
+    // 2026-12-06 행·열 선(예전 통심선 대신) 교차점에도 붙음
+    grid = { groups: [{ axis: 'col', lines: [{ pts: [{ x: 160, y: 0 }, { x: 160, y: 800 }] }] }, { axis: 'row', lines: [{ pts: [{ x: 0, y: 80 }, { x: 1000, y: 80 }] }] }] };
+    assert.deepStrictEqual(f(157, 76, 10, 2, 'c', orig), { x: 160, y: 80 }, '행·열 교차점에 붙음');
+    grid.visible = false;
+    assert.deepStrictEqual(f(157, 76, 10, 2, 'c', orig), { x: 157, y: 76 }, '숨긴 행·열엔 안 붙음');
 }
-// ---- 통심선(2026-10-17): 세로선 x · 가로선 y, 이름 X1·Y1, 기둥은 교차점에 붙음, 개수엔 안 셈 ----
+// ---- 2026-12-06 통심선 → 행·열 선으로 통일: 기둥은 행·열(꺾인·기운 선 포함) 교차점에 붙고, 「통심선」 메뉴는 없음 ----
 {
-    const v1 = S.gridRecord('v', 300, 1000, 800), h1 = S.gridRecord('h', 120, 1000, 800);
-    assert.deepStrictEqual([v1.x, v1.y, v1.w, v1.h], [300, 400, 1, 800], '세로선은 도면 위아래 끝까지');
-    assert.deepStrictEqual([h1.x, h1.y, h1.w, h1.h], [500, 120, 1000, 1], '가로선은 도면 좌우 끝까지');
+    const grid = {
+        groups: [
+            { axis: 'col', lines: [{ pts: [{ x: 100, y: 0 }, { x: 100, y: 800 }] }, { pts: [{ x: 300, y: 0 }, { x: 300, y: 400 }, { x: 400, y: 800 }] }] },   // 두 번째 열 선은 y=400에서 꺾임
+            { axis: 'row', lines: [{ pts: [{ x: 0, y: 50 }, { x: 1000, y: 50 }] }, { pts: [{ x: 0, y: 600 }, { x: 1000, y: 600 }] }] }
+        ]
+    };
+    const sets = S.gridLineSets(grid);
+    assert.strictEqual(sets.col.length, 2); assert.strictEqual(sets.row.length, 2);
+    assert.deepStrictEqual(S.snapToGridLines(96, 56, sets, 10), { x: 100, y: 50, onCol: true, onRow: true }, '교차점에 붙음');
+    assert.deepStrictEqual(S.snapToGridLines(250, 53, sets, 10), { x: 250, y: 50, onCol: false, onRow: true }, '가까운 선 하나에만(선 위 점)');
+    const k = S.snapToGridLines(355, 597, sets, 10);   // 꺾인 열 선(300,400)-(400,800) 위 y=600 → x=350
+    assert.ok(k.onCol && k.onRow && Math.abs(k.x - 350) < 1e-9 && Math.abs(k.y - 600) < 1e-9, '꺾인 선과 행 선의 교차점');
+    assert.deepStrictEqual(S.snapToGridLines(500, 300, sets, 10), { x: 500, y: 300, onCol: false, onRow: false }, '멀면 그대로');
+    const cross = S.gridCrossings(sets);
+    assert.deepStrictEqual(cross.map((p) => [Math.round(p.x), Math.round(p.y)]), [[100, 50], [100, 600], [300, 50], [350, 600]], '열 2 × 행 2 = 교차점 4곳');
+    const cols = [{ id: 'c', type: '기둥', x: 302, y: 49, w: 20, h: 20 }, { id: 'g', type: '거더', x: 100, y: 600, w: 40, h: 6 }];
+    assert.deepStrictEqual(S.emptyCrossings(cross, cols).map((p) => [Math.round(p.x), Math.round(p.y)]), [[100, 50], [100, 600], [350, 600]], '기둥 있는 곳만 뺌(거더는 기둥 아님)');
+    assert.deepStrictEqual(S.gridCrossings(S.gridLineSets({ groups: [grid.groups[0]] })), [], '행 선이 없으면 교차점 없음');
+    assert.deepStrictEqual(S.gridLineSets(Object.assign({}, grid, { visible: false })), { col: [], row: [] }, '숨긴 행·열은 안 씀');
+    assert.deepStrictEqual(S.gridLineSets(Object.assign({}, grid, { pendingScale: { w: 10, h: 10 } })), { col: [], row: [] }, '다른 층에서 복사해 크기 맞추기 전 선은 안 씀');
+    assert.deepStrictEqual(S.gridLineSets(null), { col: [], row: [] });
+    // 옛 '통심선' 자료(서버 샘플 건물 1개 층)는 지우지 않고 남겨 두되 부재 개수엔 안 셈
     const st = {};
-    const a = S.add(st, 'F', v1), b = S.add(st, 'F', S.gridRecord('v', 100, 1000, 800)), c = S.add(st, 'F', h1);
-    assert.ok(a && b && c, '통심선도 저장됨(동기화·되돌리기 같은 길)');
-    assert.strictEqual(S.gridAxis(a), 'v'); assert.strictEqual(S.gridPos(a), 300);
-    assert.strictEqual(S.gridAxis(c), 'h'); assert.strictEqual(S.gridPos(c), 120);
-    const lb = S.gridLabels([a, b, c]);
-    assert.deepStrictEqual([lb[b.id], lb[a.id], lb[c.id]], ['X1', 'X2', 'Y1'], '왼쪽부터 X1·X2, 위부터 Y1');
-    assert.deepStrictEqual(S.snapToGrid(296, 126, [a, b, c], 10), { x: 300, y: 120, onX: 300, onY: 120 }, '교차점에 붙음');
-    assert.deepStrictEqual(S.snapToGrid(250, 126, [a, b, c], 10), { x: 250, y: 120, onX: null, onY: 120 }, '가까운 선에만');
+    const old = S.add(st, 'F', { type: '통심선', label: '', x: 300, y: 400, w: 1, h: 800 });
+    assert.ok(old && S.isLegacyGrid(old), '옛 통심선 자료도 깨지지 않고 읽힘');
     assert.ok(!('통심선' in S.countsByType(S.listFor(st, 'F'))), '부재 개수에 안 셈');
     assert.ok(!S.ACTIVE_TYPES.includes('통심선'), '부재 목록(ACTIVE)엔 안 들어감');
 }
-assert.ok(layer.includes("data-act=\"grid\""), '「통심선」 단추');
-// 교차점 기둥 한 번에(2026-10-17): 빈 교차점만, 이미 기둥이 있는 곳은 건너뜀
-{
-    const G = (ax, pos, id) => Object.assign({ id, type: '통심선' }, S.gridRecord(ax, pos, 1000, 800));
-    const grids = [G('v', 100, 'x1'), G('v', 300, 'x2'), G('v', 300.2, 'x2b'), G('h', 50, 'y1'), G('h', 250, 'y2')];
-    const cols = [{ id: 'c', type: '기둥', x: 302, y: 49, w: 20, h: 20 }, { id: 'g', type: '거더', x: 100, y: 250, w: 40, h: 6 }];
-    assert.deepStrictEqual(S.emptyGridCrossings(grids, cols), [{ x: 100, y: 50 }, { x: 100, y: 250 }, { x: 300, y: 250 }],
-        '세로 2 × 가로 2 = 4곳 중 기둥 있는 1곳 뺌(겹친 선은 하나로, 거더는 기둥 아님)');
-    assert.deepStrictEqual(S.emptyGridCrossings([G('v', 100, 'a')], []), [], '가로선이 없으면 교차점 없음');
-}
-assert.ok(layer.includes('data-act="fillcross"') && layer.includes('function fillGridCrossings()'), '「교차점 기둥 넣기」 단추');
+assert.ok(!layer.includes('data-act="grid"') && !layer.includes('startGridDrag') && !layer.includes('gridMode'), '「통심선」 긋기·옮기기 메뉴 없음');
+assert.ok(!/gridRecord|snapToGrid\(|emptyGridCrossings/.test(S && Object.keys(S).join(' ')), '옛 통심선 계산 함수 없음');
+assert.ok(layer.includes('data-act="fillcross"') && layer.includes('function fillGridCrossings()'), '「교차점 기둥 넣기」 단추(행·열 교차점)');
+assert.ok(layer.includes("var pts = api.emptyCrossings ? api.emptyCrossings(gridCrossPts(), list()) : [];"), '교차점은 행·열 선에서');
 assert.ok(layer.includes("var fk = B.floorKey(), sz = defaultSize('기둥'), changes = [];"), '마지막으로 고친 기둥 크기로');
-assert.ok(layer.includes('ui.drag = startGridDrag(p, pad, e.pointerId);'), '통심선 긋기·옮기기');
+assert.ok(layer.includes("var g = api.snapToGridLines ? api.snapToGridLines(x, y, gridSets(), Math.min(pad * 3, size * 0.75)) : null;"), '기둥 찍을 때 행·열 교차점에 붙음(화면 약 18px 안)');
+assert.ok(layer.includes("var grid = typeof B.gridLines === 'function' ? B.gridLines() : null;"), '행·열 선은 브리지로 읽기만');
+// 행·열(floorGridLines)은 회사 공통 설정 — 구조 부재 쪽은 읽기만, 절대 쓰거나 비우지 않는다(11-06·12-03 소실 사고)
+{
+    const appJs = fs.readFileSync(path.join(root, 'app.js'), 'utf8');
+    const i = appJs.indexOf('gridLines: () => {'), bridge = appJs.slice(i, appJs.indexOf('onMapTab:', i));
+    assert.ok(i > 0 && bridge.includes('G.normalizeGrid(raw)'), '브리지는 정리한 사본을 돌려줌');
+    assert.ok(!/floorGridLines(s*[[^]]*])?s*=[^=]/.test(bridge) && !/deletes+state.floorGridLines/.test(bridge), '브리지가 행·열에 안 씀');
+    assert.ok(!/floorGridLines(s*[[^]]*])?s*=[^=]/.test(layer) && !/deletes+[w.]*floorGridLines/.test(layer), '구조 부재 화면이 행·열에 안 씀');
+    // 실제로: 행·열 사본을 읽고 교차점 기둥을 넣어도 원래 행·열 자료는 그대로
+    const G = require(path.join(root, 'js', 'shared', 'grid-lines.js'));
+    const raw = { groups: [{ id: 'g1', axis: 'col', prefix: 'X', start: 1, lines: [{ id: 'l1', seq: 1, pts: [{ x: 10, y: 0 }, { x: 10, y: 100 }] }] },
+        { id: 'g2', axis: 'row', prefix: 'Y', start: 1, lines: [{ id: 'l2', seq: 1, pts: [{ x: 0, y: 20 }, { x: 100, y: 20 }] }] }] };
+    const before = JSON.stringify(raw);
+    const st = { floorGridLines: { b_1F: raw } };
+    const copy = G.normalizeGrid(st.floorGridLines.b_1F);
+    const pts = S.emptyCrossings(S.gridCrossings(S.gridLineSets(copy)), []);
+    pts.forEach((q) => S.add(st, 'b_1F', { type: '기둥', label: '', x: q.x, y: q.y, w: 4, h: 4 }));
+    copy.groups[0].lines[0].pts[0].x = 999;   // 사본을 고쳐도
+    assert.strictEqual(S.listFor(st, 'b_1F').length, 1, '교차점 1곳에 기둥');
+    assert.strictEqual(JSON.stringify(st.floorGridLines.b_1F), before, '원래 행·열은 그대로');
+    assert.deepStrictEqual(Object.keys(st.floorGridLines), ['b_1F']);
+}
 // 2026-11-26 「스냅이 지 맘대로 꽂힘」: 붙는 거리를 화면 px로 묶음(확대해도 먼 선에 안 붙음), Alt = 안 붙임
-assert.ok(layer.includes("var g = api.snapToGrid ? api.snapToGrid(x, y, gridList(), Math.min(pad * 3, size * 0.75)) : null;"), '기둥 찍을 때 통심선 교차점에 붙음(화면 약 18px 안)');
 assert.ok(layer.includes("var reach = Math.min(Math.max(pad * 2, size * 0.5), pad * 3), bx = x"), '기둥 줄 맞춤도 화면 약 18px 안');
 assert.ok(layer.includes("if (ui.noSnap) return { x: x, y: y };"), 'Alt 누르면 안 붙음');
 assert.ok(layer.includes("if (ui.editing && e.button === 1) {"), '휠 버튼 끌기 = 도면 이동');
-assert.ok(layer.includes("if (ui.selId && !list().some(function (d) { return d.id === ui.selId; })) ui.selId = '';"), '통심선 고른 채 종류 단추를 눌러도 선이 기둥으로 안 바뀜');
+assert.ok(layer.includes("if (ui.selId && !list().some(function (d) { return d.id === ui.selId; })) ui.selId = '';"), '고른 것이 없어졌으면 종류 단추 = 추가 모드');
 {
 }
 
@@ -448,11 +477,12 @@ assert.ok(layer.includes('api.barEnds(selD).map('), '비스듬한 보 끝 손잡
     const cs = {};
     const g1 = S.add(cs, 'b_1F', { type: '거더', label: 'G1', x: 100, y: 50, w: 200, h: 20, ang: 15 }, { now: 10 });
     S.add(cs, 'b_1F', { type: '기둥', label: 'C1', x: 0, y: 50, w: 30, h: 30 }, { now: 10 });
-    S.add(cs, 'b_1F', S.gridRecord('v', 300, 1000, 800), { now: 10 });
+    S.add(cs, 'b_1F', { type: '통심선', label: '', x: 300, y: 400, w: 1, h: 800 }, { now: 10 });   // 옛 통심선 — 복사 안 함(2026-12-06)
     const r = S.copyFloor(cs, 'b_1F', 'b_2F', { now: 20 });
     assert.strictEqual(r.skipped, false);
     const to = S.listFor(cs, 'b_2F');
-    assert.strictEqual(to.length, 3, '부재·통심선 모두');
+    assert.strictEqual(to.length, 2, '부재만(옛 통심선은 안 옮김)');
+    assert.ok(!to.some((d) => d.type === '통심선'));
     const g2 = to.find((d) => d.type === '거더');
     assert.ok(g2.id !== g1.id && g2.x === 100 && g2.y === 50 && g2.ang === 15 && g2.label === 'G1', '같은 자리·새 id');
     assert.strictEqual(S.listFor(cs, 'b_1F').length, 3, '원래 층은 그대로');
@@ -460,14 +490,14 @@ assert.ok(layer.includes('api.barEnds(selD).map('), '비스듬한 보 끝 손잡
     // 이미 그린 층: 덮어쓰기 아니면 건너뜀
     const r2 = S.copyFloor(cs, 'b_1F', 'b_2F', { now: 30 });
     assert.strictEqual(r2.skipped, true);
-    assert.strictEqual(r2.existing, 3);
-    assert.strictEqual(S.listFor(cs, 'b_2F').length, 3);
+    assert.strictEqual(r2.existing, 2);
+    assert.strictEqual(S.listFor(cs, 'b_2F').length, 2);
     // 덮어쓰기: 옛것은 묘비, 새것으로
     const oldIds = S.listFor(cs, 'b_2F').map((d) => d.id);
     const r3 = S.copyFloor(cs, 'b_1F', 'b_2F', { overwrite: true, now: 40 });
-    assert.strictEqual(S.listFor(cs, 'b_2F').length, 3);
+    assert.strictEqual(S.listFor(cs, 'b_2F').length, 2);
     assert.ok(oldIds.every((id) => cs.deletedStructMemberIds.b_2F.indexOf(id) >= 0), '지운 것은 다른 기기에서도 빠지게 묘비');
-    assert.strictEqual(r3.changes.filter((c) => c.after === null).length, 3);
+    assert.strictEqual(r3.changes.filter((c) => c.after === null).length, 2);
     assert.strictEqual(S.copyFloor(cs, 'b_1F', 'b_1F', {}).skipped, true, '같은 층은 안 함');
     assert.strictEqual(S.copyFloor(cs, 'b_9F', 'b_3F', {}).skipped, true, '빈 층에서는 안 함');
 }

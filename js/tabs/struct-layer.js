@@ -50,9 +50,21 @@
     var ACTIVE = api.ACTIVE_TYPES || api.TYPES;
     function active(d) { return ACTIVE.indexOf(d.type) >= 0; }
     function list() { return api.listFor(state(), B.floorKey()).filter(active); }
-    /** 이 층 통심선(2026-10-17) — 부재와 따로 다룬다 */
-    var GRID = api.GRID_TYPE || '통심선';
-    function gridList() { return api.listFor(state(), B.floorKey()).filter(function (d) { return d.type === GRID; }); }
+    /**
+     * 이 층 행·열(통심) 선(2026-12-06) — 예전 구조 부재 「통심선」 대신 앱 행·열 선(state.floorGridLines)을 읽기만 한다.
+     * 편집은 행·열 화면(PC)에서. 숨겨 둔 행·열·크기 맞추기 전 선은 안 쓴다. → { col: [pts…], row: [pts…] }
+     */
+    function gridSets() {
+        var grid = typeof B.gridLines === 'function' ? B.gridLines() : null;
+        return api.gridLineSets ? api.gridLineSets(grid) : { col: [], row: [] };
+    }
+    /** 행·열 교차점(선이 그대로면 다시 안 셈) */
+    var _crossCache = { sig: null, pts: [] };
+    function gridCrossPts() {
+        var sets = gridSets(), sig = B.floorKey() + '|' + JSON.stringify(sets);
+        if (_crossCache.sig !== sig) _crossCache = { sig: sig, pts: api.gridCrossings ? api.gridCrossings(sets) : [] };
+        return _crossCache.pts;
+    }
 
     (function injectStyle() {
         if (document.getElementById('structLayerStyle')) return;
@@ -126,11 +138,9 @@
         var items = list();
         var over = overlayNow();
         var showLabels = marksOn();
-        var grids = gridList();
-        if (ui.selId && !items.some(function (d) { return d.id === ui.selId; }) && !grids.some(function (d) { return d.id === ui.selId; })) ui.selId = '';
+        if (ui.selId && !items.some(function (d) { return d.id === ui.selId; })) ui.selId = '';
         // 자료가 바뀌었을 때만 도형을 다시 만든다
         var sig = B.floorKey() + '|' + items.length + '|' + items.reduce(function (m, d) { return Math.max(m, d.updatedAt || 0); }, 0) + '|' + ui.selId
-            + '|' + grids.length + '|' + grids.reduce(function (m, d) { return Math.max(m, d.updatedAt || 0); }, 0) + '|' + (ui.gridMode ? 'G' : '')
             + '|' + (over ? over.url + '@' + over.updatedAt : '') + '|' + showLabels + '|' + (ui.pend ? ui.pend.x + ',' + ui.pend.y : '') + '|' + (ui.editing && ui.lineMode ? 'L' : '');
         if (sig !== ui.builtSig) {
             ui.builtSig = sig;
@@ -147,43 +157,7 @@
                 gi.appendChild(im);
                 frag.appendChild(gi);
             }
-            // 통심선(2026-10-17): 일점쇄선 + 끝에 X1·Y1 이름 동그라미. 「통심선」 편집 중엔 진하게
-            var gLabels = api.gridLabels ? api.gridLabels(grids) : {};
-            var px1g = Math.hypot(B.screenToImg(1, 0).x - B.screenToImg(0, 0).x, B.screenToImg(1, 0).y - B.screenToImg(0, 0).y) || 1;
-            var drawGrid = function (axis, pos, len, mid, id, preview) {
-                var gl = document.createElementNS(NS, 'line');
-                var a = axis === 'v' ? [pos, mid - len / 2, pos, mid + len / 2] : [mid - len / 2, pos, mid + len / 2, pos];
-                gl.setAttribute('x1', a[0]); gl.setAttribute('y1', a[1]); gl.setAttribute('x2', a[2]); gl.setAttribute('y2', a[3]);
-                var sel = id && id === ui.selId;
-                gl.setAttribute('stroke', api.COLORS[GRID] || '#0d9488');
-                gl.setAttribute('stroke-width', sel ? '3' : (ui.gridMode ? '1.8' : '1.2'));
-                gl.setAttribute('stroke-dasharray', preview ? '6 4' : '14 4 2 4');
-                gl.setAttribute('vector-effect', 'non-scaling-stroke');
-                gl.setAttribute('opacity', ui.gridMode || sel || preview ? '1' : '0.7');
-                frag.appendChild(gl);
-                if (id && gLabels[id]) {
-                    // 이름표: 세로선은 위 끝, 가로선은 왼쪽 끝 바깥쪽에(화면 12px 동그라미)
-                    var r = px1g * 12, cx = axis === 'v' ? pos : mid - len / 2 + r * 1.2, cy = axis === 'v' ? mid - len / 2 + r * 1.2 : pos;
-                    var gc = document.createElementNS(NS, 'circle');
-                    gc.setAttribute('cx', cx); gc.setAttribute('cy', cy); gc.setAttribute('r', r);
-                    gc.setAttribute('fill', '#fff'); gc.setAttribute('stroke', api.COLORS[GRID] || '#0d9488');
-                    gc.setAttribute('stroke-width', '1.5'); gc.setAttribute('vector-effect', 'non-scaling-stroke');
-                    frag.appendChild(gc);
-                    var gt = document.createElementNS(NS, 'text');
-                    gt.setAttribute('x', cx); gt.setAttribute('y', cy); gt.setAttribute('font-size', (r * 1.05).toFixed(1));
-                    gt.setAttribute('fill', api.COLORS[GRID] || '#0d9488');
-                    gt.textContent = gLabels[id];
-                    frag.appendChild(gt);
-                }
-            };
-            grids.forEach(function (g) {
-                var ax = api.gridAxis(g);
-                drawGrid(ax, api.gridPos(g), ax === 'v' ? g.h : g.w, ax === 'v' ? g.y : g.x, g.id, false);
-            });
-            if (ui.drag && ui.drag.mode === 'gridNew' && ui.drag.cur) {
-                var gn = gridFromDrag(ui.drag);
-                if (gn) drawGrid(gn.axis, gn.pos, gn.axis === 'v' ? gn.rec.h : gn.rec.w, gn.axis === 'v' ? gn.rec.y : gn.rec.x, '', true);
-            }
+            // 통심선은 따로 안 그린다(2026-12-06) — 행·열 선은 도면 쪽에서 그린다(행·열 「보이기」)
             items.forEach(function (d) {
                 var c = api.COLORS[d.type] || '#111';
                 var r = document.createElementNS(NS, 'rect');
@@ -479,11 +453,18 @@
             if (Math.abs(d.x - x) < dx) { dx = Math.abs(d.x - x); bx = d.x; }
             if (Math.abs(d.y - y) < dy) { dy = Math.abs(d.y - y); by = d.y; }
         });
-        // 통심선이 있으면 그 선이 먼저(2026-10-17) — 찍은 곳 가까운 세로선·가로선에 붙어 교차점에 선다
-        var g = api.snapToGrid ? api.snapToGrid(x, y, gridList(), Math.min(pad * 3, size * 0.75)) : null;
-        if (g && g.onX != null) bx = g.onX;
-        if (g && g.onY != null) by = g.onY;
-        return { x: bx, y: by };
+        // 행·열 선이 있으면 그 선이 먼저(2026-12-06, 예전 통심선 대신) — 가까운 열 선·행 선의 교차점(기운·꺾인 선 포함), 하나만 가까우면 그 선 위
+        var g = api.snapToGridLines ? api.snapToGridLines(x, y, gridSets(), Math.min(pad * 3, size * 0.75)) : null;
+        return withGridSnap(g, x, y, bx, by);
+    }
+    /**
+     * 행·열 선에 붙은 결과 g와 기둥 줄 맞춤(bx·by)을 합친다: 열·행 둘 다면 교차점,
+     * 한 선만이면 그 선 방향은 선 위 점, 다른 방향은 기둥 줄에 맞춘 값(맞춘 줄이 없으면 선 위 점) → { x, y }
+     */
+    function withGridSnap(g, x, y, bx, by) {
+        if (!g || !(g.onCol || g.onRow)) return { x: bx, y: by };
+        if (g.onCol && g.onRow) return { x: g.x, y: g.y };
+        return g.onCol ? { x: g.x, y: by !== y ? by : g.y } : { x: bx !== x ? bx : g.x, y: g.y };
     }
     /**
      * 기둥 옮길 때 줄 맞춤(2026-10-17): 원래 있던 줄(옮기기 전 x·y)에는 아주 가까울 때(화면 약 6px)만 붙어 조금만 끌어도 빠져나오고,
@@ -499,58 +480,14 @@
             if (d.type !== '기둥' || d.id === excludeId) return;
             tryX(d.x); tryY(d.y);
         });
-        // 통심선도 다른 줄처럼 붙는다(원래 서 있던 통심선은 약하게)
-        gridList().forEach(function (g) { if (api.gridAxis(g) === 'v') tryX(api.gridPos(g)); else tryY(api.gridPos(g)); });
-        return { x: bx, y: by };
+        // 행·열 선(2026-12-06, 예전 통심선 대신)이 기둥 줄보다 먼저 — 원래 서 있던 선은 약하게(화면 약 6px)
+        var g = api.snapToGridLines ? api.snapToGridLines(x, y, gridSets(), far, { p: orig, reach: pad }) : null;
+        return withGridSnap(g, x, y, bx, by);
     }
-    // ---------- 통심선 긋기·옮기기(2026-10-17): 「통심선」 켜고 빈 곳을 끌면 끈 방향(세로·가로)으로 도면 끝까지 한 줄,
-    //            있는 선을 잡고 끌면 그 선과 그 위 기둥이 같이 옮겨진다. 눌러 고른 뒤 Delete·「지우기」로 지운다 ----------
-    function gridFromDrag(dr) {
-        var dx = dr.cur.x - dr.start.x, dy = dr.cur.y - dr.start.y;
-        var sz = B.imgSize ? B.imgSize() : { w: 0, h: 0 };
-        if (!(sz.w > 0 && sz.h > 0)) return null;
-        var axis = Math.abs(dy) >= Math.abs(dx) ? 'v' : 'h';
-        var pos = axis === 'v' ? (dr.start.x + dr.cur.x) / 2 : (dr.start.y + dr.cur.y) / 2;
-        return { axis: axis, pos: pos, rec: api.gridRecord(axis, pos, sz.w, sz.h) };
-    }
-    /** 누른 점 가까이(화면 약 9px)에 있는 통심선 */
-    function hitGrid(p, pad) {
-        var best = null, bd = pad * 1.5;
-        gridList().forEach(function (g) {
-            var dd = Math.abs((api.gridAxis(g) === 'v' ? p.x : p.y) - api.gridPos(g));
-            if (dd <= bd) { bd = dd; best = g; }
-        });
-        return best;
-    }
-    function startGridDrag(p, pad, pointerId) {
-        var g = hitGrid(p, pad);
-        if (g) {
-            ui.selId = g.id;
-            var ax = api.gridAxis(g), pos = api.gridPos(g), origs = {};
-            // 그 선 위(기둥 크기 절반 안)에 선 기둥도 같이 옮긴다
-            list().forEach(function (d) {
-                if (d.type === '기둥' && Math.abs((ax === 'v' ? d.x : d.y) - pos) <= Math.max(pad, Math.min(d.w, d.h) / 2)) origs[d.id] = { x: d.x, y: d.y };
-            });
-            return { mode: 'gridMove', id: g.id, axis: ax, orig: { x: g.x, y: g.y }, origs: origs, start: p, pointerId: pointerId, moved: false };
-        }
-        ui.selId = '';
-        return { mode: 'gridNew', start: p, cur: p, pointerId: pointerId, moved: false };
-    }
-    function moveGridDrag(dr, p) {
-        if (dr.mode === 'gridNew') { dr.cur = p; return; }
-        var dv = dr.axis === 'v' ? p.x - dr.start.x : p.y - dr.start.y;
-        var g = gridList().find(function (x) { return x.id === dr.id; });
-        if (g) { if (dr.axis === 'v') g.x = dr.orig.x + dv; else g.y = dr.orig.y + dv; }
-        list().forEach(function (d) {
-            var o = dr.origs[d.id];
-            if (!o) return;
-            if (dr.axis === 'v') d.x = o.x + dv; else d.y = o.y + dv;
-        });
-    }
-    /** 통심선 교차점 중 빈 곳마다 기둥(마지막으로 고친 크기)을 한 번에 — 되돌리기 한 번에 같이 빠진다 */
+    /** 행·열 선 교차점(2026-12-06, 예전 통심선 대신) 중 빈 곳마다 기둥(마지막으로 고친 크기)을 한 번에 — 되돌리기 한 번에 같이 빠진다 */
     function fillGridCrossings() {
-        var pts = api.emptyGridCrossings ? api.emptyGridCrossings(gridList(), list()) : [];
-        if (!pts.length) { toast('기둥을 넣을 빈 교차점이 없습니다. 세로·가로 통심선을 하나 이상씩 그어 주세요.', 'info', 3000); return; }
+        var pts = api.emptyCrossings ? api.emptyCrossings(gridCrossPts(), list()) : [];
+        if (!pts.length) { toast(gridCrossPts().length ? '모든 행·열 교차점에 이미 기둥이 있습니다.' : '행·열 선 교차점이 없습니다. PC에서 「행·열」로 열 선·행 선을 그어 주세요(숨긴 행·열은 안 씀).', 'info', 3500); return; }
         var fk = B.floorKey(), sz = defaultSize('기둥'), changes = [];
         pts.forEach(function (q) {
             var rec = api.add(state(), fk, { type: '기둥', label: '', x: q.x, y: q.y, w: sz.w, h: sz.h });
@@ -559,38 +496,9 @@
         if (!changes.length) return;
         pushHist(fk, changes);
         ui.selId = ''; ui.builtSig = '';
-        ui.gridMode = false;   // 바로 기둥을 눌러 고르고 지울 수 있게 통심선 모드는 끈다
         commit();
         toast('교차점에 기둥 ' + changes.length + '개를 넣었습니다. 기둥이 없는 자리는 눌러 고른 뒤 Delete로 지우세요(Ctrl+Z로 한 번에 되돌리기).', 'success', 4000);
     }
-    function finishGridDrag(dr, cancel) {
-        var fk = B.floorKey(), changes = [];
-        if (dr.mode === 'gridNew') {
-            var sp = Math.hypot(B.imgToScreen(dr.cur).sx - B.imgToScreen(dr.start).sx, B.imgToScreen(dr.cur).sy - B.imgToScreen(dr.start).sy);
-            var gn = !cancel && sp >= 12 ? gridFromDrag(dr) : null;
-            if (gn) {
-                var rec = api.add(state(), fk, gn.rec);
-                if (rec) { pushHist(fk, [{ id: rec.id, before: null, after: snap(rec) }]); ui.selId = rec.id; ui.builtSig = ''; commit(); return; }
-            }
-            ui.builtSig = ''; sync();
-            return;
-        }
-        // 선·기둥을 원래 자리로 돌린 뒤 한꺼번에 저장(되돌리기 한 번에)
-        var save = function (d, o, now) {
-            var before = snap(Object.assign({}, d, o));
-            d.x = o.x; d.y = o.y;
-            if (cancel || !dr.moved || (Math.abs(now.x - o.x) < 1e-9 && Math.abs(now.y - o.y) < 1e-9)) return;
-            var after = api.update(state(), fk, d.id, now);
-            if (after) changes.push({ id: d.id, before: before, after: snap(after) });
-        };
-        var g = gridList().find(function (x) { return x.id === dr.id; });
-        if (g) save(g, dr.orig, { x: g.x, y: g.y });
-        list().forEach(function (d) { var o = dr.origs[d.id]; if (o) save(d, o, { x: d.x, y: d.y }); });
-        if (changes.length) pushHist(fk, changes);
-        ui.builtSig = '';
-        if (changes.length) commit(); else sync();
-    }
-
     // ---------- 기둥 줄 끌기(2026-10-17): 끝 = 반대쪽 끝을 축으로 줄과 그 기둥들을 돌림, 가운데 = 줄의 기둥들을 같이 옮김 ----------
     /** 줄 손잡이를 눌렀으면 → { lineIdx, mode:'lineRot'|'lineMove', ids, origs, pivot, a0, line } */
     function grabLine(p) {
@@ -789,17 +697,10 @@
             // 손가락은 마우스보다 굵어서 잡는 범위를 넓힌다
             var padPx = isTouch ? 16 : 6;
             var pad = Math.hypot(B.screenToImg(padPx, 0).x - B.screenToImg(0, 0).x, B.screenToImg(padPx, 0).y - B.screenToImg(0, 0).y);
-            // 「전체 옮기기」 켜짐: 어디를 끌든 이 층 부재·통심선이 같이 옮겨진다
+            // 「전체 옮기기」 켜짐: 어디를 끌든 이 층 부재가 같이 옮겨진다
             if (ui.allMode) {
                 ui.drag = { mode: 'all', start: p, origs: allOrigs(), pointerId: e.pointerId, moved: false };
                 try { ov.setPointerCapture(e.pointerId); } catch (_e) { /* ignore */ }
-                return;
-            }
-            // 「통심선」 켜짐: 빈 곳을 끌면 새 통심선, 선을 잡고 끌면 선과 그 위 기둥을 같이 옮김
-            if (ui.gridMode) {
-                ui.drag = startGridDrag(p, pad, e.pointerId);
-                try { ov.setPointerCapture(e.pointerId); } catch (_e) { /* ignore */ }
-                ui.builtSig = ''; sync();
                 return;
             }
             // 「줄」 켜짐: 줄 손잡이만 다룬다(끝 = 반대쪽 끝을 축으로 기울이기, 가운데 = 줄째 옮기기). 다른 곳은 아무것도 안 함
@@ -865,7 +766,6 @@
             var p = local(e);
             if (dr.mode === 'all') { shiftAll(dr.origs, p.x - dr.start.x, p.y - dr.start.y); dr.moved = true; ui.builtSig = ''; sync(); return; }
             if (dr.lineIdx != null) { dragLineTo(dr, p); dr.moved = true; ui.builtSig = ''; sync(); return; }
-            if (dr.mode === 'gridNew' || dr.mode === 'gridMove') { moveGridDrag(dr, p); dr.moved = true; ui.builtSig = ''; sync(); return; }
             var d = list().find(function (x) { return x.id === dr.id; });
             if (!d) return;
             if (dr.mode === 'end') Object.assign(d, dr.slant ? stretchSlant(dr, p) : stretchTo(dr, dr.horiz ? p.x : p.y));
@@ -903,7 +803,6 @@
             ui.drag = null;
             if (dr.mode === 'all') { saveAllMove(dr.origs, e.type === 'pointercancel' || !dr.moved); return; }
             if (dr.lineIdx != null) { finishLineDrag(dr, e.type === 'pointercancel'); return; }
-            if (dr.mode === 'gridNew' || dr.mode === 'gridMove') { finishGridDrag(dr, e.type === 'pointercancel'); return; }
             var d = list().find(function (x) { return x.id === dr.id; });
             if (!d || !dr.moved) { sync(); return; }
             var now = { x: d.x, y: d.y };
@@ -970,13 +869,12 @@
             else if (ui.allMode) { ui.allMode = false; ui.drag = null; ui.builtSig = ''; sync(); }   // 「전체 옮기기」 끄기
             else if (ui.pend) { ui.pend = null; ui.builtSig = ''; sync(); }          // 거더·빔 시작 점 취소
             else if (ui.lineMode) { ui.lineMode = false; ui.drag = null; ui.builtSig = ''; sync(); }   // 「줄」 끄기
-            else if (ui.gridMode && !ui.selId) { ui.gridMode = false; ui.drag = null; ui.builtSig = ''; sync(); }   // 「통심선」 끄기
             else if (ui.selId) { ui.selId = ''; sync(); } else setEditing(false);
         }
     }, true);
     function setEditing(on) {
         ui.editing = !!on;
-        if (!on) { ui.selId = ''; ui.addType = ''; ui.drag = null; ui.pend = null; ui.lineMode = false; ui.gridMode = false; ui.allMode = false; ui.copyOpen = false; ui.builtSig = ''; }
+        if (!on) { ui.selId = ''; ui.addType = ''; ui.drag = null; ui.pend = null; ui.lineMode = false; ui.allMode = false; ui.copyOpen = false; ui.builtSig = ''; }
         sync();
     }
 
@@ -1113,10 +1011,10 @@
                 html += ACTIVE.map(function (t) {
                     return '<button type="button" data-act="type" data-type="' + t + '" class="map-count-type' + (ui.addType === t ? ' active' : '') + '" style="--mc-color:' + api.COLORS[t] + '" title="' + (ui.selId && !ui.addType ? '고른 부재를 ' + t + '(으)로' : (isLineType(t) ? '시작·끝 두 곳을 눌러 ' + t + ' 추가' : '빈 곳을 눌러 ' + t + ' 추가')) + '">' + t + ' <b><small>' + c[t] + '</small></b></button>';
                 }).join('')
-                    + '<button type="button" data-act="grid" class="' + (ui.gridMode ? 'active' : '') + '" title="통심선 긋기 — 빈 곳을 세로·가로로 끌면 도면 끝까지 한 줄. 기둥을 찍으면 교차점에 붙습니다">통심선 <b><small>' + gridList().length + '</small></b></button>'
+                    + crossBtnHtml()
                     + '<button type="button" data-act="lines" class="' + (ui.lineMode ? 'active' : '') + '" title="기둥 줄 보이기 — 끝 동그라미를 끌면 줄을 기울이고, 가운데 네모를 끌면 그 줄 기둥을 통째로 옮깁니다">줄</button>'
-                    + '<button type="button" data-act="all" class="' + (ui.allMode ? 'active' : '') + '" ' + (items.length || gridList().length ? '' : 'disabled') + ' title="이 층 부재·통심선을 한꺼번에 옮겨 도면에 맞추기 — 아무 곳이나 끌거나 화살표">전체 옮기기</button>'
-                    + '<button type="button" data-act="copy" class="' + (ui.copyOpen ? 'active' : '') + '" ' + (items.length ? '' : 'disabled') + ' title="이 층에 그린 부재·통심선을 같은 자리로 다른 층에 복사(기준점 다시 안 찍음)">다른 층에 복사</button>'
+                    + '<button type="button" data-act="all" class="' + (ui.allMode ? 'active' : '') + '" ' + (items.length ? '' : 'disabled') + ' title="이 층 부재를 한꺼번에 옮겨 도면에 맞추기 — 아무 곳이나 끌거나 화살표">전체 옮기기</button>'
+                    + '<button type="button" data-act="copy" class="' + (ui.copyOpen ? 'active' : '') + '" ' + (items.length ? '' : 'disabled') + ' title="이 층에 그린 부재를 같은 자리로 다른 층에 복사(기준점 다시 안 찍음)">다른 층에 복사</button>'
                     + '<button type="button" data-act="del" ' + (ui.selId ? '' : 'disabled') + ' title="고른 부재 지우기 (Delete)">지우기</button>'
                     + '<button type="button" data-act="undo" ' + (hist(B.floorKey()).undo.length ? '' : 'disabled') + ' title="되돌리기 (Ctrl+Z)">↶ 되돌리기</button>'
                     + '<button type="button" data-act="redo" ' + (hist(B.floorKey()).redo.length ? '' : 'disabled') + ' title="다시 하기 (Ctrl+Y)">↷ 다시</button>';
@@ -1126,16 +1024,11 @@
                 + '<button type="button" data-act="marks" class="' + (marksOn() ? 'active' : '') + '" title="부재 이름표(C1·1G2…) 보이기">이름</button>'
                 + '<button type="button" data-act="show" class="' + (showOn() ? 'active' : '') + '">보이기</button>'
                 + '<button type="button" data-act="close">닫기</button>';
-            if (ui.editing && ui.gridMode) {
-                var nEmpty = api.emptyGridCrossings ? api.emptyGridCrossings(gridList(), list()).length : 0;
-                html += '<button type="button" data-act="fillcross" ' + (nEmpty ? '' : 'disabled') + ' title="세로·가로 통심선이 만나는 곳 중 기둥이 없는 곳마다 기둥을 넣습니다(마지막으로 고친 기둥 크기, 되돌리기 한 번에 빠짐)">교차점 기둥 넣기 <b><small>' + nEmpty + '</small></b></button>';
-                html += '<span class="map-struct-hint">통심선: 빈 곳을 세로로 끌면 세로선, 가로로 끌면 가로선(도면 끝까지) · 선을 잡고 끌면 선과 그 위 기둥이 같이 옮겨짐 · 선을 눌러 고르고 Delete·「지우기」 · 다 하면 「기둥」을 켜고 교차점을 누르세요</span>';
-            }
             if (ui.editing && ui.allMode) {
                 html += ['L', 'R', 'U', 'D'].map(function (k) {
                     return '<button type="button" data-act="nudge" data-dir="' + k + '" title="조금씩 옮기기 (방향키, Shift는 크게)">' + { L: '◀', R: '▶', U: '▲', D: '▼' }[k] + '</button>';
                 }).join('')
-                    + '<span class="map-struct-hint">전체 옮기기: 도면 아무 곳이나 끌면 이 층 부재·통심선이 같이 옮겨집니다 · 화살표·방향키로 조금씩(Shift 크게) · Ctrl+Z 되돌리기 · 다 하면 「전체 옮기기」를 다시 눌러 끄기</span>';
+                    + '<span class="map-struct-hint">전체 옮기기: 도면 아무 곳이나 끌면 이 층 부재가 같이 옮겨집니다 · 화살표·방향키로 조금씩(Shift 크게) · Ctrl+Z 되돌리기 · 다 하면 「전체 옮기기」를 다시 눌러 끄기</span>';
             }
             if (ui.editing && ui.copyOpen) html += copyPanelHtml();
             if (ui.editing && ui.lineMode) {
@@ -1155,6 +1048,13 @@
         if (bar._h !== html) { bar._h = html; bar.innerHTML = html; }
         if (typeof B.placeBar === 'function') B.placeBar(bar, host);
     }
+    /** 「교차점 기둥 넣기」 단추(2026-12-06) — 이 층 행·열 선 교차점이 있을 때만 보인다 */
+    function crossBtnHtml() {
+        var all = gridCrossPts();
+        if (!all.length) return '';
+        var nEmpty = api.emptyCrossings ? api.emptyCrossings(all, list()).length : 0;
+        return '<button type="button" data-act="fillcross" ' + (nEmpty ? '' : 'disabled') + ' title="행·열 선(열 선 × 행 선)이 만나는 곳 중 기둥이 없는 곳마다 기둥을 넣습니다(마지막으로 고친 기둥 크기, 되돌리기 한 번에 빠짐). 행·열 선은 PC 「행·열」에서 긋습니다">교차점 기둥 넣기 <b><small>' + nEmpty + '</small></b></button>';
+    }
     function onBarClick(e) {
         var b = e.target.closest('button');
         if (!b) return;
@@ -1165,7 +1065,7 @@
         else if (a === 'edit') setEditing(!ui.editing);
         else if (a === 'type') {
             var t = b.dataset.type;
-            if (ui.selId && !list().some(function (d) { return d.id === ui.selId; })) ui.selId = '';   // 고른 것이 통심선이면 종류 바꾸기 대신 추가 모드로
+            if (ui.selId && !list().some(function (d) { return d.id === ui.selId; })) ui.selId = '';   // 고른 것이 없어졌으면 종류 바꾸기 대신 추가 모드로
             // 추가하는 중이면 종류 단추 = 추가 종류 바꾸기·끄기(방금 찍혀 골라진 기둥이 거더로 바뀌던 것, 2026-10-20 — 폰엔 Esc가 없음)
             if (ui.selId && !ui.addType) {
                 var cur = list().find(function (d) { return d.id === ui.selId; });
@@ -1174,15 +1074,13 @@
                 if (after) pushHist(B.floorKey(), [{ id: after.id, before: before, after: snap(after) }]);
                 ui.builtSig = ''; commit();
             }
-            else { ui.addType = ui.addType === t ? '' : t; ui.pend = null; ui.lineMode = false; ui.gridMode = false; ui.allMode = false; ui.builtSig = ''; sync(); }
+            else { ui.addType = ui.addType === t ? '' : t; ui.pend = null; ui.lineMode = false; ui.allMode = false; ui.builtSig = ''; sync(); }
         } else if (a === 'lines') {
-            ui.lineMode = !ui.lineMode; ui.gridMode = false; ui.allMode = false; ui.addType = ''; ui.pend = null; ui.selId = ''; ui.drag = null; ui.builtSig = ''; sync();
+            ui.lineMode = !ui.lineMode; ui.allMode = false; ui.addType = ''; ui.pend = null; ui.selId = ''; ui.drag = null; ui.builtSig = ''; sync();
         } else if (a === 'fillcross') {
             fillGridCrossings();
-        } else if (a === 'grid') {
-            ui.gridMode = !ui.gridMode; ui.lineMode = false; ui.allMode = false; ui.addType = ''; ui.pend = null; ui.selId = ''; ui.drag = null; ui.builtSig = ''; sync();
         } else if (a === 'all') {
-            ui.allMode = !ui.allMode; ui.lineMode = false; ui.gridMode = false; ui.addType = ''; ui.pend = null; ui.selId = ''; ui.drag = null; ui.builtSig = ''; sync();
+            ui.allMode = !ui.allMode; ui.lineMode = false; ui.addType = ''; ui.pend = null; ui.selId = ''; ui.drag = null; ui.builtSig = ''; sync();
         } else if (a === 'nudge') {
             nudgeAll(b.dataset.dir, false);
         } else if (a === 'copy') {
@@ -1214,7 +1112,7 @@
         }).join('');
         var anyExisting = sel.some(function (c) { return api.listFor(state(), B.floorKeyOf(c)).length; });
         return '<div class="map-struct-copy">'
-            + '<div class="map-struct-copy-head">이 층 부재·통심선 ' + api.listFor(state(), cur).length + '개를 같은 자리로 복사할 층</div>'
+            + '<div class="map-struct-copy-head">이 층 부재 ' + list().length + '개를 같은 자리로 복사할 층</div>'
             + '<div class="map-struct-copy-list">' + boxes + '</div>'
             + '<div class="map-struct-copy-actions">'
             + '<button type="button" data-act="copyAll">모두 고르기</button>'
@@ -1257,26 +1155,25 @@
         }).then(function () { ui.copyBusy = false; syncBar(); });
     }
 
-    // ---------- 전체 옮기기(2026-11-04) — 이 층 부재·통심선을 한꺼번에(복사한 층을 도면에 맞출 때) ----------
+    // ---------- 전체 옮기기(2026-11-04) — 이 층 부재를 한꺼번에(복사한 층을 도면에 맞출 때) ----------
     function allOrigs() {
         var o = {};
-        list().concat(gridList()).forEach(function (d) { o[d.id] = { x: d.x, y: d.y }; });
+        list().forEach(function (d) { o[d.id] = { x: d.x, y: d.y }; });
         return o;
     }
-    /** 통심선은 도면 끝까지 긋는 선이라 가로지르는 방향으로만 옮긴다 */
+    /** 행·열 선은 그대로 두고 부재만 옮긴다(행·열은 행·열 화면에서) */
     function shiftAll(origs, dx, dy) {
-        list().concat(gridList()).forEach(function (d) {
+        list().forEach(function (d) {
             var o = origs[d.id];
             if (!o) return;
-            var grid = d.type === GRID, ax = grid ? api.gridAxis(d) : '';
-            if (!grid || ax === 'v') d.x = o.x + dx;
-            if (!grid || ax === 'h') d.y = o.y + dy;
+            d.x = o.x + dx;
+            d.y = o.y + dy;
         });
     }
     /** 끌던 자리(또는 화살표로 옮긴 자리)를 저장 — 되돌리기 한 번에 */
     function saveAllMove(origs, cancel) {
         var fk = B.floorKey(), changes = [];
-        list().concat(gridList()).forEach(function (d) {
+        list().forEach(function (d) {
             var o = origs[d.id];
             if (!o) return;
             var now = { x: d.x, y: d.y };
