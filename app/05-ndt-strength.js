@@ -1628,6 +1628,71 @@
         return mine;
     }
 
+    // ── 2026-12-07 건물 수정창: 동별 시설물 종별 ──
+    // 「현장 정보 수정」은 동 하나만 열려서 다른 동의 종별을 고칠 곳이 없었다(3종 현장의 다른 동이 1·2종으로 출력).
+    // 준공일과 같이 여러 동이면 동마다 칸을 보여 주고 저장 때 각 동에 넣는다.
+    let _editDongGradeDraft = null;
+    function syncEditDongGradeVisibility() {
+        const box = document.getElementById('editDongGrades');
+        const mainInput = document.getElementById('inputEditBuildingFacilityGrade');
+        const mainGroup = mainInput ? mainInput.closest('.form-group') : null;
+        const multi = readSiteLayoutRadio('editBuildingSiteLayout', false);
+        const show = !!(multi && _editDongGradeDraft && _editDongGradeDraft.entries.length >= 2);
+        if (box) box.hidden = !show;
+        if (mainGroup) mainGroup.hidden = show;
+    }
+    function renderEditDongGrades() {
+        const box = document.getElementById('editDongGrades');
+        const d = _editDongGradeDraft;
+        const main = document.getElementById('inputEditBuildingFacilityGrade');
+        if (!box) return;
+        if (!d || d.entries.length < 2 || !main) { box.innerHTML = ''; syncEditDongGradeVisibility(); return; }
+        box.innerHTML = '<label class="form-label">시설물 종별 (동별 · 한글 출력 양식)</label>'
+            + d.entries.map((e, i) => `<div style="display:flex;align-items:center;gap:0.5rem;margin-top:0.3rem;">
+                <span style="min-width:6rem;font-size:0.85rem;">${escapeHtml(e.label)}</span>
+                <select class="form-control edit-dong-grade-select" data-idx="${i}" aria-label="${escapeHtml(e.label)} 시설물 종별" style="max-width:11rem;">${main.innerHTML}</select>
+            </div>`).join('')
+            + '<button type="button" class="btn btn-sm btn-outline" id="btnEditDongGradeFillAll" style="margin-top:0.4rem;">첫 동 종별을 모든 동에 적용</button>';
+        box.querySelectorAll('.edit-dong-grade-select').forEach((sel) => {
+            const e = d.entries[Number(sel.dataset.idx)];
+            if (!e) return;
+            sel.value = e.grade;
+            sel.addEventListener('change', () => { e.grade = sel.value || ''; });
+        });
+        box.querySelector('#btnEditDongGradeFillAll')?.addEventListener('click', () => {
+            d.entries.forEach((e) => { e.grade = d.entries[0].grade; });
+            renderEditDongGrades();
+        });
+        syncEditDongGradeVisibility();
+    }
+    function initEditDongGrades(bldg) {
+        const sibs = getEditDongCompletionSiblings(bldg);
+        _editDongGradeDraft = {
+            bldgId: bldg && bldg.id,
+            entries: sibs.map((b) => ({ id: b.id, label: formatDongRowLabel(b), grade: b.facilityGrade || '' }))
+        };
+        document.querySelectorAll('input[name="editBuildingSiteLayout"]').forEach((el) => {
+            if (el.dataset.dongGradeBound) return;
+            el.dataset.dongGradeBound = '1';
+            el.addEventListener('change', syncEditDongGradeVisibility);
+        });
+        renderEditDongGrades();
+    }
+    /** 저장: 동별 칸이 보이면 { mine: 이 건물 종별, others: 값이 바뀐 다른 동 [{id, grade}] }, 안 쓰이면 null */
+    function readEditDongGrades(bldg) {
+        const d = _editDongGradeDraft;
+        const box = document.getElementById('editDongGrades');
+        if (!bldg || !d || d.bldgId !== bldg.id || d.entries.length < 2 || !box || box.hidden) return null;
+        let mine = null;
+        const others = [];
+        d.entries.forEach((e) => {
+            if (e.id === bldg.id) { mine = e.grade; return; }
+            const sib = (window.state.buildings || []).find((b) => b && b.id === e.id);
+            if (sib && (sib.facilityGrade || '') !== e.grade) others.push({ id: e.id, grade: e.grade });
+        });
+        return mine == null ? null : { mine, others };
+    }
+
     function getConcreteStrengthAgeDays(bldg) {
         bldg = bldg || window.state.currentBuilding;
         if (!bldg || !bldg.completionDate) return null;

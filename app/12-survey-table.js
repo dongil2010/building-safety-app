@@ -61,11 +61,28 @@
         return flags.length ? `${head} ${flags.join(' ')}` : head;
     }
 
+    /**
+     * 2026-12-07 3종 현장인데 종별이 「미지정」인 동에서 한글 출력하면 1·2종 양식이 나오던 것 —
+     * 미지정 동은 같은 현장·회차의 종별이 정해진 동을 따른다(정해진 동이 전부 3종일 때만).
+     * 동에 종별이 저장돼 있으면 그 값 그대로(동마다 다른 현장).
+     */
     function isGrade3Building(bldg) {
         bldg = bldg || state.currentBuilding;
         if (!bldg) return false;
-        const g = String(bldg.facilityGrade || '').replace(/\s+/g, '');
-        return g === '제3종시설물' || g.includes('3종');
+        const gradeOf = (b) => String((b && b.facilityGrade) || '').replace(/\s+/g, '');
+        const is3 = (g) => g.includes('3종') || g === '제3종시설물';
+        const own = gradeOf(bldg);
+        if (own) return is3(own);
+        if (typeof getBuildingSiteName !== 'function' || typeof getBuildingSurveyRoundKey !== 'function') return false;
+        const site = getBuildingSiteName(bldg);
+        if (!site) return false;
+        const round = getBuildingSurveyRoundKey(bldg);
+        const deleted = state.deletedBuildingIds || [];
+        const all = typeof filterActiveBuildings === 'function'
+            ? filterActiveBuildings(state.buildings || [], deleted) : (state.buildings || []);
+        const set = all.filter((b) => b && b.id !== bldg.id && gradeOf(b)
+            && getBuildingSiteName(b) === site && getBuildingSurveyRoundKey(b) === round);
+        return set.length > 0 && set.every((b) => is3(gradeOf(b)));
     }
 
     // 3종 상태조사표 번호(예: B1-1, 1-3, R-2, O-1)용 층코드→접두사 매핑.

@@ -6245,7 +6245,7 @@ document.addEventListener('DOMContentLoaded', () => {
         }
     }
 
-// @@app-part 02-buildings.js sha=e0760669739d — 원본은 app/02-buildings.js (여기 말고 거기서 고칠 것)
+// @@app-part 02-buildings.js sha=e2b26cded95e — 원본은 app/02-buildings.js (여기 말고 거기서 고칠 것)
     // --- 5. TAB MANAGER (진입 로직은 js/tabs/*.js) ---
     // ---- 마지막 작업 위치 기억·복원 (js/core/last-location.js, 2026-10-28) ----
     // 로그인 직후 복원 시도가 끝나기 전에는 기록·삭제를 하지 않는다(부팅 중 switchTab('tab-home')이 기록을 지우지 않게).
@@ -10020,6 +10020,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         if (document.getElementById('inputEditBuildingNotes')) document.getElementById('inputEditBuildingNotes').value = bldg.notes || '';
         initEditRoundDates(bldg);
         initEditDongCompletionDates(bldg);
+        initEditDongGrades(bldg);
         if (typeof window.syncInspectionRoundDateInput === 'function') window.syncInspectionRoundDateInput();
 
         populateEditBuildingImportSources(bldg.id);
@@ -11047,7 +11048,10 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             const inspectionYear = document.getElementById('inputEditBuildingInspectionYear')?.value || bldg.inspectionYear || '2026년';
             const inspectionPeriod = document.getElementById('inputEditBuildingInspectionPeriod')?.value || bldg.inspectionPeriod || '하반기';
             const structureType = (document.getElementById('inputEditBuildingStructureType')?.value || '').trim();
-            const facilityGrade = document.getElementById('inputEditBuildingFacilityGrade')?.value || '';
+            // 여러 동이면 동별 종별 칸 값을 쓴다
+            const dongGrades = readEditDongGrades(bldg);
+            const facilityGrade = dongGrades ? dongGrades.mine
+                : (document.getElementById('inputEditBuildingFacilityGrade')?.value || '');
             const completionDate = document.getElementById('inputEditBuildingCompletionDate')?.value || '';
             const notes = document.getElementById('inputEditBuildingNotes')?.value || '';
 
@@ -11070,8 +11074,9 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
 
             // 2026-12-07 종별을 바꿨는데 다른 동은 옛 종별이라 한글 출력 때 「종류가 다른 동이 있습니다」가 뜨던 것 —
             // 같은 현장·회차의 다른 동도 같이 바꿀지 묻는다(동마다 종별이 다른 현장이 있어 자동으로 바꾸지 않는다)
-            let gradeSiblingIds = [];
-            if (facilityGrade !== (bldg.facilityGrade || '')) {
+            // 동별 종별 칸이 보이면 거기서 고른 대로만 바꾸고 묻지 않는다
+            let gradeSiblingChanges = dongGrades ? dongGrades.others : [];
+            if (!dongGrades && facilityGrade !== (bldg.facilityGrade || '')) {
                 const gradeSite = getBuildingSiteName(bldg);
                 const gradeRounds = [prevRoundKey, `${inspectionYear}_${inspectionPeriod}`];
                 const sibs = filterActiveBuildings(window.state.buildings || [], window.state.deletedBuildingIds).filter((sib) =>
@@ -11083,7 +11088,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                     const ok = await window.appConfirm(`다른 동의 시설물 종별도 「${facilityGrade || '미지정'}」(으)로 바꿀까요?\n\n`
                         + sibs.map((sib) => `· ${formatDongRowLabel(sib)} (지금: ${sib.facilityGrade || '미지정'})`).join('\n')
                         + '\n\n취소하면 이 동만 바뀝니다.');
-                    if (ok) gradeSiblingIds = sibs.map((sib) => sib.id);
+                    if (ok) gradeSiblingChanges = sibs.map((sib) => ({ id: sib.id, grade: facilityGrade }));
                 }
             }
 
@@ -11284,13 +11289,14 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             const prevFacilityGrade = bldg.facilityGrade || '';
             bldg.facilityGrade = facilityGrade;
             if (inArr && inArr !== bldg) inArr.facilityGrade = facilityGrade;
-            if (gradeSiblingIds.length) {
+            if (gradeSiblingChanges.length) {
                 // 범례 적용은 화면의 범례(state)도 바꾸므로 다른 동을 처리한 뒤 되돌린다
                 const keepLegend = window.state.locationMapLegend;
                 const keepLegendBox = window.state.locationMapLegendBox;
                 (window.state.buildings || []).forEach((sib) => {
-                    if (!sib || !gradeSiblingIds.includes(sib.id)) return;
-                    sib.facilityGrade = facilityGrade;
+                    const change = sib && gradeSiblingChanges.find((c) => c.id === sib.id);
+                    if (!change) return;
+                    sib.facilityGrade = change.grade;
                     applyBuildingLocationMapLegend(sib, { forceDefault: true });
                     markBuildingMetaDirty(sib);
                 });
@@ -19703,7 +19709,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         if (btn) btn.focus();
     };
     window.closeNdtFloorSurveyModal = closeNdtFloorSurveyModal;
-// @@app-part 05-ndt-strength.js sha=e67fc38d2c80 — 원본은 app/05-ndt-strength.js (여기 말고 거기서 고칠 것)
+// @@app-part 05-ndt-strength.js sha=23fc6226640a — 원본은 app/05-ndt-strength.js (여기 말고 거기서 고칠 것)
     // --- 콘크리트 강도(반발경도) 추정 엔진 ---
     // 회사에서 쓰던 엑셀(반발경도-고강도포함) 자료를 그대로 옮겼다.
     // 각 행: [R, 0도 보정값, +90도 보정값, +45도 보정값, -45도 보정값, -90도 보정값]
@@ -21331,6 +21337,71 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             markBuildingMetaDirty(sib);
         });
         return mine;
+    }
+
+    // ── 2026-12-07 건물 수정창: 동별 시설물 종별 ──
+    // 「현장 정보 수정」은 동 하나만 열려서 다른 동의 종별을 고칠 곳이 없었다(3종 현장의 다른 동이 1·2종으로 출력).
+    // 준공일과 같이 여러 동이면 동마다 칸을 보여 주고 저장 때 각 동에 넣는다.
+    let _editDongGradeDraft = null;
+    function syncEditDongGradeVisibility() {
+        const box = document.getElementById('editDongGrades');
+        const mainInput = document.getElementById('inputEditBuildingFacilityGrade');
+        const mainGroup = mainInput ? mainInput.closest('.form-group') : null;
+        const multi = readSiteLayoutRadio('editBuildingSiteLayout', false);
+        const show = !!(multi && _editDongGradeDraft && _editDongGradeDraft.entries.length >= 2);
+        if (box) box.hidden = !show;
+        if (mainGroup) mainGroup.hidden = show;
+    }
+    function renderEditDongGrades() {
+        const box = document.getElementById('editDongGrades');
+        const d = _editDongGradeDraft;
+        const main = document.getElementById('inputEditBuildingFacilityGrade');
+        if (!box) return;
+        if (!d || d.entries.length < 2 || !main) { box.innerHTML = ''; syncEditDongGradeVisibility(); return; }
+        box.innerHTML = '<label class="form-label">시설물 종별 (동별 · 한글 출력 양식)</label>'
+            + d.entries.map((e, i) => `<div style="display:flex;align-items:center;gap:0.5rem;margin-top:0.3rem;">
+                <span style="min-width:6rem;font-size:0.85rem;">${escapeHtml(e.label)}</span>
+                <select class="form-control edit-dong-grade-select" data-idx="${i}" aria-label="${escapeHtml(e.label)} 시설물 종별" style="max-width:11rem;">${main.innerHTML}</select>
+            </div>`).join('')
+            + '<button type="button" class="btn btn-sm btn-outline" id="btnEditDongGradeFillAll" style="margin-top:0.4rem;">첫 동 종별을 모든 동에 적용</button>';
+        box.querySelectorAll('.edit-dong-grade-select').forEach((sel) => {
+            const e = d.entries[Number(sel.dataset.idx)];
+            if (!e) return;
+            sel.value = e.grade;
+            sel.addEventListener('change', () => { e.grade = sel.value || ''; });
+        });
+        box.querySelector('#btnEditDongGradeFillAll')?.addEventListener('click', () => {
+            d.entries.forEach((e) => { e.grade = d.entries[0].grade; });
+            renderEditDongGrades();
+        });
+        syncEditDongGradeVisibility();
+    }
+    function initEditDongGrades(bldg) {
+        const sibs = getEditDongCompletionSiblings(bldg);
+        _editDongGradeDraft = {
+            bldgId: bldg && bldg.id,
+            entries: sibs.map((b) => ({ id: b.id, label: formatDongRowLabel(b), grade: b.facilityGrade || '' }))
+        };
+        document.querySelectorAll('input[name="editBuildingSiteLayout"]').forEach((el) => {
+            if (el.dataset.dongGradeBound) return;
+            el.dataset.dongGradeBound = '1';
+            el.addEventListener('change', syncEditDongGradeVisibility);
+        });
+        renderEditDongGrades();
+    }
+    /** 저장: 동별 칸이 보이면 { mine: 이 건물 종별, others: 값이 바뀐 다른 동 [{id, grade}] }, 안 쓰이면 null */
+    function readEditDongGrades(bldg) {
+        const d = _editDongGradeDraft;
+        const box = document.getElementById('editDongGrades');
+        if (!bldg || !d || d.bldgId !== bldg.id || d.entries.length < 2 || !box || box.hidden) return null;
+        let mine = null;
+        const others = [];
+        d.entries.forEach((e) => {
+            if (e.id === bldg.id) { mine = e.grade; return; }
+            const sib = (window.state.buildings || []).find((b) => b && b.id === e.id);
+            if (sib && (sib.facilityGrade || '') !== e.grade) others.push({ id: e.id, grade: e.grade });
+        });
+        return mine == null ? null : { mine, others };
     }
 
     function getConcreteStrengthAgeDays(bldg) {
@@ -53548,7 +53619,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             measureUndoLast();
         }
     }, true);
-// @@app-part 12-survey-table.js sha=5c8665db1014 — 원본은 app/12-survey-table.js (여기 말고 거기서 고칠 것)
+// @@app-part 12-survey-table.js sha=0012603b226a — 원본은 app/12-survey-table.js (여기 말고 거기서 고칠 것)
     // --- 10. SURVEY TABLE & ALBUM RENDERING ---
 
     // 상태조사표 컬럼 기본 정의 (화면/PDF/엑셀 공통). size와 crackWidth/crackLength는 상호 배타적으로
@@ -53611,11 +53682,28 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         return flags.length ? `${head} ${flags.join(' ')}` : head;
     }
 
+    /**
+     * 2026-12-07 3종 현장인데 종별이 「미지정」인 동에서 한글 출력하면 1·2종 양식이 나오던 것 —
+     * 미지정 동은 같은 현장·회차의 종별이 정해진 동을 따른다(정해진 동이 전부 3종일 때만).
+     * 동에 종별이 저장돼 있으면 그 값 그대로(동마다 다른 현장).
+     */
     function isGrade3Building(bldg) {
         bldg = bldg || state.currentBuilding;
         if (!bldg) return false;
-        const g = String(bldg.facilityGrade || '').replace(/\s+/g, '');
-        return g === '제3종시설물' || g.includes('3종');
+        const gradeOf = (b) => String((b && b.facilityGrade) || '').replace(/\s+/g, '');
+        const is3 = (g) => g.includes('3종') || g === '제3종시설물';
+        const own = gradeOf(bldg);
+        if (own) return is3(own);
+        if (typeof getBuildingSiteName !== 'function' || typeof getBuildingSurveyRoundKey !== 'function') return false;
+        const site = getBuildingSiteName(bldg);
+        if (!site) return false;
+        const round = getBuildingSurveyRoundKey(bldg);
+        const deleted = state.deletedBuildingIds || [];
+        const all = typeof filterActiveBuildings === 'function'
+            ? filterActiveBuildings(state.buildings || [], deleted) : (state.buildings || []);
+        const set = all.filter((b) => b && b.id !== bldg.id && gradeOf(b)
+            && getBuildingSiteName(b) === site && getBuildingSurveyRoundKey(b) === round);
+        return set.length > 0 && set.every((b) => is3(gradeOf(b)));
     }
 
     // 3종 상태조사표 번호(예: B1-1, 1-3, R-2, O-1)용 층코드→접두사 매핑.

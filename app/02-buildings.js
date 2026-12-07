@@ -3773,6 +3773,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         if (document.getElementById('inputEditBuildingNotes')) document.getElementById('inputEditBuildingNotes').value = bldg.notes || '';
         initEditRoundDates(bldg);
         initEditDongCompletionDates(bldg);
+        initEditDongGrades(bldg);
         if (typeof window.syncInspectionRoundDateInput === 'function') window.syncInspectionRoundDateInput();
 
         populateEditBuildingImportSources(bldg.id);
@@ -4800,7 +4801,10 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             const inspectionYear = document.getElementById('inputEditBuildingInspectionYear')?.value || bldg.inspectionYear || '2026년';
             const inspectionPeriod = document.getElementById('inputEditBuildingInspectionPeriod')?.value || bldg.inspectionPeriod || '하반기';
             const structureType = (document.getElementById('inputEditBuildingStructureType')?.value || '').trim();
-            const facilityGrade = document.getElementById('inputEditBuildingFacilityGrade')?.value || '';
+            // 여러 동이면 동별 종별 칸 값을 쓴다
+            const dongGrades = readEditDongGrades(bldg);
+            const facilityGrade = dongGrades ? dongGrades.mine
+                : (document.getElementById('inputEditBuildingFacilityGrade')?.value || '');
             const completionDate = document.getElementById('inputEditBuildingCompletionDate')?.value || '';
             const notes = document.getElementById('inputEditBuildingNotes')?.value || '';
 
@@ -4823,8 +4827,9 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
 
             // 2026-12-07 종별을 바꿨는데 다른 동은 옛 종별이라 한글 출력 때 「종류가 다른 동이 있습니다」가 뜨던 것 —
             // 같은 현장·회차의 다른 동도 같이 바꿀지 묻는다(동마다 종별이 다른 현장이 있어 자동으로 바꾸지 않는다)
-            let gradeSiblingIds = [];
-            if (facilityGrade !== (bldg.facilityGrade || '')) {
+            // 동별 종별 칸이 보이면 거기서 고른 대로만 바꾸고 묻지 않는다
+            let gradeSiblingChanges = dongGrades ? dongGrades.others : [];
+            if (!dongGrades && facilityGrade !== (bldg.facilityGrade || '')) {
                 const gradeSite = getBuildingSiteName(bldg);
                 const gradeRounds = [prevRoundKey, `${inspectionYear}_${inspectionPeriod}`];
                 const sibs = filterActiveBuildings(window.state.buildings || [], window.state.deletedBuildingIds).filter((sib) =>
@@ -4836,7 +4841,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                     const ok = await window.appConfirm(`다른 동의 시설물 종별도 「${facilityGrade || '미지정'}」(으)로 바꿀까요?\n\n`
                         + sibs.map((sib) => `· ${formatDongRowLabel(sib)} (지금: ${sib.facilityGrade || '미지정'})`).join('\n')
                         + '\n\n취소하면 이 동만 바뀝니다.');
-                    if (ok) gradeSiblingIds = sibs.map((sib) => sib.id);
+                    if (ok) gradeSiblingChanges = sibs.map((sib) => ({ id: sib.id, grade: facilityGrade }));
                 }
             }
 
@@ -5037,13 +5042,14 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             const prevFacilityGrade = bldg.facilityGrade || '';
             bldg.facilityGrade = facilityGrade;
             if (inArr && inArr !== bldg) inArr.facilityGrade = facilityGrade;
-            if (gradeSiblingIds.length) {
+            if (gradeSiblingChanges.length) {
                 // 범례 적용은 화면의 범례(state)도 바꾸므로 다른 동을 처리한 뒤 되돌린다
                 const keepLegend = window.state.locationMapLegend;
                 const keepLegendBox = window.state.locationMapLegendBox;
                 (window.state.buildings || []).forEach((sib) => {
-                    if (!sib || !gradeSiblingIds.includes(sib.id)) return;
-                    sib.facilityGrade = facilityGrade;
+                    const change = sib && gradeSiblingChanges.find((c) => c.id === sib.id);
+                    if (!change) return;
+                    sib.facilityGrade = change.grade;
                     applyBuildingLocationMapLegend(sib, { forceDefault: true });
                     markBuildingMetaDirty(sib);
                 });
