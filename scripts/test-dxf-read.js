@@ -327,4 +327,31 @@ function bbox(pts) {
     console.log('인코딩·DWG·바이너리: ok');
 }
 
+// HATCH edge 경계: 끊긴 조각을 한 고리로 이어붙이지 않는다(부채꼴 방지, 2026-12-07)
+{
+    // 선(edge type 1) 경계. 한 경로 안에 떨어진 두 사각형 — 서로 이어지지 않는다.
+    const le = (x1, y1, x2, y2) => [[72, 1], [10, x1], [20, y1], [11, x2], [21, y2]];
+    const edges = [].concat(
+        le(0, 0, 10, 0), le(10, 0, 10, 10), le(10, 10, 0, 10), le(0, 10, 0, 0),
+        le(1000, 0, 1010, 0), le(1010, 0, 1010, 10), le(1010, 10, 1000, 10), le(1000, 10, 1000, 0));
+    const hatch = ent('HATCH', [[8, 'S'], [2, 'SOLID'], [70, 1], [71, 0], [91, 1], [92, 1], [93, 8]]
+        .concat(edges).concat([[97, 0]]));
+    const f = R.flattenDxf(R.parseDxf(dxf([{ name: 'ENTITIES', items: hatch }])));
+    const fills = f.polylines.filter((p) => p.fill);
+    // 떨어진 두 사각형 → 고리 둘로 갈라짐(하나로 이어 도면을 가로지르지 않음)
+    assert.strictEqual(fills.length, 2, '끊긴 경계는 고리를 나눈다');
+    fills.forEach((p) => {
+        let maxGap = 0;
+        for (let i = 0; i < p.pts.length - 2; i += 2) maxGap = Math.max(maxGap, Math.hypot(p.pts[i + 2] - p.pts[i], p.pts[i + 3] - p.pts[i + 1]));
+        assert(maxGap < 100, '도면을 가로지르는 스파이크가 없다 (gap ' + maxGap.toFixed(1) + ')');
+    });
+    // 제대로 이어진 사각형은 그대로 고리 하나
+    const okEdges = [].concat(le(0, 0, 10, 0), le(10, 0, 10, 10), le(10, 10, 0, 10), le(0, 10, 0, 0));
+    const h2 = ent('HATCH', [[8, 'S'], [2, 'SOLID'], [70, 1], [71, 0], [91, 1], [92, 1], [93, 4]]
+        .concat(okEdges).concat([[97, 0]]));
+    const f2 = R.flattenDxf(R.parseDxf(dxf([{ name: 'ENTITIES', items: h2 }])));
+    assert.strictEqual(f2.polylines.filter((p) => p.fill).length, 1, '이어진 경계는 고리 하나');
+    console.log('HATCH 끊긴 edge 경계 분리: ok');
+}
+
 console.log('test-dxf-read: ok');

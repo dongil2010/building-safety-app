@@ -968,7 +968,11 @@
                             if (sp) seg = sp;
                         }
                         // 다음 72(경계 끝)까지 이동은 next가 한다
-                        appendSeg(pts, seg);
+                        if (!appendSeg(pts, seg)) {
+                            // 끊긴 지점 — 지금까지 모은 고리를 닫고 이 조각부터 새 고리로
+                            if (pts.length >= 6) loops.push(pts);
+                            pts = Array.prototype.slice.call(seg);
+                        }
                     }
                 }
                 if (pts.length >= 6) loops.push(pts);
@@ -1120,11 +1124,21 @@
             return evalBSpline(deg, ctrl, knots, w.length ? w : null, Math.max(8, Math.min(2000, ctrl.length * 8)));
         }
 
+        // 경계 조각(선·호·곡선)을 현재 고리에 잇는다.
+        // 반환: 이어 붙였으면 true. 다음 조각의 시작점이 현재 고리 끝과 멀면(끊긴 경계)
+        // 아무것도 붙이지 않고 false — 호출부가 고리를 끊어, 흩어진 조각을 한 고리로
+        // 이어붙여 도면을 가로지르는 채움 선(부채꼴)이 생기는 것을 막는다.
         function appendSeg(pts, seg) {
-            if (!seg || seg.length < 2) return;
-            var start = 0;
-            if (pts.length >= 2 && Math.abs(pts[pts.length - 2] - seg[0]) < 1e-9 && Math.abs(pts[pts.length - 1] - seg[1]) < 1e-9) start = 2;
-            for (var k = start; k < seg.length; k++) pts.push(seg[k]);
+            if (!seg || seg.length < 2) return true;
+            if (pts.length < 2) { for (var k0 = 0; k0 < seg.length; k0++) pts.push(seg[k0]); return true; }
+            var gap = Math.abs(pts[pts.length - 2] - seg[0]) + Math.abs(pts[pts.length - 1] - seg[1]);
+            // 조각 길이에 상대적인 허용오차(도면 축척과 무관). 제대로 이어지는 경계는 끝점이
+            // 정확히 같아 gap≈0 이고, 끊긴 경계는 gap 이 조각 길이보다 훨씬 크다.
+            var segLen = Math.abs(seg[0] - seg[seg.length - 2]) + Math.abs(seg[1] - seg[seg.length - 1]);
+            var tol = Math.max(1e-6, segLen * 1e-3);
+            if (gap > tol) return false;
+            for (var k = 2; k < seg.length; k++) pts.push(seg[k]);
+            return true;
         }
 
         function reversePts(a) {
