@@ -12,6 +12,9 @@
 
     var META_PREFIX = 'BSA-DXF:';
     var LONG_SIDE_PT = 2384; // A1 긴 변
+    var A4_LONG_MM = 297, A4_SHORT_MM = 210;
+    var PAGE_MARGIN_MM = 15; // A4 기준 사방 여백
+    var FRAME_MARGIN_MM = 1; // 테두리가 있는 도면은 테두리가 여백 역할
     var LINE_W_PT = 0.6; // buildPathContent 기본값(4000px 그림에서 약 1px). 실제 변환은 pickLineWidth
     var MIN_LINE_W_PT = 0.02;
     var MAX_LINE_W_PT = 0.35;
@@ -32,8 +35,8 @@
     // ───────────────────────── 순수 계산 ─────────────────────────
 
     /**
-     * 도면 범위 → 쪽 크기·배율. DXF에 그려진 범위가 곧 쪽(2026-12-07: A4 테두리는 캐드에서 그려 넣는다).
-     * 여백은 사방 1mm(긴 변을 A4 297mm로 볼 때) — 바깥 테두리 선이 잘리지 않을 만큼만.
+     * 도면 범위 → 쪽 크기·배율(2026-12-07). 쪽은 A4 비율(가로로 긴 도면은 가로, 세로로 긴 도면은 세로), 도면은 가운데.
+     * 여백(A4 mm): opts.marginMm — 보통 PAGE_MARGIN_MM, 테두리를 그려 넣은 도면(hasFrame)은 FRAME_MARGIN_MM.
      * 이미 올린 층·편집기 저장은 옛 좌표(opts.fit)를 그대로 쓰므로 바뀌지 않는다.
      */
     function computeFit(bounds, opts) {
@@ -41,18 +44,63 @@
         if (!bounds || !isFinite(bounds.minX) || !isFinite(bounds.maxX) || !isFinite(bounds.minY) || !isFinite(bounds.maxY)) return null;
         var long = opts.longSide || LONG_SIDE_PT;
         var bw = bounds.maxX - bounds.minX, bh = bounds.maxY - bounds.minY;
-        var span = Math.max(bw, bh);
-        if (!(span > 0)) return null;
-        var mg = span * (opts.marginRatio != null ? opts.marginRatio : 1 / 297);
-        var W = bw + mg * 2, H = bh + mg * 2;
-        // 아주 가는 도면도 짧은 변이 너무 작아지지 않게
-        var minShort = span * 0.05;
-        if (W < minShort) W = minShort;
-        if (H < minShort) H = minShort;
+        if (!(Math.max(bw, bh) > 0)) return null;
+        var m = opts.marginMm != null ? opts.marginMm : PAGE_MARGIN_MM;
+        var landscape = bw >= bh;
+        var paperW = landscape ? A4_LONG_MM : A4_SHORT_MM;
+        var paperH = landscape ? A4_SHORT_MM : A4_LONG_MM;
+        // 종이 1mm에 들어가는 도면 길이 — 가로·세로 중 빠듯한 쪽에 맞춘다
+        var perMm = Math.max(bw / (paperW - m * 2), bh / (paperH - m * 2));
+        var W = paperW * perMm, H = paperH * perMm;
         var s = long / Math.max(W, H);
         var ox = (bounds.minX + bounds.maxX) / 2 - W / 2;
         var oy = (bounds.minY + bounds.maxY) / 2 - H / 2;
         return { s: s, ox: ox, oy: oy, pageW: W * s, pageH: H * s };
+    }
+
+    /**
+     * 도면 바깥에 테두리가 그려져 있나: 도면 범위의 네 변 모두, 그 변 위에 놓인 가로·세로 선이
+     * 변 길이의 90% 이상을 덮으면 테두리로 본다(닫힌 폴리선·선 4개·블록 도곽 모두).
+     * 테두리 밖에 다른 객체가 있으면 범위가 넓어져 false(보통 여백).
+     */
+    function hasFrame(flat) {
+        var bd = flat && flat.bounds;
+        if (!bd) return false;
+        var bw = bd.maxX - bd.minX, bh = bd.maxY - bd.minY;
+        if (!(bw > 0) || !(bh > 0)) return false;
+        var tol = Math.max(bw, bh) * 0.003;
+        // 아래·위(가로 선), 왼쪽·오른쪽(세로 선)
+        var sides = [
+            { axis: 1, at: bd.minY, len: bw, spans: [] },
+            { axis: 1, at: bd.maxY, len: bw, spans: [] },
+            { axis: 0, at: bd.minX, len: bh, spans: [] },
+            { axis: 0, at: bd.maxX, len: bh, spans: [] }
+        ];
+        var polys = flat.polylines || [];
+        for (var i = 0; i < polys.length; i++) {
+            var p = polys[i];
+            if (p.fill) continue;
+            var pts = p.pts, n = pts.length >> 1;
+            var segs = p.closed && n > 2 ? n : n - 1;
+            for (var j = 0; j < segs; j++) {
+                var k = (j + 1) % n;
+                for (var q = 0; q < 4; q++) {
+                    var sd = sides[q], ax = sd.axis, along = 1 - ax;
+                    if (Math.abs(pts[j * 2 + ax] - sd.at) > tol || Math.abs(pts[k * 2 + ax] - sd.at) > tol) continue;
+                    var u = pts[j * 2 + along], v = pts[k * 2 + along];
+                    sd.spans.push(u < v ? [u, v] : [v, u]);
+                }
+            }
+        }
+        return sides.every(function (sd) {
+            sd.spans.sort(function (x, y) { return x[0] - y[0]; });
+            var total = 0, end = -Infinity;
+            for (var i = 0; i < sd.spans.length; i++) {
+                var from = Math.max(sd.spans[i][0], end), to = sd.spans[i][1];
+                if (to > from) { total += to - from; end = to; }
+            }
+            return total >= sd.len * 0.9;
+        });
     }
 
     function worldToPdf(fit, x, y) { return [(x - fit.ox) * fit.s, (y - fit.oy) * fit.s]; }
@@ -402,7 +450,7 @@
         // 2026-11-24 drawing editor: keep the old page fit (opts.fit) so marking and CAD coordinates stay put
         var fit = (opts.fit && opts.fit.s > 0 && opts.fit.pageW > 0 && opts.fit.pageH > 0)
             ? { s: opts.fit.s, ox: opts.fit.ox, oy: opts.fit.oy, pageW: opts.fit.pageW, pageH: opts.fit.pageH }
-            : computeFit(flat && flat.bounds);
+            : computeFit(flat && flat.bounds, { marginMm: hasFrame(flat) ? FRAME_MARGIN_MM : PAGE_MARGIN_MM });
         if (!fit) throw userError('DXF 안에 그릴 선이 없습니다(모형 공간이 비었거나 모든 레이어가 꺼짐). 캐드에서 도면을 확인해 주세요.');
         var unit = opts.unit != null ? opts.unit : (flat.unit | 0);
         var meta = buildMeta(fit, unit, opts.src);
@@ -538,6 +586,7 @@
         META_PREFIX: META_PREFIX,
         LONG_SIDE_PT: LONG_SIDE_PT,
         computeFit: computeFit,
+        hasFrame: hasFrame,
         worldToPdf: worldToPdf,
         pdfToWorld: pdfToWorld,
         buildMeta: buildMeta,

@@ -8,14 +8,30 @@ const P = require('../js/core/dxf-to-pdf.js');
 const near = (a, b, eps, msg) => assert(Math.abs(a - b) <= (eps || 1e-6), (msg || '') + ` ${a} ≈ ${b}`);
 
 (async () => {
-    // 배율: 긴 변 2384점, 비율 유지, 여백 1mm, 원점 왕복
+    // 배율: 긴 변 2384점, A4 비율, 테두리에 따른 여백, 원점 왕복
     {
         const fit = P.computeFit({ minX: 1000, minY: 2000, maxX: 51000, maxY: 27000 });
         near(Math.max(fit.pageW, fit.pageH), 2384, 1e-9, '긴 변');
-        near(fit.pageW / fit.pageH, (50000 + 100000 / 297) / (25000 + 100000 / 297), 1e-9, '도면 범위 + 사방 1mm(긴 변 297mm 기준)');
-        // A4 비율 테두리를 그려 넣은 도면은 쪽도 A4 비율
-        const a4 = P.computeFit({ minX: 0, minY: 0, maxX: 297, maxY: 210 });
-        near(a4.pageW / a4.pageH, 297 / 210, 5e-3, 'A4 테두리');
+        near(fit.pageW / fit.pageH, 297 / 210, 1e-9, 'A4 가로 비율');
+        // 여백: 빠듯한 쪽은 정확히 15mm(기본) / 1mm(테두리 도면), 가운데
+        const mm = fit.pageW / 297;
+        const lo = P.worldToPdf(fit, 1000, 2000), hi = P.worldToPdf(fit, 51000, 27000);
+        near(lo[0], 15 * mm, 1e-6, '왼쪽 여백'); near(fit.pageW - hi[0], 15 * mm, 1e-6, '오른쪽 여백');
+        near(lo[1], fit.pageH - hi[1], 1e-6, '위아래 가운데');
+        const thinM = P.computeFit({ minX: 0, minY: 0, maxX: 297, maxY: 200 }, { marginMm: 1 });
+        near(P.worldToPdf(thinM, 0, 0)[0], thinM.pageW / 297, 1e-6, '테두리 도면 1mm');
+        const tall = P.computeFit({ minX: 0, minY: 0, maxX: 100, maxY: 400 });
+        near(tall.pageW / tall.pageH, 210 / 297, 1e-9, 'A4 세로 비율');
+        // 테두리 판별: 닫힌 네모·선 4개는 테두리, 아래 제목이 삐져나오거나 한 변이 없으면 아님
+        const bounds = { minX: 0, minY: 0, maxX: 297, maxY: 210 };
+        const box = { pts: [0, 0, 297, 0, 297, 210, 0, 210], closed: true };
+        const four = [[0, 0, 297, 0], [297, 0, 297, 210], [297, 210, 0, 210], [0, 210, 0, 0]].map((pts) => ({ pts }));
+        assert(P.hasFrame({ bounds, polylines: [box] }), '닫힌 네모');
+        assert(P.hasFrame({ bounds, polylines: four }), '선 4개');
+        assert(!P.hasFrame({ bounds, polylines: four.slice(0, 3) }), '한 변 없음');
+        assert(!P.hasFrame({ bounds: { minX: 0, minY: -50, maxX: 297, maxY: 210 }, polylines: [box] }), '테두리 밖 객체');
+        assert(!P.hasFrame({ bounds, polylines: [Object.assign({ fill: true }, box)] }), '채움은 테두리 아님');
+        assert(!P.hasFrame({ bounds: null, polylines: [] }));
         const [px, py] = P.worldToPdf(fit, 1000, 2000);
         assert(px > 0 && py > 0, '도면이 쪽 안');
         const meta = P.buildMeta(fit, 4, '1층.dxf');
