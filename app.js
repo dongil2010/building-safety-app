@@ -30909,7 +30909,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         ctx.restore();
     }
 
-// @@app-part 07-defect-component.js sha=93569fee1504 — 원본은 app/07-defect-component.js (여기 말고 거기서 고칠 것)
+// @@app-part 07-defect-component.js sha=969042960317 — 원본은 app/07-defect-component.js (여기 말고 거기서 고칠 것)
     // --- Dynamic Defect Component(부재 명칭) — 분류별 플랫 프리셋 ---
     // 2026-09-28 접합부는 거더/빔 구분이 필요 없음 — 큰보·작은보 → 보, 철골거더·철골빔 → 철골보
     // 2026-11-04 보(G)·보(B) 다시 넣음(사용자) — 통계 평가 표가 접합부 결함을 맞닿은 부재 줄(큰보·작은보·슬래브…)에 같이 세서
@@ -34008,7 +34008,11 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             const g0 = getCauseDisplayGroups(dType)[0];
             const causeKey = g0?.key || getCauseKey(dType);
             // 2026-11-13 원인 세팅은 「분류|부재|종류」 칸(아직 없으면 종류 칸). 2026-11-15 결함 종류 칸이 있으면 그 칸
-            const key = typeof causeSettingsBucket === 'function' ? causeSettingsBucket(causeKey, undefined, g0 && g0.types) : causeKey;
+            let key = typeof causeSettingsBucket === 'function' ? causeSettingsBucket(causeKey, undefined, g0 && g0.types) : causeKey;
+            // 처음 쓰는 부재에서 「추가」 → 공용 칸이 아니라 그 부재 칸에 저장
+            if (key === causeKey && typeof isNewCauseMember === 'function' && isNewCauseMember()) {
+                key = ownCauseSettingsBucket(causeKey, undefined, g0 && g0.types);
+            }
             if (!window.state.customDefectCauses) window.state.customDefectCauses = {};
             if (!window.state.customDefectCauses[key]) window.state.customDefectCauses[key] = [];
             if (!window.state.customDefectCauses[key].includes(trimmed)) {
@@ -34134,7 +34138,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         refreshDefectQuickPickBar();
     }
 
-// @@app-part 08-defect-presets.js sha=550fd18af359 — 원본은 app/08-defect-presets.js (여기 말고 거기서 고칠 것)
+// @@app-part 08-defect-presets.js sha=ca27912496ed — 원본은 app/08-defect-presets.js (여기 말고 거기서 고칠 것)
     // --- Dynamic Defect Type Presets & Custom Adding ---
     const STEEL_MEMBER_DEFECTS = [
         '상태양호',
@@ -37731,6 +37735,17 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         const t = list[0];
         return (t && t !== k && t !== '기타') ? t : k;
     }
+    /**
+     * 2026-12-07 처음 쓰는 부재명(앱 기본 부재가 아니고 아직 ⚙ 칸도 없음)은 공용 종류 칸(「균열」 등)의
+     * 직접 추가 원인을 가져오지 않는다 — 다른 부재에서 넣은 원인이 새 부재에 전부 따라 나오던 것.
+     * 숨김·순서·★는 그대로. 여기서 「추가」하거나 ⚙로 고치면 그 부재 칸이 생긴다.
+     */
+    function isNewCauseMember(tree) {
+        const t = tree || causeTreeContext();
+        const comp = settingsComponentName(t.component);
+        if (!String(t.category || '').trim() || !comp || typeof DEFECT_COMPONENT_PRESET === 'undefined') return false;
+        return !Object.values(DEFECT_COMPONENT_PRESET).some((list) => list.some((n) => settingsComponentName(n) === comp));
+    }
     function causeSettingsBucket(key, tree, types) {
         const t = tree || causeTreeContext();
         const sub = causeSettingsTypeName(key, types);
@@ -37748,7 +37763,8 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         const favNow = typeof getDefectFavoriteList === 'function' ? getDefectFavoriteList('cause', src) : null;
         ['customDefectCauses', 'hiddenDefectCauses', 'defectCauseOrder'].forEach((f) => {
             if (!st[f] || typeof st[f] !== 'object') st[f] = {};
-            st[f][b] = Array.isArray(st[f][src]) ? st[f][src].slice() : [];
+            const skip = f === 'customDefectCauses' && src === key && typeof isNewCauseMember === 'function' && isNewCauseMember(t);
+            st[f][b] = !skip && Array.isArray(st[f][src]) ? st[f][src].slice() : [];
         });
         if (Array.isArray(favNow)) {
             if (!st.favoriteDefectCauses || typeof st.favoriteDefectCauses !== 'object') st.favoriteDefectCauses = {};
@@ -37766,7 +37782,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         const ctx = getCurrentDefectCauseContext();
         const presetList = getDefaultCausePresetList(key, types, ctx.category, ctx.component)
             .filter(c => !hidden.includes(c));
-        const customList = window.state.customDefectCauses[bucket] || [];
+        const customList = (bucket === key && typeof isNewCauseMember === 'function' && isNewCauseMember()) ? [] : (window.state.customDefectCauses[bucket] || []);
         const merged = [];
         const seen = new Set();
         [...presetList, ...customList].forEach((item) => {

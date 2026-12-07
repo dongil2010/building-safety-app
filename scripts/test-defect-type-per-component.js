@@ -96,8 +96,11 @@ vm.runInContext(HELPERS.concat([
     extractFunction(app, 'function causeTreeBucketKey('),
     extractFunction(app, 'function findOwnedCauseBucket('),
     extractFunction(app, 'function causeSettingsTypeName('),
+    extractFunction(app, 'function isNewCauseMember('),
     extractFunction(app, 'function causeSettingsBucket('),
     extractFunction(app, 'function ownCauseSettingsBucket('),
+    "const DEFECT_COMPONENT_PRESET = { '구조체': ['기둥', '보(G)', '보(B)'] };",
+    'this.isNew = isNewCauseMember;',
     'this.bucket = causeSettingsBucket; this.own = ownCauseSettingsBucket;'
 ]).join('\n'), cctx);
 const cs = cctx.window.state;
@@ -123,5 +126,16 @@ assert.strictEqual(cctx.bucket('균열', undefined, ['하부면 균열']), hb);
 assert.strictEqual(cctx.bucket('균열', undefined, ['수직균열']), cb, '다른 균열 종류는 여전히 보|균열');
 assert.strictEqual(cctx.bucket('균열', undefined, ['수직균열', '하부면 균열']), cb, '여러 종류를 같이 고르면 묶음 칸');
 assert.strictEqual(cctx.bucket('기타', undefined, ['중성화']), '기타', '종류 칸이 없으면 기타 칸');
+
+// 2026-12-07 처음 쓰는 부재명은 공용 칸의 직접 추가 원인을 가져오지 않음
+assert.strictEqual(cctx.isNew({ category: '구조체', component: '보(B)' }), false, '앱 기본 부재');
+assert.strictEqual(cctx.isNew({ category: '구조체', component: '' }), false);
+fields.defectComponent = '물탱크 받침';
+assert.strictEqual(cctx.isNew(), true);
+const nb = cctx.own('균열');
+assert.strictEqual(nb, '구조체|물탱크 받침|균열');
+assert.strictEqual(j(cs.customDefectCauses[nb]), j([]), '공용 칸의 직접 추가 원인은 복사 안 함');
+assert.strictEqual(j(cs.hiddenDefectCauses[nb]), j(['철근 부식 팽창']), '숨김은 그대로');
+assert.strictEqual(j(cs.customDefectCauses['균열']), j(['바닥 침하']), '공용 칸은 안 지움');
 
 console.log('test-defect-type-per-component: ok');

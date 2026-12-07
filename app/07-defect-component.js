@@ -3097,7 +3097,11 @@
             const g0 = getCauseDisplayGroups(dType)[0];
             const causeKey = g0?.key || getCauseKey(dType);
             // 2026-11-13 원인 세팅은 「분류|부재|종류」 칸(아직 없으면 종류 칸). 2026-11-15 결함 종류 칸이 있으면 그 칸
-            const key = typeof causeSettingsBucket === 'function' ? causeSettingsBucket(causeKey, undefined, g0 && g0.types) : causeKey;
+            let key = typeof causeSettingsBucket === 'function' ? causeSettingsBucket(causeKey, undefined, g0 && g0.types) : causeKey;
+            // 처음 쓰는 부재에서 「추가」 → 공용 칸이 아니라 그 부재 칸에 저장
+            if (key === causeKey && typeof isNewCauseMember === 'function' && isNewCauseMember()) {
+                key = ownCauseSettingsBucket(causeKey, undefined, g0 && g0.types);
+            }
             if (!window.state.customDefectCauses) window.state.customDefectCauses = {};
             if (!window.state.customDefectCauses[key]) window.state.customDefectCauses[key] = [];
             if (!window.state.customDefectCauses[key].includes(trimmed)) {

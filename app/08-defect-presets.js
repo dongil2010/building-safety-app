@@ -3595,6 +3595,17 @@
         const t = list[0];
         return (t && t !== k && t !== '기타') ? t : k;
     }
+    /**
+     * 2026-12-07 처음 쓰는 부재명(앱 기본 부재가 아니고 아직 ⚙ 칸도 없음)은 공용 종류 칸(「균열」 등)의
+     * 직접 추가 원인을 가져오지 않는다 — 다른 부재에서 넣은 원인이 새 부재에 전부 따라 나오던 것.
+     * 숨김·순서·★는 그대로. 여기서 「추가」하거나 ⚙로 고치면 그 부재 칸이 생긴다.
+     */
+    function isNewCauseMember(tree) {
+        const t = tree || causeTreeContext();
+        const comp = settingsComponentName(t.component);
+        if (!String(t.category || '').trim() || !comp || typeof DEFECT_COMPONENT_PRESET === 'undefined') return false;
+        return !Object.values(DEFECT_COMPONENT_PRESET).some((list) => list.some((n) => settingsComponentName(n) === comp));
+    }
     function causeSettingsBucket(key, tree, types) {
         const t = tree || causeTreeContext();
         const sub = causeSettingsTypeName(key, types);
@@ -3612,7 +3623,8 @@
         const favNow = typeof getDefectFavoriteList === 'function' ? getDefectFavoriteList('cause', src) : null;
         ['customDefectCauses', 'hiddenDefectCauses', 'defectCauseOrder'].forEach((f) => {
             if (!st[f] || typeof st[f] !== 'object') st[f] = {};
-            st[f][b] = Array.isArray(st[f][src]) ? st[f][src].slice() : [];
+            const skip = f === 'customDefectCauses' && src === key && typeof isNewCauseMember === 'function' && isNewCauseMember(t);
+            st[f][b] = !skip && Array.isArray(st[f][src]) ? st[f][src].slice() : [];
         });
         if (Array.isArray(favNow)) {
             if (!st.favoriteDefectCauses || typeof st.favoriteDefectCauses !== 'object') st.favoriteDefectCauses = {};
@@ -3630,7 +3642,7 @@
         const ctx = getCurrentDefectCauseContext();
         const presetList = getDefaultCausePresetList(key, types, ctx.category, ctx.component)
             .filter(c => !hidden.includes(c));
-        const customList = window.state.customDefectCauses[bucket] || [];
+        const customList = (bucket === key && typeof isNewCauseMember === 'function' && isNewCauseMember()) ? [] : (window.state.customDefectCauses[bucket] || []);
         const merged = [];
         const seen = new Set();
         [...presetList, ...customList].forEach((item) => {
