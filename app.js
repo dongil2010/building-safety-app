@@ -19709,7 +19709,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         if (btn) btn.focus();
     };
     window.closeNdtFloorSurveyModal = closeNdtFloorSurveyModal;
-// @@app-part 05-ndt-strength.js sha=23fc6226640a — 원본은 app/05-ndt-strength.js (여기 말고 거기서 고칠 것)
+// @@app-part 05-ndt-strength.js sha=1887f0646c02 — 원본은 app/05-ndt-strength.js (여기 말고 거기서 고칠 것)
     // --- 콘크리트 강도(반발경도) 추정 엔진 ---
     // 회사에서 쓰던 엑셀(반발경도-고강도포함) 자료를 그대로 옮겼다.
     // 각 행: [R, 0도 보정값, +90도 보정값, +45도 보정값, -45도 보정값, -90도 보정값]
@@ -25719,6 +25719,73 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             });
         }
         return out;
+    };
+
+    /* ---------------- 결함 몇 개를 같은 건물의 다른 층으로 옮기기 (2026-12-07 대영전자 1층 외부 항목 → 부대시설) ----------------
+     * bsaMoveFloorsToBuilding과 같은 방식 — 같은 id·같은 사진 id 그대로 옮기고(사진 재업로드 없음), 원래 층엔 묘비만 남긴다
+     *  (wallClock 묘비 — 삭제 기능을 안 쓰므로 사진 삭제 대기열에 안 들어감).
+     * 두 층 도면이 다르면 opts.transform {sx, sy, tx, ty}로 위치를 바꾼다: 새 x = sx·x + tx, 새 y = sy·y + ty (도면 기준 좌표).
+     * 개발자 도구에서: await bsaMoveDefectsToFloor(건물id, '1F', '부대시설', [결함id…], { dryRun: true, transform }) 로 먼저 확인. */
+    window.bsaMoveDefectsToFloor = async function (bldgId, srcFloor, dstFloor, defectIds, opts) {
+        opts = opts || {};
+        const st = window.state;
+        const bldg = (st.buildings || []).find((b) => b && b.id === bldgId);
+        if (!bldg) throw new Error('건물을 찾을 수 없습니다.');
+        if (!srcFloor || !dstFloor || srcFloor === dstFloor) throw new Error('원래 층·옮길 층을 확인해 주세요.');
+        const ids = Array.from(new Set((defectIds || []).map(String).filter(Boolean)));
+        if (!ids.length) throw new Error('옮길 결함을 골라 주세요.');
+        if (navigator.onLine === false || !db || !st.companyId) throw new Error('인터넷 연결·로그인이 필요합니다.');
+        const codes = collectKnownFloorCodesForBuilding(bldg);
+        if (!codes.has(srcFloor) || !codes.has(dstFloor)) throw new Error('이 건물에 없는 층입니다.');
+
+        const fresh = await refreshBuildingFloorsFromServer(bldg, { force: true });
+        if (!fresh.ok && fresh.skipped !== 'recent') throw new Error('층을 서버에서 받지 못했습니다: ' + ((fresh.failed || []).join(', ') || fresh.skipped));
+
+        const sk = `${bldg.id}_${srcFloor}`;
+        const dk = `${bldg.id}_${dstFloor}`;
+        if (!st.defects) st.defects = {};
+        const srcList = (st.defects[sk] || []).filter(Boolean);
+        const dstList = (st.defects[dk] || []).filter(Boolean);
+        const picked = ids.map((id) => srcList.find((d) => String(d.id) === id) || null);
+        const missing = ids.filter((id, i) => !picked[i]);
+        const already = ids.filter((id) => dstList.some((d) => String(d.id) === id));
+        const tf = opts.transform || null;
+        const move = (v, s, t) => (typeof v === 'number' && isFinite(v) ? v * s + t : v);
+        const plan = picked.filter(Boolean).map((d) => {
+            const photoIds = defectPhotoIdsOfList([d], new Set());
+            const row = { id: d.id, no: d.no, component: d.component, defectType: d.defectType, photos: photoIds.size, x: d.x, y: d.y };
+            if (tf) { row.newX = move(d.x, tf.sx, tf.tx); row.newY = move(d.y, tf.sy, tf.ty); }
+            return row;
+        });
+        const problems = [];
+        if (missing.length) problems.push('원래 층에 없는 결함: ' + missing.join(', '));
+        if (already.length) problems.push('옮길 층에 이미 있는 결함: ' + already.join(', '));
+        if (opts.dryRun || problems.length) return { dryRun: true, blocked: problems.length > 0, problems, plan, srcCount: srcList.length, dstCount: dstList.length };
+
+        const now = Date.now();
+        const moved = picked.map((d) => {
+            const c = JSON.parse(JSON.stringify(d));
+            if (tf) {
+                c.x = move(c.x, tf.sx, tf.tx);
+                c.y = move(c.y, tf.sy, tf.ty);
+                c.targetX = move(c.targetX, tf.sx, tf.tx);
+                c.targetY = move(c.targetY, tf.sy, tf.ty);
+                c.positionUpdatedAt = now;
+            }
+            untrackDefectDeletion(dk, c.id);
+            trackDefectDeletion(sk, d.id, d, { wallClock: true });
+            return c;
+        });
+        const movedIds = new Set(moved.map((d) => String(d.id)));
+        st.defects[sk] = srcList.filter((d) => !movedIds.has(String(d.id)));
+        st.defects[dk] = dstList.concat(moved);
+        markFloorKeyDirty(sk);
+        markFloorKeyDirty(dk);
+        markBuildingMetaDirty(bldg);
+        saveStateToLocalStorage();
+        await syncAfterImportWithRetry('결함 층 옮기기');
+        if (typeof renderDashboard === 'function') renderDashboard();
+        return { dryRun: false, plan, srcCount: st.defects[sk].length, dstCount: st.defects[dk].length };
     };
 
     window.updateHomeFabForDashboardMode = function() {
