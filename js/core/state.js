@@ -860,9 +860,8 @@ window.lookupFloorDisplayLabelForExterior = function(code) {
 window.isExteriorFloorCode = function(code, label) {
     const fi = window.BSA && window.BSA.floorIdentity;
     if (fi && typeof fi.isExteriorKey === 'function') {
-        if (fi.isExteriorKey(code)) return true;
         const name = (label != null) ? label : window.lookupFloorDisplayLabelForExterior(code);
-        return fi.labelMarksExterior(name);
+        return fi.isExteriorFloor(code, name);
     }
     const c = String(code || '').toUpperCase().trim();
     const raw = String(code || '');
@@ -967,6 +966,12 @@ window.parseFloorInfoFromFilename = function(fileName) {
         if (stem.indexOf('옥탑') < 0 && stem.indexOf('옥상') < 0 && /^지붕\s*층?(\s*[-_]?\s*(평면도|평면|도면))?$|^지붕층/.test(stem)) {
             return { rank: 9993, floorCode: '지붕층', floorLabel: '지붕층', matched: true };
         }
+    }
+
+    // 2026-12-07 「외부 부대시설」「부대시설 입면도」가 외부1로 잡히던 것 — 부대시설은 파일 이름 그대로 층
+    if (nameWithoutExt.replace(/[\s\-_·.\/]/g, '').includes('부대시설')) {
+        const stem = nameWithoutExt.trim();
+        return { rank: 0, floorCode: stem, floorLabel: stem, matched: false, facility: true };
     }
 
     if (cleanName.includes('외부') || cleanName.includes('외벽') || cleanName.includes('파사드') || cleanName.includes('입면') || cleanName.includes('FACADE') || cleanName.includes('ELEVATION') || cleanName.includes('EXTERIOR')) {

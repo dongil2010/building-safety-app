@@ -9,7 +9,9 @@
     'use strict';
     function asText(v) { return v == null ? '' : String(v).replace(/\s+/g, ' ').trim(); }
     function stripCodeSuffix(label) { return asText(label).replace(/\s*\([^()]*\)\s*$/, '').trim(); }
-    function dupKey(label) { return stripCodeSuffix(label).toLowerCase(); }
+    // 겹침 비교는 층 코드 괄호(「지상 1층 (1F)」)만 떼고 본다 — 「부대시설(경비실)」과 「부대시설(정화조)」은 다른 층
+    const CODE_SUFFIX = /\s*\((?:B?\d+F|ROOF|PH(?:_ROOF)?|EXT(?:_[A-Z0-9]+)?)\)\s*$/i;
+    function dupKey(label) { return asText(label).replace(CODE_SUFFIX, '').trim().toLowerCase(); }
 
     /** 표시용 이름 (floorsList → 없으면 코드) */
     function labelOf(bldg, code, lookup) {
@@ -30,8 +32,13 @@
             : (bldg && Array.isArray(bldg.floorsList) ? bldg.floorsList.map((f) => f && f.floorCode) : []);
         for (const c of list) {
             if (!c || String(c) === String(code)) continue;
-            if (dupKey(labelOf(bldg, c, lookup)) === want || dupKey(c) === want) {
+            const other = labelOf(bldg, c, lookup);
+            if (dupKey(other) === want) {
                 return { ok: false, reason: `같은 동·회차에 "${label}" 층이 이미 있습니다.` };
+            }
+            if (dupKey(c) === want) {
+                // 화면 이름은 다른데 처음 등록 이름(내부 키)이 같은 층 — 어느 층인지 알려 준다
+                return { ok: false, reason: `지금 "${other}"(으)로 보이는 층이 처음에 "${label}"(으)로 등록된 층입니다. 그 층 이름을 바꾸거나 다른 이름을 써 주세요.` };
             }
         }
         return { ok: true, label };

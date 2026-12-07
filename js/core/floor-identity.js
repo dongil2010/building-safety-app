@@ -15,10 +15,15 @@
         return asText(text).replace(/[\s\-_\u00b7.\/]+/g, '');
     }
 
+    /** 2026-12-07 부대시설은 외부가 아니다 — 이름에 외부·입면이 같이 있거나 코드가 EXT_… 여도 */
+    function isFacilityName(text) {
+        return squashName(text).indexOf('부대시설') >= 0;
+    }
+
     /** 코드(키) 규칙: EXT · EXT_n · 이름에 외부/입면이 들어간 코드 */
     function isExteriorKey(code) {
         const raw = asText(code);
-        if (!raw) return false;
+        if (!raw || isFacilityName(raw)) return false;
         const c = raw.toUpperCase();
         if (c === 'EXT' || c.indexOf('EXT_') === 0) return true;
         const q = squashName(raw);
@@ -27,7 +32,7 @@
 
     /** 화면에 보이는 이름(바꾼 이름 포함)에 「외부」가 들어 있나 */
     function labelMarksExterior(label) {
-        return squashName(label).indexOf('외부') >= 0;
+        return !isFacilityName(label) && squashName(label).indexOf('외부') >= 0;
     }
 
     /**
@@ -35,6 +40,7 @@
      * 층 코드는 이름을 바꿔도 그대로라서, 이름만 바꾼 층(2F → 「외부-정면」)도 이름으로 알아본다.
      */
     function isExteriorFloor(code, label) {
+        if (isFacilityName(label)) return false;
         return isExteriorKey(code) || labelMarksExterior(label);
     }
 
@@ -44,7 +50,7 @@
 
     function isStandardFloorCode(code) {
         const raw = asText(code);
-        if (!raw) return false;
+        if (!raw || isFacilityName(raw)) return false;
         const c = raw.toUpperCase();
         if (c === 'EXT' || c.indexOf('EXT_') === 0 || raw.indexOf('외부') >= 0) return true;
         if (c === 'ROOF' || c === 'PH' || c === 'PH_ROOF') return true;
@@ -456,6 +462,7 @@
     function isElevationFamilyFloor(code, label) {
         const rawCode = asText(code);
         const rawLabel = asText(label);
+        if (isFacilityName(rawCode) || isFacilityName(rawLabel)) return false;
         if (textHasElevationDirection(rawCode + ' ' + rawLabel)) return true;
         if (isExteriorLikeCode(rawCode) || isExteriorLikeCode(rawLabel)) return true;
         return false;
@@ -588,7 +595,8 @@
             return { rank: alloc.rank, floorCode: alloc.floorCode, floorLabel: alloc.floorLabel, matched: true };
         }
 
-        if (!matched) {
+        // 부대시설 파일은 이름 그대로 새 층(층을 다시 고를 필요 없음). 같은 이름이 있으면 덮어쓰지 않고 -2
+        if (!matched || src.facility) {
             code = uniquifyCustomFloorCode(code, usedCodes);
             label = code;
         }
@@ -596,7 +604,7 @@
             rank: rank,
             floorCode: code,
             floorLabel: label,
-            matched: matched
+            matched: matched || !!src.facility
         };
     }
 
@@ -612,6 +620,7 @@
         sortFloorsLowToHigh: sortFloorsLowToHigh,
         sortFloorsForDisplay: sortFloorsForDisplay,
         displayOrderFromAscending: displayOrderFromAscending,
+        isFacilityName: isFacilityName,
         isExteriorKey: isExteriorKey,
         labelMarksExterior: labelMarksExterior,
         isExteriorFloor: isExteriorFloor,

@@ -6245,7 +6245,7 @@ document.addEventListener('DOMContentLoaded', () => {
         }
     }
 
-// @@app-part 02-buildings.js sha=47cb57f6d644 — 원본은 app/02-buildings.js (여기 말고 거기서 고칠 것)
+// @@app-part 02-buildings.js sha=1e990ff2e048 — 원본은 app/02-buildings.js (여기 말고 거기서 고칠 것)
     // --- 5. TAB MANAGER (진입 로직은 js/tabs/*.js) ---
     // ---- 마지막 작업 위치 기억·복원 (js/core/last-location.js, 2026-10-28) ----
     // 로그인 직후 복원 시도가 끝나기 전에는 기록·삭제를 하지 않는다(부팅 중 switchTab('tab-home')이 기록을 지우지 않게).
@@ -10393,7 +10393,18 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                 const idx = parseInt(ev.target.dataset.idx, 10);
                 const item = (window.selectedEditUploadedDrawings || [])[idx];
                 if (!item) return;
-                await applyFloorSelectValue(item, ev.target.value);
+                const picked = ev.target.value;
+                await applyFloorSelectValue(item, picked);
+                // 2026-12-07 직접 입력한 이름이 「다른 이름으로 보이는 층」의 처음 등록 이름이면 그 층을 덮어쓰지 않고 새 층으로
+                // (예전엔 「부대시설」을 입력해도 그 층의 지금 이름 「외부…」로 바뀌며 교체 대상이 됐다)
+                if (picked === '__CUSTOM_FLOOR__') {
+                    const clash = existingFloors.find((f) => f && f.floorCode === item.floorCode);
+                    if (clash && clash.floorLabel && clash.floorLabel !== item.floorLabel) {
+                        const used = existingFloors.map((f) => f && f.floorCode).concat(usedFloorCodesFromItems(
+                            (window.selectedEditUploadedDrawings || []).filter((it) => it !== item)));
+                        item.floorCode = window.BSA.floorIdentity.uniquifyCustomFloorCode(item.floorCode, used);
+                    }
+                }
                 // 기존 층에 짝지었으면 그 층의 현재 이름(바꿔 둔 이름·외부 이름)을 그대로 쓴다
                 const hit = existingFloors.find((f) => f && f.floorCode === item.floorCode);
                 if (hit && hit.floorLabel) item.floorLabel = hit.floorLabel;
