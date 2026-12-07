@@ -17,7 +17,8 @@ const app = fs.readFileSync(path.join(root, 'app.js'), 'utf8').replace(/\r\n/g, 
 const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
 const css = fs.readFileSync(path.join(root, 'styles.css'), 'utf8');
 
-assert.deepStrictEqual(chooser.BASES, ['기둥', '벽체', '보', '슬래브']);
+assert.deepStrictEqual(chooser.BASES, ['기둥', '바닥', '벽체', '보', '슬래브']);
+assert.strictEqual(chooser.combine('바닥', '타일'), '바닥 타일');
 assert.deepStrictEqual(chooser.MATERIALS, ['타일', '도장', '마감재']);
 assert.strictEqual(chooser.combine('기둥', '타일'), '기둥 타일');
 assert.strictEqual(chooser.combine('벽체', '도장'), '벽체 도장');

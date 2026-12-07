@@ -30909,7 +30909,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         ctx.restore();
     }
 
-// @@app-part 07-defect-component.js sha=0595ab380473 — 원본은 app/07-defect-component.js (여기 말고 거기서 고칠 것)
+// @@app-part 07-defect-component.js sha=09e4a837fd17 — 원본은 app/07-defect-component.js (여기 말고 거기서 고칠 것)
     // --- Dynamic Defect Component(부재 명칭) — 분류별 플랫 프리셋 ---
     // 2026-09-28 접합부는 거더/빔 구분이 필요 없음 — 큰보·작은보 → 보, 철골거더·철골빔 → 철골보
     // 2026-11-04 보(G)·보(B) 다시 넣음(사용자) — 통계 평가 표가 접합부 결함을 맞닿은 부재 줄(큰보·작은보·슬래브…)에 같이 세서
@@ -30968,12 +30968,12 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
     function isFinishMemberBaseName(name) {
         const api = finishMemberChooserApi();
         if (api && typeof api.isBase === 'function') return api.isBase(name);
-        return ['기둥', '벽체', '보', '슬래브'].includes(String(name || '').trim());
+        return ['기둥', '바닥', '벽체', '보', '슬래브'].includes(String(name || '').trim());
     }
     function isFinishCombinedMemberName(name) {
         const api = finishMemberChooserApi();
         if (api && typeof api.isCombined === 'function') return api.isCombined(name);
-        return /^(기둥|벽체|보|슬래브)\s+(타일|도장|마감재)$/.test(String(name || '').trim());
+        return /^(기둥|바닥|벽체|보|슬래브)\s+(타일|도장|마감재)$/.test(String(name || '').trim());
     }
     /** 비구조체·마감재 재사용 목록(커스텀/직접추가)에 맨몸 구조 부재를 넣지 않음. 이 결함 값·화면 표시는 그대로. */
     function shouldLearnDefectComponentForCategory(category, name) {
@@ -33628,7 +33628,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             finishBaseHost.innerHTML = '';
             if (showFinishBases) {
                 const chooser = finishMemberChooserApi();
-                const bases = (chooser && chooser.BASES) ? chooser.BASES : ['기둥', '벽체', '보', '슬래브'];
+                const bases = (chooser && chooser.BASES) ? chooser.BASES : ['기둥', '바닥', '벽체', '보', '슬래브'];
                 const parsedFinish = chooser && chooser.parse ? chooser.parse(currentComponent) : null;
                 const activeBase = parsedFinish ? parsedFinish.base : (isFinishMemberBaseName(currentComponent) ? currentComponent : '');
                 finishBaseHost.innerHTML = bases.map((b) => {

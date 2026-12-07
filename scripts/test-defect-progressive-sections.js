@@ -46,8 +46,8 @@ function extractNamed(name) {
     const src = [
         'var DEFECT_CATEGORY_KNOWN = ["구조체","비구조체","마감재"];',
         extractNamed('readDefectCategoryUi'),
-        'function isFinishMemberBaseName(name) { return ["기둥","벽체","보","슬래브"].indexOf(String(name||"").trim()) >= 0; }',
-        'function isFinishCombinedMemberName(name) { return /^(기둥|벽체|보|슬래브)\\s+(타일|도장|마감재)$/.test(String(name||"").trim()); }',
+        'function isFinishMemberBaseName(name) { return ["기둥","바닥","벽체","보","슬래브"].indexOf(String(name||"").trim()) >= 0; }',
+        'function isFinishCombinedMemberName(name) { return /^(기둥|바닥|벽체|보|슬래브)\\s+(타일|도장|마감재)$/.test(String(name||"").trim()); }',
         extractNamed('isCompletedDefectMember'),
         'return { isCompletedDefectMember, readDefectCategoryUi };'
     ].join('\n');
@@ -103,8 +103,8 @@ function extractNamed(name) {
         'function isGoodDefectType(t) { return String(t||"").indexOf("상태양호") >= 0; }',
         'function parseDefectTypeList(raw) { return String(raw||"").split(/[,，]+/).map(function(s){return s.trim();}).filter(Boolean); }',
         extractNamed('hasActionableDefectType'),
-        'function isFinishMemberBaseName(name) { return ["기둥","벽체","보","슬래브"].indexOf(String(name||"").trim()) >= 0; }',
-        'function isFinishCombinedMemberName(name) { return /^(기둥|벽체|보|슬래브)\\s+(타일|도장|마감재)$/.test(String(name||"").trim()); }',
+        'function isFinishMemberBaseName(name) { return ["기둥","바닥","벽체","보","슬래브"].indexOf(String(name||"").trim()) >= 0; }',
+        'function isFinishCombinedMemberName(name) { return /^(기둥|바닥|벽체|보|슬래브)\\s+(타일|도장|마감재)$/.test(String(name||"").trim()); }',
         extractNamed('isCompletedDefectMember'),
         extractNamed('setDefectProgressiveGroupOpen'),
         extractNamed('syncDefectProgressiveSections'),

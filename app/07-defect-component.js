@@ -57,12 +57,12 @@
     function isFinishMemberBaseName(name) {
         const api = finishMemberChooserApi();
         if (api && typeof api.isBase === 'function') return api.isBase(name);
-        return ['기둥', '벽체', '보', '슬래브'].includes(String(name || '').trim());
+        return ['기둥', '바닥', '벽체', '보', '슬래브'].includes(String(name || '').trim());
     }
     function isFinishCombinedMemberName(name) {
         const api = finishMemberChooserApi();
         if (api && typeof api.isCombined === 'function') return api.isCombined(name);
-        return /^(기둥|벽체|보|슬래브)\s+(타일|도장|마감재)$/.test(String(name || '').trim());
+        return /^(기둥|바닥|벽체|보|슬래브)\s+(타일|도장|마감재)$/.test(String(name || '').trim());
     }
     /** 비구조체·마감재 재사용 목록(커스텀/직접추가)에 맨몸 구조 부재를 넣지 않음. 이 결함 값·화면 표시는 그대로. */
     function shouldLearnDefectComponentForCategory(category, name) {
@@ -2717,7 +2717,7 @@
             finishBaseHost.innerHTML = '';
             if (showFinishBases) {
                 const chooser = finishMemberChooserApi();
-                const bases = (chooser && chooser.BASES) ? chooser.BASES : ['기둥', '벽체', '보', '슬래브'];
+                const bases = (chooser && chooser.BASES) ? chooser.BASES : ['기둥', '바닥', '벽체', '보', '슬래브'];
                 const parsedFinish = chooser && chooser.parse ? chooser.parse(currentComponent) : null;
                 const activeBase = parsedFinish ? parsedFinish.base : (isFinishMemberBaseName(currentComponent) ? currentComponent : '');
                 finishBaseHost.innerHTML = bases.map((b) => {
