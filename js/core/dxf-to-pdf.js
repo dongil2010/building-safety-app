@@ -12,6 +12,8 @@
 
     var META_PREFIX = 'BSA-DXF:';
     var LONG_SIDE_PT = 2384; // A1 긴 변
+    var A4_LONG_MM = 297, A4_SHORT_MM = 210;
+    var PAGE_MARGIN_MM = 15; // A4 기준 사방 여백
     var LINE_W_PT = 0.6; // buildPathContent 기본값(4000px 그림에서 약 1px). 실제 변환은 pickLineWidth
     var MIN_LINE_W_PT = 0.02;
     var MAX_LINE_W_PT = 0.35;
@@ -31,20 +33,24 @@
 
     // ───────────────────────── 순수 계산 ─────────────────────────
 
-    /** 도면 범위 → 쪽 크기·배율. 여유는 큰 변의 2% */
+    /**
+     * 도면 범위 → 쪽 크기·배율(2026-12-07). 쪽은 A4 비율(가로로 긴 도면은 가로, 세로로 긴 도면은 세로),
+     * 도면은 A4에서 사방 PAGE_MARGIN_MM 여백을 두고 가운데에 놓는다. 쪽 긴 변은 LONG_SIDE_PT 그대로.
+     * 이미 올린 층·편집기 저장은 옛 좌표(opts.fit)를 그대로 쓰므로 바뀌지 않는다.
+     */
     function computeFit(bounds, opts) {
         opts = opts || {};
         if (!bounds || !isFinite(bounds.minX) || !isFinite(bounds.maxX) || !isFinite(bounds.minY) || !isFinite(bounds.maxY)) return null;
         var long = opts.longSide || LONG_SIDE_PT;
         var bw = bounds.maxX - bounds.minX, bh = bounds.maxY - bounds.minY;
-        var span = Math.max(bw, bh);
-        if (!(span > 0)) return null;
-        var mg = span * (opts.marginRatio != null ? opts.marginRatio : 0.02);
-        var W = bw + mg * 2, H = bh + mg * 2;
-        // 아주 가는 도면도 짧은 변이 너무 작아지지 않게
-        var minShort = span * 0.05;
-        if (W < minShort) W = minShort;
-        if (H < minShort) H = minShort;
+        if (!(Math.max(bw, bh) > 0)) return null;
+        var m = opts.marginMm != null ? opts.marginMm : PAGE_MARGIN_MM;
+        var landscape = bw >= bh;
+        var paperW = landscape ? A4_LONG_MM : A4_SHORT_MM;
+        var paperH = landscape ? A4_SHORT_MM : A4_LONG_MM;
+        // 종이 1mm에 들어가는 도면 길이 — 가로·세로 중 빠듯한 쪽에 맞춘다
+        var perMm = Math.max(bw / (paperW - m * 2), bh / (paperH - m * 2));
+        var W = paperW * perMm, H = paperH * perMm;
         var s = long / Math.max(W, H);
         var ox = (bounds.minX + bounds.maxX) / 2 - W / 2;
         var oy = (bounds.minY + bounds.maxY) / 2 - H / 2;

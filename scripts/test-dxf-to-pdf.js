@@ -8,11 +8,19 @@ const P = require('../js/core/dxf-to-pdf.js');
 const near = (a, b, eps, msg) => assert(Math.abs(a - b) <= (eps || 1e-6), (msg || '') + ` ${a} ≈ ${b}`);
 
 (async () => {
-    // 배율: 긴 변 2384점, 비율 유지, 여유 포함, 원점 왕복
+    // 배율: 긴 변 2384점, A4 비율, 여백 포함, 원점 왕복
     {
         const fit = P.computeFit({ minX: 1000, minY: 2000, maxX: 51000, maxY: 27000 });
         near(Math.max(fit.pageW, fit.pageH), 2384, 1e-9, '긴 변');
-        near(fit.pageW / fit.pageH, (50000 + 2000) / (25000 + 2000), 1e-9, '비율(여유 2%)');
+        near(fit.pageW / fit.pageH, 297 / 210, 1e-9, 'A4 가로 비율');
+        // 여백: A4 15mm 이상, 빠듯한 쪽은 정확히 15mm, 가운데
+        const mm = fit.pageW / 297;
+        const lo = P.worldToPdf(fit, 1000, 2000), hi = P.worldToPdf(fit, 51000, 27000);
+        near(lo[0], 15 * mm, 1e-6, '왼쪽 여백'); near(fit.pageW - hi[0], 15 * mm, 1e-6, '오른쪽 여백');
+        assert(lo[1] >= 15 * mm - 1e-6); near(lo[1], fit.pageH - hi[1], 1e-6, '위아래 가운데');
+        const tall = P.computeFit({ minX: 0, minY: 0, maxX: 100, maxY: 400 });
+        near(tall.pageW / tall.pageH, 210 / 297, 1e-9, 'A4 세로 비율');
+        near(tall.pageH, 2384, 1e-9, '긴 변(세로)');
         const [px, py] = P.worldToPdf(fit, 1000, 2000);
         assert(px > 0 && py > 0, '도면이 쪽 안');
         const meta = P.buildMeta(fit, 4, '1층.dxf');

@@ -144,7 +144,8 @@ function fakeCtx(W, H) {
         assert.strictEqual(ctx.log.stroke, 0);
         // 깊이 확대해도 기본 선은 1픽셀
         ctx = fakeCtx(W, H);
-        V.render(ctx, model, [5, 0, 0, -5, 0, model.pageH * 5], W, H, {});
+        const [cx, cy] = P.worldToPdf(fit, 0, 500); // 도면 왼쪽 위 모서리(여백 때문에 쪽 모서리는 빈 곳)
+        V.render(ctx, model, [5, 0, 0, -5, W / 2 - cx * 5, H / 2 + cy * 5], W, H, {});
         near(ctx.log.widths[0], 1, 1e-9, '확대해도 1픽셀');
         console.log('그리기: ok');
     }
