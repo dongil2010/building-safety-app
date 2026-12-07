@@ -3596,15 +3596,13 @@
         return (t && t !== k && t !== '기타') ? t : k;
     }
     /**
-     * 2026-12-07 처음 쓰는 부재명(앱 기본 부재가 아니고 아직 ⚙ 칸도 없음)은 공용 종류 칸(「균열」 등)의
-     * 직접 추가 원인을 가져오지 않는다 — 다른 부재에서 넣은 원인이 새 부재에 전부 따라 나오던 것.
-     * 숨김·순서·★는 그대로. 여기서 「추가」하거나 ⚙로 고치면 그 부재 칸이 생긴다.
+     * 2026-12-07 부재를 골랐으면 공용 종류 칸(「균열」 등)의 직접 추가 원인을 가져오지 않는다(기본 부재 포함) —
+     * 여러 부재에서 넣은 원인이 어느 부재에나 전부 따라 나오던 것. 숨김·순서·★는 그대로.
+     * 그 부재에서 「추가」하거나 ⚙로 고치면 부재 칸이 생긴다. 부재를 안 골랐을 때만 공용 칸을 그대로 보여 준다.
      */
-    function isNewCauseMember(tree) {
+    function hasCauseMember(tree) {
         const t = tree || causeTreeContext();
-        const comp = settingsComponentName(t.component);
-        if (!String(t.category || '').trim() || !comp || typeof DEFECT_COMPONENT_PRESET === 'undefined') return false;
-        return !Object.values(DEFECT_COMPONENT_PRESET).some((list) => list.some((n) => settingsComponentName(n) === comp));
+        return !!(String(t.category || '').trim() && settingsComponentName(t.component));
     }
     function causeSettingsBucket(key, tree, types) {
         const t = tree || causeTreeContext();
@@ -3623,7 +3621,7 @@
         const favNow = typeof getDefectFavoriteList === 'function' ? getDefectFavoriteList('cause', src) : null;
         ['customDefectCauses', 'hiddenDefectCauses', 'defectCauseOrder'].forEach((f) => {
             if (!st[f] || typeof st[f] !== 'object') st[f] = {};
-            const skip = f === 'customDefectCauses' && src === key && typeof isNewCauseMember === 'function' && isNewCauseMember(t);
+            const skip = f === 'customDefectCauses' && src === key && typeof hasCauseMember === 'function' && hasCauseMember(t);
             st[f][b] = !skip && Array.isArray(st[f][src]) ? st[f][src].slice() : [];
         });
         if (Array.isArray(favNow)) {
@@ -3642,7 +3640,7 @@
         const ctx = getCurrentDefectCauseContext();
         const presetList = getDefaultCausePresetList(key, types, ctx.category, ctx.component)
             .filter(c => !hidden.includes(c));
-        const customList = (bucket === key && typeof isNewCauseMember === 'function' && isNewCauseMember()) ? [] : (window.state.customDefectCauses[bucket] || []);
+        const customList = (bucket === key && typeof hasCauseMember === 'function' && hasCauseMember()) ? [] : (window.state.customDefectCauses[bucket] || []);
         const merged = [];
         const seen = new Set();
         [...presetList, ...customList].forEach((item) => {
