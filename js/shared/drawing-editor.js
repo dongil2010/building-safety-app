@@ -643,6 +643,17 @@
         var px = 1 / S.view.scale;
         // 가이드선: 도면 끝까지 이어지는 점선(화면에만, 저장 안 됨)
         var big = (S.info.refW + S.info.refH) * 4;
+        // 마우스 따라오는 십자선(화면에만, 저장 안 됨). 한 손가락/마우스일 때만, 지우개는 제 동그라미가 있어 제외
+        if (S.hover && !S.pinch && S.pointers.size < 2 && S.tool !== 'erase') {
+            var ch = S.hover;
+            c.save();
+            c.strokeStyle = 'rgba(100,116,139,0.6)';
+            c.lineWidth = 1 * px;
+            c.setLineDash([]);
+            line(c, ch.x - big, ch.y, ch.x + big, ch.y);
+            line(c, ch.x, ch.y - big, ch.x, ch.y + big);
+            c.restore();
+        }
         var drawGuide = function (g, on) {
             var d = guideDir(g);
             c.save();
@@ -1178,12 +1189,11 @@
         }
         var g = S.drag;
         if (!g) {
-            if (S.tool === 'erase') requestDraw();
-            else if (S.tool !== 'select' && S.tool !== 'wipe') {
+            if (S.tool !== 'erase' && S.tool !== 'select' && S.tool !== 'wipe') {
                 // 그리기 도구: 누르기 전에도 붙을 자리를 미리 보여 준다
                 snapPoint(p, -1, null, false, e.altKey);
-                requestDraw();
             }
+            requestDraw(); // 십자선이 마우스를 따라오도록 늘 다시 그린다
             return;
         }
         // 2026-12-04 끄는 도중 대상이 사라짐(지우기·되돌리기·선택 바뀜) — 끌기를 그만둔다.
