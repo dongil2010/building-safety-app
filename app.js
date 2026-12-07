@@ -6245,7 +6245,7 @@ document.addEventListener('DOMContentLoaded', () => {
         }
     }
 
-// @@app-part 02-buildings.js sha=1e990ff2e048 — 원본은 app/02-buildings.js (여기 말고 거기서 고칠 것)
+// @@app-part 02-buildings.js sha=e0760669739d — 원본은 app/02-buildings.js (여기 말고 거기서 고칠 것)
     // --- 5. TAB MANAGER (진입 로직은 js/tabs/*.js) ---
     // ---- 마지막 작업 위치 기억·복원 (js/core/last-location.js, 2026-10-28) ----
     // 로그인 직후 복원 시도가 끝나기 전에는 기록·삭제를 하지 않는다(부팅 중 switchTab('tab-home')이 기록을 지우지 않게).
@@ -11068,6 +11068,25 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                 }
             }
 
+            // 2026-12-07 종별을 바꿨는데 다른 동은 옛 종별이라 한글 출력 때 「종류가 다른 동이 있습니다」가 뜨던 것 —
+            // 같은 현장·회차의 다른 동도 같이 바꿀지 묻는다(동마다 종별이 다른 현장이 있어 자동으로 바꾸지 않는다)
+            let gradeSiblingIds = [];
+            if (facilityGrade !== (bldg.facilityGrade || '')) {
+                const gradeSite = getBuildingSiteName(bldg);
+                const gradeRounds = [prevRoundKey, `${inspectionYear}_${inspectionPeriod}`];
+                const sibs = filterActiveBuildings(window.state.buildings || [], window.state.deletedBuildingIds).filter((sib) =>
+                    sib && sib.id !== bldg.id
+                    && getBuildingSiteName(sib) === gradeSite
+                    && gradeRounds.includes(getBuildingSurveyRoundKey(sib))
+                    && (sib.facilityGrade || '') !== facilityGrade);
+                if (sibs.length) {
+                    const ok = await window.appConfirm(`다른 동의 시설물 종별도 「${facilityGrade || '미지정'}」(으)로 바꿀까요?\n\n`
+                        + sibs.map((sib) => `· ${formatDongRowLabel(sib)} (지금: ${sib.facilityGrade || '미지정'})`).join('\n')
+                        + '\n\n취소하면 이 동만 바뀝니다.');
+                    if (ok) gradeSiblingIds = sibs.map((sib) => sib.id);
+                }
+            }
+
             if (newFiles.length > 0) {
                 window.showLoading(`도면 ${newFiles.length}개 변환 중...`);
                 try {
@@ -11264,6 +11283,20 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             bldg.structureType = structureType;
             const prevFacilityGrade = bldg.facilityGrade || '';
             bldg.facilityGrade = facilityGrade;
+            if (inArr && inArr !== bldg) inArr.facilityGrade = facilityGrade;
+            if (gradeSiblingIds.length) {
+                // 범례 적용은 화면의 범례(state)도 바꾸므로 다른 동을 처리한 뒤 되돌린다
+                const keepLegend = window.state.locationMapLegend;
+                const keepLegendBox = window.state.locationMapLegendBox;
+                (window.state.buildings || []).forEach((sib) => {
+                    if (!sib || !gradeSiblingIds.includes(sib.id)) return;
+                    sib.facilityGrade = facilityGrade;
+                    applyBuildingLocationMapLegend(sib, { forceDefault: true });
+                    markBuildingMetaDirty(sib);
+                });
+                window.state.locationMapLegend = keepLegend;
+                window.state.locationMapLegendBox = keepLegendBox;
+            }
             if (facilityGrade !== prevFacilityGrade) {
                 applyBuildingLocationMapLegend(bldg, { forceDefault: true });
             }
