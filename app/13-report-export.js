@@ -2673,13 +2673,24 @@
     let _hwpxMapImageMode = 'png';
     const HWPX_MAP_MODE_KEY = 'bsa_hwpx_map_image_mode_v1';
 
-    /** 위치도 형식을 묻는다. 'png' | 'emf' | null(취소). 지난번 고른 것을 먼저 보여 준다 */
-    async function askHwpxMapImageMode() {
-        let last = 'png';
-        try {
-            const saved = localStorage.getItem(HWPX_MAP_MODE_KEY);
-            if (saved === 'emf' || saved === 'svg') last = 'emf';
-        } catch (_e) { /* 저장소 없음 */ }
+    /** 2026-12-07 고른 동 가운데 DXF로 올린 층이 하나라도 있나 */
+    function hwpxDongsHaveDxfFloor(dongBuildings) {
+        return (dongBuildings || []).some((b) => b && listNdtFloorCodesForBuilding(b.id).some((fc) => isFloorDxfView(b, fc)));
+    }
+
+    /**
+     * 위치도 형식을 묻는다. 'png' | 'emf' | null(취소).
+     * DXF 현장은 늘 EMF가 먼저 선택돼 있고, 그 밖의 현장은 지난번 고른 것을 먼저 보여 준다.
+     * DXF 현장에서 고른 것은 적어 두지 않는다(PDF·그림 현장의 기본값이 따라 바뀌지 않게).
+     */
+    async function askHwpxMapImageMode(dxfSite) {
+        let last = dxfSite ? 'emf' : 'png';
+        if (!dxfSite) {
+            try {
+                const saved = localStorage.getItem(HWPX_MAP_MODE_KEY);
+                if (saved === 'emf' || saved === 'svg') last = 'emf';
+            } catch (_e) { /* 저장소 없음 */ }
+        }
         if (typeof window.appChoose !== 'function') return last;
         const idx = await window.appChoose(
             '위치도(결함·비파괴 도면)를 한글에 어떤 형식으로 넣을까요?',
@@ -2691,7 +2702,9 @@
         );
         if (idx == null) return null;
         const mode = idx === 1 ? 'emf' : 'png';
-        try { localStorage.setItem(HWPX_MAP_MODE_KEY, mode); } catch (_e) { /* 저장소 없음 */ }
+        if (!dxfSite) {
+            try { localStorage.setItem(HWPX_MAP_MODE_KEY, mode); } catch (_e) { /* 저장소 없음 */ }
+        }
         return mode;
     }
 
@@ -2969,7 +2982,7 @@
         if (!bldg || !bldgId) { window.showToast('건축물을 먼저 선택해주세요.', 'warning'); return; }
         const dongBuildings = await pickHwpxDongBuildings(bldg);
         if (!dongBuildings) return;
-        const mapMode = await askHwpxMapImageMode();
+        const mapMode = await askHwpxMapImageMode(hwpxDongsHaveDxfFloor(dongBuildings));
         if (!mapMode) return;
         _hwpxMapImageMode = mapMode;
         if (dongBuildings.length > 1 || dongBuildings[0].id !== bldg.id) {

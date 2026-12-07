@@ -20,7 +20,7 @@ assert.ok(hwpxStart > 0 && hwpxEnd > hwpxStart);
 const shared = ['function paginateSurveyDefects(', 'function formatSurveyReportNo(', 'function getReportSurveyRowValues(']
     .map((h) => extractFunction(app, h)).join('\n');
 const FP = {
-    "hwpxExport": "09e7ec8b16c4aeec", // 2026-12-03 C-1 캡션·제어문자 + 한글 위치도 SVG → EMF(굴림) 전환 — 일부러 바꿈
+    "hwpxExport": "5d6e623eb3092217", // 2026-12-03 C-1 캡션·제어문자 + 한글 위치도 SVG → EMF(굴림) 전환 — 일부러 바꿈
     "sharedRows": "0ce605cc38dd62c3", // 2026-11-11 번호 칸: 직접 준 하위번호(noManual, NO.74-2)는 꼬리 유지 — 일부러 바꿈
     "hwpx-survey-row-fit.js": "3d22dcdf170a4bc4",
     "hwpx-font-8pt.js": "792b4169159c5676",
