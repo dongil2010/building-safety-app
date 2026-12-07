@@ -328,11 +328,14 @@
             var sx = maxX - minX, sy = maxY - minY;
             if (!(sx > 0) || !(sy > 0) || !isFinite(sx) || !isFinite(sy)) return;
             sink.hasWipeout = true;
+            // 가리기 단위는 정사각(가로·세로 벡터 길이 같음)이어야 한다 — 폭×높이로 쓰면 AutoCAD 스트레치·이동 때
+            // 세로로는 (높이/폭)² 만큼만 따라온다(2026-12-07 실제 AutoCAD 2021 확인).
+            var side = Math.max(sx, sy), cx = (minX + maxX) / 2, cy = (minY + maxY) / 2;
             head('WIPEOUT', 'BSA_WIPEOUT', 0, null, 'AcDbWipeout');
             g(90, 0);
-            pt(10, { x: minX, y: minY });
-            g(11, num(sx)); g(21, '0'); g(31, '0');
-            g(12, '0'); g(22, num(sy)); g(32, '0');
+            pt(10, { x: cx - side / 2, y: cy - side / 2 });
+            g(11, num(side)); g(21, '0'); g(31, '0');
+            g(12, '0'); g(22, num(side)); g(32, '0');
             g(13, '1'); g(23, '1');
             g(340, '0');
             g(70, 7);
@@ -344,8 +347,8 @@
             // 경계 점: 그림 단위 공간(가운데 0, -0.5~0.5, v 는 아래로 +) — 닫힌 다각형이라 첫 점을 끝에 한 번 더
             g(91, pts.length + 1);
             pts.concat([pts[0]]).forEach(function (p) {
-                g(14, num((p.x - minX) / sx - 0.5));
-                g(24, num(0.5 - (p.y - minY) / sy));
+                g(14, num((p.x - cx) / side));
+                g(24, num((cy - p.y) / side));
             });
             grow(maxX, maxY);
         }

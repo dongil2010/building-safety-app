@@ -560,6 +560,10 @@ console.log('test-dxf-write: ok');
     const mp = parse(t);
     const hs = collectHandles(mp);
     assert.strictEqual(new Set(hs).size, hs.length, '핸들 중복 없음');
+    // 가로·세로 단위 벡터 길이가 같아야 AutoCAD 스트레치 때 상하도 그대로 따라온다
+    mp.ents.filter((e) => e.type === 'WIPEOUT').forEach((w) => {
+        assert.strictEqual(w.get(11), w.get(22), '가리기 단위는 정사각');
+    });
     // 가리기가 없으면 클래스·변수 객체도 안 넣는다
     const plain = api.buildMarkingDxf({ plans: [], refSegments: [{ x1: 0, y1: 0, x2: 10, y2: 0 }], unitPerPx: 1 });
     assert.ok(!plain.includes('AcDbWipeout') && !plain.includes('ACAD_WIPEOUT_VARS'), '가리기 없는 파일은 그대로');
