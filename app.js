@@ -39124,7 +39124,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         }
     }
 
-// @@app-part 09-settings-input-camera.js sha=5366f840cd10 — 원본은 app/09-settings-input-camera.js (여기 말고 거기서 고칠 것)
+// @@app-part 09-settings-input-camera.js sha=cc57bee49942 — 원본은 app/09-settings-input-camera.js (여기 말고 거기서 고칠 것)
     // --- 카테고리별 핀/박스 색상 설정 모달 ---
     // 결함 색상은 getDefectColor()가 쓰는 등급·상태 키와 맞춰야 도면에 바로 반영됨
     const STYLE_COLOR_FIELDS = [
@@ -45242,12 +45242,14 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         const pushHistory = opts.pushHistory !== false;
         const uploadPhotos = opts.uploadPhotos !== false;
         if (!state.currentBuildingId) return null;
+        const pinId = document.getElementById('defectPinId').value;
+        // 2026-12-07 새 결함은 찍은 자리가 있을 때만 만든다. 창을 닫으면 찍은 자리는 지워지는데 0.28초 동안은 창이
+        // 「열림」으로 보여, 늦게 도는 자동 저장이 같은 번호 마킹을 좌상단(200,200)에 하나 더 만들었다.
+        const coords = window._pendingPinCoords;
+        if (!pinId && !coords) return null;
         const key = `${state.currentBuildingId}_${state.currentFloor}`;
         if (!state.defects[key]) state.defects[key] = [];
         if (pushHistory) pushDefectHistory();
-
-        const pinId = document.getElementById('defectPinId').value;
-        const coords = window._pendingPinCoords || { x: 200, y: 200, targetX: 165, targetY: 235 };
 
         let photoIdsBefore = null;
         if (pinId) {

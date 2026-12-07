@@ -6116,12 +6116,14 @@
         const pushHistory = opts.pushHistory !== false;
         const uploadPhotos = opts.uploadPhotos !== false;
         if (!state.currentBuildingId) return null;
+        const pinId = document.getElementById('defectPinId').value;
+        // 2026-12-07 새 결함은 찍은 자리가 있을 때만 만든다. 창을 닫으면 찍은 자리는 지워지는데 0.28초 동안은 창이
+        // 「열림」으로 보여, 늦게 도는 자동 저장이 같은 번호 마킹을 좌상단(200,200)에 하나 더 만들었다.
+        const coords = window._pendingPinCoords;
+        if (!pinId && !coords) return null;
         const key = `${state.currentBuildingId}_${state.currentFloor}`;
         if (!state.defects[key]) state.defects[key] = [];
         if (pushHistory) pushDefectHistory();
-
-        const pinId = document.getElementById('defectPinId').value;
-        const coords = window._pendingPinCoords || { x: 200, y: 200, targetX: 165, targetY: 235 };
 
         let photoIdsBefore = null;
         if (pinId) {

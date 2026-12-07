@@ -74,8 +74,30 @@ function testAppWiring() {
         "칩 목록에 없는 말('경사', '누수')을 조용히 버리면 안 된다");
 }
 
+/** 2026-12-07: 창을 닫은 직후 늦게 도는 자동 저장(번호만 있고 찍은 자리 없음)은 새 결함을 만들지 않는다 */
+async function testNoNewDefectWithoutCoords() {
+    const app = fs.readFileSync(path.join(__dirname, '..', 'app.js'), 'utf8');
+    const { extractFunction } = require('./lib-extract-fn.js');
+    const src = extractFunction(app, 'async function commitDefectFromForm(');
+    const state = { currentBuildingId: 'b1', currentFloor: '1F', defects: {} };
+    let historyPushed = 0;
+    const commit = new Function('state', 'window', 'document', 'isDefectBulkEditMode', 'pushDefectHistory',
+        `return (${src});`)(
+        state,
+        { _pendingPinCoords: null },
+        { getElementById: () => ({ value: '' }) },
+        () => false,
+        () => { historyPushed++; }
+    );
+    assert.strictEqual(await commit(), null, '찍은 자리가 없으면 저장하지 않는다');
+    assert.deepStrictEqual(state.defects, {}, '좌상단에 복사본 마킹이 생기면 안 된다');
+    assert.strictEqual(historyPushed, 0, '빈 되돌리기 기록도 남기지 않는다');
+}
+
 testUntouchedFieldKeepsStoredValue();
 testChangedFieldTakesUiValue();
 testNoBaselineUsesUiValue();
 testAppWiring();
-console.log('test-defect-form-guard: ok');
+testNoNewDefectWithoutCoords()
+    .then(() => console.log('test-defect-form-guard: ok'))
+    .catch((e) => { console.error(e); process.exit(1); });
