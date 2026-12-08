@@ -843,8 +843,33 @@
             blocks.push(outBlock('review', '⑧ 조사표 원인추정 재검토 (B안 전용, A안을 쓸 때도 확인 권장)', causeReviewHtml()));
         }
         $('outBody').innerHTML = blocks.join('');
+        applyChapterFilter();
         renderCompare();
     }
+
+    /* 보고서에 넣을 표를 장별로 골라 보기(2026-12-08 사용자: 한 화면에 다 있어 복잡하다) */
+    const CHAPTER_OF = {
+        main: ['gap', 'ch5'], summary: ['gap'], survey: ['ch3'], part: ['ch3'], analysis: ['ch3'],
+        cause: ['ch4'], prio: ['ch4'], review: ['ch4']
+    };
+    const CHAPTER_KEY = 'bsaReportSummary.chapter';
+    function currentChapter() {
+        try { return localStorage.getItem(CHAPTER_KEY) || 'all'; } catch (e) { return 'all'; }
+    }
+    function applyChapterFilter() {
+        const ch = currentChapter();
+        document.querySelectorAll('#chapterTabs .tab').forEach((b) => b.classList.toggle('on', b.getAttribute('data-ch') === ch));
+        document.querySelectorAll('#outBody > .out').forEach((el) => {
+            const id = el.id.replace(/^out-/, '');
+            el.classList.toggle('hidden', ch !== 'all' && (CHAPTER_OF[id] || []).indexOf(ch) < 0);
+        });
+    }
+    $('chapterTabs').addEventListener('click', (ev) => {
+        const b = ev.target.closest('.tab[data-ch]');
+        if (!b) return;
+        try { localStorage.setItem(CHAPTER_KEY, b.getAttribute('data-ch')); } catch (e) { /* 무시 */ }
+        applyChapterFilter();
+    });
 
     function renderVariantTabs() {
         VARIANTS.forEach((v) => $('tab' + v).classList.toggle('on', state.variant === v));

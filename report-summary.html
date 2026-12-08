@@ -304,6 +304,13 @@
             <span class="muted" id="hwpxNote">아래 표 6종을 보고서 서식 그대로, 사진까지 넣어 한 파일로 저장합니다 (1·2종 정기안전점검 서식).</span>
         </div>
         <p class="muted">표를 하나씩 옮기려면 「복사」를 누르고 한글 문서에 붙여넣으면 됩니다. 노란 칸은 앱이 채우지 못한 칸이니 직접 적어 주세요. 표 안의 글자는 눌러서 고칠 수 있습니다.</p>
+        <div class="tabs" id="chapterTabs" style="flex-wrap:wrap;">
+            <button type="button" class="tab on" data-ch="all">전체</button>
+            <button type="button" class="tab" data-ch="gap">갑지 (결과표)</button>
+            <button type="button" class="tab" data-ch="ch3">3장 (외관조사·부분별·결과분석)</button>
+            <button type="button" class="tab" data-ch="ch4">4장 (원인 및 보수방안)</button>
+            <button type="button" class="tab" data-ch="ch5">5장 (5.1 현장조사 결과)</button>
+        </div>
         <label class="row hidden" id="blueWrap" style="gap:0.4rem;"><input type="checkbox" id="markBlue" checked> 전회차와 달라진 항목을 파란색으로 표시 (복사할 때도 그대로)</label>
         <div id="outBody"></div>
     </section>
