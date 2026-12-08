@@ -4726,11 +4726,9 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         }
         if (prepared.pdfDataUrl && bldg.floorDrawingPdfs) delete bldg.floorDrawingPdfs[floorCode];
         bldg.floorDrawings[floorCode] = prepared.rasterDataUrl;
-        const rasterUploaded = await uploadFloorDrawing(bldg.id, floorCode, prepared.rasterDataUrl);
         if (!bldg.floorDrawingTiers) bldg.floorDrawingTiers = {};
         bldg.floorDrawingTiers[floorCode] = (prepared.tiers && Object.keys(prepared.tiers).length) ? prepared.tiers : { '4000': prepared.rasterDataUrl };
         clearFloorTierPersistedFlags(bldg.id, floorCode);
-        await uploadFloorDrawingTiers(bldg.id, floorCode, bldg.floorDrawingTiers[floorCode]);
         if (prepared.sourceDataUrl) cacheFloorDrawingSourceToDevice(bldg, floorCode, prepared.sourceDataUrl);
         if (prepared.pdfDataUrl) {
             // DXF 층: 다시 만든 벡터 PDF를 그대로 둔다(화면 벡터 그리기·마킹 DXF 캐드 좌표 출력이 이걸 읽는다)
@@ -4739,29 +4737,46 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             bldg.floorDrawingPdfs[floorCode] = prepared.pdfDataUrl;
             _idbPersistedPdfKeys.delete(`${bldg.id}_${floorCode}`);
             if (window._cloudSyncedPdfKeys) window._cloudSyncedPdfKeys.delete(`${bldg.id}_${floorCode}`);
-            const pdfUploaded = await uploadFloorDrawingPdf(bldg.id, floorCode, prepared.pdfDataUrl);
-            if (pdfUploaded) stampFloorDrawingUpdated(bldg, floorCode);
             if (window.BSA && window.BSA.dxfView && typeof window.BSA.dxfView.dropModel === 'function') {
                 window.BSA.dxfView.dropModel(`${bldg.id}_${floorCode}`);
             }
         } else {
             // 그림 도면이 됐다 — 옛 PDF가 남으면 그 층 핀이 옛 PDF 기준으로 어긋난다
             await markFloorPdfRemoved(bldg, floorCode);
-            if (rasterUploaded) stampFloorDrawingUpdated(bldg, floorCode);
         }
         bumpDrawingEpoch(bldg, floorCode);
         bldg._drawingReplaceGuard = bldg._drawingReplaceGuard || {};
         bldg._drawingReplaceGuard[floorCode] = Date.now() + 120000;
+        // 2026-12-08 서버에 올리기 전에 먼저 이 기기에 저장하고 화면에 띄운다 — 오프라인·느린 통신에서 올리기가
+        // 끝나지 않아도 새 도면이 남는다(예전엔 옛 도면을 지운 채 올리기에서 멈춰 도면이 사라졌다)
         await persistFloorDrawingAssetsForFloor(bldg, floorCode);
+        if (prepared.pdfDataUrl && typeof idbSet === 'function') {
+            try {
+                if (await idbSet('floorDrawingPdfs', `${bldg.id}_${floorCode}`, prepared.pdfDataUrl)) {
+                    _idbPersistedPdfKeys.add(`${bldg.id}_${floorCode}`, prepared.pdfDataUrl);
+                }
+            } catch (_e) { /* 아래 saveStateToLocalStorage가 다시 시도 */ }
+        }
         mirrorFloorDrawingToLiveBuildings(bldg, floorCode);
         syncBuildingDrawingFloorCodes(bldg);
-        if (typeof invalidateCloudDrawingFloorCodesCache === 'function') invalidateCloudDrawingFloorCodesCache(bldg);
+        if (typeof markPendingDrawingUpload === 'function') markPendingDrawingUpload(`${bldg.id}_${floorCode}`, Date.now());
         saveStateToLocalStorage();
-        if (typeof syncStateToFirebase === 'function') syncStateToFirebase();
         if (window.state.currentBuildingId === bldg.id && window.state.currentFloor === floorCode
             && typeof loadFloorDrawing === 'function') {
             loadFloorDrawing(floorCode, { forceClear: true });
         }
+        // 서버 올리기 — 오프라인이면 건너뛰고 「올려야 함」 표시로 연결되면 동기화가 올린다
+        const rasterUploaded = !!(await floorDrawingCloudStep(() => uploadFloorDrawing(bldg.id, floorCode, prepared.rasterDataUrl), 90000));
+        await floorDrawingCloudStep(() => uploadFloorDrawingTiers(bldg.id, floorCode, bldg.floorDrawingTiers[floorCode]), 240000);
+        if (prepared.pdfDataUrl) {
+            const pdfUploaded = await floorDrawingCloudStep(() => uploadFloorDrawingPdf(bldg.id, floorCode, prepared.pdfDataUrl), 90000);
+            if (pdfUploaded) stampFloorDrawingUpdated(bldg, floorCode);
+        } else if (rasterUploaded) {
+            stampFloorDrawingUpdated(bldg, floorCode);
+        }
+        if (typeof invalidateCloudDrawingFloorCodesCache === 'function') invalidateCloudDrawingFloorCodesCache(bldg);
+        saveStateToLocalStorage();
+        if (typeof syncStateToFirebase === 'function') syncStateToFirebase();
         return { uploaded: !!rasterUploaded };
     }
     window.BSA = window.BSA || {};

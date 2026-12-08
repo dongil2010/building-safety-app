@@ -549,11 +549,30 @@
         await Promise.all([
             Promise.resolve(idbDelete('floorDrawings', floorKey)).catch(() => {}),
             Promise.resolve(idbDelete('floorDrawingPdfs', floorKey)).catch(() => {}),
-            (typeof deleteFloorDrawingTiersFromCloud === 'function'
+            floorDrawingCloudStep(() => (typeof deleteFloorDrawingTiersFromCloud === 'function'
                 ? deleteFloorDrawingTiersFromCloud(bldgId, floorCode)
-                : Promise.resolve()).catch(() => {})
+                : null))
         ]);
     }
+
+    /**
+     * 2026-12-08 「오프라인에서 도면 수정하니 도면이 안 보이고 온라인이 돼도 안 보임」: 오프라인이면 서버 지우기·올리기
+     * (Firestore 쓰기는 서버가 받을 때까지, Storage는 몇 분씩 재시도) 약속이 끝나지 않아 도면 교체가 옛 도면을
+     * 지운 채 멈췄다 — 새 도면이 기기에 저장되지 않고, 옛 도면은 지문이 남아 서버 사본도 안 보였다.
+     * 서버 단계는 오프라인이면 건너뛰고(올리기는 「올려야 함」 표시로 연결되면 동기화가 올림), 온라인이어도 시간 제한.
+     * @returns {Promise<*>} 단계 결과(건너뜀·실패·시간 초과면 null)
+     */
+    function floorDrawingCloudStep(run, ms) {
+        if (typeof navigator !== 'undefined' && navigator.onLine === false) return Promise.resolve(null);
+        let p;
+        try { p = run(); } catch (e) { return Promise.resolve(null); }
+        if (!p || typeof p.then !== 'function') return Promise.resolve(p == null ? null : p);
+        return withTimeout(p, ms || 20000, 'floor-drawing-cloud-step').catch((e) => {
+            console.warn('[도면 교체] 서버 단계 건너뜀(나중에 동기화):', e && e.message ? e.message : e);
+            return null;
+        });
+    }
+    window.floorDrawingCloudStep = floorDrawingCloudStep;
     window.invalidateFloorDrawingBeforeReplace = invalidateFloorDrawingBeforeReplace;
 
     /**
@@ -589,7 +608,7 @@
         await forgetLocalFloorPdf(bldg, floorCode);
         bldg.floorPdfRemovedAt = Object.assign({}, bldg.floorPdfRemovedAt, { [floorCode]: bsaSyncNow() });
         markBuildingMetaDirty(bldg);
-        await deleteFloorDrawingPdfFromCloud(bldg.id, floorCode);
+        await floorDrawingCloudStep(() => deleteFloorDrawingPdfFromCloud(bldg.id, floorCode));
     }
 
     /** 그 층에 다시 PDF를 넣으면 표시를 푼다.
