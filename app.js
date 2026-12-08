@@ -6245,7 +6245,7 @@ document.addEventListener('DOMContentLoaded', () => {
         }
     }
 
-// @@app-part 02-buildings.js sha=ad265cd1b921 — 원본은 app/02-buildings.js (여기 말고 거기서 고칠 것)
+// @@app-part 02-buildings.js sha=dfa0656c4b45 — 원본은 app/02-buildings.js (여기 말고 거기서 고칠 것)
     // --- 5. TAB MANAGER (진입 로직은 js/tabs/*.js) ---
     // ---- 마지막 작업 위치 기억·복원 (js/core/last-location.js, 2026-10-28) ----
     // 로그인 직후 복원 시도가 끝나기 전에는 기록·삭제를 하지 않는다(부팅 중 switchTab('tab-home')이 기록을 지우지 않게).
@@ -7343,6 +7343,18 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                     : a.localeCompare(b, 'ko');
                 return cmp;
             });
+        // 「보고서 작성 중」 배지가 있는 현장을 목록 위로 (같은 그룹 안에서는 기존 순서 유지)
+        {
+            const rdApi = window.BSA && window.BSA.roundDone;
+            const isWipSite = (k) => !!(rdApi && rdApi.latestBadges(siteMap.get(k) || [], getBuildingSurveyRoundKey)
+                .some((x) => x.kind === 'reportWip'));
+            const wipFirst = siteKeys.filter(isWipSite);
+            if (wipFirst.length && wipFirst.length < siteKeys.length) {
+                const rest = siteKeys.filter((k) => !isWipSite(k));
+                siteKeys.length = 0;
+                siteKeys.push(...wipFirst, ...rest);
+            }
+        }
 
         if (siteKeys.length === 0) {
             let emptyMsg;
@@ -31010,7 +31022,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         ctx.restore();
     }
 
-// @@app-part 07-defect-component.js sha=1807b9860558 — 원본은 app/07-defect-component.js (여기 말고 거기서 고칠 것)
+// @@app-part 07-defect-component.js sha=ca494a868707 — 원본은 app/07-defect-component.js (여기 말고 거기서 고칠 것)
     // --- Dynamic Defect Component(부재 명칭) — 분류별 플랫 프리셋 ---
     // 2026-09-28 접합부는 거더/빔 구분이 필요 없음 — 큰보·작은보 → 보, 철골거더·철골빔 → 철골보
     // 2026-11-04 보(G)·보(B) 다시 넣음(사용자) — 통계 평가 표가 접합부 결함을 맞닿은 부재 줄(큰보·작은보·슬래브…)에 같이 세서
@@ -34103,6 +34115,8 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
     function selectDefectCauseForCurrentDefect(rawText, persist) {
         const trimmed = String(rawText || '').trim();
         if (!trimmed) return false;
+        // 2026-12-08 쉼표·가운뎃점 든 원인은 다시 열어도 한 개로 보이게 기억
+        if (typeof rememberOnceCauseLabel === 'function') rememberOnceCauseLabel(trimmed);
         const dType = getDefectComboValue(
             document.getElementById('defectType'),
             document.getElementById('defectTypeInput')
@@ -34152,13 +34166,10 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
     function commitDefectCauseDirectInput(persist) {
         const input = document.getElementById('defectCauseInput');
         if (!input) return;
-        const parts = parseCauseList(input.value);
-        if (!parts.length) return;
-        let ok = false;
-        parts.forEach((p) => {
-            if (selectDefectCauseForCurrentDefect(p, persist === true)) ok = true;
-        });
-        if (ok) input.value = '';
+        // 2026-12-08 직접 입력은 쉼표·가운뎃점이 있어도 쓴 그대로 한 개 원인(사용자)
+        const one = String(input.value || '').trim();
+        if (!one) return;
+        if (selectDefectCauseForCurrentDefect(one, persist === true)) input.value = '';
     }
 
     function bindDefectCauseDirectInput() {
@@ -34247,7 +34258,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         refreshDefectQuickPickBar();
     }
 
-// @@app-part 08-defect-presets.js sha=df4c7751626e — 원본은 app/08-defect-presets.js (여기 말고 거기서 고칠 것)
+// @@app-part 08-defect-presets.js sha=f2b624b46fff — 원본은 app/08-defect-presets.js (여기 말고 거기서 고칠 것)
     // --- Dynamic Defect Type Presets & Custom Adding ---
     const STEEL_MEMBER_DEFECTS = [
         '상태양호',
@@ -37658,6 +37669,24 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         '벽체 두께·지지 부족', '충격·외력', '접착·부착력 저하', '도료·마감 노후', '습기·누수', '충돌·충격',
         '접합부·볼트부 미시공'
     ];
+    /** 2026-12-08 「이번 결함만」 직접 입력한 쉼표·가운뎃점 원인 — 이 기기에 기억해 다시 열어도 한 개 칩으로(목록에는 안 넣음) */
+    const ONCE_CAUSE_KEY = 'bsa_once_cause_labels';
+    let _onceCauseCache = null;
+    function readOnceCauseLabels() {
+        if (_onceCauseCache) return _onceCauseCache;
+        try { _onceCauseCache = JSON.parse(localStorage.getItem(ONCE_CAUSE_KEY) || '[]'); } catch (_e) { _onceCauseCache = []; }
+        if (!Array.isArray(_onceCauseCache)) _onceCauseCache = [];
+        return _onceCauseCache;
+    }
+    function rememberOnceCauseLabel(text) {
+        const t = String(text || '').trim();
+        if (!t || !/[,，·•]/.test(t)) return;
+        const list = readOnceCauseLabels().filter((c) => c !== t);
+        list.unshift(t);
+        _onceCauseCache = list.slice(0, 200);
+        try { localStorage.setItem(ONCE_CAUSE_KEY, JSON.stringify(_onceCauseCache)); } catch (_e) { /* ignore */ }
+    }
+    function normCauseCommas(v) { return String(v == null ? '' : v).replace(/\s*[,，]\s*/g, ', ').trim(); }
     /** 원인 목록에 있는 원인 이름(가운뎃점·빗금이 들어간 이름도 한 개로 유지하려고) */
     function isKnownCauseLabel(text) {
         const t = String(text || '').trim();
@@ -37669,17 +37698,34 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         }
         if (_knownDefaultCauseSet.has(t)) return true;
         const customs = (window.state && window.state.customDefectCauses) || {};
-        return Object.keys(customs).some((k) => Array.isArray(customs[k]) && customs[k].includes(t));
+        // 2026-12-08 쉼표 든 직접 입력 원인(「A, B」)도 한 개 — 쉼표 앞뒤 띄어쓰기는 무시하고 비교
+        const n = normCauseCommas(t);
+        if (readOnceCauseLabels().some((c) => normCauseCommas(c) === n)) return true;
+        return Object.keys(customs).some((k) => Array.isArray(customs[k]) && customs[k].some((c) => c === t || normCauseCommas(c) === n));
     }
 
     function parseCauseList(raw) {
         const out = [];
-        String(raw == null ? '' : raw).split(/[,，]+/).forEach((part) => {
+        // 2026-12-08 쉼표로 나눈 조각을 이어 붙여 목록(직접 추가 원인)에 있는 이름이 되면 한 개로 묶는다(가장 긴 것부터)
+        const pieces = String(raw == null ? '' : raw).split(/[,，]+/).map((x) => x.trim());
+        const merged = [];
+        for (let i = 0; i < pieces.length; i++) {
+            let took = false;
+            for (let j = pieces.length - 1; j > i; j--) {
+                const cand = pieces.slice(i, j + 1).join(', ');
+                if (pieces[i] && pieces[j] && isKnownCauseLabel(cand)) { merged.push({ text: cand, whole: true }); i = j; took = true; break; }
+            }
+            if (!took) merged.push({ text: pieces[i], whole: false });
+        }
+        merged.forEach(({ text: part, whole }) => {
+            if (whole) { out.push(part); return; }
             const t = part.trim();
             if (!t) return;
             // 목록에 있는 이름(수화열·온도균열, 배관 파손/연결부 누수 등)은 그대로, 모르는 옛 표기만 · / 로 나눔
             // 2026-11-16 「/」로 합쳐 쓴 원인은 목록에 있어도 무조건 나눔(사용자 지정). ·는 목록에 있는 이름만 그대로
-            if (!/[/·•|]/.test(t) || (!t.includes('/') && isKnownCauseLabel(t))) {
+            // 2026-12-08 띄어 쓴 문장 속 가운뎃점(「… 및 수축·팽창률 차이」)은 낱말을 잇는 것이라 나누지 않음(사용자).
+            //   옛 짧은 표기(습기·누수처럼 띄어쓰기 없는 것)만 · 로 나눈다
+            if (!/[/·•|]/.test(t) || (!t.includes('/') && (isKnownCauseLabel(t) || /\s/.test(t)))) {
                 out.push(t);
                 return;
             }
@@ -53744,7 +53790,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             measureUndoLast();
         }
     }, true);
-// @@app-part 12-survey-table.js sha=0012603b226a — 원본은 app/12-survey-table.js (여기 말고 거기서 고칠 것)
+// @@app-part 12-survey-table.js sha=37ca74b3c054 — 원본은 app/12-survey-table.js (여기 말고 거기서 고칠 것)
     // --- 10. SURVEY TABLE & ALBUM RENDERING ---
 
     // 상태조사표 컬럼 기본 정의 (화면/PDF/엑셀 공통). size와 crackWidth/crackLength는 상호 배타적으로
@@ -56732,6 +56778,9 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             }
         }
 
+        // 핀 좌표 기준 크기(PDF 층)도 미리 재 둔다 — renderFloorPlanCanvasDataUrl 은 기다릴 수 없어서(2026-12-08)
+        for (const fc of availableFloors) await primeReportFloorRefDims(bldg, fc);
+
         const promises = availableFloors.map((floorCode) => {
             return new Promise((resolve) => {
                 const cacheKey = `${bldg.id}_${floorCode}`;
@@ -57552,6 +57601,43 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         return state.currentFloor === floorCode;
     }
 
+    // --- 2026-12-08 위치도 핀 좌표 기준 크기 ---
+    // 핀 좌표는 화면 좌표 기준(state.floorPlanRef: PDF·DXF 층은 PDF 쪽을 긴 변 4000px 로 잰 크기)으로 저장된다.
+    // 그런데 보고서 위치도는 층에 저장된 도면 그림의 실제 픽셀 크기(naturalWidth)를 기준으로 핀을 찍었다.
+    // 보통은 그림도 4000px 이라 같지만, 그림이 더 작게 저장된 층(대영전자 부대시설: 3375px)은 핀이
+    // 4000/3375 배만큼 오른쪽·아래로 밀려 도면 밖으로 나갔다. 보고서도 화면과 같은 기준 크기를 쓴다.
+    const _reportFloorRefDims = {};
+    async function primeReportFloorRefDims(bldg, floorCode) {
+        if (!bldg || !bldg.id || !floorCode) return null;
+        const key = `${bldg.id}_${floorCode}`;
+        try {
+            if (typeof isFloorPdfRemovedHere === 'function' && isFloorPdfRemovedHere(bldg, floorCode)) {
+                delete _reportFloorRefDims[key];
+                return null;
+            }
+            if (typeof window.resolveFloorPdfDataUrlAsync !== 'function' || typeof window.getPdfRefPixelSize !== 'function') return null;
+            const pdfUrl = await window.resolveFloorPdfDataUrlAsync(bldg, floorCode);
+            if (!pdfUrl) { delete _reportFloorRefDims[key]; return null; }
+            const ref = await window.getPdfRefPixelSize(pdfUrl, window.FLOOR_DRAWING_PDF_PREVIEW_DIM || 4000, key);
+            if (ref && ref.w > 0 && ref.h > 0) {
+                _reportFloorRefDims[key] = { w: ref.w, h: ref.h };
+                return _reportFloorRefDims[key];
+            }
+        } catch (e) {
+            console.warn('[위치도] 좌표 기준 크기 확인 실패(그림 크기로 진행):', floorCode, e);
+        }
+        return null;
+    }
+
+    /** 보고서 위치도의 핀 좌표 기준 크기 — 화면과 같은 규칙(PDF 층 = PDF 기준 크기, 그림 층 = 그림 크기) */
+    function reportFloorRefDims(bId, floorCode, img) {
+        const st = state.floorPlanRef;
+        if (st && st.bldgId === bId && st.floorCode === floorCode && st.w > 0 && st.h > 0) return { w: st.w, h: st.h };
+        const c = _reportFloorRefDims[`${bId}_${floorCode}`];
+        if (c) return { w: c.w, h: c.h };
+        return { w: img.naturalWidth || img.width || 1400, h: img.naturalHeight || img.height || 900 };
+    }
+
     function renderFloorPlanCanvasDataUrl(floorCode) {
         try {
             const bldg = hwpxRenderBuilding();
@@ -57582,8 +57668,8 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             // 2. If image exists, render onto A4 PORTRAIT (세로 규격: 900 x 1270) canvas with defect pins!
             if (loadedImg || floorDrawingSrc) {
                 const drawImageOnPureWhiteCanvas = (imgObj) => {
-                    const imgW = imgObj.naturalWidth || imgObj.width || 1400;
-                    const imgH = imgObj.naturalHeight || imgObj.height || 900;
+                    // 그림 픽셀 크기가 아니라 핀 좌표 기준 크기(2026-12-08) — 그림은 이 크기로 늘려 그린다
+                    const { w: imgW, h: imgH } = reportFloorRefDims(currentBldgId, floorCode, imgObj);
 
                     // 이 층에 출력 범위가 정해져 있으면 그 부분만 종이에 꽉 차게(없으면 아래 기본: 도면 전체)
                     const printCrop = getFloorPrintCrop(currentBldgId, floorCode, imgW, imgH);
@@ -57685,8 +57771,8 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             }
         }
         if (!usable(img)) return null;
-        const imgW = img.naturalWidth;
-        const imgH = img.naturalHeight;
+        await primeReportFloorRefDims(bldg, floorCode);
+        const { w: imgW, h: imgH } = reportFloorRefDims(bId, floorCode, img);
         const crop = getFloorPrintCrop(bId, floorCode, imgW, imgH);
         let page;
         let legendPlan;
@@ -58951,7 +59037,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         }
     }
 
-// @@app-part 13-report-export.js sha=b24a9a0a6b4c — 원본은 app/13-report-export.js (여기 말고 거기서 고칠 것)
+// @@app-part 13-report-export.js sha=e57f64fd2922 — 원본은 app/13-report-export.js (여기 말고 거기서 고칠 것)
     // --- REPORT PREVIEW MODAL (Instant Modal Open & Pure White Paper Theme) ---
     window.openReportPreviewModalFunc = async function(opts) {
         const manageLoading = !(opts && opts.skipLoading);
@@ -67768,6 +67854,8 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                 const ms = Array.isArray(d.crackMeasures) && d.crackMeasures.length ? d.crackMeasures : null;
                 rows.push({
                     id: d.id,
+                    // 2026-12-08 「마킹 추가」로 묶인 행은 묶음 전체를 같이 고친다(원인 바꾸기 단추)
+                    memberIds: Array.isArray(d._groupMemberIds) ? d._groupMemberIds.slice() : null,
                     floorCode: fc,
                     floorLabel,
                     no: d.no,
@@ -67849,7 +67937,15 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                     + '<span class="rr-icon">' + icon[it.level] + '</span><span class="rr-where">' + esc(it.floorLabel) + ' ' + esc(it.no) + (it.no ? '번' : '') + '</span>'
                     + '<span class="rr-msg">' + esc(it.msg) + '</span></button>'
                     // 2026-11-08 표기 통일: 이 표기를 다른 곳에 맞추기 / 다른 곳을 이 표기로 통일(건물 전체 층, 결함 값을 바로 고침)
-                    + (it.fix && !done ? '<span class="rr-fix">'
+                    // 2026-12-08 오타·회사 표기·띄어쓰기·가운뎃점(kind: 'typo')·원인 다름(kind: 'row')도 두 방향을 고른다(사용자).
+                    //   다른 표기가 하나도 없으면(오타만) 「이것으로 통일」 대신 「이대로 두기」(이 줄을 체크)
+                    + (it.fix && !done && (it.fix.kind === 'typo' || it.fix.kind === 'row') ? '<span class="rr-fix">'
+                        + '<button type="button" data-rr-fix="match" data-rr-key="' + esc(k) + '" title="' + (it.fix.kind === 'row' ? '이 결함의 ' + esc(it.fix.label) : '「' + esc(it.fix.from) + '」 ' + it.fix.fromCount + '곳') + '을 「' + esc(it.fix.to) + '」로 바꿉니다">' + (it.fix.kind === 'row' ? '다른 곳에 맞추기' : '「' + esc(it.fix.to) + '」로 바꾸기') + '</button>'
+                        + (it.fix.toCount > 0
+                            ? '<button type="button" data-rr-fix="unify" data-rr-key="' + esc(k) + '" title="' + (it.fix.kind === 'row' ? '같은 부재·결함에서 원인이 다른 ' + it.fix.toCount + '곳' : '다른 표기 ' + it.fix.toCount + '곳') + '을 「' + esc(it.fix.from) + '」로 바꿉니다">이것으로 통일</button>'
+                            : '<button type="button" data-rr-fix="keep" data-rr-key="' + esc(k) + '" title="바꾸지 않고 이 줄을 다 봤음으로 체크합니다">이대로 두기</button>')
+                        + '</span>'
+                    : it.fix && !done ? '<span class="rr-fix">'
                         + '<button type="button" data-rr-fix="match" data-rr-key="' + esc(k) + '" title="「' + esc(it.fix.from) + '」 ' + it.fix.fromCount + '곳을 「' + esc(it.fix.to) + '」로 바꿉니다">다른 곳에 맞추기</button>'
                         + '<button type="button" data-rr-fix="unify" data-rr-key="' + esc(k) + '" title="다른 표기 ' + it.fix.toCount + '곳을 「' + esc(it.fix.from) + '」로 바꿉니다">이것으로 통일</button>'
                         + '</span>' : '')
@@ -67876,15 +67972,23 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         const sq = (v) => String(v == null ? '' : v).replace(/\s+/g, '');
         const key = sq(fix.from);
         const target = mode === 'match' ? fix.to : fix.from;
-        const hit = mode === 'match' ? (v) => v === fix.from : (v) => v !== fix.from && sq(v) === key;
+        let hit = mode === 'match' ? (v) => v === fix.from : (v) => v !== fix.from && sq(v) === key;
+        // 2026-12-08 kind 'row' — 다른 곳에 맞추기: 그 결함(묶음)만, 지금 글자가 검토 때와 같을 때만
+        //   이것으로 통일: 같은 부재·결함에서 원인이 이것과 다른 결함들(otherIds)을 이 원인으로
+        const rowMode = fix.kind === 'row';
+        const ids = rowMode ? new Set((mode === 'match' ? fix.ids : fix.otherIds) || []) : null;
+        if (rowMode && mode !== 'match') hit = (v) => sq(v) !== key;
         const found = [];
         reportReviewFloorCodes(bldg).forEach((fc) => {
             (state.defects[`${bId}_${fc}`] || []).forEach((d) => {
-                if (d && hit(String(d[fix.field] == null ? '' : d[fix.field]).trim())) found.push(d);
+                if (d && (!ids || ids.has(d.id)) && hit(String(d[fix.field] == null ? '' : d[fix.field]).trim())) found.push(d);
             });
         });
         if (!found.length) { window.showToast?.('바꿀 결함을 찾지 못했습니다. 「다시 검사」를 눌러 주세요.', 'info', 3000); return 0; }
-        const msg = mode === 'match'
+        const msg = rowMode
+            ? (mode === 'match' ? '이 결함의 ' + fix.label + ' 「' + fix.from + '」을(를) 「' + fix.to + '」로 바꿀까요?'
+                : '같은 부재·결함의 ' + fix.label + ' ' + found.length + '곳을 「' + fix.from + '」로 바꿀까요?')
+            : mode === 'match'
             ? fix.label + ' 「' + fix.from + '」 ' + found.length + '곳을 「' + fix.to + '」로 바꿀까요?'
             : fix.label + '을(를) 「' + fix.from + '」로 통일합니다 — 다른 표기 ' + found.length + '곳을 바꿀까요?';
         const ok = await window.appConfirm(msg);
@@ -67920,6 +68024,14 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             const fixBtn = e.target.closest('[data-rr-fix]');
             if (fixBtn) {
                 const it = rrIssues.find((x) => rrKey(x) === fixBtn.dataset.rrKey);
+                if (fixBtn.dataset.rrFix === 'keep') {
+                    // 2026-12-08 「이대로 두기」 — 바꾸지 않고 체크만
+                    const set = rrCheckedSet();
+                    set.add(fixBtn.dataset.rrKey);
+                    rrSaveChecked(set);
+                    drawReportReview();
+                    return;
+                }
                 if (it && it.fix) rrApplyFix(it.fix, fixBtn.dataset.rrFix).then((n) => { if (n) safeRun(); });
                 return;
             }

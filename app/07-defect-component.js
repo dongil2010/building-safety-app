@@ -3091,6 +3091,8 @@
     function selectDefectCauseForCurrentDefect(rawText, persist) {
         const trimmed = String(rawText || '').trim();
         if (!trimmed) return false;
+        // 2026-12-08 쉼표·가운뎃점 든 원인은 다시 열어도 한 개로 보이게 기억
+        if (typeof rememberOnceCauseLabel === 'function') rememberOnceCauseLabel(trimmed);
         const dType = getDefectComboValue(
             document.getElementById('defectType'),
             document.getElementById('defectTypeInput')
@@ -3140,13 +3142,10 @@
     function commitDefectCauseDirectInput(persist) {
         const input = document.getElementById('defectCauseInput');
         if (!input) return;
-        const parts = parseCauseList(input.value);
-        if (!parts.length) return;
-        let ok = false;
-        parts.forEach((p) => {
-            if (selectDefectCauseForCurrentDefect(p, persist === true)) ok = true;
-        });
-        if (ok) input.value = '';
+        // 2026-12-08 직접 입력은 쉼표·가운뎃점이 있어도 쓴 그대로 한 개 원인(사용자)
+        const one = String(input.value || '').trim();
+        if (!one) return;
+        if (selectDefectCauseForCurrentDefect(one, persist === true)) input.value = '';
     }
 
     function bindDefectCauseDirectInput() {

@@ -18437,8 +18437,10 @@ input.ndt-mo-locked { background: var(--bg-secondary, #f2f2f2); color: var(--tex
 .report-review-list li.is-done button{opacity:.45;text-decoration:line-through}
 .report-review-list li.is-active button{border-color:#2563eb;background:#eff6ff}
 /* 2026-11-08 표기 통일 단추(다른 곳에 맞추기 / 이것으로 통일) */
-.report-review-list .rr-fix{display:flex;flex-direction:column;gap:2px;flex:0 0 auto}
-.report-review-list .rr-fix button{width:auto;white-space:nowrap;padding:.15rem .4rem;font-size:.74rem;border:1px solid #cbd5e1;background:#f8fafc;color:#1e40af}
+/* 2026-12-08 버튼 글자가 길면(「시공 미흡 및 경과년수 증대에 따른 노후화」로 바꾸기) 줄바꿈 — 오른쪽 폭을 9em 정도로 묶어 왼쪽 설명이 눌리지 않게 */
+.report-review-list .rr-fix{display:flex;flex-direction:column;gap:2px;flex:0 0 9em;max-width:38%}
+.report-review-list .rr-fix button{width:100%;white-space:normal;word-break:keep-all;overflow-wrap:anywhere;line-height:1.25;text-align:center;justify-content:center;padding:.15rem .4rem;font-size:.74rem;border:1px solid #cbd5e1;background:#f8fafc;color:#1e40af}
+.report-review-list li > button[data-rr-id]{min-width:0;flex:1 1 auto}
 .report-review-list .rr-fix button:hover{border-color:#2563eb;background:#eff6ff}
 @media print{.report-review-panel{display:none!important}}
 .report-review-panel[hidden]{display:none}
@@ -18451,7 +18453,7 @@ input.ndt-mo-locked { background: var(--bg-secondary, #f2f2f2); color: var(--tex
 .report-review-list button{display:flex;gap:.5rem;align-items:baseline;width:100%;text-align:left;border:1px solid transparent;background:#fff;border-radius:6px;padding:.3rem .5rem;cursor:pointer;color:inherit;font:inherit}
 .report-review-list button:hover{border-color:#f59e0b}
 .report-review-list .rr-where{flex:0 0 auto;font-weight:700;min-width:6.5em;color:#111827}
-.report-review-list .rr-msg{flex:1 1 auto}
+.report-review-list .rr-msg{flex:1 1 auto;word-break:keep-all;overflow-wrap:anywhere}
 .report-review-list li.rr-error .rr-msg{color:#991b1b}
 .report-review-list li.rr-info .rr-msg{color:#475569}
 .report-review-foot{margin-top:.45rem;font-size:.76rem;color:#6b7280}

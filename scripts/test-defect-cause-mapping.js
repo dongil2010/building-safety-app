@@ -330,6 +330,14 @@ function testParseCauseList() {
     env.window.state = { customDefectCauses: { 균열: ['A·B 원인'] } };
     assert.deepStrictEqual(api.parseCauseList('A·B 원인'), ['A·B 원인']);
     env.window.state = {};
+    // 2026-12-08 띄어 쓴 문장 속 가운뎃점은 나누지 않음(대영전자 「… 및 수축·팽창률 차이」), 띄어쓰기 없는 옛 표기는 그대로 나눔
+    assert.deepStrictEqual(api.parseCauseList('이질재료 접합부 재료간 거동 차이 및 수축·팽창률 차이, 시공미흡'),
+        ['이질재료 접합부 재료간 거동 차이 및 수축·팽창률 차이', '시공미흡']);
+    assert.deepStrictEqual(api.parseCauseList('가나·다라'), ['가나', '다라']);
+    // 2026-12-08 쉼표 든 직접 추가 원인은 한 개로(쉼표 앞뒤 띄어쓰기 무시), 나머지는 쉼표로 나눔
+    env.window.state = { customDefectCauses: { 균열: ['방수층 노후,배수 불량'] } };
+    assert.deepStrictEqual(api.parseCauseList('시공미흡, 방수층 노후, 배수 불량, 건조수축'), ['시공미흡', '방수층 노후, 배수 불량', '건조수축']);
+    env.window.state = {};
 }
 
 // ---------- 6) 부재 명칭 변경 ----------

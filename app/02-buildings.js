@@ -1096,6 +1096,18 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                     : a.localeCompare(b, 'ko');
                 return cmp;
             });
+        // 「보고서 작성 중」 배지가 있는 현장을 목록 위로 (같은 그룹 안에서는 기존 순서 유지)
+        {
+            const rdApi = window.BSA && window.BSA.roundDone;
+            const isWipSite = (k) => !!(rdApi && rdApi.latestBadges(siteMap.get(k) || [], getBuildingSurveyRoundKey)
+                .some((x) => x.kind === 'reportWip'));
+            const wipFirst = siteKeys.filter(isWipSite);
+            if (wipFirst.length && wipFirst.length < siteKeys.length) {
+                const rest = siteKeys.filter((k) => !isWipSite(k));
+                siteKeys.length = 0;
+                siteKeys.push(...wipFirst, ...rest);
+            }
+        }
 
         if (siteKeys.length === 0) {
             let emptyMsg;
