@@ -152,8 +152,10 @@
 
     function introLine(cat, meta) {
         const name = (meta && meta.buildingName) || '대상 건축물';
+        // 2026-12-08 사용자: 건물명(「○○에 대하여 실시한」)은 빼고 「2026년 하반기 점검 중 …」으로 시작
+        void name;
         const round = (meta && meta.roundLabel) ? meta.roundLabel + ' ' : '';
-        return '․ ' + name + '에 대하여 실시한 ' + round + '점검 중 ' + cat.short + '에 대한 점검 결과는 다음과 같다.';
+        return '․ ' + round + '점검 중 ' + cat.short + '에 대한 점검 결과는 다음과 같다.';
     }
 
     /** 분류의 결함원인 및 책임기술자 의견: 머리 줄 + 고른 사진마다 의견 한 줄 */
@@ -208,12 +210,48 @@
         const groups = core.buildGroups(defects || [], pickedIds);
         const partRows = core.buildPartRows(groups).map(function (r, i) { return { cat: groups[i].category, cells: r.cells }; });
         return {
+            opinionLineSpacing: 180,
             partRows: partRows,
             repair: { text: repairNote || '' },
             docTitle: '3장 외관조사 결과 · 부분별 점검결과 · 종합결과',
             title: [meta && meta.buildingName, meta && meta.roundLabel].filter(Boolean).join(' ') || '-',
             cats: cats
         };
+    }
+
+    /**
+     * 사진을 가운데 기준으로 잘랐을 때 그림 XML의 크기 값을 맞춘다(잘린 그림을 원래부터 그 크기인 그림처럼).
+     * fracW·fracH: 남기는 비율(0~1). 사진 파일 자체는 화면(canvas)에서 같은 비율로 잘라 바꿔 넣는다.
+     */
+    function cropPicXml(picXml, fracW, fracH) {
+        const sc = function (v, f) { return String(Math.max(1, Math.round(parseInt(v, 10) * f))); };
+        let x = String(picXml);
+        const both = function (tag) {
+            x = x.replace(new RegExp('(<' + tag + '\\b[^>]*\\bwidth=")(\\d+)("[^>]*\\bheight=")(\\d+)(")'), function (m, a, w, b, h, c) {
+                return a + sc(w, fracW) + b + sc(h, fracH) + c;
+            });
+        };
+        ['hp:orgSz', 'hp:curSz', 'hp:sz'].forEach(both);
+        x = x.replace(/(<hp:imgDim\b[^>]*\bdimwidth=")(\d+)("[^>]*\bdimheight=")(\d+)(")/, function (m, a, w, b, h, c) {
+            return a + sc(w, fracW) + b + sc(h, fracH) + c;
+        });
+        x = x.replace(/<hp:imgClip\b([^>]*)\/>/, function (m) {
+            const g = function (k) { const r = new RegExp('\\b' + k + '="(\\d+)"').exec(m); return r ? parseInt(r[1], 10) : 0; };
+            return '<hp:imgClip left="0" right="' + sc(g('right') - g('left'), fracW) + '" top="0" bottom="' + sc(g('bottom') - g('top'), fracH) + '"/>';
+        });
+        x = x.replace(/<hc:pt([0-3]) x="(\d+)" y="(\d+)"\/>/g, function (m, i, px, py) {
+            return '<hc:pt' + i + ' x="' + (px === '0' ? '0' : sc(px, fracW)) + '" y="' + (py === '0' ? '0' : sc(py, fracH)) + '"/>';
+        });
+        return x;
+    }
+
+    /** 칸 비율(boxW/boxH)에 맞추려면 사진에서 남길 비율. 거의 같으면 null(자르지 않음). */
+    function cropFractions(imgW, imgH, boxW, boxH) {
+        if (!imgW || !imgH || !boxW || !boxH) return null;
+        const ia = imgW / imgH;
+        const ba = boxW / boxH;
+        if (Math.abs(ia - ba) / ba < 0.03) return null;
+        return ba > ia ? { w: 1, h: ia / ba } : { w: ba / ia, h: 1 };
     }
 
     /* ───────── 화면 ───────── */
@@ -429,6 +467,8 @@
         captionOf: captionOf,
         newPick: newPick,
         typeGroups: typeGroups,
+        cropPicXml: cropPicXml,
+        cropFractions: cropFractions,
         overviewItems: overviewItems,
         crackMemberOf: crackMemberOf,
         opinionOf: opinionOf,

@@ -1615,6 +1615,24 @@
         };
     }
 
+    /** 사진을 칸 비율로 가운데를 잘라 새 사진(바이트·그림 XML)을 만든다. 자를 필요가 없으면 null */
+    async function cropPhotoToBox(src, box, P3) {
+        if (!src || !src.bytes || typeof createImageBitmap !== 'function') return null;
+        const bmp = await createImageBitmap(new Blob([src.bytes]));
+        const fr = P3.cropFractions(bmp.width, bmp.height, box.w, box.h);
+        if (!fr) { bmp.close && bmp.close(); return null; }
+        const sw = Math.round(bmp.width * fr.w);
+        const sh = Math.round(bmp.height * fr.h);
+        const canvas = document.createElement('canvas');
+        canvas.width = sw;
+        canvas.height = sh;
+        canvas.getContext('2d').drawImage(bmp, Math.round((bmp.width - sw) / 2), Math.round((bmp.height - sh) / 2), sw, sh, 0, 0, sw, sh);
+        bmp.close && bmp.close();
+        const blob = await new Promise((res) => canvas.toBlob(res, 'image/jpeg', 0.9));
+        if (!blob) return null;
+        return { picXml: P3.cropPicXml(src.picXml, fr.w, fr.h), bytes: new Uint8Array(await blob.arrayBuffer()), ext: 'jpg' };
+    }
+
     /** 템플릿을 채워 한글 파일(blob)을 만든다 */
     async function buildHwpxBlob(modelIn, buildOpts) {
         const res = await fetch(TEMPLATE_PATH, { cache: 'no-store' });
@@ -1638,7 +1656,24 @@
                 };
             }
         }
-        const files = hwpxOut.buildFiles(tplFiles, model, photos, buildOpts);
+        let files;
+        if (buildOpts && buildOpts.fillPhotos) {
+            // 새 방식: 한 번 채워 사진 칸 크기를 알아낸 뒤, 사진을 칸 비율로 가운데를 잘라 칸을 꽉 채우고 다시 만든다(2026-12-08 사용자)
+            const boxes = {};
+            hwpxOut.buildFiles(tplFiles, model, photos, Object.assign({}, buildOpts, { onPhotoBox: (k, w, h) => { boxes[k] = { w: w, h: h }; } }));
+            const P3 = window.BSA.reportSummaryPhoto3;
+            for (const k of Object.keys(boxes)) {
+                try {
+                    const cropped = await cropPhotoToBox(photos[k], boxes[k], P3);
+                    if (cropped) photos[k] = cropped;
+                } catch (e) {
+                    console.warn('사진 자르기 실패(원래대로 넣음):', k, e);
+                }
+            }
+            files = hwpxOut.buildFiles(tplFiles, model, photos, buildOpts);
+        } else {
+            files = hwpxOut.buildFiles(tplFiles, model, photos, buildOpts);
+        }
         // 2026-10-19 8.5pt로 들어가던 글자는 전부 8pt(js/shared/hwpx-font-8pt.js)
         const font8pt = window.BSA && window.BSA.shared && window.BSA.shared.hwpxFont8pt;
         if (font8pt) font8pt.applyToFiles(files);
@@ -1670,7 +1705,7 @@
         note.textContent = '한글 파일을 만드는 중...';
         try {
             const blob = photo3
-                ? await buildHwpxBlob(p3.model(), { surveyOnly: true })
+                ? await buildHwpxBlob(p3.model(), { surveyOnly: true, fillPhotos: true })
                 : await buildHwpxBlob();
             const name = (state.meta.buildingName || '건축물').replace(/[^a-zA-Z0-9가-힣_-]/g, '_')
                 + (photo3 ? '_3장_외관조사_부분별_종합결과' : '_보고서본문요약_' + variantLabel(state.variant))

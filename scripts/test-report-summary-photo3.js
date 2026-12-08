@@ -61,7 +61,7 @@ const meta = { buildingName: '시험건물', roundLabel: '2026년 하반기' };
 const picks = { structure: [pk, Object.assign({}, pk, { op: pk.op }), good], load: [{ id: '', photo: '', line: '옥상층 : 추가 중량물 없음', caption: '', op: '' }] };
 const op = P.opinionOf('structure', picks.structure, meta);
 assert.strictEqual(op.split('\n').length, 2, '같은 의견 줄은 한 번만');
-assert.ok(/^․ 시험건물에 대하여 실시한 2026년 하반기 점검 중 구조체/.test(op));
+assert.ok(/^․ 2026년 하반기 점검 중 구조체/.test(op));
 assert.ok(/양호한 것으로/.test(P.opinionOf('aux', [], meta)));
 
 const model = P.buildModel(picks, meta, { structure: '없음' }, { nonStructure: '직접 쓴 의견' }, defects);
@@ -81,6 +81,17 @@ const over = P.buildModel({ exterior: [pk, Object.assign({}, pk, { photo: 'a', l
 assert.strictEqual(over.cats.exterior.lines.length, 3);
 assert.deepStrictEqual(over.cats.exterior.photos.map((x) => x.key), ['img2', 'a']);
 
+// 사진 자르기: 칸이 더 넓으면 위아래를 자른다
+assert.strictEqual(P.cropFractions(400, 300, 4000, 3000), null);
+const fr = P.cropFractions(400, 300, 17000, 10000);
+assert.ok(fr.w === 1 && Math.abs(fr.h - (400 / 300) / 1.7) < 1e-9);
+const PICX = '<hp:pic><hp:orgSz width="200000" height="150000"/><hp:curSz width="13124" height="9843"/><hp:imgRect><hc:pt0 x="0" y="0"/><hc:pt1 x="200000" y="0"/><hc:pt2 x="200000" y="150000"/><hc:pt3 x="0" y="150000"/></hp:imgRect><hp:imgClip left="0" right="41900" top="0" bottom="31350"/><hp:imgDim dimwidth="41900" dimheight="31350"/><hp:sz width="13124" widthRelTo="ABSOLUTE" height="9843" heightRelTo="ABSOLUTE" protect="0"/></hp:pic>';
+const cx = P.cropPicXml(PICX, 1, 0.5);
+assert.ok(/<hp:orgSz width="200000" height="75000"\/>/.test(cx) && /dimheight="15675"/.test(cx) && /<hc:pt2 x="200000" y="75000"\/>/.test(cx) && /bottom="15675"/.test(cx));
+
+// 의견 칸 줄 간격 180%, 머리 줄에 건물명 없음
+assert.ok(/^․ 2026년 하반기 점검 중 구조체/.test(P.opinionOf('structure', [], meta)));
+
 // 한글 파일: ③ 외관조사 표 8개만 남고 다른 장은 빠진다
 const tpl = readZip(fs.readFileSync(path.join(__dirname, '..', 'templates', 'hwpx_report_summary.hwpx')));
 const tplFiles = {};
@@ -99,7 +110,30 @@ assert.ok(/<hp:secPr\b/.test(sec), '구역 설정 문단은 남는다');
 assert.ok(sec.indexOf('주요 외관조사 결과') >= 0);
 assert.ok(sec.indexOf('④ 부분별 점검결과') >= 0);
 assert.ok(sec.indexOf('⑤ 현장조사 결과분석') >= 0);
-assert.ok(!/<hp:t>․ 시험건물/.test(sec.slice(sec.indexOf('⑤ 현장조사'))), '종합결과 의견 칸에는 머리 줄이 없다');
+assert.ok(!/<hp:t>․ 2026년/.test(sec.slice(sec.indexOf('⑤ 현장조사'))), '종합결과 의견 칸에는 머리 줄이 없다');
+const hdr = files['Contents/header.xml'];
+const tplCnt = parseInt(/paraProperties itemCnt="(\d+)"/.exec(tplFiles['Contents/header.xml'])[1], 10);
+assert.ok(parseInt(/paraProperties itemCnt="(\d+)"/.exec(hdr)[1], 10) > tplCnt, '줄 간격 180% 문단모양이 더해졌다');
+const addedIds = [];
+hdr.replace(/<hh:paraPr\b[^>]*\bid="(\d+)"[\s\S]*?<\/hh:paraPr>/g, (m, id) => { if (+id >= tplCnt && /value="180"/.test(m)) addedIds.push(id); return m; });
+assert.ok(addedIds.length, '줄 간격 180% 문단모양');
+assert.ok(addedIds.some((id) => sec.indexOf('paraPrIDRef="' + id + '"') >= 0), '의견 칸이 180% 문단모양을 쓴다');
+// 종합결과 표가 길면 행 단위로 나뉘어 각 표가 한 쪽 높이 안
+const manyOps = (k) => Array.from({ length: 4 }, (_, i) => Object.assign({}, pk, { line: k + '줄' + i, op: '- ' + k + ' 긴 의견 문장 '.repeat(12) + i }));
+const longOp = P.buildModel({ structure: manyOps('가'), nonStructure: manyOps('나'), public: manyOps('다'), interior: manyOps('라') }, meta, {}, {}, defects);
+const longSec = H.buildFiles(tplFiles, longOp, {}, { surveyOnly: true })['Contents/section0.xml'];
+assert.ok(V.validateSection(longSec).ok);
+const lb = longSec.slice(longSec.indexOf('<hp:p'), longSec.lastIndexOf('</hs:sec>'));
+const ah = [];
+H.topElements(lb, 'hp:p').forEach((p) => {
+    const px = lb.slice(p.start, p.end);
+    H.topElements(px, 'hp:tbl').forEach((t) => {
+        const tx = px.slice(t.start, t.end);
+        if (H.tableKind(H.parseTable(tx)) === 'analysis') ah.push(+/<hp:sz\b[^>]*height="(\d+)"/.exec(tx)[1]);
+    });
+});
+assert.ok(ah.length >= 3, '종합결과 표가 나뉘었다: ' + ah.join(','));
+assert.ok(ah.every((h) => h <= 60000), '종합결과 표 높이: ' + ah.join(','));
 ['① 점검 주요결과', '② 실시결과', '⑥ 주요 결함사항', '보고서 본문 요약'].forEach((t) => assert.ok(sec.indexOf(t) < 0, t + ' 가 남아 있다'));
 assert.ok(sec.indexOf('지하1층 보 균열 (균열폭:0.6mm)') >= 0);
 assert.ok(sec.indexOf('옥상층 : 추가 중량물 없음') >= 0);

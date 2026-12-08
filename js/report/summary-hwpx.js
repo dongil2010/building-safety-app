@@ -508,6 +508,29 @@
         return c ? core.prevCategoryOf(cellText(c.xml)) : null;
     }
 
+    /**
+     * 칸 첫 문단의 줄 간격(%)을 바꾼다: 문단 모양을 복제해 간격만 바꾸고, 줄 배치 정보의 줄 사이(spacing)도 맞춘다.
+     * 2026-12-08 사용자: 새 방식 「결함원인 및 책임기술자 의견」은 180%.
+     */
+    function withLineSpacing(cellXml, pct, ctx) {
+        const r = subListRange(cellXml);
+        if (!r) return cellXml;
+        let inner = cellXml.slice(r.innerStart, r.innerEnd);
+        const first = topElements(inner, 'hp:p')[0];
+        if (!first) return cellXml;
+        let px = inner.slice(first.start, first.end);
+        const oldId = attr(px.slice(0, openTagEnd(px)), 'paraPrIDRef');
+        const newId = ctx.lineSpacingPr(oldId, pct);
+        if (newId == null) return cellXml;
+        const end = openTagEnd(px);
+        px = setAttr(px.slice(0, end), 'paraPrIDRef', newId) + px.slice(end);
+        px = px.replace(/<hp:lineseg\b[^>]*\/>/g, function (s) {
+            return setAttr(s, 'spacing', Math.round(intAttr(s, 'vertsize') * (pct - 100) / 100));
+        });
+        inner = inner.slice(0, first.start) + px + inner.slice(first.end);
+        return cellXml.slice(0, r.innerStart) + inner + cellXml.slice(r.innerEnd);
+    }
+
     /** @param {number} photoShrink 사진 줄마다 줄일 높이(쪽을 넘칠 때) */
     function fillSurveyTable(tblXml, cat, ctx0, photoShrink) {
         const t = parseTable(tblXml);
@@ -560,6 +583,7 @@
         const opLabel = all.filter(function (c) { return c.col === 0 && /책임기술자의견/.test(squash(cellText(c.xml))); })[0];
         if (opLabel) {
             const target = cellAt(t, opLabel.row, 2);
+            if (target && ctx.opinionLineSpacing && ctx.lineSpacingPr) target.xml = withLineSpacing(target.xml, ctx.opinionLineSpacing, ctx);
             if (target) {
                 target.xml = setCellLines(target.xml, String(m.opinion || '').split('\n'), ctx);
                 loosenRow(t, opLabel.row);
@@ -747,6 +771,59 @@
         return paraXml.slice(0, cut) + tail;
     }
 
+    /**
+     * 문단의 줄 간격을 줄인다(문단 모양을 pct%로 복제하고, 문단 자신의 줄 배치 정보의 줄 사이를 vertsize*gap으로).
+     * 표를 담은 문단은 표 뒤의 줄 배치 정보만 바꾼다.
+     */
+    function tightenPara(paraXml, pct, gap, ctx) {
+        if (!ctx || !ctx.lineSpacingPr) return paraXml;
+        const end = openTagEnd(paraXml);
+        const id = ctx.lineSpacingPr(attr(paraXml.slice(0, end), 'paraPrIDRef'), pct);
+        let out = id == null ? paraXml : setAttr(paraXml.slice(0, end), 'paraPrIDRef', id) + paraXml.slice(end);
+        const cut = out.lastIndexOf('</hp:tbl>');
+        const head = cut >= 0 ? out.slice(0, cut) : out.slice(0, out.indexOf('<hp:linesegarray>') >= 0 ? out.lastIndexOf('<hp:linesegarray>') : out.length);
+        const tail = out.slice(head.length).replace(/<hp:lineseg\b[^>]*\/>/g, function (seg) {
+            return setAttr(seg, 'spacing', Math.round(intAttr(seg, 'vertsize') * gap));
+        });
+        return head + tail;
+    }
+
+    /**
+     * 채운 표가 maxH를 넘으면 행 단위로 끊어 여러 표로 나눈다(첫 행 = 머리글을 되풀이). 여러 행을 합친 칸이 있는
+     * 표는 나누지 않는다.
+     */
+    function splitByRows(fit, ctx, maxH) {
+        if (fit.height <= maxH) return [fit];
+        const t = parseTable(fit.xml);
+        if (t.rows.some(function (r) { return r.cells.some(function (c) { return c.rowSpan > 1; }); })) return [fit];
+        const head = t.rows[0];
+        const chunks = [];
+        let cur = [];
+        let acc = fit.rowHeights[0];
+        t.rows.slice(1).forEach(function (r, i) {
+            const h = fit.rowHeights[i + 1];
+            if (cur.length && acc + h > maxH) { chunks.push(cur); cur = []; acc = fit.rowHeights[0]; }
+            cur.push(r);
+            acc += h;
+        });
+        chunks.push(cur);
+        if (chunks.length === 1) return [fit];
+        return chunks.map(function (rows) {
+            const nt = { open: setAttr(t.open, 'rowCnt', rows.length + 1), head: t.head, rows: [head] };
+            rows.forEach(function (r, k) {
+                nt.rows.push({ open: r.open, cells: r.cells.map(function (c) { return { xml: setCellMeta(c.xml, { row: k + 1 }) }; }) });
+            });
+            return fitTableHeights(buildTable(nt), ctx);
+        });
+    }
+
+    /** 표를 담은 문단과 같은 모양의 빈 줄 하나 */
+    function blankParaLike(paraXml) {
+        const open = setAttr(paraXml.slice(0, openTagEnd(paraXml)), 'pageBreak', 0);
+        const cp = (/<hp:run\b[^>]*\bcharPrIDRef="(\d+)"/.exec(paraXml) || [null, '0'])[1];
+        return open + '<hp:run charPrIDRef="' + cp + '"><hp:t/></hp:run><hp:linesegarray><hp:lineseg textpos="0" vertpos="0" vertsize="1000" textheight="1000" baseline="850" spacing="600" horzpos="0" horzsize="42520" flags="393216"/></hp:linesegarray></hp:p>';
+    }
+
     function setPageBreak(paraXml, on) {
         const end = openTagEnd(paraXml);
         return setAttr(paraXml.slice(0, end), 'pageBreak', on ? 1 : 0) + paraXml.slice(end);
@@ -774,6 +851,7 @@
         const bodyXml = sectionXml.slice(rootEnd, closeStart);
         const paras = topElements(bodyXml, 'hp:p');
         let surveySeen = 0;
+        let analysisSeen = 0;
         // 2026-12-08 「사진 골라 3장 만들기」: 3장 표(③ 주요 외관조사 결과, ④ 부분별 점검결과, ⑤ 현장조사 결과분석 =
         // 시설물 정밀육안조사에 대한 종합결과)만 남긴다(제목·구역 설정 문단은 둔다)
         const surveyOnly = !!(opts && opts.surveyOnly);
@@ -789,6 +867,8 @@
                 } else if (surveyOnly) {
                     // 다른 장의 소제목은 뺀다. ③ 소제목과 표는 기존 출력과 같은 쪽 배치(새 쪽에서 시작)를 그대로 쓴다.
                     if (!/주요\s*외관조사|부분별\s*점검결과|현장조사\s*결과분석/.test(px.replace(/<[^>]*>/g, ''))) return '';
+                    // 소제목 아래 여백을 줄인다(2026-12-08 사용자: 표 위아래 여백이 많다)
+                    px = tightenPara(px, 130, 0.3, ctx);
                 }
                 return px;
             }
@@ -798,19 +878,61 @@
             const kind = tableKind(parsed);
             if (keepKinds && keepKinds.indexOf(kind) < 0) return '';
             if (!kind) return px;
-            const wrap = function (fit) { return setParaTableHeight(px.slice(0, tb.start) + fit.xml + px.slice(tb.end), fit.height); };
+            const wrap = function (fit) {
+                const out = setParaTableHeight(px.slice(0, tb.start) + fit.xml + px.slice(tb.end), fit.height);
+                return surveyOnly ? tightenPara(out, 100, 0, ctx) : out;
+            };
             if (kind === 'main') return wrap(fitTableHeights(fillLabelTable(tblXml, model, ctx, false), ctx));
-            if (kind === 'analysis') return wrap(fitTableHeights(fillLabelTable(tblXml, model, ctx, true), ctx));
+            if (kind === 'analysis') {
+                const fit = fitTableHeights(fillLabelTable(tblXml, model, ctx, true), ctx);
+                if (!surveyOnly) return wrap(fit);
+                // 새 방식: 한 쪽에 안 들어가면 항목(행)을 쪼개지 않고 다음 쪽으로 넘긴다(머리글은 되풀이, 2026-12-08 사용자)
+                analysisSeen += 1;
+                return splitByRows(fit, ctx, analysisSeen === 1 ? PAGE_BODY_HEIGHT - 2400 : PAGE_BODY_HEIGHT).map(function (chunk, i) {
+                    return i === 0 ? wrap(chunk) : setPageBreak(wrap(chunk), true);
+                }).join('');
+            }
             if (kind === 'survey') {
                 surveySeen += 1;
                 return wrap(fillSurveyFitted(tblXml, model.cats[surveyCategory(parsed)], ctx,
                     surveySeen === 1 ? SURVEY_MAX_HEIGHT_WITH_HEADING : SURVEY_MAX_HEIGHT));
             }
             return fillRowsTable(tblXml, rowsFor(kind, model), ctx, opts).map(function (chunk, i) {
-                return i === 0 ? wrap(chunk) : setPageBreak(wrap(chunk), true);
+                if (i === 0) return wrap(chunk);
+                // 새 방식: 나뉜 표 사이는 쪽 나눔 대신 빈 줄 하나(2026-12-08 사용자). 표가 쪽에 안 들어가면 한글이 다음 쪽으로 넘긴다.
+                if (surveyOnly) return blankParaLike(px) + setPageBreak(wrap(chunk), false);
+                return setPageBreak(wrap(chunk), true);
             }).join('');
         });
         return sectionXml.slice(0, rootEnd) + out.join('') + sectionXml.slice(closeStart);
+    }
+
+    /** header.xml의 문단모양: 줄 간격만 바꾼 복제본을 만들어 더한다 */
+    function makeParaRegistry(headerXml) {
+        const cntM = /<hh:paraProperties\b[^>]*\bitemCnt="(\d+)"/.exec(headerXml);
+        let next = cntM ? parseInt(cntM[1], 10) : 0;
+        const map = {};
+        const added = [];
+        return {
+            lineSpacingPr: function (id, pct) {
+                const key = id + '|' + pct;
+                if (map[key] != null) return map[key];
+                const m = new RegExp('<hh:paraPr\\b[^>]*\\bid="' + id + '"[\\s\\S]*?</hh:paraPr>').exec(headerXml);
+                if (!m || !cntM) return null;
+                const newId = String(next++);
+                const openEnd = openTagEnd(m[0]);
+                const body = m[0].slice(openEnd).replace(/(<hh:lineSpacing\b[^>]*\btype=")[A-Z_]*("[^>]*\bvalue=")\d+(")/g, '$1PERCENT$2' + pct + '$3');
+                added.push(setAttr(m[0].slice(0, openEnd), 'id', newId) + body);
+                map[key] = newId;
+                return newId;
+            },
+            apply: function (xml) {
+                if (!added.length) return xml;
+                return xml
+                    .replace(/(<hh:paraProperties\b[^>]*\bitemCnt=")\d+(")/, '$1' + next + '$2')
+                    .replace('</hh:paraProperties>', function () { return added.join('') + '</hh:paraProperties>'; });
+            }
+        };
     }
 
     /** header.xml의 글자모양: 글자 크기를 읽고, 파란색 복제본을 만들어 더한다 */
@@ -862,16 +984,23 @@
         const files = {};
         Object.keys(templateFiles).forEach(function (k) { files[k] = templateFiles[k]; });
         const chars = makeCharRegistry(String(files['Contents/header.xml']));
+        const paraPrs = makeParaRegistry(String(files['Contents/header.xml']));
         const items = [];
         let seq = 0;
         const ctx = {
             blueCharPr: function (id) { return chars.blueCharPr(id); },
             fontHeight: function (id) { return chars.fontHeight(id); },
+            opinionLineSpacing: model.opinionLineSpacing || 0,
+            lineSpacingPr: function (id, pct) { return paraPrs.lineSpacingPr(id, pct); },
             photo: function (key, cell, pad, dryRun) {
                 const src = photos && photos[key];
                 if (!src || !src.picXml || !src.bytes) return null;
                 const n = seq + 1;
                 const binId = 'rsphoto' + n;
+                // 사진 칸 안쪽 크기를 알려 준다(새 방식은 이 비율로 사진을 잘라 칸을 꽉 채운 뒤 다시 만든다)
+                if (!dryRun && opts && opts.onPhotoBox) {
+                    opts.onPhotoBox(key, cell.width - pad.left - pad.right, cell.height - pad.top - pad.bottom);
+                }
                 // 칸 안쪽 크기: 칸 너비·높이에서 여백을 뺀 만큼
                 const fitted = fitPicture(src.picXml, cell.width - pad.left - pad.right, cell.height - pad.top - pad.bottom, {
                     id: 1800000000 + n, instId: 1900000000 + n, binId: binId
@@ -886,7 +1015,7 @@
             }
         };
         files['Contents/section0.xml'] = fillSection(String(files['Contents/section0.xml']), model, ctx, opts);
-        files['Contents/header.xml'] = chars.apply();
+        files['Contents/header.xml'] = paraPrs.apply(chars.apply());
         if (items.length) {
             files['Contents/content.hpf'] = String(files['Contents/content.hpf']).replace('</opf:manifest>', function () { return items.join('') + '</opf:manifest>'; });
         }
