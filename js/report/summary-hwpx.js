@@ -774,12 +774,19 @@
         const bodyXml = sectionXml.slice(rootEnd, closeStart);
         const paras = topElements(bodyXml, 'hp:p');
         let surveySeen = 0;
+        // 2026-12-08 「사진 골라 3장 만들기」: ③ 주요 외관조사 결과 표만 남긴다(제목·구역 설정 문단은 둔다)
+        const surveyOnly = !!(opts && opts.surveyOnly);
         const out = paras.map(function (p) {
             let px = bodyXml.slice(p.start, p.end);
             const tbls = topElements(px, 'hp:tbl');
             if (!tbls.length) {
                 if (model.title && px.indexOf('<hp:t>' + escXml(SUBTITLE_PLACEHOLDER) + '</hp:t>') >= 0) {
                     px = setPlainParaText(px, model.title);
+                } else if (surveyOnly && /<hp:secPr\b/.test(px)) {
+                    if (model.docTitle) px = setPlainParaText(px, model.docTitle);
+                } else if (surveyOnly) {
+                    // 다른 장의 소제목은 뺀다. ③ 소제목과 표는 기존 출력과 같은 쪽 배치(새 쪽에서 시작)를 그대로 쓴다.
+                    if (!/주요\s*외관조사/.test(px.replace(/<[^>]*>/g, ''))) return '';
                 }
                 return px;
             }
@@ -787,6 +794,7 @@
             const tblXml = px.slice(tb.start, tb.end);
             const parsed = parseTable(tblXml);
             const kind = tableKind(parsed);
+            if (surveyOnly && kind !== 'survey') return '';
             if (!kind) return px;
             const wrap = function (fit) { return setParaTableHeight(px.slice(0, tb.start) + fit.xml + px.slice(tb.end), fit.height); };
             if (kind === 'main') return wrap(fitTableHeights(fillLabelTable(tblXml, model, ctx, false), ctx));

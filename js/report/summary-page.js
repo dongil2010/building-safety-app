@@ -1599,7 +1599,7 @@
     }
 
     /** 템플릿을 채워 한글 파일(blob)을 만든다 */
-    async function buildHwpxBlob() {
+    async function buildHwpxBlob(modelIn, buildOpts) {
         const res = await fetch(TEMPLATE_PATH, { cache: 'no-store' });
         if (!res.ok) throw new Error('한글 템플릿을 불러오지 못했습니다 (' + res.status + ')');
         const tplZip = await JSZip.loadAsync(await res.arrayBuffer());
@@ -1608,7 +1608,7 @@
             if (tplZip.files[name].dir) continue;
             tplFiles[name] = await tplZip.file(name).async(/\.(xml|hpf|rdf|txt)$/.test(name) || name === 'mimetype' ? 'string' : 'uint8array');
         }
-        const model = hwpxModel();
+        const model = modelIn || hwpxModel();
         const photos = {};
         for (const key of Object.keys(model.cats)) {
             for (const ph of model.cats[key].photos) {
@@ -1621,7 +1621,7 @@
                 };
             }
         }
-        const files = hwpxOut.buildFiles(tplFiles, model, photos);
+        const files = hwpxOut.buildFiles(tplFiles, model, photos, buildOpts);
         // 2026-10-19 8.5pt로 들어가던 글자는 전부 8pt(js/shared/hwpx-font-8pt.js)
         const font8pt = window.BSA && window.BSA.shared && window.BSA.shared.hwpxFont8pt;
         if (font8pt) font8pt.applyToFiles(files);
@@ -1647,14 +1647,17 @@
         return zip.generateAsync({ type: 'blob', compression: 'DEFLATE', compressionOptions: { level: 1 }, mimeType: 'application/hwp+zip' });
     }
 
-    async function exportHwpx() {
-        const note = $('hwpxNote');
+    async function exportHwpx(photo3) {
+        const note = photo3 ? $('p3Note') : $('hwpxNote');
         note.className = 'muted';
         note.textContent = '한글 파일을 만드는 중...';
         try {
-            const blob = await buildHwpxBlob();
+            const blob = photo3
+                ? await buildHwpxBlob(p3.model(), { surveyOnly: true })
+                : await buildHwpxBlob();
             const name = (state.meta.buildingName || '건축물').replace(/[^a-zA-Z0-9가-힣_-]/g, '_')
-                + '_보고서본문요약_' + variantLabel(state.variant) + '_' + new Date().toISOString().slice(0, 10).replace(/-/g, '') + '.hwpx';
+                + (photo3 ? '_3장_주요외관조사결과' : '_보고서본문요약_' + variantLabel(state.variant))
+                + '_' + new Date().toISOString().slice(0, 10).replace(/-/g, '') + '.hwpx';
             const url = URL.createObjectURL(blob);
             const a = document.createElement('a');
             a.href = url;
@@ -1765,9 +1768,10 @@
 
         $('metaName').value = state.meta.buildingName;
         $('metaRound').value = state.meta.roundLabel;
-        ['compareCard', 'pickCard', 'outCard'].forEach((id) => $(id).classList.remove('hidden'));
+        ['compareCard', 'pickCard', 'outCard', 'p3Card'].forEach((id) => $(id).classList.remove('hidden'));
         showPrevStatus();
         renderAll();
+        p3.reload();
         save();
         const bad = state.defects.filter((d) => !d.good).length;
         const floors = new Set(state.defects.map((d) => d.floor)).size;
@@ -1791,7 +1795,7 @@
         $(id).addEventListener('change', () => {
             state.meta = { buildingName: $('metaName').value.trim(), roundLabel: $('metaRound').value.trim() };
             save();
-            if (state.defects.length) renderOut();
+            if (state.defects.length) { renderOut(); p3.rekey(); }
         });
     });
 
@@ -1806,6 +1810,31 @@
     });
 
     $('btnExportHwpx').addEventListener('click', () => { if (state.defects.length) exportHwpx(); });
+
+    /* ───────── 새 방식: 사진 골라 3장 만들기 (2026-12-08, 시험) ───────── */
+    const p3 = window.BSA.reportSummaryPhoto3.mount({
+        el: $('p3Body'),
+        data: () => ({ defects: state.defects, photoUrl: state.photoUrl, meta: state.meta, fileName: state.fileName }),
+        note: (msg, cls) => { $('p3Note').className = cls || 'muted'; $('p3Note').textContent = msg || $('p3Note').getAttribute('data-default'); }
+    });
+    const MODE_KEY = 'bsaReportSummary.mode';
+    function setMode(mode) {
+        const isNew = mode === 'photo3';
+        $('modeOld').classList.toggle('hidden', isNew);
+        $('modeNew').classList.toggle('hidden', !isNew);
+        $('modeTabOld').classList.toggle('on', !isNew);
+        $('modeTabNew').classList.toggle('on', isNew);
+        try { localStorage.setItem(MODE_KEY, isNew ? 'photo3' : 'old'); } catch (e) { /* 무시 */ }
+        if (isNew) p3.render();
+    }
+    $('modeTabOld').addEventListener('click', () => setMode('old'));
+    $('modeTabNew').addEventListener('click', () => setMode('photo3'));
+    $('btnP3Hwpx').addEventListener('click', () => {
+        if (!state.defects.length) return;
+        if (!p3.pickedCount()) { $('p3Note').className = 'err'; $('p3Note').textContent = '아직 고른 사진이 없습니다.'; return; }
+        exportHwpx(true);
+    });
+    setMode((function () { try { return localStorage.getItem(MODE_KEY); } catch (e) { return null; } })() || 'old');
     $('btnAiOpinion').addEventListener('click', () => { if (state.defects.length) runAi(); });
     $('btnAiFinal').addEventListener('click', () => { if (state.defects.length) runAiFinal(); });
     // 최종안 항목을 끌어서 위아래 순서 바꾸기(같은 분류 안에서만)
