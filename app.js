@@ -6245,7 +6245,7 @@ document.addEventListener('DOMContentLoaded', () => {
         }
     }
 
-// @@app-part 02-buildings.js sha=e2b26cded95e — 원본은 app/02-buildings.js (여기 말고 거기서 고칠 것)
+// @@app-part 02-buildings.js sha=920d8b7797e4 — 원본은 app/02-buildings.js (여기 말고 거기서 고칠 것)
     // --- 5. TAB MANAGER (진입 로직은 js/tabs/*.js) ---
     // ---- 마지막 작업 위치 기억·복원 (js/core/last-location.js, 2026-10-28) ----
     // 로그인 직후 복원 시도가 끝나기 전에는 기록·삭제를 하지 않는다(부팅 중 switchTab('tab-home')이 기록을 지우지 않게).
@@ -7343,6 +7343,18 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                     : a.localeCompare(b, 'ko');
                 return cmp;
             });
+        // 「보고서 작성 중」 배지가 있는 현장을 목록 위로 (같은 그룹 안에서는 기존 순서 유지)
+        {
+            const rdApi = window.BSA && window.BSA.roundDone;
+            const isWipSite = (k) => !!(rdApi && rdApi.latestBadges(siteMap.get(k) || [], getBuildingSurveyRoundKey)
+                .some((x) => x.kind === 'reportWip'));
+            const wipFirst = siteKeys.filter(isWipSite);
+            if (wipFirst.length && wipFirst.length < siteKeys.length) {
+                const rest = siteKeys.filter((k) => !isWipSite(k));
+                siteKeys.length = 0;
+                siteKeys.push(...wipFirst, ...rest);
+            }
+        }
 
         if (siteKeys.length === 0) {
             let emptyMsg;
