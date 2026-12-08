@@ -1868,6 +1868,8 @@
     /* ───────── 새 방식: 사진 골라 3장 만들기 (2026-12-08, 시험) ───────── */
     const p3 = window.BSA.reportSummaryPhoto3.mount({
         el: $('p3Body'),
+        partEl: $('p3Part'),
+        anaEl: $('p3Ana'),
         data: () => ({ defects: state.defects, repairNote: state.repairNote, overview: state.overview || [], photoUrl: state.photoUrl, meta: state.meta, fileName: state.fileName }),
         note: (msg, cls) => { $('p3Note').className = cls || 'muted'; $('p3Note').textContent = msg || $('p3Note').getAttribute('data-default'); }
     });

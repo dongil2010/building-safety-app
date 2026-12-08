@@ -142,4 +142,24 @@ assert.ok(sec.indexOf('옥상층 : 추가 중량물 없음') >= 0);
 const allSec = H.buildFiles(tplFiles, Object.assign({ summaryRows: [], partRows: [], causeRows: [], repair: {} }, model), {})['Contents/section0.xml'];
 assert.ok(allSec.indexOf('⑥ 주요 결함사항') >= 0);
 
+// 3. 부분별 점검결과: 줄 빼기·칸 고치기
+const auto = P.partRowsAuto(picks, defects);
+const fin = P.partRowsFinal(picks, defects, { partOff: { [auto[1].key]: true }, partEdits: { [auto[0].key]: { 4: '고친 원인' } } });
+assert.strictEqual(fin.length, auto.length - 1);
+assert.strictEqual(fin[0].cells[4], '고친 원인');
+// 4. 종합결과: 따로 고친 것이 한글 파일 종합결과 표에만 들어간다
+const m2 = P.buildModel(picks, meta, {}, {}, defects, '보수 없음', { anaEdits: { structure: { result: '종합 줄1\n종합 줄2', opinion: '- 종합 의견' } }, partOff: { [auto[1].key]: true } });
+assert.deepStrictEqual(m2.analysis.structure.lines.map((l) => l.text), ['종합 줄1', '종합 줄2']);
+assert.strictEqual(m2.analysis.nonStructure.body, m2.cats.nonStructure.body, '안 고친 분류는 자동');
+const s2 = H.buildFiles(tplFiles, m2, {}, { surveyOnly: true })['Contents/section0.xml'];
+assert.ok(V.validateSection(s2).ok);
+const anaPart = s2.slice(s2.indexOf('⑤ 현장조사'));
+assert.ok(anaPart.indexOf('1. 종합 줄1') >= 0 && anaPart.indexOf('- 종합 의견') >= 0 && anaPart.indexOf('1. 보수 없음') >= 0);
+assert.ok(s2.slice(0, s2.indexOf('⑤ 현장조사')).indexOf('종합 줄1') < 0, '외관조사 표에는 안 들어간다');
+// AI 순수 의견: 원인추정을 프롬프트에 넣지 않는다
+const AI = require('../js/report/summary-ai.js');
+const prompt = AI.buildPureOpinionPrompt({ catLabel: '구조체', roundLabel: '2026년 하반기', items: [{ text: '지하1층 보 균열', type: '균열', width: 0.6 }], typeCounts: { 균열: 3 } });
+assert.ok(/균열폭 0.6mm/.test(prompt) && !/원인추정 /.test(prompt.split('보고서에 싣기로')[1]));
+assert.strictEqual(AI.parsePureOpinion('```json\n{"opinion": "균열은 건조수축으로 판단됨.\\n- 전반적으로 양호함."}\n```'), '- 균열은 건조수축으로 판단됨.\n- 전반적으로 양호함.');
+
 console.log('test-report-summary-photo3: ok');

@@ -188,7 +188,44 @@
      * @param {Object<string, string>} majors 분류 → 중대결함 발생 유무 칸
      * @param {Object<string, string>} opEdits 분류 → 사람이 통째로 고친 의견(없으면 자동)
      */
-    function buildModel(picks, meta, majors, opEdits, defects, repairNote) {
+    /** ④ 부분별 점검결과 자동 줄: 분류·손상유형마다 한 줄(조사표 결함 전체), 고른 결함이 있으면 그것이 대표 */
+    function partRowsAuto(picks, defects) {
+        const pickedIds = [];
+        Object.keys(picks || {}).forEach(function (k) { (picks[k] || []).forEach(function (p) { if (p.id && !/^ov:/.test(p.id)) pickedIds.push(p.id); }); });
+        const groups = core.buildGroups(defects || [], pickedIds);
+        return core.buildPartRows(groups).map(function (r, i) { return { key: r.key, cat: groups[i].category, cells: r.cells }; });
+    }
+
+    /** 사람이 뺀 줄·고친 칸을 반영한 ④ 줄 */
+    function partRowsFinal(picks, defects, extra) {
+        const off = (extra && extra.partOff) || {};
+        const ed = (extra && extra.partEdits) || {};
+        return partRowsAuto(picks, defects).filter(function (r) { return !off[r.key]; }).map(function (r) {
+            return { key: r.key, cat: r.cat, cells: r.cells.map(function (c, i) { return ed[r.key] && ed[r.key][i] != null ? ed[r.key][i] : c; }) };
+        });
+    }
+
+    /**
+     * ⑤ 종합결과 표의 분류 줄 자동값: 주요 상태조사 결과 = 고른 조사결과 줄, 의견 = 의견에서 머리 줄을 뺀 것.
+     * extra.anaEdits[분류] = {result, opinion} 로 고친 것이 있으면 그것.
+     */
+    function analysisOf(catKey, cats, extra) {
+        const c = cats[catKey] || {};
+        const ed = (extra && extra.anaEdits && extra.anaEdits[catKey]) || {};
+        const autoResult = (c.lines || []).map(function (l) { return l.text; }).join('\n');
+        const result = ed.result != null ? ed.result : autoResult;
+        const opinion = ed.opinion != null ? ed.opinion : (c.body || '');
+        return {
+            result: result,
+            opinion: opinion,
+            autoResult: autoResult,
+            autoOpinion: c.body || '',
+            lines: result.split('\n').map(function (t) { return t.trim(); }).filter(Boolean).map(function (t) { return { text: t }; }),
+            body: opinion
+        };
+    }
+
+    function buildModel(picks, meta, majors, opEdits, defects, repairNote, extra) {
         const cats = {};
         core.CATEGORIES.forEach(function (cat) {
             const list = (picks && picks[cat.key]) || [];
@@ -205,11 +242,11 @@
             };
         });
         // ④ 부분별 점검결과: 기존 방식과 같이 분류·손상유형마다 한 줄(조사표의 결함 전체). 고른 사진의 결함이 있으면 그것을 대표로.
-        const pickedIds = [];
-        Object.keys(picks || {}).forEach(function (k) { (picks[k] || []).forEach(function (p) { if (p.id && !/^ov:/.test(p.id)) pickedIds.push(p.id); }); });
-        const groups = core.buildGroups(defects || [], pickedIds);
-        const partRows = core.buildPartRows(groups).map(function (r, i) { return { cat: groups[i].category, cells: r.cells }; });
+        const partRows = partRowsFinal(picks, defects, extra);
+        const analysis = {};
+        core.CATEGORIES.forEach(function (cat) { analysis[cat.key] = analysisOf(cat.key, cats, extra); });
         return {
+            analysis: analysis,
             opinionLineSpacing: 180,
             partRows: partRows,
             repair: { text: repairNote || '' },
@@ -267,7 +304,8 @@
      *   host.buildHwpx(model) : Promise<Blob> (③ 표만 채운 한글 파일)
      */
     function mount(host) {
-        const st = { picks: {}, majors: {}, opEdits: {}, more: {}, key: '' };
+        const st = { picks: {}, majors: {}, opEdits: {}, more: {}, key: '', partEdits: {}, partOff: {}, anaEdits: {}, aiOp: {}, aiBusy: {} };
+        const extraOf = function () { return { partEdits: st.partEdits, partOff: st.partOff, anaEdits: st.anaEdits }; };
         const el = host.el;
 
         function storeKey() {
@@ -277,16 +315,23 @@
         function save() {
             if (!st.key) return;
             try {
-                localStorage.setItem(st.key, JSON.stringify({ picks: st.picks, majors: st.majors, opEdits: st.opEdits }));
+                localStorage.setItem(st.key, JSON.stringify({
+                    picks: st.picks, majors: st.majors, opEdits: st.opEdits,
+                    partEdits: st.partEdits, partOff: st.partOff, anaEdits: st.anaEdits, aiOp: st.aiOp
+                }));
             } catch (e) { /* 저장 실패는 화면 동작과 무관 */ }
         }
         function load() {
             st.key = storeKey();
             st.picks = {}; st.majors = {}; st.opEdits = {}; st.more = {};
+            st.partEdits = {}; st.partOff = {}; st.anaEdits = {}; st.aiOp = {};
             try {
                 const raw = localStorage.getItem(st.key);
                 const s = raw ? JSON.parse(raw) : null;
-                if (s) { st.picks = s.picks || {}; st.majors = s.majors || {}; st.opEdits = s.opEdits || {}; }
+                if (s) {
+                    st.picks = s.picks || {}; st.majors = s.majors || {}; st.opEdits = s.opEdits || {};
+                    st.partEdits = s.partEdits || {}; st.partOff = s.partOff || {}; st.anaEdits = s.anaEdits || {}; st.aiOp = s.aiOp || {};
+                }
                 // 2026-12-08 「외부」「부대시설」은 줄 앞에 붙이지 않게 바뀜 — 그 전에 고른 줄에서도 뗀다
                 Object.keys(st.picks).forEach(function (k) {
                     (st.picks[k] || []).forEach(function (p) {
@@ -373,6 +418,150 @@
             if (!data.defects.length) { el.innerHTML = '<p class="muted">위에서 상태조사표 파일을 먼저 골라 주세요.</p>'; return; }
             if (storeKey() !== st.key) load();
             el.innerHTML = core.CATEGORIES.map(function (cat) { return catHtml(cat, data); }).join('');
+            renderPart();
+            renderAna();
+        }
+
+        /* ── 3. 부분별 점검결과 ── */
+        const PART_HEAD = ['구분', '손상유형', '점검부위', '점검결과', '발생원인', '비고'];
+        function renderPart() {
+            const pe = host.partEl;
+            if (!pe) return;
+            const data = host.data();
+            if (!data.defects.length) { pe.innerHTML = ''; return; }
+            const rows = partRowsAuto(st.picks, data.defects);
+            let h = '<table class="rep p3edit"><tr>' + PART_HEAD.map(function (x) { return '<th>' + x + '</th>'; }).join('') + '<th style="width:4.5rem"></th></tr>';
+            rows.forEach(function (r) {
+                const off = !!st.partOff[r.key];
+                const ed = st.partEdits[r.key] || {};
+                h += '<tr data-k="' + esc(r.key) + '"' + (off ? ' class="off"' : '') + '>' + r.cells.map(function (c, i) {
+                    const v = ed[i] != null ? ed[i] : c;
+                    return '<td' + (ed[i] != null ? ' class="edited"' : '') + '><input type="text" data-act="pedit" data-c="' + i + '" value="' + esc(v) + '"' + (off ? ' disabled' : '') + '></td>';
+                }).join('') + '<td class="c">' + (off
+                    ? '<button type="button" class="btn ghost small" data-act="pon">되살리기</button>'
+                    : '<button type="button" class="btn ghost small" data-act="poff" title="이 줄 빼기">✕ 빼기</button>') + '</td></tr>';
+            });
+            if (!rows.length) h += '<tr><td colspan="7" class="c">조사표에 결함이 없습니다.</td></tr>';
+            pe.innerHTML = h + '</table>';
+        }
+
+        /* ── 4. 시설물 정밀육안조사에 대한 종합결과 ── */
+        const ANA_LABEL = {
+            structure: '구조체 상태', nonStructure: '비구조체 상태', public: '공중 이용 부위', interior: '기타시설 (내장재 및 천장재)',
+            exterior: '기타시설 (외장재)', attachment: '기타시설 (부착물)', aux: '부대시설', load: '구조변경 및 하중조사'
+        };
+        function currentCats() {
+            return buildModel(st.picks, host.data().meta, st.majors, st.opEdits, [], '', {}).cats;
+        }
+        function renderAna() {
+            const ae = host.anaEl;
+            if (!ae) return;
+            const data = host.data();
+            if (!data.defects.length) { ae.innerHTML = ''; return; }
+            const cats = currentCats();
+            let h = '<table class="rep p3edit"><tr><th style="width:15%">구 분</th><th style="width:30%">주요 상태조사 결과</th><th>책임기술자 의견, 분석 및 평가</th></tr>';
+            core.CATEGORIES.forEach(function (cat) {
+                const a = analysisOf(cat.key, cats, extraOf());
+                const ed = st.anaEdits[cat.key] || {};
+                const rows = function (t) { return Math.min(12, Math.max(2, String(t).split('\n').length + 1)); };
+                h += '<tr data-cat="' + cat.key + '"><td class="c">' + esc(ANA_LABEL[cat.key]) + '</td>'
+                    + '<td><textarea data-act="aedit" data-f="result" rows="' + rows(a.result) + '"' + (ed.result != null ? ' class="edited"' : '') + '>' + esc(a.result) + '</textarea>'
+                    + '<span class="muted">줄마다 1. 2. 번호가 붙습니다.</span>'
+                    + (ed.result != null ? ' <button type="button" class="btn ghost small" data-act="areset" data-f="result">자동으로 되돌리기</button>' : '') + '</td>'
+                    + '<td><textarea data-act="aedit" data-f="opinion" rows="' + rows(a.opinion) + '"' + (ed.opinion != null ? ' class="edited"' : '') + '>' + esc(a.opinion) + '</textarea>'
+                    + '<div class="row" style="gap:0.4rem;margin-top:0.2rem;">'
+                    + '<button type="button" class="btn ghost small" data-act="ai"' + (st.aiBusy[cat.key] ? ' disabled' : '') + '>' + (st.aiBusy[cat.key] ? 'AI 작성 중…' : 'AI 의견, 분석 평가') + '</button>'
+                    + (ed.opinion != null ? '<button type="button" class="btn ghost small" data-act="areset" data-f="opinion">자동으로 되돌리기</button>' : '')
+                    + '</div>'
+                    + (st.aiOp[cat.key] ? '<div class="p3ai"><div class="p3aihead">AI 의견 (참고용 · 조사표 원인추정을 보지 않고 결함 내용만으로 판단)</div>'
+                        + '<div class="p3aitext">' + esc(st.aiOp[cat.key]) + '</div>'
+                        + '<button type="button" class="btn ghost small" data-act="aiuse">이 내용으로 의견 칸 바꾸기</button></div>' : '')
+                    + '</td></tr>';
+            });
+            ae.innerHTML = h + '</table>';
+        }
+
+        /** AI에 넘길 내용: 고른 항목의 결함 내용(원인추정 제외)과 분류 전체의 종류별 건수 */
+        function aiInputOf(catKey) {
+            const data = host.data();
+            const cat = core.CATEGORIES.filter(function (c) { return c.key === catKey; })[0];
+            const byId = {};
+            data.defects.forEach(function (d) { byId[d.id] = d; });
+            const seen = {};
+            const items = [];
+            (st.picks[catKey] || []).forEach(function (p) {
+                const d = byId[p.id];
+                const text = String(p.line || '').trim();
+                if (!text || seen[text]) return;
+                seen[text] = true;
+                items.push(d ? {
+                    text: text, type: d.typeKey, member: core.memberOf(d.content) || '', size: d.size || '',
+                    width: d.width != null && !d.widthSuspicious ? d.width : null, progress: d.progress, leak: d.leak, good: d.good
+                } : { text: text });
+            });
+            const typeCounts = {};
+            data.defects.forEach(function (d) { if (d.category === catKey && !d.good) typeCounts[d.typeKey] = (typeCounts[d.typeKey] || 0) + 1; });
+            return { catLabel: cat.label, roundLabel: (data.meta && data.meta.roundLabel) || '', items: items, typeCounts: typeCounts };
+        }
+
+        async function runAi(catKey) {
+            const ai = root.BSA && root.BSA.reportSummaryAi;
+            if (!ai || !ai.requestPureOpinion) { host.note('AI 모듈을 불러오지 못했습니다.', 'err'); return; }
+            st.aiBusy[catKey] = true;
+            renderAna();
+            host.note('AI 의견을 받는 중… (고른 항목의 결함 글자만 Google로 보냅니다. 사진·원인추정은 보내지 않습니다)', 'muted');
+            try {
+                st.aiOp[catKey] = await ai.requestPureOpinion(aiInputOf(catKey));
+                host.note('AI 의견을 받았습니다. 참고용이니 확인 후 「이 내용으로 의견 칸 바꾸기」를 눌러 쓰세요.', 'ok');
+                save();
+            } catch (e) {
+                host.note('AI 의견을 받지 못했습니다: ' + (e.message || e), 'err');
+            } finally {
+                delete st.aiBusy[catKey];
+                renderAna();
+            }
+        }
+
+        if (host.partEl) {
+            host.partEl.addEventListener('input', function (ev) {
+                const t = ev.target;
+                if (t.getAttribute('data-act') !== 'pedit') return;
+                const k = t.closest('tr').getAttribute('data-k');
+                const i = parseInt(t.getAttribute('data-c'), 10);
+                (st.partEdits[k] = st.partEdits[k] || {})[i] = t.value;
+                t.parentNode.classList.add('edited');
+                save();
+            });
+            host.partEl.addEventListener('click', function (ev) {
+                const b = ev.target.closest('button[data-act]');
+                if (!b) return;
+                const k = b.closest('tr').getAttribute('data-k');
+                if (b.getAttribute('data-act') === 'poff') st.partOff[k] = true;
+                else delete st.partOff[k];
+                save();
+                renderPart();
+            });
+        }
+        if (host.anaEl) {
+            host.anaEl.addEventListener('input', function (ev) {
+                const t = ev.target;
+                if (t.getAttribute('data-act') !== 'aedit') return;
+                const c = t.closest('tr').getAttribute('data-cat');
+                (st.anaEdits[c] = st.anaEdits[c] || {})[t.getAttribute('data-f')] = t.value;
+                t.classList.add('edited');
+                save();
+            });
+            host.anaEl.addEventListener('click', function (ev) {
+                const b = ev.target.closest('button[data-act]');
+                if (!b) return;
+                const c = b.closest('tr').getAttribute('data-cat');
+                const act = b.getAttribute('data-act');
+                if (act === 'ai') { runAi(c); return; }
+                if (act === 'aiuse') (st.anaEdits[c] = st.anaEdits[c] || {}).opinion = st.aiOp[c];
+                else if (act === 'areset' && st.anaEdits[c]) delete st.anaEdits[c][b.getAttribute('data-f')];
+                save();
+                renderAna();
+            });
         }
 
         function catOf(node) {
@@ -442,6 +631,7 @@
                 if (f === 'op') refreshOpinion(catKey);
             } else return;
             save();
+            renderAna();
         });
 
         return {
@@ -454,7 +644,7 @@
                 save();
                 if (!el.closest('.hidden')) render();
             },
-            model: function () { return buildModel(st.picks, host.data().meta, st.majors, st.opEdits, host.data().defects, host.data().repairNote); },
+            model: function () { return buildModel(st.picks, host.data().meta, st.majors, st.opEdits, host.data().defects, host.data().repairNote, extraOf()); },
             pickedCount: function () {
                 return Object.keys(st.picks).reduce(function (n, k) { return n + st.picks[k].length; }, 0);
             }
@@ -467,6 +657,9 @@
         captionOf: captionOf,
         newPick: newPick,
         typeGroups: typeGroups,
+        partRowsAuto: partRowsAuto,
+        partRowsFinal: partRowsFinal,
+        analysisOf: analysisOf,
         cropPicXml: cropPicXml,
         cropFractions: cropFractions,
         overviewItems: overviewItems,

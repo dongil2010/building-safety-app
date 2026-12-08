@@ -463,10 +463,12 @@
                 if (c.col === 1) {
                     const lines = cat === 'repair'
                         ? (model.repair && model.repair.text ? [{ text: '1. ' + model.repair.text, blue: model.repair.blue }] : [{ text: '-' }])
-                        : numbered((model.cats[cat] || {}).lines);
+                        : numbered(((withOpinion && model.analysis && model.analysis[cat]) || model.cats[cat] || {}).lines);
                     c.xml = setCellLines(c.xml, lines, ctx);
                 } else if (c.col === 2 && withOpinion) {
-                    const body = cat === 'repair' ? '' : ((model.cats[cat] || {}).body || '');
+                    // 새 방식: 종합결과 표에서 따로 고친 내용(model.analysis)이 있으면 그것
+                    const src = (model.analysis && model.analysis[cat]) || model.cats[cat] || {};
+                    const body = cat === 'repair' ? '' : (src.body || '');
                     c.xml = setCellLines(c.xml, body ? body.split('\n') : [''], ctx);
                 }
             });

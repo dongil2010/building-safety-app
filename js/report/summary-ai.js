@@ -252,6 +252,63 @@
         return text;
     }
 
+    /**
+     * 새 방식 「AI 의견, 분석 및 평가」(참고용, 2026-12-08 사용자): 우리 조사표의 원인추정은 넘기지 않고
+     * 결함 내용(종류·부재·위치·크기·진행·누수)만 보고 AI가 스스로 판단한 의견을 받는다.
+     * @param {{roundLabel: string, catLabel: string, items: Array<{text: string, type?: string, member?: string,
+     *   size?: string, width?: number, progress?: boolean, leak?: boolean, good?: boolean}>, typeCounts?: Object<string, number>}} input
+     */
+    function buildPureOpinionPrompt(input) {
+        const lines = [
+            '너는 건축물 정기안전점검 경험이 많은 구조기술사다. 아래 결함 목록만 보고 보고서 3장',
+            '「시설물 정밀육안조사에 대한 종합결과」 표의 「책임기술자 의견, 분석 및 평가」 칸을 네 판단으로 써라.',
+            '',
+            '규칙',
+            '- 다른 사람의 원인추정은 주지 않는다. 결함 종류·부재·위치·크기·진행/누수 여부로 원인과 영향을 스스로 판단한다.',
+            '- 줄마다 "- "로 시작하고 보고서 문체("~으로 판단됨.", "~이 필요함.", "~한 것으로 조사됨.")로 끝낸다.',
+            '- 결함별(또는 같은 종류끼리 묶어) 원인 → 구조 안전·내구성에 미치는 영향 → 확인·관찰할 점을 적는다. 3~6줄.',
+            '- 마지막 줄에 이 분류의 전반적 상태 평가를 한 줄로 적는다.',
+            '- 보수공법 이름을 길게 나열하지 않는다. 목록에 없는 층·위치·치수·건수는 지어내지 않는다.',
+            '',
+            '출력은 JSON 하나만: {"opinion": "- 첫 줄\n- 둘째 줄 ..."}',
+            '',
+            '분류: ' + (input.catLabel || '') + (input.roundLabel ? ' / ' + input.roundLabel + ' 점검' : '')
+        ];
+        if (input.typeCounts && Object.keys(input.typeCounts).length) {
+            lines.push('이 분류 조사표 전체의 결함 종류별 건수: ' + Object.keys(input.typeCounts).map(function (k) { return k + ' ' + input.typeCounts[k] + '건'; }).join(', '));
+        }
+        lines.push('', '보고서에 싣기로 고른 항목:');
+        (input.items || []).forEach(function (it, i) {
+            const extra = [];
+            if (it.good) extra.push('상태양호');
+            if (it.type) extra.push('종류 ' + it.type);
+            if (it.member) extra.push('부재 ' + it.member);
+            if (it.size) extra.push('크기 ' + it.size);
+            if (it.width != null) extra.push('균열폭 ' + it.width + 'mm');
+            if (it.progress) extra.push('진행 중');
+            if (it.leak) extra.push('누수 동반');
+            lines.push((i + 1) + '. ' + it.text + (extra.length ? ' | ' + extra.join(' | ') : ''));
+        });
+        if (!(input.items || []).length) lines.push('(고른 항목 없음 — 결함이 없거나 상태가 양호함)');
+        return lines.join('\n');
+    }
+
+    function parsePureOpinion(text) {
+        let s = String(text || '').trim().replace(/^```(?:json)?\s*/i, '').replace(/```\s*$/, '');
+        const a = s.indexOf('{');
+        const b = s.lastIndexOf('}');
+        if (a >= 0 && b > a) s = s.slice(a, b + 1);
+        const obj = JSON.parse(s);
+        const op = Array.isArray(obj.opinion) ? obj.opinion.join('\n') : String(obj.opinion || '');
+        if (!op.trim()) throw new Error('AI가 빈 의견을 보냈습니다.');
+        return op.split('\n').map(function (l) { return l.trim(); }).filter(Boolean)
+            .map(function (l) { return /^[-·․]/.test(l) ? l.replace(/^[·․]\s*/, '- ') : '- ' + l; }).join('\n');
+    }
+
+    async function requestPureOpinion(input) {
+        return parsePureOpinion(await callGemini(null, buildPureOpinionPrompt(input)));
+    }
+
     async function requestOpinions(apiKey, input) {
         return parseResponse(await callGemini(apiKey, buildPrompt(input)), input.cats.map(function (c) { return c.key; }),
             (input.groups || []).map(function (g) { return g.key; }));
@@ -272,6 +329,9 @@
         unknownNumbers: unknownNumbers,
         sourceTextOf: sourceTextOf,
         requestOpinions: requestOpinions,
+        buildPureOpinionPrompt: buildPureOpinionPrompt,
+        parsePureOpinion: parsePureOpinion,
+        requestPureOpinion: requestPureOpinion,
         requestPicks: requestPicks
     };
 
