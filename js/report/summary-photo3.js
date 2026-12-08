@@ -166,29 +166,51 @@
         return [introLine(cat, meta)].concat(uniq).join('\n');
     }
 
+    /** 조사결과 줄: 같은 문구를 여러 장 골라도 한 줄만(사진은 그대로 다 들어간다, 2026-12-08 사용자) */
+    function uniqueLines(list) {
+        const seen = {};
+        const out = [];
+        (list || []).forEach(function (p) {
+            const t = String(p.line || '').trim();
+            const k = t.replace(/\s+/g, '');
+            if (!t || seen[k]) return;
+            seen[k] = true;
+            out.push({ text: t });
+        });
+        return out;
+    }
+
     /**
      * 한글 출력(summary-hwpx.js buildFiles)에 넘길 내용. 외관조사 표만 채운다.
      * @param {Object<string, object[]>} picks 분류 → 고른 것
      * @param {Object<string, string>} majors 분류 → 중대결함 발생 유무 칸
      * @param {Object<string, string>} opEdits 분류 → 사람이 통째로 고친 의견(없으면 자동)
      */
-    function buildModel(picks, meta, majors, opEdits) {
+    function buildModel(picks, meta, majors, opEdits, defects, repairNote) {
         const cats = {};
         core.CATEGORIES.forEach(function (cat) {
             const list = (picks && picks[cat.key]) || [];
             const op = opEdits && opEdits[cat.key] != null ? opEdits[cat.key] : opinionOf(cat.key, list, meta);
             cats[cat.key] = {
-                lines: list.filter(function (p) { return String(p.line || '').trim(); }).map(function (p) { return { text: String(p.line).trim() }; }),
+                lines: uniqueLines(list),
                 opinion: op,
-                body: op,
+                // ⑤ 종합결과 표의 의견 칸에는 머리 줄(․ …점검 결과는 다음과 같다)을 뺀다(기존 방식과 같음)
+                body: String(op || '').split('\n').filter(function (l) { return !/^․/.test(l.trim()); }).join('\n'),
                 major: (majors && majors[cat.key]) || '해당사항 없음',
                 photos: list.filter(function (p) { return p.photo; }).slice(0, slotsOf(cat.key)).map(function (p) {
                     return { key: p.photo, caption: String(p.caption || '').trim() || '-' };
                 })
             };
         });
+        // ④ 부분별 점검결과: 기존 방식과 같이 분류·손상유형마다 한 줄(조사표의 결함 전체). 고른 사진의 결함이 있으면 그것을 대표로.
+        const pickedIds = [];
+        Object.keys(picks || {}).forEach(function (k) { (picks[k] || []).forEach(function (p) { if (p.id && !/^ov:/.test(p.id)) pickedIds.push(p.id); }); });
+        const groups = core.buildGroups(defects || [], pickedIds);
+        const partRows = core.buildPartRows(groups).map(function (r, i) { return { cat: groups[i].category, cells: r.cells }; });
         return {
-            docTitle: '주요 외관조사 결과',
+            partRows: partRows,
+            repair: { text: repairNote || '' },
+            docTitle: '3장 외관조사 결과 · 부분별 점검결과 · 종합결과',
             title: [meta && meta.buildingName, meta && meta.roundLabel].filter(Boolean).join(' ') || '-',
             cats: cats
         };
@@ -227,6 +249,13 @@
                 const raw = localStorage.getItem(st.key);
                 const s = raw ? JSON.parse(raw) : null;
                 if (s) { st.picks = s.picks || {}; st.majors = s.majors || {}; st.opEdits = s.opEdits || {}; }
+                // 2026-12-08 「외부」「부대시설」은 줄 앞에 붙이지 않게 바뀜 — 그 전에 고른 줄에서도 뗀다
+                Object.keys(st.picks).forEach(function (k) {
+                    (st.picks[k] || []).forEach(function (p) {
+                        if (!p.id) return;
+                        ['line', 'caption'].forEach(function (f) { p[f] = String(p[f] || '').replace(/^(외부|부대시설)\s+/, ''); });
+                    });
+                });
             } catch (e) { /* 무시 */ }
         }
 
@@ -387,7 +416,7 @@
                 save();
                 if (!el.closest('.hidden')) render();
             },
-            model: function () { return buildModel(st.picks, host.data().meta, st.majors, st.opEdits); },
+            model: function () { return buildModel(st.picks, host.data().meta, st.majors, st.opEdits, host.data().defects, host.data().repairNote); },
             pickedCount: function () {
                 return Object.keys(st.picks).reduce(function (n, k) { return n + st.picks[k].length; }, 0);
             }

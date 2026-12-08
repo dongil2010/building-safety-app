@@ -300,9 +300,18 @@
         return /외부/.test(f) ? '외부' : f;
     }
 
+    /**
+     * 조사결과 줄 앞에 붙이는 층 이름. 「외부」「부대시설」은 층이 아니라 붙이지 않는다
+     * (「외부 외벽 마감재 변형」「부대시설 맨홀 주위 침하」 → 층 이름 없이, 2026-12-08 사용자).
+     */
+    function linePrefixOf(floor) {
+        const f = floorText(floor);
+        return f === '외부' || /부대/.test(f) ? '' : f;
+    }
+
     /** 주요 점검결과 한 줄. 구조체 균열은 균열폭을 붙인다. */
     function itemText(d) {
-        const f = floorText(d.floor);
+        const f = linePrefixOf(d.floor);
         let t = d.content;
         if (f && t.indexOf(f) !== 0) t = f + ' ' + t;
         if (d.category === 'structure' && !d.good && d.width != null && !d.widthSuspicious) {
@@ -434,7 +443,8 @@
             const scope = isEveryFloor(g.items, total) ? '각 층' : (floors.length >= 2 ? '일부' : floorText(g.items[0].floor));
             const measured = g.items.filter(function (d) { return d.width != null && !d.widthSuspicious; });
             const widest = measured.slice().sort(function (a, b) { return b.width - a.width; })[0];
-            let text = scope + ' ' + g.phrase;
+            let text = (scope === '각 층' || scope === '일부' ? scope : linePrefixOf(g.items[0].floor));
+            text = (text ? text + ' ' : '') + g.phrase;
             if (widest && g.category === 'structure') {
                 text += ' (최대 균열폭:' + fmtNum(widest.width) + 'mm' + (floors.length >= 2 ? '/' + floorText(widest.floor) : '') + ')';
             }

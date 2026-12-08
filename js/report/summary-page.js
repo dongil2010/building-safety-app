@@ -1673,7 +1673,7 @@
                 ? await buildHwpxBlob(p3.model(), { surveyOnly: true })
                 : await buildHwpxBlob();
             const name = (state.meta.buildingName || '건축물').replace(/[^a-zA-Z0-9가-힣_-]/g, '_')
-                + (photo3 ? '_3장_주요외관조사결과' : '_보고서본문요약_' + variantLabel(state.variant))
+                + (photo3 ? '_3장_외관조사_부분별_종합결과' : '_보고서본문요약_' + variantLabel(state.variant))
                 + '_' + new Date().toISOString().slice(0, 10).replace(/-/g, '') + '.hwpx';
             const url = URL.createObjectURL(blob);
             const a = document.createElement('a');
@@ -1790,6 +1790,7 @@
         showPrevStatus();
         renderAll();
         p3.reload();
+        $('p3Repair').value = state.repairNote || '';
         save();
         const bad = state.defects.filter((d) => !d.good).length;
         const floors = new Set(state.defects.map((d) => d.floor)).size;
@@ -1832,7 +1833,7 @@
     /* ───────── 새 방식: 사진 골라 3장 만들기 (2026-12-08, 시험) ───────── */
     const p3 = window.BSA.reportSummaryPhoto3.mount({
         el: $('p3Body'),
-        data: () => ({ defects: state.defects, overview: state.overview || [], photoUrl: state.photoUrl, meta: state.meta, fileName: state.fileName }),
+        data: () => ({ defects: state.defects, repairNote: state.repairNote, overview: state.overview || [], photoUrl: state.photoUrl, meta: state.meta, fileName: state.fileName }),
         note: (msg, cls) => { $('p3Note').className = cls || 'muted'; $('p3Note').textContent = msg || $('p3Note').getAttribute('data-default'); }
     });
     const MODE_KEY = 'bsaReportSummary.mode';
@@ -1843,10 +1844,11 @@
         $('modeTabOld').classList.toggle('on', !isNew);
         $('modeTabNew').classList.toggle('on', isNew);
         try { localStorage.setItem(MODE_KEY, isNew ? 'photo3' : 'old'); } catch (e) { /* 무시 */ }
-        if (isNew) p3.render();
+        if (isNew) { $('p3Repair').value = state.repairNote || ''; p3.render(); }
     }
     $('modeTabOld').addEventListener('click', () => setMode('old'));
     $('modeTabNew').addEventListener('click', () => setMode('photo3'));
+    $('p3Repair').addEventListener('input', () => { state.repairNote = $('p3Repair').value; save(); });
     $('btnP3Hwpx').addEventListener('click', () => {
         if (!state.defects.length) return;
         if (!p3.pickedCount()) { $('p3Note').className = 'err'; $('p3Note').textContent = '아직 고른 사진이 없습니다.'; return; }

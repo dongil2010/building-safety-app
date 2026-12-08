@@ -774,8 +774,10 @@
         const bodyXml = sectionXml.slice(rootEnd, closeStart);
         const paras = topElements(bodyXml, 'hp:p');
         let surveySeen = 0;
-        // 2026-12-08 「사진 골라 3장 만들기」: ③ 주요 외관조사 결과 표만 남긴다(제목·구역 설정 문단은 둔다)
+        // 2026-12-08 「사진 골라 3장 만들기」: 3장 표(③ 주요 외관조사 결과, ④ 부분별 점검결과, ⑤ 현장조사 결과분석 =
+        // 시설물 정밀육안조사에 대한 종합결과)만 남긴다(제목·구역 설정 문단은 둔다)
         const surveyOnly = !!(opts && opts.surveyOnly);
+        const keepKinds = surveyOnly ? ['survey', 'part', 'analysis'] : null;
         const out = paras.map(function (p) {
             let px = bodyXml.slice(p.start, p.end);
             const tbls = topElements(px, 'hp:tbl');
@@ -786,7 +788,7 @@
                     if (model.docTitle) px = setPlainParaText(px, model.docTitle);
                 } else if (surveyOnly) {
                     // 다른 장의 소제목은 뺀다. ③ 소제목과 표는 기존 출력과 같은 쪽 배치(새 쪽에서 시작)를 그대로 쓴다.
-                    if (!/주요\s*외관조사/.test(px.replace(/<[^>]*>/g, ''))) return '';
+                    if (!/주요\s*외관조사|부분별\s*점검결과|현장조사\s*결과분석/.test(px.replace(/<[^>]*>/g, ''))) return '';
                 }
                 return px;
             }
@@ -794,7 +796,7 @@
             const tblXml = px.slice(tb.start, tb.end);
             const parsed = parseTable(tblXml);
             const kind = tableKind(parsed);
-            if (surveyOnly && kind !== 'survey') return '';
+            if (keepKinds && keepKinds.indexOf(kind) < 0) return '';
             if (!kind) return px;
             const wrap = function (fit) { return setParaTableHeight(px.slice(0, tb.start) + fit.xml + px.slice(tb.end), fit.height); };
             if (kind === 'main') return wrap(fitTableHeights(fillLabelTable(tblXml, model, ctx, false), ctx));

@@ -64,8 +64,11 @@ assert.strictEqual(op.split('\n').length, 2, '같은 의견 줄은 한 번만');
 assert.ok(/^․ 시험건물에 대하여 실시한 2026년 하반기 점검 중 구조체/.test(op));
 assert.ok(/양호한 것으로/.test(P.opinionOf('aux', [], meta)));
 
-const model = P.buildModel(picks, meta, { structure: '없음' }, { nonStructure: '직접 쓴 의견' });
-assert.strictEqual(model.cats.structure.lines.length, 3);
+const model = P.buildModel(picks, meta, { structure: '없음' }, { nonStructure: '직접 쓴 의견' }, defects);
+// ④ 부분별 점검결과: 분류·손상유형마다 한 줄, 고른 결함이 대표
+assert.deepStrictEqual(model.partRows.map((r) => r.cells[1]), ['균열', '백태', '균열']);
+assert.strictEqual(model.partRows[0].cells[3], '보 균열');
+assert.strictEqual(model.cats.structure.lines.length, 2, '같은 문구는 한 줄만');
 assert.strictEqual(model.cats.structure.photos.length, 3);
 assert.strictEqual(model.cats.structure.major, '없음');
 assert.strictEqual(model.cats.aux.major, '해당사항 없음');
@@ -91,10 +94,13 @@ H.topElements(body, 'hp:p').forEach((p) => {
     const px = body.slice(p.start, p.end);
     H.topElements(px, 'hp:tbl').forEach((t) => kinds.push(H.tableKind(H.parseTable(px.slice(t.start, t.end)))));
 });
-assert.deepStrictEqual(kinds, new Array(8).fill('survey'));
+assert.deepStrictEqual(kinds, new Array(8).fill('survey').concat(['part', 'analysis', 'analysis']));
 assert.ok(/<hp:secPr\b/.test(sec), '구역 설정 문단은 남는다');
 assert.ok(sec.indexOf('주요 외관조사 결과') >= 0);
-['① 점검 주요결과', '② 실시결과', '④ 부분별', '⑤ 현장조사', '⑥ 주요 결함사항', '보고서 본문 요약'].forEach((t) => assert.ok(sec.indexOf(t) < 0, t + ' 가 남아 있다'));
+assert.ok(sec.indexOf('④ 부분별 점검결과') >= 0);
+assert.ok(sec.indexOf('⑤ 현장조사 결과분석') >= 0);
+assert.ok(!/<hp:t>․ 시험건물/.test(sec.slice(sec.indexOf('⑤ 현장조사'))), '종합결과 의견 칸에는 머리 줄이 없다');
+['① 점검 주요결과', '② 실시결과', '⑥ 주요 결함사항', '보고서 본문 요약'].forEach((t) => assert.ok(sec.indexOf(t) < 0, t + ' 가 남아 있다'));
 assert.ok(sec.indexOf('지하1층 보 균열 (균열폭:0.6mm)') >= 0);
 assert.ok(sec.indexOf('옥상층 : 추가 중량물 없음') >= 0);
 

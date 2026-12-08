@@ -85,7 +85,8 @@ assert.strictEqual(api.itemText(byNo(0, 2)), '지하1층 슬래브 균열 (균�
 assert.strictEqual(byNo(0, 4).widthSuspicious, true);
 assert.strictEqual(api.itemText(byNo(0, 4)), '지하1층 슬래브 망상균열', '이상값은 균열폭을 붙이지 않는다');
 assert.strictEqual(api.itemText(byNo(0, 5)), '지하1층 블록벽체 수직균열', '비구조체는 균열폭을 붙이지 않는다');
-assert.strictEqual(api.itemText(byNo(1, 1)), '외부 외벽 마감재 상태양호');
+assert.strictEqual(api.itemText(byNo(1, 1)), '외벽 마감재 상태양호', '「외부」는 층 이름으로 붙이지 않는다');
+assert.strictEqual(api.itemText({ floor: '부대시설', content: '맨홀 주위 침하', category: 'public' }), '맨홀 주위 침하', '「부대시설」도 붙이지 않는다');
 assert.deepStrictEqual(api.listWidthChecks(defects).map((d) => d.no), ['4']);
 
 // 추천: 구조체 0.5mm 이상 균열은 반드시 들어간다(사진이 없어도)
