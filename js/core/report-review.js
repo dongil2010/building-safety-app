@@ -160,6 +160,13 @@
     ];
     function hasTypo(v) { return TYPOS.some(function (t) { return t[0].test(s(v)); }); }
 
+    // 2026-12-08 바로 고치기 단추: 칸 전체 글자 vt → fixTo 를 건물 전체에서(결함 종류·원인·부재 칸만)
+    var FIX_FIELDS = ['defectType', 'cause', 'component'];
+    function cellFix(rows, f, vt, fixTo) {
+        if (FIX_FIELDS.indexOf(f[0]) < 0 || !fixTo || fixTo === vt) return null;
+        return { kind: 'typo', field: f[0], label: f[1], from: vt, to: fixTo, fromCount: rows.filter(function (x) { return x && trim(x[f[0]]) === vt; }).length, toCount: 0 };
+    }
+
     var TEXT_FIELDS = [['location', '위치'], ['component', '부재'], ['defectType', '결함 종류'], ['cause', '원인'], ['sizeText', '규모']];
 
     function reviewRows(rows) {
@@ -244,7 +251,7 @@
                 var v = s(r[f[0]]);
                 var rep = findRepeat(v);
                 if (rep) push(out, r, 'warn', 'repeat', f[1] + '에 같은 말이 두 번 들어갔습니다: 「' + rep + '」');
-                else if (/\S {2,}\S/.test(v)) push(out, r, 'info', 'space', f[1] + '에 띄어쓰기가 두 칸 이상입니다: 「' + v.trim() + '」');
+                else if (/\S {2,}\S/.test(v)) push(out, r, 'info', 'space', f[1] + '에 띄어쓰기가 두 칸 이상입니다: 「' + v.trim() + '」', cellFix(rows, f, v.trim(), v.trim().replace(/ {2,}/g, ' ')));
                 // 현장 메모가 남은 것: 「(추후 기재)」「(확인요)」
                 // 「(균열폭 표시)」는 현장에 균열폭을 표시해 둔 결함이라 그대로 쓰는 표기다(2026-10-28 사용자) — 빼고 본다
                 var memo = v.match(/\([^()]*(?:표시|기재|입력|작성|확인요|추후)[^()]*\)/);
@@ -252,10 +259,14 @@
                 if (memo) push(out, r, 'warn', 'memo-text', f[1] + '에 메모 문구가 남아 있습니다: 「' + memo[0] + '」');
                 TYPOS.forEach(function (t) {
                     var m = v.match(t[0]);
-                    if (m) push(out, r, 'info', 'typo', f[1] + ' 「' + m[0] + '」 → 「' + m[0].replace(t[0], t[1]) + '」' + (t[2] ? '(' + t[2] + ')' : '') + '.');
+                    if (!m) return;
+                    // 2026-12-08 오타·회사 표기도 바로 고치기 단추(「회사 표기로 바꾸기」) — 칸 전체 글자가 같은 결함을 건물 전체에서 바꾼다
+                    var vt = v.trim(), fixTo = vt.replace(t[0], t[1]);
+                    push(out, r, 'info', 'typo', f[1] + ' 「' + m[0] + '」 → 「' + m[0].replace(t[0], t[1]) + '」' + (t[2] ? '(' + t[2] + ')' : '') + '.',
+                        hasTypo(fixTo) ? null : cellFix(rows, f, vt, fixTo));
                 });
                 var dot = v.match(/[․•∙]/);
-                if (dot) push(out, r, 'info', 'dot', f[1] + '에 가운뎃점이 「' + dot[0] + '」입니다 — 「·」로 맞추세요.');
+                if (dot) push(out, r, 'info', 'dot', f[1] + '에 가운뎃점이 「' + dot[0] + '」입니다 — 「·」로 맞추세요.', cellFix(rows, f, v.trim(), v.trim().replace(/[․•∙]/g, '·')));
             });
             // 구조 부재인데 비구조체(2026-11-08 사용자: 해양교육원 슬래브 균열·누수가 보고서 요약 비구조체에 잡힘).
             // 한글 조사표 「비구조부재」 ○와 보고서 요약 분류가 이 체크를 그대로 따른다.
@@ -327,7 +338,9 @@
             g.rows.forEach(function (r) {
                 var c = squash(r.cause);
                 if (c === main) return;
-                push(out, r, 'info', 'cause-mixed', '같은 「' + trim(r.component) + ' ' + trim(r.defectType) + '」인데 원인이 다릅니다: 「' + trim(r.cause) + '」 — 다른 ' + g.count[main] + '곳은 「' + g.text[main] + '」.');
+                // 2026-12-08 원인은 곳마다 다를 수 있어 이 결함 하나만 바꾸는 단추(kind: 'row')
+                push(out, r, 'info', 'cause-mixed', '같은 「' + trim(r.component) + ' ' + trim(r.defectType) + '」인데 원인이 다릅니다: 「' + trim(r.cause) + '」 — 다른 ' + g.count[main] + '곳은 「' + g.text[main] + '」.',
+                    r.id ? { kind: 'row', field: 'cause', label: '원인', from: trim(r.cause), to: g.text[main], ids: (Array.isArray(r.memberIds) && r.memberIds.length ? r.memberIds : [r.id]), fromCount: 1, toCount: 0 } : null);
             });
         });
 
