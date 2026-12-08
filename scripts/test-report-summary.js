@@ -287,10 +287,12 @@ const stB = api.buildDefects([{ floorLabel: '지붕층', rows: [
     row(4, '슬래브 균열', '0.1/1.0', true), row(5, '슬래브 균열 및 백태', '0.2/1.0', true)] }]);
 stB.slice(0, 3).forEach((d) => assert.strictEqual(alt.importanceOf(d).score, 88, d.content));
 assert.ok(/접합부/.test(alt.importanceOf(stB[1]).reason));
-// 부대시설 층의 비구조 조적벽체, 담장·울타리 결함은 부대시설로
+// 부대시설은 층과 상관없이 사면·옹벽·담장·울타리 결함만(위치나 조사내용 낱말로). 부대시설 층이어도 낱말이 없으면 다른 분류
 const auxB = api.buildDefects([{ floorLabel: '부대시설', rows: [row(1, '조적벽체 균열', '0.3/1.0', false), row(2, '포장 균열', '-', false)] },
     { floorLabel: '외부', rows: [row(1, '담장 균열', '0.3/1.0', false), row(2, '철재담장 부식', '-', false), row(3, '울타리 녹 발생', '-', true), row(4, '조적벽체 균열', '0.2/1', false)] }]);
-assert.deepStrictEqual(auxB.map((d) => d.category), ['aux', 'public', 'aux', 'aux', 'aux', 'nonStructure']);
+assert.deepStrictEqual(auxB.map((d) => d.category), ['nonStructure', 'public', 'aux', 'aux', 'aux', 'nonStructure']);
+assert.strictEqual(api.classify({ content: '조적벽체 균열', location: '북측 담장', structural: false, floor: '외부' }), 'aux', '위치에 담장');
+assert.strictEqual(api.classify({ content: '균열', location: '후면 옹벽', structural: true, floor: '지상1층' }), 'aux', '위치에 옹벽');
 // 비구조체 조적 쌓기 불량(사춤 불량 포함)은 상위권(상)
 const msB = api.buildDefects([{ floorLabel: '지하1층', rows: [
     row(1, '조적벽체 보 하부 사춤 불량', '-', false), row(2, '조적 쌓기 불량', '-', false), row(3, '조적벽체 균열', '0.2/1.0', false)] }]);
@@ -363,3 +365,23 @@ console.log('report-summary ok');
     assert.strictEqual(c('옹벽 미장들뜸', false), 'aux');
 })();
 console.log('report-summary 부재별 묶음 ok');
+// 기타시설(부착물)은 건물 밖에 붙은 것만(외부 간판·외벽 부착 구조물·루버). 내부 스피커·실외기·기둥 주각 앵커볼트는 아님
+(() => {
+    const c = (content, floor, location) => api.classify({ content: content, structural: false, floor: floor, location: location || '' });
+    assert.strictEqual(c('간판 고정 볼트 누락', '건축물 외부'), 'attachment');
+    assert.strictEqual(c('루버 고정 불량', '지상3층', '외벽'), 'attachment');
+    assert.strictEqual(c('바닥 실외기 설치', '지상2층'), 'nonStructure');
+    assert.strictEqual(c('기둥 주각부 앵커볼트 나사산 부족', '지상1층'), 'nonStructure');
+    assert.strictEqual(c('스피커 부착 불량', '지상1층'), 'nonStructure');
+})();
+// 기타시설(외장재): 옥상 결함은 빼고 옥상 외벽·파라펫은 남긴다
+(() => {
+    const c = (content, structural) => api.classify({ content: content, structural: structural, floor: '옥상층', location: '' });
+    assert.strictEqual(c('파라펫 수직균열', false), 'exterior');
+    assert.strictEqual(c('외벽 마감재 들뜸', false), 'exterior');
+    assert.strictEqual(c('지붕 패널 들뜸', false), 'nonStructure');
+    assert.strictEqual(c('바닥 마감재 들뜸', true), 'structure');
+})();
+assert.strictEqual(api.classify({ content: '집수정 주변 보도블럭 침하', structural: false, floor: '부대시설' }), 'public');
+assert.strictEqual(api.classify({ content: '배수로 덮개 파손', structural: false, floor: '건축물 외부' }), 'public');
+console.log('report-summary 부착물 ok');

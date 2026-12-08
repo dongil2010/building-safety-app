@@ -6245,7 +6245,7 @@ document.addEventListener('DOMContentLoaded', () => {
         }
     }
 
-// @@app-part 02-buildings.js sha=920d8b7797e4 — 원본은 app/02-buildings.js (여기 말고 거기서 고칠 것)
+// @@app-part 02-buildings.js sha=dfa0656c4b45 — 원본은 app/02-buildings.js (여기 말고 거기서 고칠 것)
     // --- 5. TAB MANAGER (진입 로직은 js/tabs/*.js) ---
     // ---- 마지막 작업 위치 기억·복원 (js/core/last-location.js, 2026-10-28) ----
     // 로그인 직후 복원 시도가 끝나기 전에는 기록·삭제를 하지 않는다(부팅 중 switchTab('tab-home')이 기록을 지우지 않게).
@@ -10973,11 +10973,9 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         }
         if (prepared.pdfDataUrl && bldg.floorDrawingPdfs) delete bldg.floorDrawingPdfs[floorCode];
         bldg.floorDrawings[floorCode] = prepared.rasterDataUrl;
-        const rasterUploaded = await uploadFloorDrawing(bldg.id, floorCode, prepared.rasterDataUrl);
         if (!bldg.floorDrawingTiers) bldg.floorDrawingTiers = {};
         bldg.floorDrawingTiers[floorCode] = (prepared.tiers && Object.keys(prepared.tiers).length) ? prepared.tiers : { '4000': prepared.rasterDataUrl };
         clearFloorTierPersistedFlags(bldg.id, floorCode);
-        await uploadFloorDrawingTiers(bldg.id, floorCode, bldg.floorDrawingTiers[floorCode]);
         if (prepared.sourceDataUrl) cacheFloorDrawingSourceToDevice(bldg, floorCode, prepared.sourceDataUrl);
         if (prepared.pdfDataUrl) {
             // DXF 층: 다시 만든 벡터 PDF를 그대로 둔다(화면 벡터 그리기·마킹 DXF 캐드 좌표 출력이 이걸 읽는다)
@@ -10986,29 +10984,46 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             bldg.floorDrawingPdfs[floorCode] = prepared.pdfDataUrl;
             _idbPersistedPdfKeys.delete(`${bldg.id}_${floorCode}`);
             if (window._cloudSyncedPdfKeys) window._cloudSyncedPdfKeys.delete(`${bldg.id}_${floorCode}`);
-            const pdfUploaded = await uploadFloorDrawingPdf(bldg.id, floorCode, prepared.pdfDataUrl);
-            if (pdfUploaded) stampFloorDrawingUpdated(bldg, floorCode);
             if (window.BSA && window.BSA.dxfView && typeof window.BSA.dxfView.dropModel === 'function') {
                 window.BSA.dxfView.dropModel(`${bldg.id}_${floorCode}`);
             }
         } else {
             // 그림 도면이 됐다 — 옛 PDF가 남으면 그 층 핀이 옛 PDF 기준으로 어긋난다
             await markFloorPdfRemoved(bldg, floorCode);
-            if (rasterUploaded) stampFloorDrawingUpdated(bldg, floorCode);
         }
         bumpDrawingEpoch(bldg, floorCode);
         bldg._drawingReplaceGuard = bldg._drawingReplaceGuard || {};
         bldg._drawingReplaceGuard[floorCode] = Date.now() + 120000;
+        // 2026-12-08 서버에 올리기 전에 먼저 이 기기에 저장하고 화면에 띄운다 — 오프라인·느린 통신에서 올리기가
+        // 끝나지 않아도 새 도면이 남는다(예전엔 옛 도면을 지운 채 올리기에서 멈춰 도면이 사라졌다)
         await persistFloorDrawingAssetsForFloor(bldg, floorCode);
+        if (prepared.pdfDataUrl && typeof idbSet === 'function') {
+            try {
+                if (await idbSet('floorDrawingPdfs', `${bldg.id}_${floorCode}`, prepared.pdfDataUrl)) {
+                    _idbPersistedPdfKeys.add(`${bldg.id}_${floorCode}`, prepared.pdfDataUrl);
+                }
+            } catch (_e) { /* 아래 saveStateToLocalStorage가 다시 시도 */ }
+        }
         mirrorFloorDrawingToLiveBuildings(bldg, floorCode);
         syncBuildingDrawingFloorCodes(bldg);
-        if (typeof invalidateCloudDrawingFloorCodesCache === 'function') invalidateCloudDrawingFloorCodesCache(bldg);
+        if (typeof markPendingDrawingUpload === 'function') markPendingDrawingUpload(`${bldg.id}_${floorCode}`, Date.now());
         saveStateToLocalStorage();
-        if (typeof syncStateToFirebase === 'function') syncStateToFirebase();
         if (window.state.currentBuildingId === bldg.id && window.state.currentFloor === floorCode
             && typeof loadFloorDrawing === 'function') {
             loadFloorDrawing(floorCode, { forceClear: true });
         }
+        // 서버 올리기 — 오프라인이면 건너뛰고 「올려야 함」 표시로 연결되면 동기화가 올린다
+        const rasterUploaded = !!(await floorDrawingCloudStep(() => uploadFloorDrawing(bldg.id, floorCode, prepared.rasterDataUrl), 90000));
+        await floorDrawingCloudStep(() => uploadFloorDrawingTiers(bldg.id, floorCode, bldg.floorDrawingTiers[floorCode]), 240000);
+        if (prepared.pdfDataUrl) {
+            const pdfUploaded = await floorDrawingCloudStep(() => uploadFloorDrawingPdf(bldg.id, floorCode, prepared.pdfDataUrl), 90000);
+            if (pdfUploaded) stampFloorDrawingUpdated(bldg, floorCode);
+        } else if (rasterUploaded) {
+            stampFloorDrawingUpdated(bldg, floorCode);
+        }
+        if (typeof invalidateCloudDrawingFloorCodesCache === 'function') invalidateCloudDrawingFloorCodesCache(bldg);
+        saveStateToLocalStorage();
+        if (typeof syncStateToFirebase === 'function') syncStateToFirebase();
         return { uploaded: !!rasterUploaded };
     }
     window.BSA = window.BSA || {};
@@ -11466,7 +11481,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         });
     }
 
-// @@app-part 03-canvas.js sha=2b818a7e41cd — 원본은 app/03-canvas.js (여기 말고 거기서 고칠 것)
+// @@app-part 03-canvas.js sha=7bc6422a2859 — 원본은 app/03-canvas.js (여기 말고 거기서 고칠 것)
     // --- 8. DRAWING CANVAS ENGINE (PAN/ZOOM/ROTATE & PINS) ---
 
     function setupCanvas() {
@@ -12017,11 +12032,30 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         await Promise.all([
             Promise.resolve(idbDelete('floorDrawings', floorKey)).catch(() => {}),
             Promise.resolve(idbDelete('floorDrawingPdfs', floorKey)).catch(() => {}),
-            (typeof deleteFloorDrawingTiersFromCloud === 'function'
+            floorDrawingCloudStep(() => (typeof deleteFloorDrawingTiersFromCloud === 'function'
                 ? deleteFloorDrawingTiersFromCloud(bldgId, floorCode)
-                : Promise.resolve()).catch(() => {})
+                : null))
         ]);
     }
+
+    /**
+     * 2026-12-08 「오프라인에서 도면 수정하니 도면이 안 보이고 온라인이 돼도 안 보임」: 오프라인이면 서버 지우기·올리기
+     * (Firestore 쓰기는 서버가 받을 때까지, Storage는 몇 분씩 재시도) 약속이 끝나지 않아 도면 교체가 옛 도면을
+     * 지운 채 멈췄다 — 새 도면이 기기에 저장되지 않고, 옛 도면은 지문이 남아 서버 사본도 안 보였다.
+     * 서버 단계는 오프라인이면 건너뛰고(올리기는 「올려야 함」 표시로 연결되면 동기화가 올림), 온라인이어도 시간 제한.
+     * @returns {Promise<*>} 단계 결과(건너뜀·실패·시간 초과면 null)
+     */
+    function floorDrawingCloudStep(run, ms) {
+        if (typeof navigator !== 'undefined' && navigator.onLine === false) return Promise.resolve(null);
+        let p;
+        try { p = run(); } catch (e) { return Promise.resolve(null); }
+        if (!p || typeof p.then !== 'function') return Promise.resolve(p == null ? null : p);
+        return withTimeout(p, ms || 20000, 'floor-drawing-cloud-step').catch((e) => {
+            console.warn('[도면 교체] 서버 단계 건너뜀(나중에 동기화):', e && e.message ? e.message : e);
+            return null;
+        });
+    }
+    window.floorDrawingCloudStep = floorDrawingCloudStep;
     window.invalidateFloorDrawingBeforeReplace = invalidateFloorDrawingBeforeReplace;
 
     /**
@@ -12057,7 +12091,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         await forgetLocalFloorPdf(bldg, floorCode);
         bldg.floorPdfRemovedAt = Object.assign({}, bldg.floorPdfRemovedAt, { [floorCode]: bsaSyncNow() });
         markBuildingMetaDirty(bldg);
-        await deleteFloorDrawingPdfFromCloud(bldg.id, floorCode);
+        await floorDrawingCloudStep(() => deleteFloorDrawingPdfFromCloud(bldg.id, floorCode));
     }
 
     /** 그 층에 다시 PDF를 넣으면 표시를 푼다.

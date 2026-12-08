@@ -134,10 +134,22 @@
      * 조사내용 낱말로 8개 분류를 추정한다. 조사표에는 구조/비구조 표시만 있어서 나머지는
      * 낱말로 가른다. 틀릴 수 있으므로 화면에서 항목마다 고칠 수 있게 한다.
      */
+    // 부대시설 = 사면·옹벽·담장·울타리(2026-12-08 사용자). 어느 층(위치도)에 있든 위치나 조사내용에
+    // 이 낱말이 있으면 부대시설이고, 「부대시설」 층에 있어도 이 낱말이 없으면 다른 분류로 간다.
+    const AUX_RE = /사면|옹벽|축대|석축|비탈|담장|담벼락|울타리|펜스|휀스/;
+
     function classify(d) {
-        const c = classifyBase(d);
-        // 부대시설 층(담장·옹벽 등 건물 밖 시설)의 조적벽체 등은 비구조체가 아니라 부대시설로 본다(2026-10-28 사용자)
-        return c === 'nonStructure' && /부대/.test(String(d.floor || '')) ? 'aux' : c;
+        return classifyBase(d);
+    }
+
+    // 기타시설(부착물) = 건물 밖에 붙은 것: 외부 간판, 외벽에 부착된 구조물, 루버, 캐노피 등(2026-12-08 사용자).
+    // 내부 스피커, 실외기 같은 하중 시설물, 기둥 주각부 앵커볼트는 부착물이 아니다.
+    const ATTACH_RE = /간판|앵커|비가림|캐노피|볼트\s*누락|나사산|안테나|루버|부착/;
+
+    function isOutsideAttachment(d, t, outside) {
+        if (!ATTACH_RE.test(t)) return false;
+        if (/주각|기둥|베이스\s*플레이트|실외기|물탱크|냉각탑|냉각타워/.test(t)) return false;
+        return outside || /외벽|외부|옥외/.test(t + ' ' + String(d.location || ''));
     }
 
     function classifyBase(d) {
@@ -145,11 +157,15 @@
         const outside = isOutsideFloor(d.floor) || /옥상/.test(String(d.floor || ''));
         // 기둥-벽체·보-벽체 접합부 균열·이격은 구조 체크와 상관없이 비구조체로 본다(사용자 규칙).
         if (isMemberWallJoint(t) && /균열|이격/.test(t)) return 'nonStructure';
-        if (/사면|옹벽|축대|석축|비탈/.test(t)) return 'aux';
-        // 담장 균열, 철재 담장·울타리 부식 등도 부대시설(2026-10-28 사용자)
-        if (/담장|담벼락|울타리|펜스|휀스/.test(t)) return 'aux';
-        if (/간판|앵커|비가림|캐노피|볼트\s*누락|나사산|실외기|안테나/.test(t)) return 'attachment';
-        if (/점검로|난간|환기구|덮개|포장|D\.A|신축이음|추락/.test(t)) return 'public';
+        if (AUX_RE.test(t) || AUX_RE.test(String(d.location || ''))) return 'aux';
+        if (isOutsideAttachment(d, t, outside)) return 'attachment';
+        // 공중이용부위 = 난간, 도로·바닥 포장(보도블럭), 환기구·집수정·배수로 덮개 등(2026-12-08 사용자)
+        if (/점검로|난간|환기구|덮개|포장|보도\s*블[럭록]|아스팔트|그레이팅|맨홀|집수정|D\.A|신축이음|추락/.test(t)) return 'public';
+        // 기타시설(외장재)는 외벽 마감재가 주 내용이다. 옥상 결함(지붕 패널, 바닥 마감재 등)은 빼고,
+        // 옥상이라도 외벽·파라펫에 관한 것은 남긴다(2026-12-08 사용자).
+        if (/옥상|지붕/.test(String(d.floor || '')) && !/외벽|파라펫/.test(t + ' ' + String(d.location || ''))) {
+            return d.structural ? 'structure' : 'nonStructure';
+        }
         if (/외벽|패널|실링|파라펫/.test(t)) return 'exterior';
         if (outside && (/마감재|석재|도장|타일/.test(t) || isPlasterLoose(t))) return 'exterior';
         if (/타일|천장\s*마감|마감재|도배|몰딩/.test(t) || isPlasterLoose(t)) return 'interior';
