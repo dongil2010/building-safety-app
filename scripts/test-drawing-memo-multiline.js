@@ -49,7 +49,8 @@ assert.strictEqual(memoLib.cleanText('가\r\n나\n다'), '가\n나\n다');
 // 2026-10-16 모바일 디자인: 입력·보기 창 같은 카드(.dm-card/.dm-foot), 키보드 대응(visualViewport), 큰 버튼, 2줄 바
 assert.ok(/class="dm-card"/.test(prompt) && /class="dm-foot"/.test(prompt), '새 주석 창 카드');
 const view = app.slice(app.indexOf('function openDrawingMemoMenu('), app.indexOf('window.openDrawingMemoMenu = openDrawingMemoMenu;'));
-assert.ok(/class="dm-card"/.test(view) && /class="dm-foot"/.test(view), '보기·수정 창과 같은 카드');
+assert.ok(/class="[^"]*\bdm-card\b[^"]*"/.test(view) && /class="dm-foot"/.test(view), '보기·수정 창과 같은 카드');
+assert.ok(!/<div [^>]*class="[^"]*"[^>]*\sclass="/.test(view), '한 태그에 class 두 번 쓰면 뒤 것(dm-card)이 무시됨');
 assert.ok(/bindMemoDialogToVisualViewport\(ov\)/.test(prompt) && /bindMemoDialogToVisualViewport\(ov\)/.test(view), '두 창 모두 키보드 대응');
 assert.ok(/vv\.addEventListener\('resize', fit\)/.test(app) && /unbindVv\(\)/.test(prompt), 'visualViewport 따라가고 닫으면 해제');
 assert.ok(/html\.layout-mobile \.drawing-memo-view-overlay \.dm-foot \.btn[\s\S]{0,120}min-height: 48px/.test(css), '터치 큰 버튼');

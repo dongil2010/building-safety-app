@@ -709,6 +709,8 @@
      * 2026-10-16 폰·태블릿: 키보드가 올라오면 주석 창을 「보이는 화면(visualViewport)」 안으로 줄여
      * 입력칸·저장 버튼이 키보드에 가리지 않게. 끝나면 리스너 해제.
      */
+    /** 주석 창을 연 탭이 뒤늦게 보내는 click(폰)을 무시하는 시간 */
+    const DRAWING_MEMO_GHOST_CLICK_MS = 450;
     function bindMemoDialogToVisualViewport(ov) {
         const vv = window.visualViewport;
         if (!vv || !ov) return () => {};
@@ -832,7 +834,9 @@
                 else if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); e.stopPropagation(); finish(ta.value); }
             };
             document.addEventListener('keydown', onKey, true);
+            const openedAt = Date.now();   // 폰: 창을 연 탭의 뒤늦은 click에 바로 닫히지 않게(보기 창과 같음)
             ov.addEventListener('click', (e) => {
+                if (Date.now() - openedAt < DRAWING_MEMO_GHOST_CLICK_MS) { e.preventDefault(); e.stopPropagation(); return; }
                 if (e.target === ov) { finish(null); return; }
                 const b = e.target.closest && e.target.closest('[data-mn]');
                 if (!b) return;
@@ -862,8 +866,8 @@
         ov.className = 'drawing-memo-view-overlay';
         ov.setAttribute('style', 'position:fixed;inset:0;z-index:10050;background:rgba(15,23,42,0.45);display:flex;align-items:center;justify-content:center;padding:12px;');
         ov.innerHTML = `
-            <div class="drawing-memo-view-card" role="dialog" aria-modal="true" aria-label="도면 주석 보기·고치기"
-                class="dm-card" style="background:#fff;color:#111827;border-radius:14px;box-shadow:0 12px 40px rgba(0,0,0,0.3);width:min(560px,100%);max-height:calc(100% - 24px);display:flex;flex-direction:column;overflow:hidden;">
+            <div class="drawing-memo-view-card dm-card" role="dialog" aria-modal="true" aria-label="도면 주석 보기·고치기"
+                style="background:#fff;color:#111827;border-radius:14px;box-shadow:0 12px 40px rgba(0,0,0,0.3);width:min(560px,100%);max-height:calc(100% - 24px);display:flex;flex-direction:column;overflow:hidden;">
                 <div style="display:flex;align-items:center;gap:8px;padding:12px 14px;border-bottom:1px solid #e5e7eb;">
                     <strong style="font-size:1.05rem;">📝 도면 주석</strong>
                     <span style="flex:1;color:#6b7280;font-size:0.8rem;">${esc(when)}</span>
@@ -934,7 +938,11 @@
                 else if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); e.stopPropagation(); save(); }
             };
             document.addEventListener('keydown', onKey, true);
+            // 2026-12-08 「모바일에서 주석 수정이 안됨」: 폰은 손가락을 뗄 때(pointerup) 이 창이 열리고, 바로 뒤 브라우저가
+            // 보내는 click이 그 자리(이제 창 배경)에 떨어져 창이 곧바로 닫혔다 → 열린 직후 잠깐 오는 click은 무시
+            const openedAt = Date.now();
             ov.addEventListener('click', (e) => {
+                if (Date.now() - openedAt < DRAWING_MEMO_GHOST_CLICK_MS) { e.preventDefault(); e.stopPropagation(); return; }
                 if (e.target === ov) { finish(null); return; }
                 const b = e.target.closest('[data-mv]');
                 if (!b) return;

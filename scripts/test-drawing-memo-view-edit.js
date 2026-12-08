@@ -19,6 +19,10 @@ assert.ok(/e\.key === 'Escape'/.test(fn) && /e\.ctrlKey \|\| e\.metaKey/.test(fn
 // 메모를 누르면(모드 상관없이) 이 창
 assert.ok(/isCleanTouchTap\(\{ downAt: d\.downAt, maxMove: d\.moved, multi: false \}, Date\.now\(\)\)\) \{\s*openDrawingMemoMenu\(d\.id\);/.test(app));
 
+// 2026-12-08 「모바일에서 주석 수정이 안됨」: 손가락을 뗄 때 창이 열리고 뒤늦은 click이 창 배경에 떨어져 바로 닫히던 것
+const ghost = /if \(Date\.now\(\) - openedAt < DRAWING_MEMO_GHOST_CLICK_MS\) \{[^}]*return; \}\s*if \(e\.target === ov\)/;
+assert.ok(ghost.test(fn), '보기·고치기 창: 연 직후 click은 배경 닫기로 안 침');
+assert.ok(ghost.test(app.slice(app.indexOf('function promptDrawingMemoText('), app.indexOf('window.promptDrawingMemoText = promptDrawingMemoText;'))), '새 주석 창도 같음');
 // 줄바꿈 유지 + 수정 시각은 늘 앞으로(병합에서 나중 쪽이 이김)
 const st = {};
 const m = memo.createMemo({ text: '첫 줄', x: 1, y: 2, now: 1000 });
