@@ -162,4 +162,22 @@ const prompt = AI.buildPureOpinionPrompt({ catLabel: '구조체', roundLabel: '2
 assert.ok(/균열폭 0.6mm/.test(prompt) && !/원인추정 /.test(prompt.split('보고서에 싣기로')[1]));
 assert.strictEqual(AI.parsePureOpinion('```json\n{"opinion": "균열은 건조수축으로 판단됨.\\n- 전반적으로 양호함."}\n```'), '- 균열은 건조수축으로 판단됨.\n- 전반적으로 양호함.');
 
+// 새 방식 부분별 점검결과 칸 너비
+{
+    const lb2 = s2.slice(s2.indexOf('<hp:p'), s2.lastIndexOf('</hs:sec>'));
+    let widths = null;
+    H.topElements(lb2, 'hp:p').forEach((p) => {
+        const px = lb2.slice(p.start, p.end);
+        H.topElements(px, 'hp:tbl').forEach((t) => {
+            const pt = H.parseTable(px.slice(t.start, t.end));
+            if (!widths && H.tableKind(pt) === 'part') widths = pt.rows[1].cells.map((c) => c.width);
+        });
+    });
+    assert.deepStrictEqual(widths, [4000, 3500, 4800, 13800, 14042, 2100]);
+}
+
+// AI 답의 등급 판정 줄은 뺀다
+assert.strictEqual(AI.parsePureOpinion('{"opinion": "- 균열은 건조수축으로 판단됨.\\n- 종합 상태등급은 B등급으로 판단됨.\\n- 전반 평가: C등급"}'), '- 균열은 건조수축으로 판단됨.');
+assert.ok(/등급/.test(prompt) && /쓰지 않는다/.test(prompt));
+
 console.log('test-report-summary-photo3: ok');

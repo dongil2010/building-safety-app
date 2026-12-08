@@ -819,6 +819,24 @@
         });
     }
 
+    /** 새 방식 부분별 점검결과 칸 너비(합은 템플릿 표 너비 42242와 같게) */
+    const PART_COL_WIDTHS = [4000, 3500, 4800, 13800, 14042, 2100];
+
+    /** 칸이 합쳐지지 않은 표의 열 너비를 바꾼다. 열 수가 다르거나 합이 표 너비와 다르면 그대로 둔다. */
+    function setColWidths(tblXml, widths) {
+        const t = parseTable(tblXml);
+        const total = intAttr((/<hp:sz\b[^>]*>/.exec(t.head) || [''])[0], 'width');
+        const sum = widths.reduce(function (a, b) { return a + b; }, 0);
+        if (Math.abs(total - sum) > 2) return tblXml;
+        if (t.rows.some(function (r) { return r.cells.some(function (c) { return c.colSpan !== 1 || c.col >= widths.length; }); })) return tblXml;
+        t.rows.forEach(function (r) {
+            r.cells.forEach(function (c) {
+                c.xml = c.xml.replace(/(<hp:cellSz\b[^>]*\bwidth=")\d+(")/, '$1' + widths[c.col] + '$2');
+            });
+        });
+        return buildTable(t);
+    }
+
     /** 표를 담은 문단과 같은 모양의 빈 줄 하나 */
     function blankParaLike(paraXml) {
         const open = setAttr(paraXml.slice(0, openTagEnd(paraXml)), 'pageBreak', 0);
@@ -899,7 +917,9 @@
                 return wrap(fillSurveyFitted(tblXml, model.cats[surveyCategory(parsed)], ctx,
                     surveySeen === 1 ? SURVEY_MAX_HEIGHT_WITH_HEADING : SURVEY_MAX_HEIGHT));
             }
-            return fillRowsTable(tblXml, rowsFor(kind, model), ctx, opts).map(function (chunk, i) {
+            // 새 방식: 부분별 점검결과는 구분·손상유형·점검부위·비고를 좁히고 점검결과·발생원인을 넓힌다(2026-12-08 사용자)
+            const srcTbl = surveyOnly && kind === 'part' ? setColWidths(tblXml, PART_COL_WIDTHS) : tblXml;
+            return fillRowsTable(srcTbl, rowsFor(kind, model), ctx, opts).map(function (chunk, i) {
                 if (i === 0) return wrap(chunk);
                 // 새 방식: 나뉜 표 사이는 쪽 나눔 대신 빈 줄 하나(2026-12-08 사용자). 표가 쪽에 안 들어가면 한글이 다음 쪽으로 넘긴다.
                 if (surveyOnly) return blankParaLike(px) + setPageBreak(wrap(chunk), false);

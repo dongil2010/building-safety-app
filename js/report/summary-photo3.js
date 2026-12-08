@@ -430,7 +430,10 @@
             const data = host.data();
             if (!data.defects.length) { pe.innerHTML = ''; return; }
             const rows = partRowsAuto(st.picks, data.defects);
-            let h = '<table class="rep p3edit"><tr>' + PART_HEAD.map(function (x) { return '<th>' + x + '</th>'; }).join('') + '<th style="width:4.5rem"></th></tr>';
+            // 칸 너비: 한글 파일과 같은 비율(구분·손상유형·점검부위·비고는 좁게, 점검결과·발생원인은 넓게)
+            let h = '<table class="rep p3edit" style="table-layout:fixed;"><colgroup><col style="width:9%"><col style="width:8%"><col style="width:11%">'
+                + '<col style="width:29%"><col style="width:29%"><col style="width:6%"><col style="width:8%"></colgroup><tr>'
+                + PART_HEAD.map(function (x) { return '<th>' + x + '</th>'; }).join('') + '<th></th></tr>';
             rows.forEach(function (r) {
                 const off = !!st.partOff[r.key];
                 const ed = st.partEdits[r.key] || {};
@@ -470,7 +473,7 @@
                     + (ed.result != null ? ' <button type="button" class="btn ghost small" data-act="areset" data-f="result">자동으로 되돌리기</button>' : '') + '</td>'
                     + '<td><textarea data-act="aedit" data-f="opinion" rows="' + rows(a.opinion) + '"' + (ed.opinion != null ? ' class="edited"' : '') + '>' + esc(a.opinion) + '</textarea>'
                     + '<div class="row" style="gap:0.4rem;margin-top:0.2rem;">'
-                    + '<button type="button" class="btn ghost small" data-act="ai"' + (st.aiBusy[cat.key] ? ' disabled' : '') + '>' + (st.aiBusy[cat.key] ? 'AI 작성 중…' : 'AI 의견, 분석 평가') + '</button>'
+                    + '<button type="button" class="btn ghost small" data-act="ai"' + (st.aiBusy[cat.key] ? ' disabled' : '') + '>' + (st.aiBusy[cat.key] ? 'AI 작성 중…' : 'AI 의견·분석') + '</button>'
                     + (ed.opinion != null ? '<button type="button" class="btn ghost small" data-act="areset" data-f="opinion">자동으로 되돌리기</button>' : '')
                     + '</div>'
                     + (st.aiOp[cat.key] ? '<div class="p3ai"><div class="p3aihead">AI 의견 (참고용 · 조사표 원인추정을 보지 않고 결함 내용만으로 판단)</div>'
