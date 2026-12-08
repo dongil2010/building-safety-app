@@ -705,6 +705,7 @@
         const k = col ? m.y : m.x;
         const reach = hp + m.th * 1.2;
         let best = null;
+        const cands = [];
         pieces.forEach((p) => {
             const len = p.a1 - p.a0;
             if (len < m.th * 0.7 || len > m.th * 6) return;   // 글자 높이 안팎의 짧은 기둥선만
@@ -712,10 +713,37 @@
             if (d > reach) return;
             const ov = Math.min(p.a1, k + ha) - Math.max(p.a0, k - ha);
             if (ov < Math.min(len, ha * 2) * 0.5) return;     // 글자 높이와 겹쳐야
+            cands.push({ d, p, len });
             // 2026-11-18 깃발(▌) 모양 표시: 짧은 테두리선 여럿 중 가장 긴 기둥(도면 쪽으로 더 내려온 선)이 통심선이다
             // (굿모닝병원 지하1층: 기둥 1300 · 깃발 테두리 780). 길이가 거의 같으면 가까운 쪽.
             if (!best || len > best.len * 1.1 || (len >= best.len / 1.1 && d < best.d)) best = { d, p, len };
         });
+        // 2026-12-08 대영전자 광주사업장 1층: 축 번호 옆 깃발(◣ 폭 15px 네모)의 두 테두리 길이가 똑같아서 글자 쪽 테두리를
+        // 골랐고, 실제 통심선(반대쪽 테두리에서 일점쇄선으로 도면 끝까지 이어지는 선)보다 모든 행·열이 깃발 폭만큼 밀렸다.
+        // 고른 기둥과 같은 깃발(글자 높이 0.6배 안)의 테두리들만 놓고, 「같은 위치로 도면 쪽까지 이어지는 조각의 길이 합」을 재서
+        // 글자 높이 10배 이상·다른 테두리의 1.5배 이상 길게 이어지는 선이 있으면 그 선을 고른다(옆 축 번호의 깃발은 멀어서 안 섞임).
+        const local = best ? cands.filter((cd) => Math.abs(cd.p.pos - best.p.pos) <= m.th * 0.6) : [];
+        if (local.length > 1) {
+            const tol = Math.max(0.75, m.th * 0.02);
+            let ext = null;
+            local.forEach((cd) => {
+                let sum = 0;
+                pieces.forEach((q) => {
+                    if (Math.abs(q.pos - cd.p.pos) <= tol) sum += q.a1 - q.a0;
+                });
+                if (!ext || sum > ext.sum * 1.05 || (sum >= ext.sum / 1.05 && cd.d < ext.cd.d)) ext = { sum, cd };
+            });
+            if (ext && ext.sum >= m.th * 10) {
+                const others = local.filter((cd) => cd !== ext.cd && Math.abs(cd.p.pos - ext.cd.p.pos) > tol);
+                // 다른 후보보다 확실히 길게 이어질 때만(둘 다 길면 예전 규칙 그대로)
+                const runner = others.reduce((mx, cd) => {
+                    let sum = 0;
+                    pieces.forEach((q) => { if (Math.abs(q.pos - cd.p.pos) <= tol) sum += q.a1 - q.a0; });
+                    return Math.max(mx, sum);
+                }, 0);
+                if (ext.sum >= runner * 1.5) return ext.cd.p;
+            }
+        }
         return best ? best.p : null;
     }
 
@@ -765,7 +793,10 @@
             });
             // 2026-11-11 풍선이 통심선에서 조금 떨어져 그려진 도면(X5 풍선이 실선보다 오른쪽에 있음): 좁은 범위에 선이 없으면
             // 조금 더 넓게 찾되, 후보가 한 줄뿐일 때만 쓴다(입면도처럼 옆 선이 여럿이면 풍선 가운데를 그대로 둔다).
-            if (!best) {
+            // 2026-12-08 대영전자 1층: 글자 옆 깃발 기둥이 있는 표시(풍선 아님)는 넓게 찾지 않는다 — 옆 축(X18) 근처의 뭉친 선에
+            // X17이 달라붙고 X18이 중복으로 빠졌다. 깃발 기둥이 곧 통심선 위치다.
+            const pole = best ? null : poleBesideText(axis, m, pieces);
+            if (!best && !pole) {
                 const wide = Math.max(rr * 2.5, L * 0.02);
                 const cands = [];
                 chains.forEach((ch) => {
@@ -778,9 +809,8 @@
                 pos = best.ch.pos;
                 a0 = Math.min(a0, best.ch.a0);
                 a1 = Math.max(a1, best.ch.a1);
-            } else {
-                const pole = poleBesideText(axis, m, pieces);
-                if (pole) pos = pole.pos;
+            } else if (pole) {
+                pos = pole.pos;
             }
             lines.push({ pos, a0, a1, label: m.label || '', tier: 'M' });
         });

@@ -639,3 +639,23 @@ console.log('test-grid-auto-detect: 15 cases ok');
     assert.deepStrictEqual(rp.cols.map((c) => c.label), ['X8', 'X9', 'X9-1', 'X10'], '열 이름: ' + rp.cols.map((c) => c.label));
 }
 console.log('test-grid-auto-detect: 16 cases ok');
+
+// 17) ★ 2026-12-08 대영전자 광주사업장 1층: 축 번호 글자 왼쪽 깃발(◣ 폭 15 네모 — 두 테두리 길이 같음).
+//     통심선은 글자 반대쪽 테두리에서 일점쇄선으로 도면 끝까지 이어진다 → 그 선(깃발 폭만큼 왼쪽)에 맞아야 한다.
+{
+    const th = 43;
+    const m = { label: 'X1', x: 1020, y: 191, bubble: false, dx: 1, dy: 0, tw: 52, th };
+    const pieces = [
+        { pos: 988, a0: 160, a1: 204 },   // 글자 쪽 테두리(짧음)
+        { pos: 973.3, a0: 160, a1: 204 }, // 반대쪽 테두리 = 통심선 시작
+        { pos: 1085.4, a0: 160, a1: 204 }, // 옆 축(X2) 깃발
+        { pos: 1070.7, a0: 160, a1: 204 }
+    ];
+    for (let y = 204; y < 2400; y += 60) { pieces.push({ pos: 973.3, a0: y, a1: y + 40 }); pieces.push({ pos: 1070.7, a0: y, a1: y + 40 }); }
+    const p = D.poleBesideText('col', m, pieces);
+    assert.ok(p && Math.abs(p.pos - 973.3) < 0.01, '깃발 반대쪽 통심선: ' + JSON.stringify(p));
+    // 이어지는 선이 없으면 예전처럼 가까운 테두리
+    const p2 = D.poleBesideText('col', m, pieces.slice(0, 4));
+    assert.ok(p2 && Math.abs(p2.pos - 988) < 0.01, '이어지는 선 없으면 가까운 테두리: ' + JSON.stringify(p2));
+}
+console.log('test-grid-auto-detect: 17 cases ok');
