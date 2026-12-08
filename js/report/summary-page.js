@@ -313,6 +313,23 @@
         const picXmlById = {};
         const used = new Set();
         withRows.forEach((fl) => Object.keys(fl.photos).forEach((no) => used.add(fl.photos[no])));
+        // 2026-12-08 전경사진: 앱 상태조사표 출력 맨 끝의 전경사진 표(표 id 8900000+순번, 그림 한 칸 + 설명 한 칸).
+        // 새 방식의 하중조사 칸에서 고를 수 있게 그림과 설명을 읽어 둔다.
+        const overview = [];
+        for (const secPath of secPaths) {
+            const xml = await zip.file(secPath).async('string');
+            xml.replace(/<hp:tbl\b[^>]*\bid="(89\d{5})"[^>]*>[\s\S]*?<\/hp:tbl>/g, (tbl, id) => {
+                const n = parseInt(id, 10);
+                if (n <= 8900000 || n >= 8910000 || !/rowCnt="2"/.test(tbl) || !/colCnt="1"/.test(tbl)) return tbl;
+                const ref = (tbl.match(/binaryItemIDRef="([^"]+)"/) || [])[1];
+                if (!ref) return tbl;
+                const caption = (tbl.match(/<hp:t>([^<]*)<\/hp:t>/g) || []).map((t) => t.replace(/<[^>]*>/g, '')).join(' ')
+                    .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&amp;/g, '&').trim();
+                overview.push({ key: ref, caption: caption || '전경사진' });
+                used.add(ref);
+                return tbl;
+            });
+        }
         for (const secPath of secPaths) {
             const xml = await zip.file(secPath).async('string');
             used.forEach((id) => {
@@ -325,7 +342,7 @@
             });
         }
         const photoUrl = {};
-        for (const fl of withRows) {
+        for (const fl of withRows.concat([{ photos: overview.reduce((o, ov, i) => { o['ov' + i] = ov.key; return o; }, {}) }])) {
             for (const no of Object.keys(fl.photos)) {
                 const id = fl.photos[no];
                 if (photoUrl[id] || !hrefById[id] || !zip.file(hrefById[id])) continue;
@@ -333,7 +350,7 @@
                 photoUrl[id] = URL.createObjectURL(blob);
             }
         }
-        return { floors: withRows, photoUrl: photoUrl, photoSrc: { zip: zip, hrefById: hrefById, picXmlById: picXmlById } };
+        return { floors: withRows, overview: overview, photoUrl: photoUrl, photoSrc: { zip: zip, hrefById: hrefById, picXmlById: picXmlById } };
     }
 
     /* ───────── 전회차 보고서(.hwp/.hwpx) 읽기 ───────── */
@@ -1745,6 +1762,7 @@
         state.defects = core.buildDefects(parsed.floors);
         state.byId = {};
         state.defects.forEach((d) => { state.byId[d.id] = d; });
+        state.overview = parsed.overview || [];
 
         const guess = guessMeta(fileName);
         const saved = loadSaved(STORE_PREFIX + guess.buildingName);
@@ -1814,7 +1832,7 @@
     /* ───────── 새 방식: 사진 골라 3장 만들기 (2026-12-08, 시험) ───────── */
     const p3 = window.BSA.reportSummaryPhoto3.mount({
         el: $('p3Body'),
-        data: () => ({ defects: state.defects, photoUrl: state.photoUrl, meta: state.meta, fileName: state.fileName }),
+        data: () => ({ defects: state.defects, overview: state.overview || [], photoUrl: state.photoUrl, meta: state.meta, fileName: state.fileName }),
         note: (msg, cls) => { $('p3Note').className = cls || 'muted'; $('p3Note').textContent = msg || $('p3Note').getAttribute('data-default'); }
     });
     const MODE_KEY = 'bsaReportSummary.mode';

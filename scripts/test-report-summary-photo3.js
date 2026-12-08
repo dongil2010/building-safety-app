@@ -41,6 +41,14 @@ assert.deepStrictEqual(P.typeGroups([leakD], 'structure').map((x) => x.type), ['
 assert.strictEqual(P.slotsOf('structure'), 4);
 assert.strictEqual(P.slotsOf('exterior'), 2);
 
+// 하중조사: 앱 전경사진에서 고른다
+const ovG = P.typeGroups(defects, 'load', [{ key: 'ov1', caption: '옥상 전경' }]);
+assert.strictEqual(ovG.length, 1);
+assert.strictEqual(ovG[0].items[0].photoIds[0], 'ov1');
+const ovPick = P.newPick(ovG[0].items[0], 'ov1');
+assert.deepStrictEqual([ovPick.line, ovPick.caption, ovPick.op], ['옥상 전경', '옥상 전경', '']);
+assert.deepStrictEqual(P.typeGroups(defects, 'load', []), []);
+
 // 고르기 → 조사결과·사진 설명·의견
 const pk = P.newPick(g[0].items[0], 'img2');
 assert.strictEqual(pk.line, '지하1층 보 균열 (균열폭:0.6mm)');
@@ -64,6 +72,11 @@ assert.strictEqual(model.cats.aux.major, '해당사항 없음');
 assert.strictEqual(model.cats.nonStructure.opinion, '직접 쓴 의견');
 assert.deepStrictEqual(model.cats.load.photos, []);
 assert.strictEqual(model.cats.load.lines[0].text, '옥상층 : 추가 중량물 없음');
+
+// 사진 자리를 넘겨 고르면 넘친 것은 글만(사진 칸에는 앞의 것만)
+const over = P.buildModel({ exterior: [pk, Object.assign({}, pk, { photo: 'a', line: '둘' }), Object.assign({}, pk, { photo: 'b', line: '셋' })] }, meta);
+assert.strictEqual(over.cats.exterior.lines.length, 3);
+assert.deepStrictEqual(over.cats.exterior.photos.map((x) => x.key), ['img2', 'a']);
 
 // 한글 파일: ③ 외관조사 표 8개만 남고 다른 장은 빠진다
 const tpl = readZip(fs.readFileSync(path.join(__dirname, '..', 'templates', 'hwpx_report_summary.hwpx')));

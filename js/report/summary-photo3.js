@@ -38,6 +38,7 @@
 
     /** 사진 한 장을 골랐을 때 들어가는 첫 내용 */
     function newPick(d, photoKey) {
+        if (d.overview) return { id: d.id, photo: photoKey || d.photoIds[0], line: d.content, caption: d.content, op: '' };
         const line = core.itemText(d);
         return {
             id: d.id,
@@ -99,7 +100,19 @@
      * 각 묶음은 「더 보기」로 전부 볼 수 있다.
      * @returns {Array<{type: string, label: string, items: object[], count: number, good: boolean, show: number}>}
      */
-    function typeGroups(defects, catKey) {
+    /** 전경사진(앱 상태조사표 출력 끝에 붙은 것)을 하중조사 후보로 쓰는 모양으로 */
+    function overviewItems(overview) {
+        return (overview || []).map(function (ov, i) {
+            return { id: 'ov:' + i, overview: true, floor: '', content: ov.caption || '전경사진', photoIds: [ov.key], photoNos: [], category: 'load', good: true, typeKey: '전경' };
+        });
+    }
+
+    function typeGroups(defects, catKey, overview) {
+        if (catKey === 'load') {
+            // 하중조사: 앱의 전경사진에서 고른다(2026-12-08 사용자). 조사표 결함은 이 분류로 오지 않는다.
+            const ov = overviewItems(overview);
+            return ov.length ? [{ type: '전경사진', label: '전경사진 (앱 전경사진 칸)', items: ov, count: ov.length, good: false, show: 12, best: 0 }] : [];
+        }
         const inCat = (defects || []).filter(function (d) {
             return d.category === catKey && d.photoIds && d.photoIds.length;
         });
@@ -218,28 +231,28 @@
         }
 
         function thumbHtml(d, photoKey, url, pickedNo, full) {
-            const title = core.itemText(d) + (d.cause ? ' / 원인: ' + d.cause : '');
+            const title = d.overview ? d.content : core.itemText(d) + (d.cause ? ' / 원인: ' + d.cause : '');
             return '<button type="button" class="p3thumb' + (pickedNo ? ' on' : '') + (full && !pickedNo ? ' full' : '') + '"'
                 + ' data-act="toggle" data-id="' + esc(d.id) + '" data-photo="' + esc(photoKey) + '" title="' + esc(title) + '">'
                 + (url ? '<img src="' + esc(url) + '" alt="">' : '<span class="nophoto">사진 없음</span>')
                 + (pickedNo ? '<b class="no">' + pickedNo + '</b>' : '')
                 + '<span class="cap">' + (d.width != null && !d.widthSuspicious ? '<b class="w">' + d.width + 'mm</b> ' : '')
-                + esc(d.floor) + ' · ' + esc(d.content) + '</span></button>';
+                + (d.floor ? esc(d.floor) + ' · ' : '') + esc(d.content) + '</span></button>';
         }
 
         function catHtml(cat, data) {
             const list = st.picks[cat.key] || [];
             const slots = slotsOf(cat.key);
             const usedPhotos = list.filter(function (p) { return p.photo; }).length;
-            const full = usedPhotos >= slots;
+            const full = false;
             const pickNo = {};
             list.forEach(function (p, i) { if (p.photo) pickNo[p.id + '|' + p.photo] = i + 1; });
-            const groups = typeGroups(data.defects, cat.key);
+            const groups = typeGroups(data.defects, cat.key, data.overview);
 
             let left = '';
             if (!groups.length) {
                 left = '<p class="muted">이 분류에는 사진이 붙은 조사 항목이 없습니다.'
-                    + (cat.key === 'load' ? ' 하중조사는 오른쪽 「사진 없이 줄 추가」로 적어 주세요.' : '') + '</p>';
+                    + (cat.key === 'load' ? ' 하중조사 사진은 앱 「전경사진」 칸의 사진에서 고릅니다. 상태조사표 파일에 전경사진이 없으면(앱에 전경사진을 올린 뒤 다시 출력) 오른쪽 「사진 없이 줄 추가」로 적어 주세요.' : '') + '</p>';
             }
             groups.forEach(function (g) {
                 const gk = cat.key + '|' + g.type;
@@ -256,14 +269,17 @@
 
             let right = '<div class="p3field"><label>중대결함 발생 유무</label><input type="text" data-act="major" value="' + esc(st.majors[cat.key] || '해당사항 없음') + '"></div>';
             right += '<div class="p3picks">';
-            if (!list.length) right += '<p class="muted">왼쪽 사진을 누르면 여기에 들어갑니다. 보고서 표에는 고른 순서대로 들어갑니다.</p>';
+            if (!list.length) right += '<p class="muted">왼쪽 사진을 누르면 여기에 들어갑니다. 보고서 표에는 고른 순서대로 들어갑니다. 사진 자리(' + slots + '장)보다 많이 고르면 넘친 것은 조사결과·의견 글에만 들어갑니다.</p>';
+            let photoSeen = 0;
             list.forEach(function (p, i) {
                 const url = p.photo ? data.photoUrl[p.photo] : '';
-                right += '<div class="p3pick" data-i="' + i + '">'
-                    + '<div class="p3pickimg">' + (url ? '<img src="' + esc(url) + '" alt="">' : '<span class="nophoto">사진 없이</span>') + '<b>' + (i + 1) + '</b></div>'
+                const textOnly = p.photo && ++photoSeen > slots;
+                right += '<div class="p3pick' + (textOnly ? ' textonly' : '') + '" data-i="' + i + '">'
+                    + '<div class="p3pickimg">' + (url ? '<img src="' + esc(url) + '" alt="">' : '<span class="nophoto">사진 없이</span>') + '<b>' + (i + 1) + '</b>'
+                    + (textOnly ? '<span class="over">사진 자리 넘침<br>조사결과·의견 글만 들어감</span>' : '') + '</div>'
                     + '<div class="p3pickbody">'
                     + '<label>조사결과</label><input type="text" data-act="edit" data-f="line" value="' + esc(p.line) + '">'
-                    + (p.photo ? '<label>사진 설명</label><input type="text" data-act="edit" data-f="caption" value="' + esc(p.caption) + '">' : '')
+                    + (p.photo && !textOnly ? '<label>사진 설명</label><input type="text" data-act="edit" data-f="caption" value="' + esc(p.caption) + '">' : '')
                     + '<label>의견</label><textarea rows="2" data-act="edit" data-f="op">' + esc(p.op) + '</textarea>'
                     + '</div><div class="p3pickops">'
                     + '<button type="button" class="btn ghost small" data-act="up" title="위로">▲</button>'
@@ -280,7 +296,8 @@
                 + '<textarea rows="' + Math.min(10, auto.split('\n').length + 1) + '" data-act="opall">' + esc(edited ? st.opEdits[cat.key] : auto) + '</textarea></div>';
 
             return '<div class="p3cat" data-cat="' + cat.key + '">'
-                + '<h3>' + esc(cat.label) + ' <small class="' + (usedPhotos > slots ? 'over' : '') + '">사진 자리 ' + slots + '장 · 고른 사진 ' + usedPhotos + '장</small></h3>'
+                + '<h3>' + esc(cat.label) + ' <small class="' + (usedPhotos > slots ? 'over' : '') + '">사진 자리 ' + slots + '장 · 고른 사진 ' + usedPhotos + '장'
+                + (usedPhotos > slots ? ' (넘친 ' + (usedPhotos - slots) + '장은 글만)' : '') + '</small></h3>'
                 + '<div class="p3grid"><div class="p3left">' + left + '</div><div class="p3right">' + right + '</div></div></div>';
         }
 
@@ -321,12 +338,9 @@
                 const at = list.findIndex(function (p) { return p.id === id && p.photo === pk; });
                 if (at >= 0) list.splice(at, 1);
                 else {
-                    const used = list.filter(function (p) { return p.photo; }).length;
-                    if (used >= slotsOf(catKey)) {
-                        host.note('이 표는 사진 자리가 ' + slotsOf(catKey) + '장입니다. 다른 사진을 빼고 골라 주세요.', 'err');
-                        return;
-                    }
-                    const d = host.data().defects.filter(function (x) { return x.id === id; })[0];
+                    // 사진 자리를 넘겨 고르면 사진 칸에는 안 들어가고 조사결과·의견 글에만 들어간다(2026-12-08 사용자)
+                    const all = host.data().defects.concat(overviewItems(host.data().overview));
+                    const d = all.filter(function (x) { return x.id === id; })[0];
                     if (d) list.push(newPick(d, pk));
                 }
             } else if (act === 'remove' && i >= 0) list.splice(i, 1);
@@ -386,6 +400,7 @@
         captionOf: captionOf,
         newPick: newPick,
         typeGroups: typeGroups,
+        overviewItems: overviewItems,
         crackMemberOf: crackMemberOf,
         opinionOf: opinionOf,
         buildModel: buildModel,
