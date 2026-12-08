@@ -164,7 +164,10 @@
     var FIX_FIELDS = ['defectType', 'cause', 'component'];
     function cellFix(rows, f, vt, fixTo) {
         if (FIX_FIELDS.indexOf(f[0]) < 0 || !fixTo || fixTo === vt) return null;
-        return { kind: 'typo', field: f[0], label: f[1], from: vt, to: fixTo, fromCount: rows.filter(function (x) { return x && trim(x[f[0]]) === vt; }).length, toCount: 0 };
+        // toCount — 띄어쓰기만 다른 다른 표기 수(「이것으로 통일」이 바꿀 곳)
+        return { kind: 'typo', field: f[0], label: f[1], from: vt, to: fixTo,
+            fromCount: rows.filter(function (x) { return x && trim(x[f[0]]) === vt; }).length,
+            toCount: rows.filter(function (x) { var w = trim(x && x[f[0]]); return w && w !== vt && squash(w) === squash(vt); }).length };
     }
 
     var TEXT_FIELDS = [['location', '위치'], ['component', '부재'], ['defectType', '결함 종류'], ['cause', '원인'], ['sizeText', '규모']];
@@ -335,12 +338,17 @@
             cs.sort(function (a, b) { return g.count[b] - g.count[a]; });
             var main = cs[0];
             if (g.count[main] < 2 || g.count[main] === g.count[cs[1]]) return;   // 어느 쪽이 맞는지 모를 때는 안 띄움
+            var idsOf = function (x) { return Array.isArray(x.memberIds) && x.memberIds.length ? x.memberIds : (x.id ? [x.id] : []); };
             g.rows.forEach(function (r) {
                 var c = squash(r.cause);
                 if (c === main) return;
+                // 「이것으로 통일」 — 같은 묶음(부재·결함)에서 원인이 이것과 다른 결함들
+                var others = g.rows.filter(function (x) { return squash(x.cause) !== c; });
+                var otherIds = [];
+                others.forEach(function (x) { otherIds = otherIds.concat(idsOf(x)); });
                 // 2026-12-08 원인은 곳마다 다를 수 있어 이 결함 하나만 바꾸는 단추(kind: 'row')
                 push(out, r, 'info', 'cause-mixed', '같은 「' + trim(r.component) + ' ' + trim(r.defectType) + '」인데 원인이 다릅니다: 「' + trim(r.cause) + '」 — 다른 ' + g.count[main] + '곳은 「' + g.text[main] + '」.',
-                    r.id ? { kind: 'row', field: 'cause', label: '원인', from: trim(r.cause), to: g.text[main], ids: (Array.isArray(r.memberIds) && r.memberIds.length ? r.memberIds : [r.id]), fromCount: 1, toCount: 0 } : null);
+                    r.id ? { kind: 'row', field: 'cause', label: '원인', from: trim(r.cause), to: g.text[main], ids: idsOf(r), otherIds: otherIds, fromCount: 1, toCount: others.length } : null);
             });
         });
 

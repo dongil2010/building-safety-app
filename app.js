@@ -58929,7 +58929,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         }
     }
 
-// @@app-part 13-report-export.js sha=98c8accafb15 — 원본은 app/13-report-export.js (여기 말고 거기서 고칠 것)
+// @@app-part 13-report-export.js sha=e57f64fd2922 — 원본은 app/13-report-export.js (여기 말고 거기서 고칠 것)
     // --- REPORT PREVIEW MODAL (Instant Modal Open & Pure White Paper Theme) ---
     window.openReportPreviewModalFunc = async function(opts) {
         const manageLoading = !(opts && opts.skipLoading);
@@ -67829,9 +67829,13 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                     + '<span class="rr-icon">' + icon[it.level] + '</span><span class="rr-where">' + esc(it.floorLabel) + ' ' + esc(it.no) + (it.no ? '번' : '') + '</span>'
                     + '<span class="rr-msg">' + esc(it.msg) + '</span></button>'
                     // 2026-11-08 표기 통일: 이 표기를 다른 곳에 맞추기 / 다른 곳을 이 표기로 통일(건물 전체 층, 결함 값을 바로 고침)
-                    // 2026-12-08 오타·회사 표기·띄어쓰기·가운뎃점(kind: 'typo')과 원인 다름(kind: 'row')은 고칠 쪽이 정해져 있어 「…로 바꾸기」 하나만
+                    // 2026-12-08 오타·회사 표기·띄어쓰기·가운뎃점(kind: 'typo')·원인 다름(kind: 'row')도 두 방향을 고른다(사용자).
+                    //   다른 표기가 하나도 없으면(오타만) 「이것으로 통일」 대신 「이대로 두기」(이 줄을 체크)
                     + (it.fix && !done && (it.fix.kind === 'typo' || it.fix.kind === 'row') ? '<span class="rr-fix">'
-                        + '<button type="button" data-rr-fix="match" data-rr-key="' + esc(k) + '" title="' + (it.fix.kind === 'row' ? '이 결함의 ' + esc(it.fix.label) : '「' + esc(it.fix.from) + '」 ' + it.fix.fromCount + '곳') + '을 「' + esc(it.fix.to) + '」로 바꿉니다">「' + esc(it.fix.to) + '」로 바꾸기</button>'
+                        + '<button type="button" data-rr-fix="match" data-rr-key="' + esc(k) + '" title="' + (it.fix.kind === 'row' ? '이 결함의 ' + esc(it.fix.label) : '「' + esc(it.fix.from) + '」 ' + it.fix.fromCount + '곳') + '을 「' + esc(it.fix.to) + '」로 바꿉니다">' + (it.fix.kind === 'row' ? '다른 곳에 맞추기' : '「' + esc(it.fix.to) + '」로 바꾸기') + '</button>'
+                        + (it.fix.toCount > 0
+                            ? '<button type="button" data-rr-fix="unify" data-rr-key="' + esc(k) + '" title="' + (it.fix.kind === 'row' ? '같은 부재·결함에서 원인이 다른 ' + it.fix.toCount + '곳' : '다른 표기 ' + it.fix.toCount + '곳') + '을 「' + esc(it.fix.from) + '」로 바꿉니다">이것으로 통일</button>'
+                            : '<button type="button" data-rr-fix="keep" data-rr-key="' + esc(k) + '" title="바꾸지 않고 이 줄을 다 봤음으로 체크합니다">이대로 두기</button>')
                         + '</span>'
                     : it.fix && !done ? '<span class="rr-fix">'
                         + '<button type="button" data-rr-fix="match" data-rr-key="' + esc(k) + '" title="「' + esc(it.fix.from) + '」 ' + it.fix.fromCount + '곳을 「' + esc(it.fix.to) + '」로 바꿉니다">다른 곳에 맞추기</button>'
@@ -67860,9 +67864,12 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         const sq = (v) => String(v == null ? '' : v).replace(/\s+/g, '');
         const key = sq(fix.from);
         const target = mode === 'match' ? fix.to : fix.from;
-        const hit = mode === 'match' ? (v) => v === fix.from : (v) => v !== fix.from && sq(v) === key;
-        // 2026-12-08 kind 'row' — 그 결함(묶음)만, 지금 글자가 검토 때와 같을 때만
-        const ids = fix.kind === 'row' && Array.isArray(fix.ids) ? new Set(fix.ids) : null;
+        let hit = mode === 'match' ? (v) => v === fix.from : (v) => v !== fix.from && sq(v) === key;
+        // 2026-12-08 kind 'row' — 다른 곳에 맞추기: 그 결함(묶음)만, 지금 글자가 검토 때와 같을 때만
+        //   이것으로 통일: 같은 부재·결함에서 원인이 이것과 다른 결함들(otherIds)을 이 원인으로
+        const rowMode = fix.kind === 'row';
+        const ids = rowMode ? new Set((mode === 'match' ? fix.ids : fix.otherIds) || []) : null;
+        if (rowMode && mode !== 'match') hit = (v) => sq(v) !== key;
         const found = [];
         reportReviewFloorCodes(bldg).forEach((fc) => {
             (state.defects[`${bId}_${fc}`] || []).forEach((d) => {
@@ -67870,8 +67877,9 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             });
         });
         if (!found.length) { window.showToast?.('바꿀 결함을 찾지 못했습니다. 「다시 검사」를 눌러 주세요.', 'info', 3000); return 0; }
-        const msg = ids
-            ? '이 결함의 ' + fix.label + ' 「' + fix.from + '」을(를) 「' + fix.to + '」로 바꿀까요?'
+        const msg = rowMode
+            ? (mode === 'match' ? '이 결함의 ' + fix.label + ' 「' + fix.from + '」을(를) 「' + fix.to + '」로 바꿀까요?'
+                : '같은 부재·결함의 ' + fix.label + ' ' + found.length + '곳을 「' + fix.from + '」로 바꿀까요?')
             : mode === 'match'
             ? fix.label + ' 「' + fix.from + '」 ' + found.length + '곳을 「' + fix.to + '」로 바꿀까요?'
             : fix.label + '을(를) 「' + fix.from + '」로 통일합니다 — 다른 표기 ' + found.length + '곳을 바꿀까요?';
@@ -67908,6 +67916,14 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             const fixBtn = e.target.closest('[data-rr-fix]');
             if (fixBtn) {
                 const it = rrIssues.find((x) => rrKey(x) === fixBtn.dataset.rrKey);
+                if (fixBtn.dataset.rrFix === 'keep') {
+                    // 2026-12-08 「이대로 두기」 — 바꾸지 않고 체크만
+                    const set = rrCheckedSet();
+                    set.add(fixBtn.dataset.rrKey);
+                    rrSaveChecked(set);
+                    drawReportReview();
+                    return;
+                }
                 if (it && it.fix) rrApplyFix(it.fix, fixBtn.dataset.rrFix).then((n) => { if (n) safeRun(); });
                 return;
             }
