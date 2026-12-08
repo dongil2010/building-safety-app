@@ -30988,7 +30988,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         ctx.restore();
     }
 
-// @@app-part 07-defect-component.js sha=1807b9860558 — 원본은 app/07-defect-component.js (여기 말고 거기서 고칠 것)
+// @@app-part 07-defect-component.js sha=ca494a868707 — 원본은 app/07-defect-component.js (여기 말고 거기서 고칠 것)
     // --- Dynamic Defect Component(부재 명칭) — 분류별 플랫 프리셋 ---
     // 2026-09-28 접합부는 거더/빔 구분이 필요 없음 — 큰보·작은보 → 보, 철골거더·철골빔 → 철골보
     // 2026-11-04 보(G)·보(B) 다시 넣음(사용자) — 통계 평가 표가 접합부 결함을 맞닿은 부재 줄(큰보·작은보·슬래브…)에 같이 세서
@@ -34081,6 +34081,8 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
     function selectDefectCauseForCurrentDefect(rawText, persist) {
         const trimmed = String(rawText || '').trim();
         if (!trimmed) return false;
+        // 2026-12-08 쉼표·가운뎃점 든 원인은 다시 열어도 한 개로 보이게 기억
+        if (typeof rememberOnceCauseLabel === 'function') rememberOnceCauseLabel(trimmed);
         const dType = getDefectComboValue(
             document.getElementById('defectType'),
             document.getElementById('defectTypeInput')
@@ -34130,13 +34132,10 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
     function commitDefectCauseDirectInput(persist) {
         const input = document.getElementById('defectCauseInput');
         if (!input) return;
-        const parts = parseCauseList(input.value);
-        if (!parts.length) return;
-        let ok = false;
-        parts.forEach((p) => {
-            if (selectDefectCauseForCurrentDefect(p, persist === true)) ok = true;
-        });
-        if (ok) input.value = '';
+        // 2026-12-08 직접 입력은 쉼표·가운뎃점이 있어도 쓴 그대로 한 개 원인(사용자)
+        const one = String(input.value || '').trim();
+        if (!one) return;
+        if (selectDefectCauseForCurrentDefect(one, persist === true)) input.value = '';
     }
 
     function bindDefectCauseDirectInput() {
@@ -34225,7 +34224,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         refreshDefectQuickPickBar();
     }
 
-// @@app-part 08-defect-presets.js sha=df4c7751626e — 원본은 app/08-defect-presets.js (여기 말고 거기서 고칠 것)
+// @@app-part 08-defect-presets.js sha=f2b624b46fff — 원본은 app/08-defect-presets.js (여기 말고 거기서 고칠 것)
     // --- Dynamic Defect Type Presets & Custom Adding ---
     const STEEL_MEMBER_DEFECTS = [
         '상태양호',
@@ -37636,6 +37635,24 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         '벽체 두께·지지 부족', '충격·외력', '접착·부착력 저하', '도료·마감 노후', '습기·누수', '충돌·충격',
         '접합부·볼트부 미시공'
     ];
+    /** 2026-12-08 「이번 결함만」 직접 입력한 쉼표·가운뎃점 원인 — 이 기기에 기억해 다시 열어도 한 개 칩으로(목록에는 안 넣음) */
+    const ONCE_CAUSE_KEY = 'bsa_once_cause_labels';
+    let _onceCauseCache = null;
+    function readOnceCauseLabels() {
+        if (_onceCauseCache) return _onceCauseCache;
+        try { _onceCauseCache = JSON.parse(localStorage.getItem(ONCE_CAUSE_KEY) || '[]'); } catch (_e) { _onceCauseCache = []; }
+        if (!Array.isArray(_onceCauseCache)) _onceCauseCache = [];
+        return _onceCauseCache;
+    }
+    function rememberOnceCauseLabel(text) {
+        const t = String(text || '').trim();
+        if (!t || !/[,，·•]/.test(t)) return;
+        const list = readOnceCauseLabels().filter((c) => c !== t);
+        list.unshift(t);
+        _onceCauseCache = list.slice(0, 200);
+        try { localStorage.setItem(ONCE_CAUSE_KEY, JSON.stringify(_onceCauseCache)); } catch (_e) { /* ignore */ }
+    }
+    function normCauseCommas(v) { return String(v == null ? '' : v).replace(/\s*[,，]\s*/g, ', ').trim(); }
     /** 원인 목록에 있는 원인 이름(가운뎃점·빗금이 들어간 이름도 한 개로 유지하려고) */
     function isKnownCauseLabel(text) {
         const t = String(text || '').trim();
@@ -37647,17 +37664,34 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         }
         if (_knownDefaultCauseSet.has(t)) return true;
         const customs = (window.state && window.state.customDefectCauses) || {};
-        return Object.keys(customs).some((k) => Array.isArray(customs[k]) && customs[k].includes(t));
+        // 2026-12-08 쉼표 든 직접 입력 원인(「A, B」)도 한 개 — 쉼표 앞뒤 띄어쓰기는 무시하고 비교
+        const n = normCauseCommas(t);
+        if (readOnceCauseLabels().some((c) => normCauseCommas(c) === n)) return true;
+        return Object.keys(customs).some((k) => Array.isArray(customs[k]) && customs[k].some((c) => c === t || normCauseCommas(c) === n));
     }
 
     function parseCauseList(raw) {
         const out = [];
-        String(raw == null ? '' : raw).split(/[,，]+/).forEach((part) => {
+        // 2026-12-08 쉼표로 나눈 조각을 이어 붙여 목록(직접 추가 원인)에 있는 이름이 되면 한 개로 묶는다(가장 긴 것부터)
+        const pieces = String(raw == null ? '' : raw).split(/[,，]+/).map((x) => x.trim());
+        const merged = [];
+        for (let i = 0; i < pieces.length; i++) {
+            let took = false;
+            for (let j = pieces.length - 1; j > i; j--) {
+                const cand = pieces.slice(i, j + 1).join(', ');
+                if (pieces[i] && pieces[j] && isKnownCauseLabel(cand)) { merged.push({ text: cand, whole: true }); i = j; took = true; break; }
+            }
+            if (!took) merged.push({ text: pieces[i], whole: false });
+        }
+        merged.forEach(({ text: part, whole }) => {
+            if (whole) { out.push(part); return; }
             const t = part.trim();
             if (!t) return;
             // 목록에 있는 이름(수화열·온도균열, 배관 파손/연결부 누수 등)은 그대로, 모르는 옛 표기만 · / 로 나눔
             // 2026-11-16 「/」로 합쳐 쓴 원인은 목록에 있어도 무조건 나눔(사용자 지정). ·는 목록에 있는 이름만 그대로
-            if (!/[/·•|]/.test(t) || (!t.includes('/') && isKnownCauseLabel(t))) {
+            // 2026-12-08 띄어 쓴 문장 속 가운뎃점(「… 및 수축·팽창률 차이」)은 낱말을 잇는 것이라 나누지 않음(사용자).
+            //   옛 짧은 표기(습기·누수처럼 띄어쓰기 없는 것)만 · 로 나눈다
+            if (!/[/·•|]/.test(t) || (!t.includes('/') && (isKnownCauseLabel(t) || /\s/.test(t)))) {
                 out.push(t);
                 return;
             }
