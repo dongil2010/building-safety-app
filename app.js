@@ -53756,7 +53756,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             measureUndoLast();
         }
     }, true);
-// @@app-part 12-survey-table.js sha=0012603b226a — 원본은 app/12-survey-table.js (여기 말고 거기서 고칠 것)
+// @@app-part 12-survey-table.js sha=37ca74b3c054 — 원본은 app/12-survey-table.js (여기 말고 거기서 고칠 것)
     // --- 10. SURVEY TABLE & ALBUM RENDERING ---
 
     // 상태조사표 컬럼 기본 정의 (화면/PDF/엑셀 공통). size와 crackWidth/crackLength는 상호 배타적으로
@@ -56744,6 +56744,9 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             }
         }
 
+        // 핀 좌표 기준 크기(PDF 층)도 미리 재 둔다 — renderFloorPlanCanvasDataUrl 은 기다릴 수 없어서(2026-12-08)
+        for (const fc of availableFloors) await primeReportFloorRefDims(bldg, fc);
+
         const promises = availableFloors.map((floorCode) => {
             return new Promise((resolve) => {
                 const cacheKey = `${bldg.id}_${floorCode}`;
@@ -57564,6 +57567,43 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         return state.currentFloor === floorCode;
     }
 
+    // --- 2026-12-08 위치도 핀 좌표 기준 크기 ---
+    // 핀 좌표는 화면 좌표 기준(state.floorPlanRef: PDF·DXF 층은 PDF 쪽을 긴 변 4000px 로 잰 크기)으로 저장된다.
+    // 그런데 보고서 위치도는 층에 저장된 도면 그림의 실제 픽셀 크기(naturalWidth)를 기준으로 핀을 찍었다.
+    // 보통은 그림도 4000px 이라 같지만, 그림이 더 작게 저장된 층(대영전자 부대시설: 3375px)은 핀이
+    // 4000/3375 배만큼 오른쪽·아래로 밀려 도면 밖으로 나갔다. 보고서도 화면과 같은 기준 크기를 쓴다.
+    const _reportFloorRefDims = {};
+    async function primeReportFloorRefDims(bldg, floorCode) {
+        if (!bldg || !bldg.id || !floorCode) return null;
+        const key = `${bldg.id}_${floorCode}`;
+        try {
+            if (typeof isFloorPdfRemovedHere === 'function' && isFloorPdfRemovedHere(bldg, floorCode)) {
+                delete _reportFloorRefDims[key];
+                return null;
+            }
+            if (typeof window.resolveFloorPdfDataUrlAsync !== 'function' || typeof window.getPdfRefPixelSize !== 'function') return null;
+            const pdfUrl = await window.resolveFloorPdfDataUrlAsync(bldg, floorCode);
+            if (!pdfUrl) { delete _reportFloorRefDims[key]; return null; }
+            const ref = await window.getPdfRefPixelSize(pdfUrl, window.FLOOR_DRAWING_PDF_PREVIEW_DIM || 4000, key);
+            if (ref && ref.w > 0 && ref.h > 0) {
+                _reportFloorRefDims[key] = { w: ref.w, h: ref.h };
+                return _reportFloorRefDims[key];
+            }
+        } catch (e) {
+            console.warn('[위치도] 좌표 기준 크기 확인 실패(그림 크기로 진행):', floorCode, e);
+        }
+        return null;
+    }
+
+    /** 보고서 위치도의 핀 좌표 기준 크기 — 화면과 같은 규칙(PDF 층 = PDF 기준 크기, 그림 층 = 그림 크기) */
+    function reportFloorRefDims(bId, floorCode, img) {
+        const st = state.floorPlanRef;
+        if (st && st.bldgId === bId && st.floorCode === floorCode && st.w > 0 && st.h > 0) return { w: st.w, h: st.h };
+        const c = _reportFloorRefDims[`${bId}_${floorCode}`];
+        if (c) return { w: c.w, h: c.h };
+        return { w: img.naturalWidth || img.width || 1400, h: img.naturalHeight || img.height || 900 };
+    }
+
     function renderFloorPlanCanvasDataUrl(floorCode) {
         try {
             const bldg = hwpxRenderBuilding();
@@ -57594,8 +57634,8 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             // 2. If image exists, render onto A4 PORTRAIT (세로 규격: 900 x 1270) canvas with defect pins!
             if (loadedImg || floorDrawingSrc) {
                 const drawImageOnPureWhiteCanvas = (imgObj) => {
-                    const imgW = imgObj.naturalWidth || imgObj.width || 1400;
-                    const imgH = imgObj.naturalHeight || imgObj.height || 900;
+                    // 그림 픽셀 크기가 아니라 핀 좌표 기준 크기(2026-12-08) — 그림은 이 크기로 늘려 그린다
+                    const { w: imgW, h: imgH } = reportFloorRefDims(currentBldgId, floorCode, imgObj);
 
                     // 이 층에 출력 범위가 정해져 있으면 그 부분만 종이에 꽉 차게(없으면 아래 기본: 도면 전체)
                     const printCrop = getFloorPrintCrop(currentBldgId, floorCode, imgW, imgH);
@@ -57697,8 +57737,8 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             }
         }
         if (!usable(img)) return null;
-        const imgW = img.naturalWidth;
-        const imgH = img.naturalHeight;
+        await primeReportFloorRefDims(bldg, floorCode);
+        const { w: imgW, h: imgH } = reportFloorRefDims(bId, floorCode, img);
         const crop = getFloorPrintCrop(bId, floorCode, imgW, imgH);
         let page;
         let legendPlan;
