@@ -66,7 +66,7 @@ assert.ok(/양호한 것으로/.test(P.opinionOf('aux', [], meta)));
 
 const model = P.buildModel(picks, meta, { structure: '없음' }, { nonStructure: '직접 쓴 의견' }, defects);
 // ④ 부분별 점검결과: 분류·손상유형마다 한 줄, 고른 결함이 대표
-assert.deepStrictEqual(model.partRows.map((r) => r.cells[1]), ['균열', '백태', '균열']);
+assert.deepStrictEqual(model.partRows.filter((r) => r.cat !== 'load').map((r) => r.cells[1]), ['균열', '백태', '균열']);
 assert.strictEqual(model.partRows[0].cells[3], '보 균열');
 assert.strictEqual(model.cats.structure.lines.length, 2, '같은 문구는 한 줄만');
 assert.strictEqual(model.cats.structure.photos.length, 3);
@@ -144,6 +144,13 @@ assert.ok(allSec.indexOf('⑥ 주요 결함사항') >= 0);
 
 // 3. 부분별 점검결과: 줄 빼기·칸 고치기
 const auto = P.partRowsAuto(picks, defects);
+// 결함 없는 분류: 양호 줄, 하중조사: 추가하중 없음 두 줄
+{
+    const ga = P.partRowsAuto({}, defects.concat([{ id: 'g1', floor: '부대시설', content: '철재난간 상태양호', category: 'aux', good: true, photoIds: [], photoNos: [] }]));
+    const aux = ga.filter((r) => r.cat === 'aux');
+    assert.deepStrictEqual(aux.map((r) => r.cells.slice(1, 4)), [['-', '부대시설', '철재난간 상태양호']]);
+    assert.deepStrictEqual(ga.filter((r) => r.cat === 'load').map((r) => r.cells.slice(1, 4)), [['추가하중', '옥상층', '추가하중 없음'], ['추가하중', '지상층', '추가하중 없음']]);
+}
 const fin = P.partRowsFinal(picks, defects, { partOff: { [auto[1].key]: true }, partEdits: { [auto[0].key]: { 4: '고친 원인' } } });
 assert.strictEqual(fin.length, auto.length - 1);
 assert.strictEqual(fin[0].cells[4], '고친 원인');
@@ -180,4 +187,74 @@ assert.strictEqual(AI.parsePureOpinion('```json\n{"opinion": "균열은 건조�
 assert.strictEqual(AI.parsePureOpinion('{"opinion": "- 균열은 건조수축으로 판단됨.\\n- 종합 상태등급은 B등급으로 판단됨.\\n- 전반 평가: C등급"}'), '- 균열은 건조수축으로 판단됨.');
 assert.ok(/등급/.test(prompt) && /쓰지 않는다/.test(prompt));
 
+// 사진은 자르거나 줄이지 않고, 넘치면 글 줄 간격을 줄이거나 의견 줄부터 다음 쪽으로(2026-12-08 사용자)
+{
+    const PIC = '<hp:pic id="1" zOrder="1" numberingType="PICTURE" textWrap="TOP_AND_BOTTOM" textFlow="BOTH_SIDES" lock="0" dropcapstyle="None" href="" groupLevel="0" instid="2" reverse="0">'
+        + '<hp:offset x="0" y="0"/><hp:orgSz width="200000" height="150000"/><hp:curSz width="20584" height="15438"/><hp:flip horizontal="0" vertical="0"/>'
+        + '<hp:rotationInfo angle="0" centerX="10292" centerY="7719" rotateimage="1"/><hp:renderingInfo><hc:transMatrix e1="1" e2="0" e3="0" e4="0" e5="1" e6="0"/>'
+        + '<hc:scaMatrix e1="0.10292" e2="0" e3="0" e4="0" e5="0.10292" e6="0"/><hc:rotMatrix e1="1" e2="0" e3="0" e4="0" e5="1" e6="0"/></hp:renderingInfo>'
+        + '<hc:img binaryItemIDRef="x" bright="0" contrast="0" effect="REAL_PIC" alpha="0"/>'
+        + '<hp:sz width="20584" widthRelTo="ABSOLUTE" height="15438" heightRelTo="ABSOLUTE" protect="0"/></hp:pic>';
+    const bytes = Buffer.from([0xff, 0xd8, 0xff, 0xd9]);
+    const ph = { p1: { picXml: PIC, bytes, ext: 'jpg' }, p2: { picXml: PIC, bytes, ext: 'jpg' }, p3: { picXml: PIC, bytes, ext: 'jpg' }, p4: { picXml: PIC, bytes, ext: 'jpg' } };
+    const many = Array.from({ length: 14 }, (_, i) => ({ id: 'x' + i, photo: i < 4 ? 'p' + (i + 1) : '', line: '지상' + i + '층 기둥 균열 및 철근노출 부위 확인 필요한 긴 문구', caption: '사진' + i, op: '- 지상' + i + '층 기둥 균열은 건조수축 및 하중 등에 의한 결함으로 판단되며 추가 관찰이 필요함.' }));
+    const mm = P.buildModel({ structure: many }, meta, {}, {}, defects);
+    const out = H.buildFiles(tplFiles, mm, ph, { surveyOnly: true });
+    const sx = out['Contents/section0.xml'];
+    assert.ok(V.validateSection(sx).ok);
+    assert.deepStrictEqual(V.checkManifest(out['Contents/content.hpf'], Object.keys(out)), []);
+    assert.strictEqual(Object.keys(out).filter((k) => /BinData\/rsphoto/.test(k)).length, 4, '사진 4장만 한 번씩');
+    const sb = sx.slice(sx.indexOf('<hp:p'), sx.lastIndexOf('</hs:sec>'));
+    const sv = [];
+    H.topElements(sb, 'hp:p').forEach((p) => {
+        const px = sb.slice(p.start, p.end);
+        H.topElements(px, 'hp:tbl').forEach((t) => {
+            const tx = px.slice(t.start, t.end);
+            if (H.tableKind(H.parseTable(tx)) === 'survey' || /점\s*검\s*내\s*용/.test(tx)) sv.push({ h: +/<hp:sz\b[^>]*height="(\d+)"/.exec(tx)[1], tx });
+        });
+    });
+    assert.strictEqual(sv.length, 9, '구조체 표가 둘로 나뉘었다');
+    assert.ok(sv.every((x) => x.h <= 64400), sv.map((x) => x.h).join(','));
+    // 사진 칸 높이는 템플릿 그대로(13526)
+    assert.ok(/<hp:cellSz width="17450" height="13526"\/>/.test(sv[0].tx), '사진 칸을 줄이지 않았다');
+    assert.ok(/책임기술자/.test(sv[1].tx) && !/관련사진/.test(sv[1].tx), '둘째 표는 의견부터');
+}
+
+// 공중이용부위: 맨홀·집수정 주위 침하는 도로포장 칸
+{
+    const pm = P.buildModel({ public: [{ id: '', photo: '', line: '맨홀 주위 침하', caption: '', op: '' }, { id: '', photo: '', line: '집수정 주위 침하', caption: '', op: '' }, { id: '', photo: '', line: '난간 녹 발생', caption: '', op: '' }] }, meta, {}, {}, defects);
+    const ps = H.buildFiles(tplFiles, pm, {}, { surveyOnly: true })['Contents/section0.xml'];
+    const pub = ps.slice(ps.indexOf('공중 이용 부위'));
+    const at = (t) => pub.indexOf(t);
+    assert.ok(at('추락방지') < at('난간 녹 발생') && at('난간 녹 발생') < at('도로포장'), '난간은 추락방지');
+    assert.ok(at('도로포장') < at('맨홀 주위 침하') && at('도로포장') < at('집수정 주위 침하') && at('집수정 주위 침하') < at('도로부 신축이음부'), '맨홀·집수정은 도로포장');
+}
+
+// 부분별 점검결과 발생원인은 대표 결함 자신의 원인(묶음에서 가장 많은 원인이 아니라)
+{
+    const mk = (id, content, cause) => ({ id, floor: '지상1층', content, cause, category: 'interior', typeKey: '균열', good: false, photoIds: [], photoNos: [] });
+    const ds = [mk('w1', '벽체 타일 균열', '타일 시공 미흡 또는 벽체 균열 및 이격'), mk('w2', '벽체 타일 균열', '타일 시공 미흡 또는 벽체 균열 및 이격'), mk('f1', '바닥 타일 균열', '바닥 슬래브 거동 및 타일 시공 미흡')];
+    const rows = P.partRowsAuto({ interior: [{ id: 'f1', photo: '', line: '바닥 타일 균열', caption: '', op: '' }] }, ds).filter((r) => r.cat === 'interior');
+    assert.deepStrictEqual(rows[0].cells.slice(3, 5), ['바닥 타일 균열', '바닥 슬래브 거동 및 타일 시공 미흡']);
+}
+
+// 2026-12-09 원인 통합: 같은 분류 + 같은 부재 + 같은 손상유형의 원인을 모은다(많은 순 최대 3개). 부재가 다르면 따로.
+{
+    const mk = (id, cat, content, cause) => ({ id, category: cat, content, cause, typeKey: core.typeKeyOf(content), photoIds: ['p' + id] });
+    const pool = [
+        mk('w1', 'nonStructure', '창 하부 벽체 경사균열', '개구부 주위 응력집중'),
+        mk('w2', 'nonStructure', '벽체 수직균열', '건조수축 및 재료적 특성'),
+        mk('w3', 'nonStructure', '벽체 수평균열', '건조수축 및 재료적 특성, 주변부재의 구속'),
+        mk('w4', 'nonStructure', '조적벽체 균열', '경과년수 증대에 따른 노후화'),
+        mk('t1', 'interior', '바닥 타일 균열', '타일 시공 미흡'),
+        mk('t2', 'interior', '벽체 타일 균열', '벽체 균열 및 이격')
+    ];
+    const mc = core.mergedCauseOf(pool[0], pool);
+    assert.deepStrictEqual(mc.split(', ').sort(), ['개구부 주위 응력집중', '건조수축 및 재료적 특성', '주변부재의 구속'].sort(), mc);
+    assert.ok(mc.startsWith('건조수축'), '많이 나온 원인이 앞: ' + mc);
+    assert.strictEqual(core.mergedCauseOf(pool[4], pool), '타일 시공 미흡', '바닥 타일 ≠ 벽체 타일');
+    assert.strictEqual(core.mergedCauseOf(pool[3], pool), '경과년수 증대에 따른 노후화', '조적벽체는 벽체와 따로');
+    const op1 = P.newPick(pool[0], 'pw1', pool).op;
+    assert.ok(/응력집중/.test(op1) && /건조수축/.test(op1) && /등에 의한 결함으로 판단됨/.test(op1), op1);
+}
 console.log('test-report-summary-photo3: ok');

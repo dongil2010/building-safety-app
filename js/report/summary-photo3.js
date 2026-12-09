@@ -37,7 +37,7 @@
     }
 
     /** 사진 한 장을 골랐을 때 들어가는 첫 내용 */
-    function newPick(d, photoKey) {
+    function newPick(d, photoKey, pool) {
         if (d.overview) return { id: d.id, photo: photoKey || d.photoIds[0], line: d.content, caption: d.content, op: '' };
         const line = core.itemText(d);
         return {
@@ -45,7 +45,8 @@
             photo: photoKey || (d.photoIds && d.photoIds[0]) || '',
             line: line,
             caption: captionOf(line),
-            op: d.good ? '' : core.opinionLine(d.content, d.cause).trim()
+            // 원인은 같은 분류·부재·손상유형 결함들의 원인을 모아서(2026-12-09 사용자: 개구부 균열이라도 벽체 균열 원인 전체)
+            op: d.good ? '' : core.opinionLine(d.content, (pool && core.mergedCauseOf(d, pool)) || d.cause).trim()
         };
     }
 
@@ -193,7 +194,40 @@
         const pickedIds = [];
         Object.keys(picks || {}).forEach(function (k) { (picks[k] || []).forEach(function (p) { if (p.id && !/^ov:/.test(p.id)) pickedIds.push(p.id); }); });
         const groups = core.buildGroups(defects || [], pickedIds);
-        return core.buildPartRows(groups).map(function (r, i) { return { key: r.key, cat: groups[i].category, cells: r.cells }; });
+        const base = core.buildPartRows(groups).map(function (r, i) { return { key: r.key, cat: groups[i].category, cells: r.cells }; });
+        // 결함이 없는 분류도 빼지 않는다(2026-12-08 사용자): 양호 항목이 있으면 「철재난간 양호」처럼 한 줄씩(최대 3줄),
+        // 하중조사는 보고서 표처럼 「추가하중 | 옥상층·지상층 | 추가하중 없음」
+        const out = [];
+        core.CATEGORIES.forEach(function (cat) {
+            const mine = base.filter(function (r) { return r.cat === cat.key; });
+            if (mine.length) { mine.forEach(function (r) { out.push(r); }); return; }
+            if (cat.key === 'load') {
+                ['옥상층', '지상층'].forEach(function (f) {
+                    out.push({ key: 'part|load|' + f, cat: 'load', cells: [cat.label, '추가하중', f, '추가하중 없음', '-', '-'] });
+                });
+                return;
+            }
+            const goods = (defects || []).filter(function (d) { return d.category === cat.key && d.good; });
+            const byText = {};
+            const order = [];
+            goods.forEach(function (d) {
+                if (!byText[d.content]) { byText[d.content] = []; order.push(d.content); }
+                byText[d.content].push(d);
+            });
+            // 사진으로 고른 양호 항목을 앞에
+            order.sort(function (a, b) {
+                const pa = byText[a].some(function (d) { return pickedIds.indexOf(d.id) >= 0; }) ? 0 : 1;
+                const pb = byText[b].some(function (d) { return pickedIds.indexOf(d.id) >= 0; }) ? 0 : 1;
+                return pa - pb;
+            });
+            order.slice(0, 3).forEach(function (text) {
+                const floors = [];
+                byText[text].forEach(function (d) { const f = /외부/.test(d.floor) ? '외부' : d.floor; if (f && floors.indexOf(f) < 0) floors.push(f); });
+                const where = floors.length > 1 ? floors[0] + ' 외' : (floors[0] || '-');
+                out.push({ key: 'part|' + cat.key + '|good|' + text, cat: cat.key, cells: [cat.label, '-', where, text, '-', '-'] });
+            });
+        });
+        return out;
     }
 
     /** 사람이 뺀 줄·고친 칸을 반영한 ④ 줄 */
@@ -600,7 +634,7 @@
                     // 사진 자리를 넘겨 고르면 사진 칸에는 안 들어가고 조사결과·의견 글에만 들어간다(2026-12-08 사용자)
                     const all = host.data().defects.concat(overviewItems(host.data().overview));
                     const d = all.filter(function (x) { return x.id === id; })[0];
-                    if (d) list.push(newPick(d, pk));
+                    if (d) list.push(newPick(d, pk, host.data().defects));
                 }
             } else if (act === 'remove' && i >= 0) list.splice(i, 1);
             else if (act === 'up' && i > 0) list.splice(i - 1, 0, list.splice(i, 1)[0]);

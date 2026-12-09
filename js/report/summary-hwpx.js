@@ -482,7 +482,8 @@
     // 분류 표 안에 조사 항목이 여럿인 경우(공중이용부위·외벽·부착물) 어느 항목 칸에 적을지 가르는 낱말
     const SUB_RULES = [
         [/추락/, /점검로|난간|추락|시건|D\.A/],
-        [/도로포장/, /포장/],
+        // 맨홀·집수정 주위 침하, 보도블럭·경계석도 도로포장 부위(2026-12-08 사용자: 추락방지시설 칸에 들어가던 것)
+        [/도로포장/, /포장|맨홀|집수정|침하|보도블[럭록]|경계석/],
         [/신축이음/, /신축이음/],
         [/환기구/, /환기구|덮개/],
         [/모르타르/, /모르타르/],
@@ -555,6 +556,7 @@
         subs.forEach(function (s) {
             const target = cellAt(t, s.row + 1, 2);
             if (target) {
+                if (ctx.resultLineSpacing && ctx.lineSpacingPr) target.xml = withLineSpacing(target.xml, ctx.resultLineSpacing, ctx);
                 target.xml = setCellLines(target.xml, numbered(s.lines), ctx);
                 loosenRow(t, s.row + 1);
             }
@@ -603,6 +605,57 @@
     }
 
     /** 외관조사 표를 채우고, 한 쪽을 넘치면 사진 줄을 줄여 다시 채운다 */
+    /**
+     * 새 방식(2026-12-08 사용자: 사진은 자르거나 줄이지 말고, 칸이 모자라면 글 줄 간격을 줄이거나 쪽을 넘겨라):
+     *  1) 사진 원래 크기로 채운다 → 2) 넘치면 조사결과·의견 줄 간격을 130%로 → 3) 그래도 넘치면
+     *  「결함원인 및 책임기술자 의견」 줄부터 다음 쪽 표로 넘긴다(머리글 「구분 | 점검내용」 되풀이).
+     *  사진 부분만으로도 한 쪽을 넘으면 예전처럼 사진 칸을 줄인다(마지막 수단).
+     * @returns {Array<{xml: string, height: number}>}
+     */
+    function fillSurveyKeepPhotos(tblXml, cat, ctx, maxHeight) {
+        const dry = {};
+        Object.keys(ctx).forEach(function (k) { dry[k] = ctx[k]; });
+        dry.photo = function (key, cell, pad) { return ctx.photo ? ctx.photo(key, cell, pad, true) : null; };
+        const tight = {};
+        Object.keys(ctx).forEach(function (k) { tight[k] = ctx[k]; });
+        tight.opinionLineSpacing = 130;
+        tight.resultLineSpacing = 130;
+        const dryTight = {};
+        Object.keys(tight).forEach(function (k) { dryTight[k] = tight[k]; });
+        dryTight.photo = dry.photo;
+
+        if (fitTableHeights(fillSurveyTable(tblXml, cat, dry, 0), ctx).height <= maxHeight) {
+            return [fitTableHeights(fillSurveyTable(tblXml, cat, ctx, 0), ctx)];
+        }
+        if (fitTableHeights(fillSurveyTable(tblXml, cat, dryTight, 0), ctx).height <= maxHeight) {
+            return [fitTableHeights(fillSurveyTable(tblXml, cat, tight, 0), ctx)];
+        }
+        // 의견 줄부터 다음 쪽으로
+        const split = function (filledXml) {
+            const t = parseTable(filledXml);
+            const all = [];
+            t.rows.forEach(function (r) { r.cells.forEach(function (c) { all.push(c); }); });
+            const op = all.filter(function (c) { return c.col === 0 && /책임기술자의견/.test(squash(cellText(c.xml))); })[0];
+            if (!op) return null;
+            const cutRow = op.row;
+            if (all.some(function (c) { return c.row < cutRow && c.row + c.rowSpan > cutRow; })) return null;
+            const rowOf = function (r) { return r.cells.length ? r.cells[0].row : -1; };
+            const a = { open: null, head: t.head, rows: t.rows.filter(function (r) { return rowOf(r) < cutRow; }) };
+            const bRows = t.rows.filter(function (r) { return rowOf(r) >= cutRow; });
+            const b = { open: null, head: t.head, rows: [t.rows[0]].concat(bRows.map(function (r) {
+                return { open: r.open, cells: r.cells.map(function (c) { return { xml: setCellMeta(c.xml, { row: c.row - cutRow + 1 }) }; }) };
+            })) };
+            a.open = setAttr(t.open, 'rowCnt', a.rows.length);
+            b.open = setAttr(t.open, 'rowCnt', b.rows.length);
+            return [fitTableHeights(buildTable(a), ctx), fitTableHeights(buildTable(b), ctx)];
+        };
+        const trial = split(fillSurveyTable(tblXml, cat, dryTight, 0));
+        if (trial && trial[0].height <= maxHeight) {
+            return split(fillSurveyTable(tblXml, cat, tight, 0));
+        }
+        return [fillSurveyFitted(tblXml, cat, tight, maxHeight)];
+    }
+
     function fillSurveyFitted(tblXml, cat, ctx, maxHeight) {
         const dry = {};
         Object.keys(ctx).forEach(function (k) { dry[k] = ctx[k]; });
@@ -914,8 +967,12 @@
             }
             if (kind === 'survey') {
                 surveySeen += 1;
-                return wrap(fillSurveyFitted(tblXml, model.cats[surveyCategory(parsed)], ctx,
-                    surveySeen === 1 ? SURVEY_MAX_HEIGHT_WITH_HEADING : SURVEY_MAX_HEIGHT));
+                const maxH = surveySeen === 1 ? SURVEY_MAX_HEIGHT_WITH_HEADING : SURVEY_MAX_HEIGHT;
+                const scat = model.cats[surveyCategory(parsed)];
+                if (!surveyOnly) return wrap(fillSurveyFitted(tblXml, scat, ctx, maxH));
+                return fillSurveyKeepPhotos(tblXml, scat, ctx, maxH).map(function (chunk, i) {
+                    return i === 0 ? wrap(chunk) : setPageBreak(wrap(chunk), true);
+                }).join('');
             }
             // 새 방식: 부분별 점검결과는 구분·손상유형·점검부위·비고를 좁히고 점검결과·발생원인을 넓힌다(2026-12-08 사용자)
             const srcTbl = surveyOnly && kind === 'part' ? setColWidths(tblXml, PART_COL_WIDTHS) : tblXml;

@@ -12,7 +12,8 @@
  *                                         → '시공미흡, 경과년수 증대에 따른 노후화'
  *
  * 가져오기(엑셀) 때만 쓴다. 저장된 결함은 고쳐 쓰지 않는다(예전 이름도 그대로 보이고 동작).
- * 구조체 행은 건드리지 않는다(원인 표기 통일만).
+ * 구조체 행은 원인 표기만 통일한다. 단 「계단 하부 슬래브 균열」처럼 조사내용 앞에 부재가 붙은 것만
+ * 부재 「계단 하부 슬래브」 / 결함 「균열」로 나눈다(2026-12-09, convertStructRow).
  */
 (function (root) {
     'use strict';
@@ -89,6 +90,10 @@
         return HOST_WORDS.some((w) => c.includes(w));
     }
 
+    const POS_HEAD_RE = /^(?:하부|상부|측면|단부)\s/;
+    // 구조체에서 조사내용 앞부분을 부재로 옮길 때 그 앞부분에 있어야 하는 구조 부재 낱말
+    const STRUCT_TARGET_RE = /(슬래브|보|벽체|기둥|계단|챌판|디딤판)$/;
+
     /** 바탕 부재 + 대상 → 부재 칸 이름 (벽체 + 타일 → 벽체 타일) */
     function combineMember(host, target) {
         const h = tidy(host);
@@ -97,7 +102,9 @@
         if (VAGUE_HOSTS.indexOf(h) >= 0) return t;
         if (STANDALONE_FINISH.some((w) => compact(t).startsWith(compact(w)))) return t;
         if (compact(t).startsWith(compact(h))) return t;
-        if (compact(t) === '접합부') return `${h} 접합부`; // 기둥-벽체 + 접합부 수직이격 → 기둥-벽체 접합부
+        if (compact(t) === '접합부') return `${h} 접합부`;
+        // 「계단」+「하부 슬래브」→「계단 하부 슬래브」: 자리 말(하부·상부·측면)로 시작하면 어느 부재의 아래·위인지 앞에 붙인다 (2026-12-09)
+        if (POS_HEAD_RE.test(t) && !compact(t).includes(compact(h))) return `${h} ${t}`; // 기둥-벽체 + 접합부 수직이격 → 기둥-벽체 접합부
         // 「…접합부」는 어느 부재에 난 이음인지가 필요 — 원래 부재명이 안 들어 있으면 앞에 붙인다
         // (벽체 + 하부 턱-슬래브 접합부 → 벽체 하부 턱-슬래브 접합부, 2026-11-13 글로벌모터스 의장공장 1층 112번)
         if (/접합부$/.test(compact(t)) && !compact(t).includes(compact(h))) return `${h} ${t}`;
@@ -148,13 +155,36 @@
      * 엑셀 가져오기 한 행 변환. 비구조체·마감재만 부재/조사내용을 쪼개 합친다(구조체는 그대로).
      * row: { component, defectType, cause, category } → 같은 모양 새 객체 (+ split: 쪼갰는지)
      */
+    /**
+     * 구조체: 「계단 하부 슬래브 균열」처럼 조사내용 앞에 부재가 붙어 있을 때만 부재 칸으로 옮긴다 (2026-12-09 사용자 지시).
+     *  부재칸 비었거나 기타 + 「계단 하부 슬래브 균열」 → 계단 하부 슬래브 / 균열
+     *  부재 계단 + 「하부 슬래브 균열」 → 계단 하부 슬래브 / 균열
+     *  부재 슬래브 + 「계단 하부 슬래브 균열」 → 계단 하부 슬래브 / 균열
+     *  그 밖(부재 기둥 + 「보 접합부 수직균열」 등)은 예전처럼 그대로.
+     */
+    function convertStructRow(r, out) {
+        const sp = splitSurveyContent(r.defectType);
+        const t = tidyTarget(sp.target || '');
+        if (!t || !STRUCT_TARGET_RE.test(compact(t))) return out;
+        const h = tidy(r.component);
+        let comp = '';
+        if (VAGUE_HOSTS.indexOf(h) >= 0) comp = t;
+        else if (compact(t).includes(compact(h))) comp = t;
+        else if (POS_HEAD_RE.test(t)) comp = `${h} ${t}`;
+        if (!comp) return out;
+        out.component = comp;
+        out.defectType = sp.defect;
+        out.split = true;
+        return out;
+    }
+
     function convertImportRow(row) {
         const r = row || {};
         const out = {
             component: r.component, defectType: r.defectType, cause: normalizeCause(r.cause),
             category: r.category, split: false
         };
-        if (r.category !== '비구조체' && r.category !== '마감재') return out;
+        if (r.category !== '비구조체' && r.category !== '마감재') return convertStructRow(r, out);
         const sp = splitSurveyContent(r.defectType);
         if (sp.target) {
             sp.target = tidyTarget(sp.target);

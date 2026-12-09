@@ -1730,7 +1730,7 @@
         note.textContent = '한글 파일을 만드는 중...';
         try {
             const blob = photo3
-                ? await buildHwpxBlob(p3.model(), { surveyOnly: true, fillPhotos: true })
+                ? await buildHwpxBlob(p3.model(), { surveyOnly: true })
                 : await buildHwpxBlob();
             const name = (state.meta.buildingName || '건축물').replace(/[^a-zA-Z0-9가-힣_-]/g, '_')
                 + (photo3 ? '_3장_외관조사_부분별_종합결과' : '_보고서본문요약_' + variantLabel(state.variant))

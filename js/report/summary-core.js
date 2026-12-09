@@ -751,11 +751,55 @@
     }
 
     /** 부분별 점검결과: 구분 / 손상유형 / 점검부위 / 점검결과 / 발생원인 / 비고 */
+    /**
+     * 원인 통합(2026-12-09 사용자): 「같은 분류 + 같은 부재 + 같은 손상유형」 결함들의 원인추정을 모은다.
+     *  예) 비구조체 벽체 균열 → 건조수축 및 재료적 특성, 개구부 주위 응력집중, 주변부재의 구속
+     *  부재가 다르면 따로(바닥 타일 균열 ≠ 벽체 타일 균열). 많이 나온 순으로 최대 3개.
+     *  내장재·외장재·공중이용부위는 마감 부위(천장·바닥·타일 …)를 먼저 본다. 창·문·개구부 주위는 벽체.
+     */
+    const CAUSE_MERGE_MAX = 3;
+    function causeMemberOf(d) {
+        const t = String((d && d.content) || '');
+        const finishFirst = d && (d.category === 'interior' || d.category === 'exterior' || d.category === 'public');
+        const m = finishFirst ? finishMemberOf(t) : (memberOf(t) || finishMemberOf(t));
+        if (m) return m;
+        if (/개구부|창|문/.test(t)) return '벽체';
+        return '';
+    }
+    function mergedCauseOf(d, pool) {
+        if (!d) return '';
+        const key = d.category + '|' + d.typeKey + '|' + causeMemberOf(d);
+        const cnt = {};
+        const order = [];
+        const add = function (c, w) {
+            String(c || '').split(/\s*[,，]\s*/).forEach(function (p) {
+                p = p.replace(/\s+등$/, '').trim();
+                if (!p || p === '-') return;
+                const k = p.replace(/\s+/g, '');
+                if (cnt[k] == null) { cnt[k] = { text: p, n: 0, first: order.length }; order.push(k); }
+                cnt[k].n += w;
+            });
+        };
+        add(d.cause, 0.5); // 고른 결함 원인은 같은 수면 앞에
+        (pool || []).forEach(function (x) {
+            if (!x || x.good || x === d) return;
+            if (x.category + '|' + x.typeKey + '|' + causeMemberOf(x) !== key) return;
+            add(x.cause, 1);
+        });
+        add(d.cause, 1);
+        return order.map(function (k) { return cnt[k]; })
+            .sort(function (a, b) { return b.n - a.n || a.first - b.first; })
+            .slice(0, CAUSE_MERGE_MAX).map(function (c) { return c.text; }).join(', ');
+    }
+
     function buildPartRows(groups) {
         return groups.map(function (g) {
             return {
                 key: 'part|' + g.key,
-                cells: [categoryLabel(g.category), g.typeKey, g.location, g.rep.content, g.cause || '-', '-']
+                // 발생원인은 점검결과 칸에 적힌 그 결함(대표)의 원인추정을 쓴다. 묶음에서 가장 많은 원인을 쓰면
+                // 「바닥 타일 균열」에 벽체 타일의 원인이 붙는 일이 있었다(2026-12-08 사용자). 대표에 원인이 없을 때만 묶음 것.
+                // 2026-12-09: 대표와 같은 부재·손상유형 결함들의 원인을 모아 쓴다(mergedCauseOf)
+                cells: [categoryLabel(g.category), g.typeKey, g.location, g.rep.content, mergedCauseOf(g.rep, g.items) || g.cause || '-', '-']
             };
         });
     }
@@ -989,6 +1033,8 @@
         repairOf: repairOf,
         buildGroups: buildGroups,
         memberOf: memberOf,
+        mergedCauseOf: mergedCauseOf,
+        causeMemberOf: causeMemberOf,
         buildAggregates: buildAggregates,
         buildStructureDigest: buildStructureDigest,
         buildDigest: buildDigest,
