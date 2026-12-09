@@ -62,7 +62,12 @@ const slot = { kind: 'gauge', col: 1, gauge: { initialX: '→1.0', initialY: '�
 const ch = cm.changeOf(slot);
 assert.deepStrictEqual(ch.parts.map((p) => [p.axis, Math.round(p.value * 100) / 100]), [['y', 0.5], ['x', 1.5]], '변화량 = 초기값 − 금회, 방향은 부호');
 const lay = cm.buildTableLayout([slot], fmt);
-assert.ok(Object.keys(lay.cells).some((k) => lay.cells[k] === '-0.3 / -0.5'), '측정 칸은 숫자만 — 적은 방향은 부호(↑ ← = −)');
-assert.ok(Object.keys(lay.cells).some((k) => lay.cells[k] === '0.2 / 1'), '초기값 칸');
+assert.ok(Object.keys(lay.cells).some((k) => lay.cells[k] === '↑ 0.3 / ← 0.5'), '측정 칸은 화살표 + 크기, 적은 방향 그대로');
+assert.ok(Object.keys(lay.cells).some((k) => lay.cells[k] === '↓ 0.2 / → 1'), '초기값 칸');
+// 2026-12-09 방향 없이 적은 음수도 화살표로(예전 「± 0.1」·「↓ -0.2」 아님), 전회 차이(←0.1) 안 붙음
+const lay2 = cm.buildTableLayout([{ kind: 'gauge', col: 1, gauge: { initialY: '-0.2', initialX: '0.2', readings: [{ date: '2026-01-05', yMm: '-0.2', xMm: '-0.1' }, { date: '2026-02-05', yMm: '0', xMm: '0.1' }] } }], fmt);
+assert.strictEqual(lay2.cells['3,1'], '↑ 0.2 / → 0.2');
+assert.strictEqual(lay2.cells['4,1'], '↑ 0.2 / ← 0.1');
+assert.strictEqual(lay2.cells['5,1'], '↓ 0 / → 0.1');
 
 console.log('test-gauge-direction: ok');

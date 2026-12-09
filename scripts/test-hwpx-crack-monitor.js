@@ -130,18 +130,18 @@ const g = (no, log, name) => ({ no, kind: 'gauge', name: name || ('G' + no), gau
     const lay = cm.buildTableLayout([slot], fmt);
     assert.strictEqual(lay.cells['4,0'], '2026. 08');
     assert.strictEqual(lay.cells['5,0'], '2026. 09');
-    assert.strictEqual(lay.cells['5,1'], '0.6');
-    assert.strictEqual(lay.cells['0,1'], '위치/측정값(㎜, 세로 / 가로)');
+    assert.strictEqual(lay.cells['5,1'], '↓ 0.6');
+    assert.strictEqual(lay.cells['0,1'], '위치/측정값(㎜)');
     assert.strictEqual(lay.rowCnt, 7, '머리글3 + 초기1 + 달2 + 변화량1');
 })();
 
 // --- 변화량 = 초기값 − 금회 측정값, 성분별, 없으면 빈칸 ---
 (function change() {
     const a = cm.changeOf(g(1, { initialY: '0.3', initialX: '0.1', readings: [{ date: '2026-01-05', yMm: '0.5', xMm: '0.4' }] }));
-    assert.strictEqual(a.text, '-0.2 / -0.3');
-    assert.strictEqual(a.textMm, '-0.2mm / -0.3mm');
+    assert.strictEqual(a.text, '↑ 0.2 / ← 0.3');
+    assert.strictEqual(a.textMm, '↑ 0.2mm / ← 0.3mm');
     const b = cm.changeOf(g(1, { initialY: '0.3', initialX: '', readings: [{ date: '2026-01-05', yMm: '0.1', xMm: '0.2' }] }));
-    assert.strictEqual(b.text, '0.2', 'X 초기값이 없으면 X 변화량은 빼야 한다');
+    assert.strictEqual(b.text, '↓ 0.2', 'X 초기값이 없으면 X 변화량은 빼야 한다');
     const c = cm.changeOf(g(1, { initialY: '', initialX: '', readings: [{ date: '2026-01-05', yMm: '0.1' }] }));
     assert.strictEqual(c.text, '');
     const d = cm.changeOf({ no: 1, kind: 'tip', tip: { initialLengthMm: '29.05', readings: [{ date: '2026-01-05', lengthMm: '29.12' }] } });
@@ -156,7 +156,7 @@ const g = (no, log, name) => ({ no, kind: 'gauge', name: name || ('G' + no), gau
     assert.strictEqual(z.cells['5,1'], '0');
     const sum = cm.buildSummaryCells(g(1, { initialY: '0.3', readings: [{ date: '2026-01-05', yMm: '0.3' }] }), 1,
         Object.assign({}, fmt, { member: () => '벽체', location: () => '1층' }));
-    assert.strictEqual(sum['1,4'], '0.3');
+    assert.strictEqual(sum['1,4'], '↓ 0.3');
     assert.strictEqual(sum['1,5'], '변화無');
 })();
 
@@ -197,7 +197,7 @@ const g = (no, log, name) => ({ no, kind: 'gauge', name: name || ('G' + no), gau
 (function emptyGauge() {
     const lay = cm.buildTableLayout([g(1, { gaugeNo: 'G-1', readings: [{ date: '', roundKey: '', yMm: '' }] }), g(2, { initialY: '0.2', readings: [{ date: '2026-02-02', yMm: '0.3' }] })], fmt);
     for (let r = 3; r < lay.rowCnt; r += 1) assert.strictEqual(lay.cells[r + ',1'], '', r + ',1 칸이 비어야 한다');
-    assert.strictEqual(lay.cells['4,2'], '0.3');
+    assert.strictEqual(lay.cells['4,2'], '↓ 0.3');
     const sum = cm.buildSummaryCells(g(1, { readings: [] }), 1, Object.assign({}, fmt, { member: () => '', location: () => '' }));
     assert.strictEqual(sum['1,4'], '');
     assert.strictEqual(sum['1,5'], '');

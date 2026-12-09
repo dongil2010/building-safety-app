@@ -10,8 +10,8 @@
  *  - 측정 횟수·게이지 수에 제한 없음. 줄·열을 늘리고 많으면 글자를 줄인다.
  *    게이지가 MAX_SLOTS_PER_TABLE개를 넘으면 표를 나눈다(같은 머리글).
  *  - 변화량 = 초기값 − 금회 측정값 (사용자 지정). Y(↓)·X(→) 성분별, 값이 없으면 빈칸.
- * 2026-12-09 「알아보기 어렵다, 측정값만」 — 칸에는 숫자만(세로 / 가로, 부호 있는 수).
- *  방향 화살표(↓ → ← ±)와 전회 대비 차이(←0.1)를 붙이지 않는다. 머리글에 (세로 / 가로)를 적는다.
+ * 2026-12-09 「알아보기 어렵다, 측정값만」+「화살표는 있어야」 — 칸에는 방향 화살표 + 크기만(↓ 0.2 / → 0.1).
+ *  세로 + = ↓, − = ↑ / 가로 + = →, − = ←. 전회 대비 차이(←0.1)와 ± 표시는 붙이지 않는다.
  *
  * 표 모양: 0~2줄 머리글(측정일 / 위치·측정값 / 비고, 게이지 이름, 종류), 3줄 초기값,
  * 4줄부터 달마다 한 줄, 마지막 줄 변화량. 0열 측정일, 1..n열 게이지, n+1열 비고.
@@ -28,7 +28,7 @@
     var MIN_SCALE = 0.6;
     var INITIAL_LABEL = '초기 부착 data';
     var CHANGE_LABEL = '변화량(초기값-금회측정)';
-    var VALUE_HEADER = '위치/측정값(㎜, 세로 / 가로)';
+    var VALUE_HEADER = '위치/측정값(㎜)';
 
     function isBlank(v) {
         return v == null || String(v).trim() === '';
@@ -129,9 +129,9 @@
                 if (ix != null && cx != null) parts.push({ axis: 'x', value: ix - cx });
             }
         }
-        // 2026-12-09 숫자만 (세로 / 가로). 표는 머리글에 ㎜가 있어 단위를 안 붙이고, 요약 사진표는 mm를 붙인다
-        var text = parts.map(function (p) { return fmtNum(p.value); }).join(' / ');
-        var textMm = parts.map(function (p) { return fmtNum(p.value) + 'mm'; }).join(' / ');
+        // 2026-12-09 화살표 + 크기(↑ 0.4 / → 0). 표는 머리글에 ㎜가 있어 단위를 안 붙이고, 요약 사진표는 mm를 붙인다
+        var text = parts.map(function (p) { return p.axis === 'len' ? fmtNum(p.value) : arrowText(p.axis, p.value); }).join(' / ');
+        var textMm = parts.map(function (p) { return (p.axis === 'len' ? fmtNum(p.value) : arrowText(p.axis, p.value)) + 'mm'; }).join(' / ');
         var allZero = parts.length > 0 && parts.every(function (p) { return Math.round(p.value * 100) === 0; });
         return {
             parts: parts,
@@ -142,19 +142,26 @@
         };
     }
 
-    /** 게이지 값 하나 → 숫자만(방향 글자는 부호로 바꿈: ↓ → = +, ↑ ← = −) */
-    function axisNum(v) {
+    /** 부호 있는 수 → 화살표 + 크기. 세로: + ↓, − ↑ / 가로: + →, − ← */
+    function arrowText(axis, n) {
+        var r = Math.round(n * 100) / 100;
+        var arrow = axis === 'y' ? (r < 0 ? '↑' : '↓') : (r < 0 ? '←' : '→');
+        return arrow + ' ' + fmtNum(Math.abs(r));
+    }
+
+    /** 게이지 값 하나(방향 글자를 적었으면 그 방향이 부호) → 화살표 + 크기 */
+    function axisNum(axis, v) {
         if (isBlank(v)) return '';
         var n = num(v);
-        return n == null ? clean(v) : fmtNum(n);
+        return n == null ? clean(v) : arrowText(axis, n);
     }
 
     function gaugeText(fmt, y, x) {
-        // 2026-12-09 측정값만: 「↓ -0.2 / → 0.2 ←0.1」 대신 「-0.2 / 0.2」(세로 / 가로). 둘 다 0이면 「0」 하나
+        // 2026-12-09 측정값만: 「↓ -0.2 ←0.2 / ± 0.1 ←0.1」 대신 「↑ 0.2 / ← 0.1」. 둘 다 0이면 「0」 하나
         if (num(y) === 0 && num(x) === 0) return '0';
         var parts = [];
-        if (!isBlank(y)) parts.push(axisNum(y));
-        if (!isBlank(x)) parts.push(axisNum(x));
+        if (!isBlank(y)) parts.push(axisNum('y', y));
+        if (!isBlank(x)) parts.push(axisNum('x', x));
         return parts.filter(Boolean).join(' / ');
     }
 
