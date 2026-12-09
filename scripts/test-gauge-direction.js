@@ -62,7 +62,7 @@ const slot = { kind: 'gauge', col: 1, gauge: { initialX: '→1.0', initialY: '�
 const ch = cm.changeOf(slot);
 assert.deepStrictEqual(ch.parts.map((p) => [p.axis, Math.round(p.value * 100) / 100]), [['y', 0.5], ['x', 1.5]], '변화량 = 초기값 − 금회, 방향은 부호');
 const lay = cm.buildTableLayout([slot], fmt);
-assert.ok(Object.keys(lay.cells).some((k) => lay.cells[k] === '↑ 0.3 / ← 0.5'), '측정 칸에 적은 방향 그대로');
-assert.ok(Object.keys(lay.cells).some((k) => lay.cells[k] === '↓ 0.2 / → 1'), '초기값 칸');
+assert.ok(Object.keys(lay.cells).some((k) => lay.cells[k] === '-0.3 / -0.5'), '측정 칸은 숫자만 — 적은 방향은 부호(↑ ← = −)');
+assert.ok(Object.keys(lay.cells).some((k) => lay.cells[k] === '0.2 / 1'), '초기값 칸');
 
 console.log('test-gauge-direction: ok');

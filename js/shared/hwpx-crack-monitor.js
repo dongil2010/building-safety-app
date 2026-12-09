@@ -10,6 +10,8 @@
  *  - 측정 횟수·게이지 수에 제한 없음. 줄·열을 늘리고 많으면 글자를 줄인다.
  *    게이지가 MAX_SLOTS_PER_TABLE개를 넘으면 표를 나눈다(같은 머리글).
  *  - 변화량 = 초기값 − 금회 측정값 (사용자 지정). Y(↓)·X(→) 성분별, 값이 없으면 빈칸.
+ * 2026-12-09 「알아보기 어렵다, 측정값만」 — 칸에는 숫자만(세로 / 가로, 부호 있는 수).
+ *  방향 화살표(↓ → ← ±)와 전회 대비 차이(←0.1)를 붙이지 않는다. 머리글에 (세로 / 가로)를 적는다.
  *
  * 표 모양: 0~2줄 머리글(측정일 / 위치·측정값 / 비고, 게이지 이름, 종류), 3줄 초기값,
  * 4줄부터 달마다 한 줄, 마지막 줄 변화량. 0열 측정일, 1..n열 게이지, n+1열 비고.
@@ -26,6 +28,7 @@
     var MIN_SCALE = 0.6;
     var INITIAL_LABEL = '초기 부착 data';
     var CHANGE_LABEL = '변화량(초기값-금회측정)';
+    var VALUE_HEADER = '위치/측정값(㎜, 세로 / 가로)';
 
     function isBlank(v) {
         return v == null || String(v).trim() === '';
@@ -126,34 +129,39 @@
                 if (ix != null && cx != null) parts.push({ axis: 'x', value: ix - cx });
             }
         }
-        var text = parts.map(function (p) {
-            var v = fmtNum(p.value) + 'mm';
-            if (p.axis === 'y') return '↓ ' + v;
-            if (p.axis === 'x') return '→ ' + v;
-            return v;
-        }).join(' / ');
+        // 2026-12-09 숫자만 (세로 / 가로). 표는 머리글에 ㎜가 있어 단위를 안 붙이고, 요약 사진표는 mm를 붙인다
+        var text = parts.map(function (p) { return fmtNum(p.value); }).join(' / ');
+        var textMm = parts.map(function (p) { return fmtNum(p.value) + 'mm'; }).join(' / ');
         var allZero = parts.length > 0 && parts.every(function (p) { return Math.round(p.value * 100) === 0; });
         return {
             parts: parts,
             // 변화가 없으면 성분별 「↓ 0mm / → 0mm」 대신 「0」 (2026-10-23 요청)
             text: allZero ? '0' : text,
+            textMm: allZero ? '0' : textMm,
             allZero: allZero
         };
     }
 
-    function gaugeText(fmt, y, x, prevY, prevX, opts) {
-        // Y·X가 둘 다 0이면 「↓ 0 / ± 0」 대신 「±0」 하나 — 초기값 줄도 같음 (2026-10-23 요청)
-        if (num(y) === 0 && num(x) === 0) return '±0';
+    /** 게이지 값 하나 → 숫자만(방향 글자는 부호로 바꿈: ↓ → = +, ↑ ← = −) */
+    function axisNum(v) {
+        if (isBlank(v)) return '';
+        var n = num(v);
+        return n == null ? clean(v) : fmtNum(n);
+    }
+
+    function gaugeText(fmt, y, x) {
+        // 2026-12-09 측정값만: 「↓ -0.2 / → 0.2 ←0.1」 대신 「-0.2 / 0.2」(세로 / 가로). 둘 다 0이면 「0」 하나
+        if (num(y) === 0 && num(x) === 0) return '0';
         var parts = [];
-        if (!isBlank(y)) parts.push(clean(fmt.gaugeAxis('y', y, prevY, opts)));
-        if (!isBlank(x)) parts.push(clean(fmt.gaugeAxis('x', x, prevX, opts)));
+        if (!isBlank(y)) parts.push(axisNum(y));
+        if (!isBlank(x)) parts.push(axisNum(x));
         return parts.filter(Boolean).join(' / ');
     }
 
     function readingText(slot, fmt, reading, prev) {
         if (!reading) return '';
         if (slot.kind === 'tip') return clean(fmt.tipLength(reading.lengthMm, {}));
-        return gaugeText(fmt, reading.yMm, reading.xMm, prev && prev.yMm, prev && prev.xMm, {});
+        return gaugeText(fmt, reading.yMm, reading.xMm);
     }
 
     /** 게이지를 표 하나에 MAX_SLOTS_PER_TABLE개씩 채워 나눈다(2026-10-28 「가로 4칸씩」 — 6개면 4+2) */
@@ -199,7 +207,7 @@
         function set(r, c, t) { cells[r + ',' + c] = t == null ? '' : String(t); }
 
         // 모든 칸을 먼저 비운다 (양식 예시값이 남지 않게)
-        set(0, 0, '측정일'); set(0, 1, '위치/측정값(㎜)'); set(0, noteCol, '비고');
+        set(0, 0, '측정일'); set(0, 1, VALUE_HEADER); set(0, noteCol, '비고');
         for (var c = 1; c <= n; c += 1) { set(1, c, ''); set(2, c, ''); }
         for (var r = INITIAL_ROW; r <= changeRow; r += 1) {
             for (var cc = 0; cc <= noteCol; cc += 1) set(r, cc, '');
@@ -215,7 +223,7 @@
             if (slot.kind === 'tip') {
                 set(INITIAL_ROW, col, isBlank(log.initialLengthMm) ? '' : clean(fmt.tipLength(log.initialLengthMm, { isInitial: true })));
             } else {
-                set(INITIAL_ROW, col, gaugeText(fmt, log.initialY, log.initialX, null, null, { isInitial: true }));
+                set(INITIAL_ROW, col, gaugeText(fmt, log.initialY, log.initialX));
             }
             var list = perSlot[i];
             list.forEach(function (e, k) {
@@ -260,7 +268,7 @@
             '1,1': fmt.member(item) || '',
             '1,2': fmt.location(item) || '',
             '1,4': last ? readingText(item, fmt, last, null) : '',
-            '1,5': ch.allZero ? '변화無' : ch.text,
+            '1,5': ch.allZero ? '변화無' : ch.textMm,
             '3,0': labels.prev || '전회 측정',
             '3,3': labels.curr || '금회 측정'
         };
@@ -305,6 +313,7 @@
         FIRST_DATA_ROW: FIRST_DATA_ROW,
         MAX_SLOTS_PER_TABLE: MAX_SLOTS_PER_TABLE,
         CHANGE_LABEL: CHANGE_LABEL,
+        VALUE_HEADER: VALUE_HEADER,
         monthOf: monthOf,
         monthlyReadings: monthlyReadings,
         changeOf: changeOf,
