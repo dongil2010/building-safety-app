@@ -1093,6 +1093,15 @@
             mobileBtn.disabled = n === 0;
             mobileBtn.title = n > 0 ? `선택한 결함 ${n}건 삭제` : '선택한 결함 삭제';
         }
+        // 2026-12-09 고른 마킹 → 다른 층으로 복사·이동
+        ['btnTransferSelectedDefects', 'mobileBtnTransferSelected'].forEach((id) => {
+            const tb = document.getElementById(id);
+            if (!tb) return;
+            tb.hidden = n === 0;
+            tb.disabled = n === 0;
+            tb.title = n > 0 ? `선택한 마킹 ${n}건을 다른 층으로 복사·이동` : '선택한 마킹을 다른 층으로 복사·이동';
+        });
+        document.getElementById('mobileMapFabBar')?.classList.toggle('has-transfer', n > 0);
         syncDefectMergeButtons();
         // 결함목록: 선택됨은 바깥 고정 칸 — 본 목록 scrollTop은 선택 변경으로 움직이지 않음
         // scrollToSelection 플래그는 호환용(렌더러가 목록 점프에 쓰지 않음)

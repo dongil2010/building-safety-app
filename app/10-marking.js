@@ -4160,6 +4160,290 @@
     }
     // @@GRID_LINES_END
 
+    // ---- 2026-12-09 고른 마킹을 같은 건물의 다른 층으로 복사·이동 ----
+    // 묶음(화살표 추가·결함표 행·통합)은 하나라도 고르면 묶음 전체를 같이 옮긴다.
+    // 받는 층 번호는 그 층 마지막 번호 뒤로 이어 붙인다(겹치지 않게 — 빈 번호를 채우지 않음).
+    // 이동 = 같은 id 그대로(사진도 그대로), 원래 층엔 묘비만. 복사 = 새 id·사진도 새로 복사(원본과 따로 지워지게).
+    // 좌표(도면 기준)는 그대로 — 같은 건물 층 도면은 보통 같은 크기·같은 자리다.
+
+    /** 마킹 주번호(NO.12-2 → 12). 없으면 0 */
+    function defectTransferMainNo(d) {
+        const raw = String((d && (d.groupNo || d.no)) || '').replace(/^NO\.?\s*/i, '').trim();
+        const m = raw.match(/^(\d+)/);
+        return m ? parseInt(m[1], 10) : 0;
+    }
+
+    /**
+     * 옮길 마킹 계획(순수 함수). srcList = 지금 층 결함, ids = 고른 id, dstPool = 받는 층 번호 공간(외부는 외부 전체).
+     * opts.keepNumbers = 같은 번호 공간 안에서 이동(외부 입면끼리) → 번호 그대로.
+     * → { members: 옮길 결함(원본 순서), units: [{ key, members, oldMain, newMain }] }
+     */
+    function planDefectFloorTransfer(srcList, ids, dstPool, opts) {
+        const o = opts || {};
+        const sel = new Set(Array.from(ids || []).map(String));
+        const list = (srcList || []).filter(Boolean);
+        const gids = new Set();
+        list.forEach((d) => { if (d.id && sel.has(String(d.id)) && d.groupId) gids.add(d.groupId); });
+        const members = list.filter((d) => d.id && (sel.has(String(d.id)) || (d.groupId && gids.has(d.groupId))));
+        const byKey = new Map();
+        members.forEach((d) => {
+            const k = d.groupId || ('id:' + d.id);
+            if (!byKey.has(k)) byKey.set(k, []);
+            byKey.get(k).push(d);
+        });
+        const units = Array.from(byKey.entries()).map(([key, ms]) => {
+            const mains = ms.map(defectTransferMainNo).filter((n) => n > 0);
+            return { key, members: ms, oldMain: mains.length ? Math.min.apply(null, mains) : 0, newMain: 0 };
+        });
+        units.sort((a, b) => (a.oldMain || 1e9) - (b.oldMain || 1e9));
+        let max = 0;
+        (dstPool || []).forEach((d) => {
+            if (!d || members.indexOf(d) >= 0) return;
+            const n = defectTransferMainNo(d);
+            if (n > max) max = n;
+        });
+        units.forEach((u) => { u.newMain = (o.keepNumbers && u.oldMain > 0) ? u.oldMain : ++max; });
+        return { members, units };
+    }
+    window.__bsaPlanDefectFloorTransfer = planDefectFloorTransfer;
+
+    /** 번호를 newMain으로 바꾼다(꼬리 -2 등은 유지) */
+    function renumberTransferredDefect(d, newMain) {
+        const base = formatDefectNoSeq(newMain);
+        const tail = String(d.no || '').match(/-(\d+)\s*$/);
+        const prevNo = String(d.no || '');
+        const prevGroupNo = d.groupNo;
+        d.no = tail ? `${base}-${tail[1]}` : base;
+        if (d.groupId || d.groupNo) d.groupNo = base;
+        if (prevNo !== d.no || prevGroupNo !== d.groupNo) stampDefectNumberChanged(d, true);
+    }
+
+    /** 상세위치의 층 이름을 받는 층 이름으로(3종 「지상1층 기둥」 → 「지상2층 기둥」) */
+    function relabelTransferredLocation(d, srcFc, dstFc) {
+        if (!d || !d.location || typeof extractDefectLocationDetail !== 'function' || typeof composeDefectLocation !== 'function') return;
+        const detail = extractDefectLocationDetail(d.location, srcFc);
+        const next = composeDefectLocation(detail, dstFc);
+        if (next !== d.location) d.location = next;
+    }
+
+    function isExteriorFc(fc) {
+        return typeof window.isExteriorFloorCode === 'function' && !!window.isExteriorFloorCode(fc);
+    }
+
+    /** 같은 건물 다른 층 목록 + 마킹 수 */
+    function listDefectTransferTargetFloors() {
+        const bId = state.currentBuildingId;
+        const bldg = state.currentBuilding || (state.buildings || []).find((b) => b && b.id === bId);
+        if (!bId || !bldg) return [];
+        let floors = (typeof window.getBuildingAvailableFloors === 'function')
+            ? (window.getBuildingAvailableFloors(bldg) || [])
+            : (bldg.floorsList || []);
+        if (typeof window.sortFloorsLowToHigh === 'function') floors = window.sortFloorsLowToHigh(floors.slice());
+        const seen = new Set();
+        const out = [];
+        floors.forEach((f) => {
+            const code = f && f.floorCode ? String(f.floorCode) : '';
+            if (!code || code === state.currentFloor || seen.has(code)) return;
+            seen.add(code);
+            const n = ((state.defects || {})[`${bId}_${code}`] || []).filter((d) => d && !d.surveyExtra).length;
+            out.push({ floorCode: code, floorLabel: String((f && f.floorLabel) || code), count: n });
+        });
+        return out;
+    }
+
+    /**
+     * 실행. mode = 'copy' | 'move'. → { n: 옮긴 마킹 칸 수, defects: 옮긴 결함 수, first, last } 또는 null
+     */
+    async function transferSelectedDefectsToFloor(dstFc, mode) {
+        const bId = state.currentBuildingId;
+        const srcFc = state.currentFloor;
+        if (!bId || !srcFc || !dstFc || dstFc === srcFc) return null;
+        const bldg = state.currentBuilding || (state.buildings || []).find((b) => b && b.id === bId);
+        const sk = `${bId}_${srcFc}`;
+        const dk = `${bId}_${dstFc}`;
+        // 받는 층을 서버 최신으로 받아 번호가 다른 사람 새 마킹과 겹치지 않게(오프라인이면 기기 것으로)
+        if (bldg && typeof refreshBuildingFloorsFromServer === 'function' && navigator.onLine !== false) {
+            try { await refreshBuildingFloorsFromServer(bldg, { force: true }); } catch (e) { console.warn('[층 복사·이동] 층 받기 실패:', e); }
+        }
+        if (!state.defects) state.defects = {};
+        const srcList = state.defects[sk] || [];
+        const sel = (typeof window.getSelectedDefectIds === 'function') ? window.getSelectedDefectIds() : null;
+        const ids = sel ? Array.from(sel) : [];
+        const dstPool = (typeof getFloorDefectsForNumbering === 'function') ? getFloorDefectsForNumbering(dk) : (state.defects[dk] || []);
+        const keepNumbers = mode === 'move' && isExteriorFc(srcFc) && isExteriorFc(dstFc);
+        const plan = planDefectFloorTransfer(srcList, ids, dstPool, { keepNumbers });
+        if (!plan.members.length) return null;
+        const now = Date.now();
+        const dstList = (state.defects[dk] || []).slice();
+        const outDefects = [];
+        for (const u of plan.units) {
+            const newGroupIds = new Map();
+            for (const d of u.members) {
+                let c = JSON.parse(JSON.stringify(d));
+                if (mode === 'copy') {
+                    c.id = generateDefectUniqueId(dk);
+                    while (dstList.some((x) => x && x.id === c.id) || outDefects.some((x) => x.id === c.id)) c.id = generateDefectUniqueId(dk);
+                    if (c.groupId) {
+                        if (!newGroupIds.has(c.groupId)) newGroupIds.set(c.groupId, c.id);
+                        c.groupId = newGroupIds.get(c.groupId);
+                    }
+                    delete c.photos; delete c.prevRoundPhotos; delete c.photoIds; delete c.prevRoundPhotoIds;
+                    delete c.photoUrls; delete c.prevRoundPhotoUrls;
+                    if (typeof cloneDefectPhotosForNewId === 'function') {
+                        try { Object.assign(c, await cloneDefectPhotosForNewId(d, c.id)); } catch (e) { console.warn('[층 복사] 사진 복사 실패:', d.id, e); }
+                    }
+                    c.mapMarkedAt = now;
+                } else {
+                    untrackDefectDeletion(dk, c.id);
+                }
+                relabelTransferredLocation(c, srcFc, dstFc);
+                if (!keepNumbers) renumberTransferredDefect(c, u.newMain);
+                touchDefectUpdatedAt(c);
+                touchDefectPositionUpdatedAt(c);
+                if (c.groupId) c.groupUpdatedAt = bsaStampAfter(c.groupUpdatedAt);
+                outDefects.push(c);
+            }
+        }
+        if (mode === 'move') {
+            const movedIds = new Set(plan.members.map((d) => d.id));
+            plan.members.forEach((d) => trackDefectDeletion(sk, d.id, d, { wallClock: true }));
+            state.defects[sk] = srcList.filter((d) => !(d && movedIds.has(d.id)));
+            if (sel) sel.clear();
+            // 두 층 되돌리기 기록을 비운다 — 옛 기록으로 되돌리면 같은 id가 두 층에 생기거나(원래 층),
+            // 옮겨 온 마킹이 묘비와 함께 사진까지 지워진다(받는 층)
+            delete defectHistory[sk];
+            delete defectHistory[dk];
+            if (typeof updateUndoRedoButtons === 'function') updateUndoRedoButtons();
+        }
+        state.defects[dk] = dstList.concat(outDefects);
+        normalizeAllDefectGroupNos(state.defects[dk]);
+        markFloorKeyDirty(sk);
+        markFloorKeyDirty(dk);
+        if (bldg && typeof markBuildingMetaDirty === 'function') markBuildingMetaDirty(bldg);
+        if (mode === 'copy' && typeof uploadInlineDefectPhotosForSync === 'function') {
+            try { await uploadInlineDefectPhotosForSync({ [dk]: outDefects }); } catch (e) { console.warn('[층 복사] 사진 올리기 실패:', e); }
+        }
+        saveStateToLocalStorage();
+        if (typeof scheduleSyncToFirebase === 'function') scheduleSyncToFirebase();
+        const mains = plan.units.map((u) => u.newMain).filter((n) => n > 0);
+        return {
+            n: plan.units.length,
+            defects: outDefects.length,
+            first: mains.length ? Math.min.apply(null, mains) : 0,
+            last: mains.length ? Math.max.apply(null, mains) : 0
+        };
+    }
+    window.transferSelectedDefectsToFloor = transferSelectedDefectsToFloor;
+
+    function ensureDefectTransferModal() {
+        let wrap = document.getElementById('defectTransferModal');
+        if (wrap) return wrap;
+        wrap = document.createElement('div');
+        wrap.id = 'defectTransferModal';
+        wrap.className = 'modal-overlay grid-copy-modal';
+        wrap.innerHTML = `
+            <div class="modal-card modal-sm grid-copy-card" role="dialog" aria-modal="true" aria-labelledby="defectTransferTitle">
+                <div class="modal-header">
+                    <h3 id="defectTransferTitle">마킹 다른 층으로 복사·이동</h3>
+                    <button type="button" class="modal-close" data-dt-close title="닫기">&times;</button>
+                </div>
+                <div class="modal-body" id="defectTransferBody"></div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-outline" data-dt-close>취소</button>
+                    <button type="button" class="btn btn-primary" id="defectTransferConfirm" disabled>복사</button>
+                </div>
+            </div>`;
+        document.body.appendChild(wrap);
+        const close = () => wrap.classList.remove('open');
+        wrap.addEventListener('click', (e) => {
+            if (e.target === wrap || (e.target.closest && e.target.closest('[data-dt-close]'))) close();
+        });
+        wrap.addEventListener('keydown', (e) => {
+            if (e.key === 'Escape') { e.stopPropagation(); close(); }
+        });
+        wrap.addEventListener('change', () => syncDefectTransferModalState(wrap));
+        wrap.querySelector('#defectTransferConfirm').addEventListener('click', () => confirmDefectTransferModal(wrap));
+        return wrap;
+    }
+
+    function syncDefectTransferModalState(wrap) {
+        const floor = wrap.querySelector('input[name="dtFloor"]:checked');
+        const mode = (wrap.querySelector('input[name="dtMode"]:checked') || {}).value || 'copy';
+        const btn = wrap.querySelector('#defectTransferConfirm');
+        if (btn) {
+            btn.disabled = !floor;
+            const label = floor ? (floor.getAttribute('data-label') || floor.value) : '';
+            btn.textContent = floor ? `${label}(으)로 ${mode === 'move' ? '이동' : '복사'}` : (mode === 'move' ? '이동' : '복사');
+            btn.classList.toggle('btn-danger', mode === 'move');
+        }
+    }
+
+    /** 고른 마킹 → 「다른 층으로 복사·이동」 창 */
+    function openDefectTransferModal() {
+        if (typeof pruneHiddenDefectSelection === 'function') pruneHiddenDefectSelection();
+        const sel = (typeof window.getSelectedDefectIds === 'function') ? window.getSelectedDefectIds() : null;
+        const sk = `${state.currentBuildingId}_${state.currentFloor}`;
+        const plan = planDefectFloorTransfer((state.defects || {})[sk] || [], sel ? Array.from(sel) : [], [], {});
+        if (!plan.members.length) {
+            window.showToast?.('복사·이동할 마킹을 도면에서 먼저 고르세요. (클릭·드래그로 선택)', 'info', 2600);
+            return;
+        }
+        const floors = listDefectTransferTargetFloors();
+        if (!floors.length) {
+            window.showToast?.('이 건물에 옮길 다른 층이 없습니다.', 'info', 2200);
+            return;
+        }
+        const wrap = ensureDefectTransferModal();
+        const body = wrap.querySelector('#defectTransferBody');
+        const bldg = state.currentBuilding;
+        const all = (bldg && typeof window.getBuildingAvailableFloors === 'function') ? (window.getBuildingAvailableFloors(bldg) || []) : [];
+        const cur = all.find((f) => f && f.floorCode === state.currentFloor);
+        const curLabel = (cur && cur.floorLabel) || state.currentFloor;
+        const extra = plan.members.length > plan.units.length ? ` (묶인 화살표·결함표 행 포함 ${plan.members.length}건)` : '';
+        body.innerHTML = `
+            <p class="grid-copy-lead"><b>${gridEsc(curLabel)}</b>에서 고른 마킹 <b>${plan.units.length}개</b>${extra}를 다른 층으로 보냅니다.</p>
+            <div class="defect-transfer-mode">
+                <label><input type="radio" name="dtMode" value="copy" checked> 복사 <small>(이 층에도 남김)</small></label>
+                <label><input type="radio" name="dtMode" value="move"> 이동 <small>(이 층에서 뺌)</small></label>
+            </div>
+            <div class="grid-copy-list">${floors.map((f) => `
+                <label class="grid-copy-row">
+                    <input type="radio" name="dtFloor" value="${gridEsc(f.floorCode)}" data-label="${gridEsc(f.floorLabel)}">
+                    <span class="grid-copy-name">${gridEsc(f.floorLabel)}</span>
+                    <span class="grid-copy-badge${f.count ? ' has' : ''}">${f.count ? `마킹 ${f.count}개` : '마킹 없음'}</span>
+                </label>`).join('')}
+            </div>
+            <p class="grid-copy-note">받는 층의 마지막 번호 뒤로 번호를 이어 붙입니다(겹치지 않음). 도면 위 자리·내용·사진은 그대로 가져가고, 상세위치의 층 이름은 받는 층으로 바꿉니다. 이동은 되돌리기(Ctrl+Z)로 돌릴 수 없으니 잘못 옮겼으면 다시 원래 층으로 이동하세요.</p>`;
+        syncDefectTransferModalState(wrap);
+        wrap.classList.add('open');
+    }
+    window.openDefectTransferModal = openDefectTransferModal;
+
+    async function confirmDefectTransferModal(wrap) {
+        const floorEl = wrap.querySelector('input[name="dtFloor"]:checked');
+        const mode = (wrap.querySelector('input[name="dtMode"]:checked') || {}).value === 'move' ? 'move' : 'copy';
+        if (!floorEl) return;
+        const dstFc = floorEl.value;
+        const dstLabel = floorEl.getAttribute('data-label') || dstFc;
+        wrap.classList.remove('open');
+        if (typeof window.showLoading === 'function') window.showLoading(`마킹 ${mode === 'move' ? '이동' : '복사'} 중…`);
+        let res = null;
+        try {
+            res = await transferSelectedDefectsToFloor(dstFc, mode);
+        } catch (e) {
+            console.error('[층 복사·이동] 실패:', e);
+            window.showToast?.('마킹을 옮기지 못했습니다: ' + (e && e.message ? e.message : e), 'error', 4000);
+        } finally {
+            if (typeof window.hideLoading === 'function') window.hideLoading();
+        }
+        if (!res) return;
+        if (typeof updateMapSelectionBar === 'function') updateMapSelectionBar();
+        if (typeof renderSurveyTable === 'function') renderSurveyTable();
+        drawCanvas();
+        const range = res.first && res.last ? (res.first === res.last ? ` · ${formatDefectNoSeq(res.first)}` : ` · ${formatDefectNoSeq(res.first)}~${formatDefectNoSeq(res.last)}`) : '';
+        window.showToast?.(`마킹 ${res.n}개를 ${dstLabel}(으)로 ${mode === 'move' ? '이동' : '복사'}했습니다${range}`, 'success', 4000);
+    }
+
     /**
      * 2026-11-13 Esc: 수정창 위에 뜬 창(톱니바퀴 세팅 창 등)이 있으면 그것만 닫는다.
      * 예전엔 Esc가 곧장 결함·비파괴 수정창을 닫아서, 톱니바퀴 창에서 Esc를 누르면 아래 수정창이 꺼졌다.
@@ -4748,7 +5032,9 @@
     [
         ['btnMergeSelectedDefects', () => mergeSelectedDefects()],
         ['btnUnmergeSelectedDefects', () => unmergeSelectedDefects()],
-        ['mobileBtnUnmergeSelected', () => unmergeSelectedDefects()]
+        ['mobileBtnUnmergeSelected', () => unmergeSelectedDefects()],
+        ['btnTransferSelectedDefects', () => openDefectTransferModal()],
+        ['mobileBtnTransferSelected', () => openDefectTransferModal()]
     ].forEach(([id, fn]) => {
         const b = document.getElementById(id);
         if (!b) return;
