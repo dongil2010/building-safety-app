@@ -152,7 +152,7 @@
                     <span class="tab-label-short">비파괴</span>
                 </button>
                 <!-- 탭이 아니라 별도 페이지(report-summary.html)를 새 창으로 연다. AI 키가 배포본에만 있어 배포 주소로 고정. PC 화면 전용. -->
-                <button type="button" class="tab-btn tab-btn-report-summary" title="보고서 본문 요약 — 상태조사표(.hwpx)로 보고서 본문 표를 만드는 사무실용 페이지 (새 창)" onclick="window.open('https://dongil2010.github.io/building-safety-app/report-summary.html', '_blank', 'noopener')">
+                <button type="button" class="tab-btn tab-btn-report-summary" title="보고서 본문 요약 — 지금 연 건물의 상태조사표를 바로 넘겨 보고서 본문 표를 만드는 사무실용 페이지 (새 창)" onclick="if (window.openReportSummaryFromApp) window.openReportSummaryFromApp(); else window.open('https://dongil2010.github.io/building-safety-app/report-summary.html', '_blank', 'noopener')">
                     <i class="fa-solid fa-file-lines"></i>
                     <span class="tab-label-long">보고서 요약</span>
                     <span class="tab-label-short">요약</span>

@@ -20,7 +20,7 @@ assert.ok(hwpxStart > 0 && hwpxEnd > hwpxStart);
 const shared = ['function paginateSurveyDefects(', 'function formatSurveyReportNo(', 'function getReportSurveyRowValues(']
     .map((h) => extractFunction(app, h)).join('\n');
 const FP = {
-    "hwpxExport": "01e55ca94a4e1702", // 2026-12-09 파일 이름 날짜를 한국 시간(bsaKoreaDateStr)으로 — 일부러 바꿈
+    "hwpxExport": "baa26702b3ec3912", // 2026-12-09 보고서 요약으로 바로 넘기기(_hwpxDeliver·forReportSummary) — 일부러 바꿈. 보통 출력은 그대로
     "sharedRows": "0ce605cc38dd62c3", // 2026-11-11 번호 칸: 직접 준 하위번호(noManual, NO.74-2)는 꼬리 유지 — 일부러 바꿈
     "hwpx-survey-row-fit.js": "3d22dcdf170a4bc4",
     "hwpx-font-8pt.js": "792b4169159c5676",

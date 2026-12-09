@@ -215,10 +215,16 @@
     </section>
 
     <section class="card">
-        <h2>1. 상태조사표 파일</h2>
+        <h2>1. 상태조사표 불러오기</h2>
+        <div class="row">
+            <label for="appPick" style="font-weight:600;">앱 건물에서 불러오기</label>
+            <select id="appPick" style="min-width:280px;"><option value="">— 앱에서 보낸 건물 —</option></select>
+            <button type="button" class="btn ghost small" id="btnAppLoad">불러오기</button>
+        </div>
+        <p class="muted" style="margin:0.3rem 0 0.7rem;">앱에서 건물을 연 뒤 위쪽 「보고서 요약」 버튼을 누르면 이 창이 열리면서 그 건물이 저절로 들어옵니다(한글 파일 필요 없음). 한 번 보낸 건물은 이 목록에서 다시 고를 수 있습니다. 고른 사진·고친 글은 점검(회차)마다 따로 저장됩니다.</p>
         <div class="row">
             <input type="file" id="fileInput" accept=".hwpx">
-            <span class="muted">앱 &gt; 상태조사표 한글 출력(전체층)으로 받은 .hwpx 파일 (1·2종 서식)</span>
+            <span class="muted">(예비) 한글 파일로 넣기 — 앱 &gt; 상태조사표 한글 출력(전체층)으로 받은 .hwpx 파일 (1·2종 서식)</span>
         </div>
         <div class="row" style="margin-top:0.6rem;">
             <input type="file" id="prevInput" accept=".hwp,.hwpx">

@@ -373,18 +373,23 @@ console.log('report-summary 부재별 묶음 ok');
     assert.strictEqual(c('루버 고정 불량', '지상3층', '외벽'), 'attachment');
     assert.strictEqual(c('바닥 실외기 설치', '지상2층'), 'load'); // 2026-12-09 설치 항목은 하중조사
     assert.strictEqual(c('기둥 주각부 앵커볼트 나사산 부족', '지상1층'), 'nonStructure');
-    assert.strictEqual(c('스피커 부착 불량', '지상1층'), 'nonStructure');
+    assert.strictEqual(c('스피커 부착 불량', '지상1층'), 'attachment'); // 2026-12-09 스피커도 부착물
     // 2026-12-09 광고판·간판·전광판·루버는 층이 「지상1층」이어도 부착물(내부·실내만 빼고)
     assert.strictEqual(c('간판 부착 상태양호', '지상1층', '정면'), 'attachment');
     assert.strictEqual(c('광고판 고정 볼트 부식', '지상2층'), 'attachment');
     assert.strictEqual(c('전광판 상태양호', '지상1층'), 'attachment');
-    assert.strictEqual(c('내부 간판 부착 상태양호', '지상1층'), 'nonStructure');
+    assert.strictEqual(c('내부 간판 부착 상태양호', '지상1층'), 'attachment');
+    assert.strictEqual(c('천장 대형 스크린 고정 상태양호', '지상1층'), 'attachment');
     // 하중조사: 설치 항목(동신대 목포한방병원 실제 자료)
     const L = (content, cause) => api.classify({ content: content, structural: false, floor: '지상6층', location: '', cause: cause });
     assert.strictEqual(L('바닥 가시설물 설치(5m*10m)', '하중시설물'), 'load');
     assert.strictEqual(L('바닥 저온 냉동창고 설치(기존)', '하중 시설물 설치'), 'load');
     assert.strictEqual(L('바닥 통신설비 설치', '하중시설물'), 'load');
     assert.strictEqual(L('바닥 모빌렉 설치(7EA)', ''), 'load');
+    // 공중이용부위: 환기구·환기창·갤러리창
+    assert.strictEqual(L('환기창 상태양호', ''), 'public');
+    assert.strictEqual(L('갤러리창 프레임 부식', ''), 'public');
+    assert.strictEqual(L('환기구 덮개 상태양호', ''), 'public');
     assert.strictEqual(L('실외기 앵커 설치 미흡', '하중시설물'), 'nonStructure');
 })();
 // 기타시설(외장재): 옥상 결함은 빼고 옥상 외벽·파라펫은 남긴다

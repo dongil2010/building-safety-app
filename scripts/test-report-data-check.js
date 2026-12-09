@@ -64,7 +64,7 @@ assert.deepStrictEqual(health.checkReportData(null), []);
 assert.deepStrictEqual(health.checkReportData({}), []);
 
 // 연결: 한글 출력이 파일을 만들기 전에 점검하고, 취소하면 멈춘다
-const exp = app.slice(app.indexOf('window.exportHwpxSurveyTable = async function() {'), app.indexOf("window.showLoading('한글(hwpx) 상태조사표를 생성하는 중입니다...');"));
+const exp = app.slice(app.indexOf('window.exportHwpxSurveyTable = async function(opts) {'), app.indexOf("window.showLoading('한글(hwpx) 상태조사표를 생성하는 중입니다...');"));
 assert.ok(exp.includes('health.checkReportData({'), '출력 전에 점검');
 assert.ok(/if \(!go\) return;/.test(exp), '취소하면 만들지 않는다');
 assert.ok(exp.indexOf('if (!floorsData.length)') < exp.indexOf('health.checkReportData({'), '보고서 행을 모은 뒤 점검');

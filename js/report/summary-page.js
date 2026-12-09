@@ -418,8 +418,18 @@
 
     /* ───────── 저장 ───────── */
 
+    /**
+     * 저장 이름(2026-12-09 회차별 저장): 앱에서 넘어온 건물은 점검 번호(건물 ID — 회차마다 새로 생김),
+     * 한글 파일로 넣은 것은 「건물명|회차」. 전에는 건물명만 써서 다음 회차가 지난 회차 작업을 덮어썼다.
+     */
+    function storeBase() {
+        if (state.storeId) return state.storeId;
+        const name = state.meta.buildingName || state.fileName || 'unknown';
+        return name + (state.meta.roundLabel ? '|' + state.meta.roundLabel : '');
+    }
+
     function storeKey() {
-        return STORE_PREFIX + (state.meta.buildingName || state.fileName || 'unknown');
+        return STORE_PREFIX + storeBase();
     }
 
     function save() {
@@ -1812,7 +1822,9 @@
         el.className = cls || 'muted';
     }
 
-    async function loadBuffer(buffer, fileName) {
+    /** opts: { meta: {buildingName, roundLabel}, storeId } — 앱에서 넘어올 때 */
+    async function loadBuffer(buffer, fileName, opts) {
+        opts = opts || {};
         setStatus('읽는 중...', 'muted');
         const parsed = await parseSurveyHwpx(buffer);
         Object.keys(state.photoUrl).forEach((k) => URL.revokeObjectURL(state.photoUrl[k]));
@@ -1824,8 +1836,20 @@
         state.defects.forEach((d) => { state.byId[d.id] = d; });
         state.overview = parsed.overview || [];
 
-        const guess = guessMeta(fileName);
-        const saved = loadSaved(STORE_PREFIX + guess.buildingName);
+        const guess = opts.meta || guessMeta(fileName);
+        state.storeId = opts.storeId || '';
+        state.meta = guess;
+        let saved = loadSaved(storeKey());
+        // 회차별 저장 전(건물명만으로 저장)의 작업: 회차가 같을(또는 모를) 때만 이어 쓴다
+        state.legacyName = '';
+        if (!saved && guess.buildingName) {
+            const old = loadSaved(STORE_PREFIX + guess.buildingName);
+            const oldRound = old && old.meta && old.meta.roundLabel;
+            if (old && (!oldRound || !guess.roundLabel || oldRound === guess.roundLabel)) {
+                saved = old;
+                state.legacyName = guess.buildingName;
+            }
+        }
         const prevLoadedNow = state.prev;
         state.meta = (saved && saved.meta) || guess;
         state.catOverride = (saved && saved.catOverride) || {};
@@ -1903,7 +1927,7 @@
         el: $('p3Body'),
         partEl: $('p3Part'),
         anaEl: $('p3Ana'),
-        data: () => ({ defects: state.defects, repairNote: state.repairNote, overview: state.overview || [], photoUrl: state.photoUrl, meta: state.meta, fileName: state.fileName }),
+        data: () => ({ storeBase: storeBase(), legacyName: state.legacyName || '', defects: state.defects, repairNote: state.repairNote, overview: state.overview || [], photoUrl: state.photoUrl, meta: state.meta, fileName: state.fileName }),
         note: (msg, cls) => { $('p3Note').className = cls || 'muted'; $('p3Note').textContent = msg || $('p3Note').getAttribute('data-default'); }
     });
     const MODE_KEY = 'bsaReportSummary.mode';
@@ -2146,6 +2170,86 @@
             renderOut();
         }
     });
+
+    /* ───────── 앱 건물에서 불러오기 (2026-12-09) ─────────
+     * 앱 「보고서 요약」 버튼이 상태조사표 한글을 같은 주소의 IndexedDB(bsaReportHandoff)에 넣고
+     * 이 창을 ?from=app&t=토큰 으로 연다. 토큰이 맞는 항목이 생길 때까지 기다렸다가 읽는다.
+     * 저장은 점검 번호(건물 ID)별 — 회차마다 새 점검이 생기므로 지난 회차 작업을 덮지 않는다. */
+    const HANDOFF_DB = 'bsaReportHandoff';
+    function handoffDb() {
+        return new Promise((resolve, reject) => {
+            if (typeof indexedDB === 'undefined') { reject(new Error('이 브라우저는 앱 불러오기를 못 씁니다')); return; }
+            const req = indexedDB.open(HANDOFF_DB, 1);
+            req.onupgradeneeded = () => { req.result.createObjectStore('items', { keyPath: 'bldgId' }); };
+            req.onsuccess = () => resolve(req.result);
+            req.onerror = () => reject(req.error);
+        });
+    }
+    async function handoffAll() {
+        const db = await handoffDb();
+        const list = await new Promise((resolve, reject) => {
+            const r = db.transaction('items', 'readonly').objectStore('items').getAll();
+            r.onsuccess = () => resolve(r.result || []);
+            r.onerror = () => reject(r.error);
+        });
+        db.close();
+        return list.sort((a, b) => (b.at || 0) - (a.at || 0));
+    }
+    function fmtAt(ms) {
+        const d = new Date(ms || 0);
+        const p = (n) => String(n).padStart(2, '0');
+        return (d.getMonth() + 1) + '/' + d.getDate() + ' ' + p(d.getHours()) + ':' + p(d.getMinutes());
+    }
+    async function refreshAppPick(selectId) {
+        const sel = $('appPick');
+        if (!sel) return [];
+        let list = [];
+        try { list = (await handoffAll()).filter((x) => x.blob); } catch (e) { list = []; }
+        sel.innerHTML = '<option value="">— 앱에서 보낸 건물' + (list.length ? '' : ' 없음') + ' —</option>' + list.map((x) => (
+            '<option value="' + esc(x.bldgId) + '"' + (x.bldgId === selectId ? ' selected' : '') + '>'
+            + esc(x.name + (x.round ? ' · ' + x.round : '') + ' (' + fmtAt(x.at) + ' 보냄)') + '</option>'
+        )).join('');
+        return list;
+    }
+    async function loadHandoff(entry) {
+        const buf = await entry.blob.arrayBuffer();
+        await loadBuffer(buf, entry.fileName || (entry.name + '_상태조사표.hwpx'), {
+            meta: { buildingName: entry.name || '', roundLabel: entry.round || '' },
+            storeId: 'app:' + entry.bldgId
+        });
+        setStatus($('status').textContent.replace(/^읽었습니다/, '앱에서 불러왔습니다'), 'ok');
+    }
+    $('btnAppLoad') && $('btnAppLoad').addEventListener('click', async () => {
+        const id = $('appPick').value;
+        if (!id) { setStatus('앱에서 보낸 건물을 먼저 고르세요. 앱에서 건물을 연 뒤 「보고서 요약」 버튼을 누르면 목록에 생깁니다.', 'err'); return; }
+        try {
+            const e = (await handoffAll()).filter((x) => x.bldgId === id)[0];
+            if (!e || !e.blob) throw new Error('그 건물 자료가 없습니다. 앱에서 다시 보내 주세요.');
+            setStatus('앱 자료 읽는 중…', 'muted');
+            await loadHandoff(e);
+        } catch (err) { setStatus(err.message || String(err), 'err'); }
+    });
+    (async function initHandoff() {
+        const q = new URLSearchParams(location.search);
+        await refreshAppPick();
+        if (q.get('from') !== 'app' || !q.get('t')) return;
+        const token = q.get('t');
+        setStatus('앱에서 상태조사표를 만드는 중입니다… (앱 창에서 확인 창이 뜨면 눌러 주세요. 사진이 많으면 1~2분 걸립니다)', 'muted');
+        const started = Date.now();
+        while (Date.now() - started < 10 * 60 * 1000) {
+            let hit = null;
+            try { hit = (await handoffAll()).filter((x) => x.token === token)[0]; } catch (e) { /* 다시 */ }
+            if (hit) {
+                if (hit.error || !hit.blob) { setStatus(hit.error || '앱에서 받지 못했습니다.', 'err'); return; }
+                await refreshAppPick(hit.bldgId);
+                try { await loadHandoff(hit); } catch (err) { setStatus(err.message || String(err), 'err'); }
+                try { history.replaceState(null, '', location.pathname); } catch (e) { /* 주소 그대로 */ }
+                return;
+            }
+            await new Promise((r) => setTimeout(r, 1000));
+        }
+        setStatus('앱에서 10분 동안 받지 못했습니다. 앱에서 「보고서 요약」을 다시 누르거나 한글 파일로 넣어 주세요.', 'err');
+    })();
 
     window.BSA.reportSummaryPage = {
         loadBuffer: loadBuffer, loadPrevBuffer: loadPrevBuffer, alignToPrev: alignToPrev,

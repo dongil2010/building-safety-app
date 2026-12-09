@@ -367,7 +367,8 @@
 
         function storeKey() {
             const d = host.data();
-            return STORE_PREFIX + ((d.meta && d.meta.buildingName) || d.fileName || 'unknown');
+            // 2026-12-09 회차별 저장: 화면이 준 저장 이름(점검 번호 또는 건물명|회차)
+            return STORE_PREFIX + (d.storeBase || (d.meta && d.meta.buildingName) || d.fileName || 'unknown');
         }
         function save() {
             if (!st.key) return;
@@ -383,7 +384,10 @@
             st.picks = {}; st.majors = {}; st.opEdits = {}; st.more = {};
             st.partEdits = {}; st.partOff = {}; st.anaEdits = {}; st.aiOp = {};
             try {
-                const raw = localStorage.getItem(st.key);
+                let raw = localStorage.getItem(st.key);
+                // 회차별 저장 전(건물명만) 작업 — 화면이 같은 회차라고 판단했을 때만 이어 쓴다
+                const legacy = host.data().legacyName;
+                if (!raw && legacy) raw = localStorage.getItem(STORE_PREFIX + legacy);
                 const s = raw ? JSON.parse(raw) : null;
                 if (s) {
                     st.picks = s.picks || {}; st.majors = s.majors || {}; st.opEdits = s.opEdits || {};

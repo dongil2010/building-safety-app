@@ -2671,6 +2671,8 @@
     // 한 동만 고르면(지금 연 동) 예전 출력 그대로.
     // ---- 2026-12-03 한글 위치도 넣는 방식: 그림(PNG) / EMF(벡터, 굴림) ----
     let _hwpxMapImageMode = 'png';
+    /** 보고서 요약 넘기기: 값이 있으면 상태조사표 한글을 내려받지 않고 이 함수로 넘긴다 */
+    let _hwpxDeliver = null;
     const HWPX_MAP_MODE_KEY = 'bsa_hwpx_map_image_mode_v1';
 
     /** 2026-12-07 고른 동 가운데 DXF로 올린 층이 하나라도 있나 */
@@ -2976,13 +2978,82 @@
         return { floorCode: s.slice(0, at), part: parts[parseInt(s.slice(at + HWPX_DONG_FC_SEP.length), 10)] || null };
     }
 
-    window.exportHwpxSurveyTable = async function() {
+    /* ── 보고서 요약으로 바로 보내기 (2026-12-09 사용자: 한글 파일 없이 앱 건물에서 저절로) ──
+     * 앱 상단 「보고서 요약」 → 새 창(report-summary.html?from=app&t=토큰)을 먼저 열고, 상태조사표 한글을
+     * 내려받는 대신 같은 주소의 IndexedDB(bsaReportHandoff)에 넣는다. 보고서 요약 창이 토큰으로 찾아 읽는다.
+     * 같은 사이트(github.io)에서만 된다. 보고서 요약은 읽은 결과를 점검 번호(건물 ID)별로 저장한다. */
+    const REPORT_HANDOFF_DB = 'bsaReportHandoff';
+    const REPORT_HANDOFF_KEEP = 8;
+    function reportHandoffDb() {
+        return new Promise((resolve, reject) => {
+            const req = indexedDB.open(REPORT_HANDOFF_DB, 1);
+            req.onupgradeneeded = () => { req.result.createObjectStore('items', { keyPath: 'bldgId' }); };
+            req.onsuccess = () => resolve(req.result);
+            req.onerror = () => reject(req.error);
+        });
+    }
+    async function reportHandoffPut(entry) {
+        const db = await reportHandoffDb();
+        await new Promise((resolve, reject) => {
+            const tx = db.transaction('items', 'readwrite');
+            const store = tx.objectStore('items');
+            store.put(entry);
+            // 오래된 것부터 지워 최근 몇 건만 둔다(사진이 든 한글이라 크다)
+            const all = store.getAll();
+            all.onsuccess = () => {
+                const list = (all.result || []).filter((x) => x.bldgId !== entry.bldgId).sort((a, b) => (b.at || 0) - (a.at || 0));
+                list.slice(REPORT_HANDOFF_KEEP - 1).forEach((x) => store.delete(x.bldgId));
+            };
+            tx.oncomplete = () => resolve();
+            tx.onerror = () => reject(tx.error);
+        });
+        db.close();
+    }
+    function reportSummaryUrl() {
+        const deployed = 'https://dongil2010.github.io/building-safety-app/report-summary.html';
+        try {
+            if (location.protocol === 'https:' && /\.github\.io$/.test(location.hostname)) return new URL('report-summary.html', location.href).href.split('?')[0];
+        } catch (_e) { /* 아래 주소 */ }
+        return deployed;
+    }
+    window.openReportSummaryFromApp = async function() {
+        const url = reportSummaryUrl();
+        const bldg = window.state.currentBuilding;
+        const bldgId = (bldg && bldg.id) || window.state.currentBuildingId;
+        if (!bldg || !bldgId || typeof indexedDB === 'undefined') { window.open(url, '_blank', 'noopener'); return; }
+        const token = Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+        // 팝업 차단을 피하려고 창부터 연다(한글 만드는 동안 창은 「앱에서 받는 중」으로 기다린다)
+        window.open(url + '?from=app&t=' + token, '_blank', 'noopener');
+        const name = String(bldg.name || '건축물').replace(/^🏢\s*/, '').trim();
+        const round = [bldg.inspectionYear, bldg.inspectionPeriod].filter(Boolean).join(' ');
+        let got = null;
+        _hwpxDeliver = (blob, fileName) => { got = { blob, fileName }; };
+        try {
+            await window.exportHwpxSurveyTable({ forReportSummary: true });
+        } catch (e) {
+            console.error('[보고서 요약 보내기]', e);
+        } finally {
+            _hwpxDeliver = null;
+        }
+        try {
+            await reportHandoffPut(got
+                ? { bldgId, token, name, round, fileName: got.fileName, at: Date.now(), blob: got.blob }
+                : { bldgId, token, name, round, at: Date.now(), error: '앱에서 상태조사표를 만들지 못했습니다(취소했거나 결함이 없음).' });
+            if (got) window.showToast('보고서 요약 창으로 보냈습니다.', 'success', 3000);
+        } catch (e) {
+            window.showToast('보고서 요약으로 보내지 못했습니다: ' + (e.message || e), 'error', 5000);
+        }
+    };
+
+    window.exportHwpxSurveyTable = async function(opts) {
+        // opts.forReportSummary: 보고서 요약으로 넘길 때 — 동 고르기·위치도 형식 묻지 않고 이 건물만, 1·2종 서식으로
+        const forSummary = !!(opts && opts.forReportSummary);
         const bldg = window.state.currentBuilding;
         const bldgId = (bldg && bldg.id) || window.state.currentBuildingId;
         if (!bldg || !bldgId) { window.showToast('건축물을 먼저 선택해주세요.', 'warning'); return; }
-        const dongBuildings = await pickHwpxDongBuildings(bldg);
+        const dongBuildings = forSummary ? [bldg] : await pickHwpxDongBuildings(bldg);
         if (!dongBuildings) return;
-        const mapMode = await askHwpxMapImageMode(hwpxDongsHaveDxfFloor(dongBuildings));
+        const mapMode = forSummary ? 'png' : await askHwpxMapImageMode(hwpxDongsHaveDxfFloor(dongBuildings));
         if (!mapMode) return;
         _hwpxMapImageMode = mapMode;
         if (dongBuildings.length > 1 || dongBuildings[0].id !== bldg.id) {
@@ -3062,7 +3133,8 @@
 
             // 3종/1,2종은 완전히 분리된 함수로 처리한다 (공유 로직 수정이 다른 등급까지
             // 깨뜨린 사고가 반복되어, 표 생성 로직 자체를 등급별로 독립시켰다).
-            if (isGrade3Building(bldg)) {
+            // 보고서 요약은 1·2종 조사표(10칸)만 읽으므로 넘길 때는 1·2종 서식으로 만든다
+            if (isGrade3Building(bldg) && !forSummary) {
                 await exportHwpxSurveyTable3(bldg, bldgId, floorsData, getFloorLabel);
             } else {
                 await exportHwpxSurveyTable12(bldg, bldgId, floorsData, getFloorLabel);
@@ -6265,6 +6337,9 @@
             const dateStr = bsaKoreaDateStr().replace(/-/g, '');
             const filename = `${bldgName}_상태조사표_전체층_${dateStr}.hwpx`;
 
+            // 보고서 요약으로 바로 넘길 때(openReportSummaryFromApp)는 내려받지 않고 넘긴다(2026-12-09)
+            if (_hwpxDeliver) { _hwpxDeliver(blob, filename); return; }
+
             const url = URL.createObjectURL(blob);
             const a = document.createElement('a');
             a.href = url;
@@ -8667,6 +8742,9 @@
             const bldgName = ((dongOpts && dongOpts.fileName) || bldg.name || '건축물').replace(/^🏢\s*/, '').replace(/[^a-zA-Z0-9가-힣_-]/g, '_');
             const dateStr = bsaKoreaDateStr().replace(/-/g, '');
             const filename = `${bldgName}_상태조사표_전체층_${dateStr}.hwpx`;
+
+            // 보고서 요약으로 바로 넘길 때(openReportSummaryFromApp)는 내려받지 않고 넘긴다(2026-12-09)
+            if (_hwpxDeliver) { _hwpxDeliver(blob, filename); return; }
 
             const url = URL.createObjectURL(blob);
             const a = document.createElement('a');

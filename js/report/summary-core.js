@@ -143,15 +143,16 @@
     }
 
     // 기타시설(부착물) = 건물 밖에 붙은 것: 외부 간판, 외벽에 부착된 구조물, 루버, 캐노피 등(2026-12-08 사용자).
-    // 내부 스피커, 실외기 같은 하중 시설물, 기둥 주각부 앵커볼트는 부착물이 아니다.
+    // 실외기 같은 하중 시설물, 기둥 주각부 앵커볼트는 부착물이 아니다(스피커·스크린은 12-09부터 부착물).
     const ATTACH_RE = /간판|광고판|전광판|앵커|비가림|캐노피|볼트\s*누락|나사산|안테나|루버|부착/;
 
     // 이 낱말은 건물 밖 부착물이 거의 분명하다 — 층이 「지상1층」이어도 부착물로 본다(2026-12-09 사용자: 부착물 칸이 비던 것).
     // 「내부·실내」라고 적힌 것만 뺀다.
-    const ATTACH_STRONG_RE = /간판|광고판|광고물|전광판|사인물|현수막|루버|캐노피|비가림|안테나/;
+    // 2026-12-09 사용자: 내부 간판·매달아 놓은 대형 스크린·전광판·스피커도 부착물(내부·실내 예외 없앰)
+    const ATTACH_STRONG_RE = /간판|광고판|광고물|전광판|사인물|현수막|루버|캐노피|비가림|안테나|스크린|스피커|모니터(?!링)|TV|티비/i;
 
     function isOutsideAttachment(d, t, outside) {
-        if (ATTACH_STRONG_RE.test(t) && !/내부|실내/.test(t + ' ' + String(d.location || ''))) return true;
+        if (ATTACH_STRONG_RE.test(t)) return true;
         if (!ATTACH_RE.test(t)) return false;
         if (/주각|기둥|베이스\s*플레이트|실외기|물탱크|냉각탑|냉각타워/.test(t)) return false;
         return outside || /외벽|외부|옥외/.test(t + ' ' + String(d.location || ''));
@@ -178,7 +179,8 @@
         if (AUX_RE.test(t) || AUX_RE.test(String(d.location || ''))) return 'aux';
         if (isOutsideAttachment(d, t, outside)) return 'attachment';
         // 공중이용부위 = 난간, 도로·바닥 포장(보도블럭), 환기구·집수정·배수로 덮개 등(2026-12-08 사용자)
-        if (/점검로|난간|환기구|덮개|포장|보도\s*블[럭록]|아스팔트|그레이팅|맨홀|집수정|D\.A|신축이음|추락/.test(t)) return 'public';
+        // 2026-12-09 환기창·갤러리창(갤러리)도 공중이용부위
+        if (/점검로|난간|환기구|환기창|갤러리|겔러리|덮개|포장|보도\s*블[럭록]|아스팔트|그레이팅|맨홀|집수정|D\.A|신축이음|추락/.test(t)) return 'public';
         // 기타시설(외장재)는 외벽 마감재가 주 내용이다. 옥상 결함(지붕 패널, 바닥 마감재 등)은 빼고,
         // 옥상이라도 외벽·파라펫에 관한 것은 남긴다(2026-12-08 사용자).
         if (/옥상|지붕/.test(String(d.floor || '')) && !/외벽|파라펫/.test(t + ' ' + String(d.location || ''))) {
