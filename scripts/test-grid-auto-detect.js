@@ -659,3 +659,21 @@ console.log('test-grid-auto-detect: 16 cases ok');
     assert.ok(p2 && Math.abs(p2.pos - 988) < 0.01, '이어지는 선 없으면 가까운 테두리: ' + JSON.stringify(p2));
 }
 console.log('test-grid-auto-detect: 17 cases ok');
+
+// 18) ★ 2026-12-09 진남수영장 2층 「X5를 잘못 잡음」: 통심선 바로 옆에 계단·난간 같은 짧은 세로선이 0.5px 간격으로 촘촘하면
+//     예전엔 같은 위치 묶기가 사슬처럼 번져 한 덩어리가 되고 그 평균(20px 옆)으로 선이 끌려갔다. 가장 굵은 선 자리에 그대로 있어야 한다.
+{
+    const pieces = [];
+    for (let y = 0; y < 2000; y += 100) pieces.push({ pos: 1000, a0: y, a1: y + 80 }); // 통심선(일점쇄선)
+    for (let i = 1; i <= 80; i++) pieces.push({ pos: 1000 + i * 0.5, a0: 500, a1: 560 }); // 옆 계단선(점점 오른쪽)
+    const ch = D.chainPieces(pieces, 2, 48);
+    const main = ch.slice().sort((a, b) => (b.a1 - b.a0) - (a.a1 - a.a0))[0];
+    assert.ok(Math.abs(main.pos - 1000) < 0.5, '통심선 자리 그대로: ' + main.pos);
+    assert.ok(main.a1 - main.a0 >= 1900, '통심선 길이: ' + (main.a1 - main.a0));
+    // 1px 안팎으로 조금씩 어긋난 같은 선 조각은 여전히 한 줄
+    const wob = [];
+    for (let y = 0; y < 2000; y += 100) wob.push({ pos: 500 + ((y / 100) % 3) * 0.4, a0: y, a1: y + 80 });
+    const cw = D.chainPieces(wob, 2, 48);
+    assert.strictEqual(cw.length, 1, '조금 어긋난 조각도 한 줄: ' + cw.length);
+}
+console.log('test-grid-auto-detect: 18 cases ok');

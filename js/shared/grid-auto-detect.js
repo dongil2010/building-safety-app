@@ -81,16 +81,38 @@
     /** 같은 위치 조각을 묶고 틈이 gap 이하면 한 줄로 이어 붙인다 → [{ pos, a0, a1, covered, pieces }] */
     function chainPieces(pieces, posTol, gap) {
         const sorted = pieces.slice().sort((p, q) => p.pos - q.pos);
-        const clusters = [];
+        // 2026-12-09 진남수영장 2층 「X5를 잘못 잡음」: 예전엔 바로 앞 조각과 posTol 안이면 계속 이어 묶어서(사슬처럼 번짐)
+        // 통심선 옆 계단·난간·해치의 촘촘한 세로선들이 한 덩어리(8천 조각)가 되었고, 그 평균 위치(600mm 옆)로 선이 끌려갔다.
+        // 이제는 같은 자리(posTol/4 안) 조각을 먼저 모은 뒤, 길이 합이 큰 자리부터 ±posTol 안의 자리만 끌어당겨 묶는다(번지지 않음).
+        const fine = Math.max(posTol * 0.25, 1e-9);
+        const buckets = [];
         sorted.forEach((p) => {
-            const last = clusters[clusters.length - 1];
-            if (last && p.pos - last.maxPos <= posTol) {
+            const last = buckets[buckets.length - 1];
+            if (last && p.pos - last.start <= fine) {
                 last.items.push(p);
-                last.maxPos = Math.max(last.maxPos, p.pos);
+                last.w += p.a1 - p.a0;
+                last.pw += p.pos * (p.a1 - p.a0);
             } else {
-                clusters.push({ items: [p], maxPos: p.pos });
+                buckets.push({ start: p.pos, items: [p], w: p.a1 - p.a0, pw: p.pos * (p.a1 - p.a0) });
             }
         });
+        buckets.forEach((b) => { b.pos = b.w > 0 ? b.pw / b.w : b.start; b.claimed = false; });
+        const order = buckets.map((_b, i) => i).sort((i, j) => (buckets[j].w - buckets[i].w) || (i - j));
+        const clusters = [];
+        order.forEach((i) => {
+            const seed = buckets[i];
+            if (seed.claimed) return;
+            seed.claimed = true;
+            const items = seed.items.slice();
+            for (let j = i - 1; j >= 0 && seed.pos - buckets[j].pos <= posTol; j--) {
+                if (!buckets[j].claimed) { buckets[j].claimed = true; buckets[j].items.forEach((it) => items.push(it)); }
+            }
+            for (let j = i + 1; j < buckets.length && buckets[j].pos - seed.pos <= posTol; j++) {
+                if (!buckets[j].claimed) { buckets[j].claimed = true; buckets[j].items.forEach((it) => items.push(it)); }
+            }
+            clusters.push({ items, pos: seed.pos });
+        });
+        clusters.sort((p, q) => p.pos - q.pos);
         const out = [];
         clusters.forEach((c) => {
             const items = c.items.slice().sort((p, q) => p.a0 - q.a0);
