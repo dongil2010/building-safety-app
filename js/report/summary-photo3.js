@@ -40,9 +40,12 @@
     function newPick(d, photoKey, pool) {
         if (d.overview) return { id: d.id, photo: photoKey || d.photoIds[0], line: d.content, caption: d.content, op: '' };
         const line = core.itemText(d);
+        const photo = photoKey || (d.photoIds && d.photoIds[0]) || '';
         return {
             id: d.id,
-            photo: photoKey || (d.photoIds && d.photoIds[0]) || '',
+            // 다시 불러올 때 찾아가는 표시(2026-12-09): 층·번호·그 결함의 몇 번째 사진인지
+            floor: d.floor, no: d.no, pi: Math.max(0, (d.photoIds || []).indexOf(photo)),
+            photo: photo,
             line: line,
             caption: captionOf(line),
             // 원인은 같은 분류·부재·손상유형 결함들의 원인을 모아서(2026-12-09 사용자: 개구부 균열이라도 벽체 균열 원인 전체)
@@ -402,6 +405,37 @@
                 }));
             } catch (e) { /* 저장 실패는 화면 동작과 무관 */ }
         }
+        /**
+         * 다시 불러온 상태조사표에 고른 것을 맞춘다(2026-12-09 사용자: 불러올 때마다 다시 골라야 함).
+         * 앱이 한글을 새로 만들면 그림 번호(image12 …)가 바뀌고, 층이 늘면 결함 번호(층순번:번호)도 바뀐다.
+         * → 층 이름+번호로 결함을 다시 찾고, 그림은 그 결함의 몇 번째 사진인지로 다시 잡는다. 전경사진은 순번으로.
+         */
+        function reconcilePicks() {
+            const data = host.data();
+            const byId = {};
+            const byFloorNo = {};
+            (data.defects || []).forEach(function (d) { byId[d.id] = d; byFloorNo[d.floor + '#' + d.no] = d; });
+            const ov = data.overview || [];
+            Object.keys(st.picks).forEach(function (k) {
+                (st.picks[k] || []).forEach(function (p) {
+                    if (!p.id) return;
+                    if (/^ov:/.test(p.id)) {
+                        const o = ov[parseInt(p.id.slice(3), 10)];
+                        if (o && p.photo) p.photo = o.key;
+                        return;
+                    }
+                    let d = byId[p.id];
+                    if (p.floor != null && p.no != null && (!d || d.floor !== p.floor || d.no !== p.no)) d = byFloorNo[p.floor + '#' + p.no] || d;
+                    if (!d) return;
+                    p.id = d.id;
+                    if (p.floor == null) { p.floor = d.floor; p.no = d.no; }
+                    const ids = d.photoIds || [];
+                    if (p.photo && ids.indexOf(p.photo) < 0) p.photo = ids[p.pi || 0] || ids[0] || '';
+                    if (p.photo) p.pi = ids.indexOf(p.photo);
+                });
+            });
+        }
+
         function load() {
             st.key = storeKey();
             st.picks = {}; st.majors = {}; st.opEdits = {}; st.more = {};
@@ -424,6 +458,7 @@
                         ['line', 'caption'].forEach(function (f) { p[f] = String(p[f] || '').replace(/^(외부|부대시설)\s+/, ''); });
                     });
                 });
+                reconcilePicks();
             } catch (e) { /* 무시 */ }
         }
 

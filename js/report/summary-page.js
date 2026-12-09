@@ -1838,7 +1838,9 @@
         state.overview = parsed.overview || [];
 
         const guess = opts.meta || guessMeta(fileName);
-        state.storeId = opts.storeId || '';
+        // 저장 이름은 불러올 때 정한다 — 건물명·회차 칸을 고쳐도 바뀌지 않게(2026-12-09: 고칠 때마다 저장 이름이 바뀌어
+        // 다음에 불러오면 고른 것이 안 나오던 것)
+        state.storeId = opts.storeId || ((guess.buildingName || fileName || 'unknown') + (guess.roundLabel ? '|' + guess.roundLabel : ''));
         state.meta = guess;
         let saved = loadSaved(storeKey());
         // 회차별 저장 전(건물명만으로 저장)의 작업: 회차가 같을(또는 모를) 때만 이어 쓴다
