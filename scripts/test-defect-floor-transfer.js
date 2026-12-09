@@ -62,4 +62,10 @@ assert.ok(/\['btnTransferSelectedDefects', \(\) => openDefectTransferModal\(\)\]
 assert.ok(/\['mobileBtnTransferSelected', \(\) => openDefectTransferModal\(\)\]/.test(app), '모바일 클릭 연결');
 assert.ok(/delete defectHistory\[sk\];\s*delete defectHistory\[dk\];/.test(app), '이동 뒤 두 층 되돌리기 기록 비움');
 
+// 2026-12-09 PC: 창 안을 누르면 수정창이 닫히며 선택이 풀린다 → 창을 열 때 고른 마킹을 기억해 그것으로 옮긴다
+assert.ok(/_defectTransferPick = \{ bId: state\.currentBuildingId, floor: state\.currentFloor, ids: pickedIds \};/.test(app), '창 열 때 고른 마킹 기억');
+assert.ok(/transferSelectedDefectsToFloor\(dstFc, mode, pick\.ids\)/.test(app), '기억한 마킹으로 실행');
+assert.ok(/Array\.isArray\(pickedIds\) \? pickedIds\.slice\(\)/.test(app), '넘겨받은 마킹을 우선');
+assert.ok(/isDefectModalOpen\(\) && typeof closeDefectModal === 'function'\) \{\s*closeDefectModal\(\);/.test(app), '수정창을 먼저 저장하며 닫음');
+
 console.log('test-defect-floor-transfer: OK');

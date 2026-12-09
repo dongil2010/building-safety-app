@@ -46291,7 +46291,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         });
     }
 
-// @@app-part 10-marking.js sha=28b11b0d42be — 원본은 app/10-marking.js (여기 말고 거기서 고칠 것)
+// @@app-part 10-marking.js sha=2a620c70d79b — 원본은 app/10-marking.js (여기 말고 거기서 고칠 것)
     // --- 9. BUTTON CONTROLS & LISTENERS ---
 
     // Main Navigation Tabs Click Listener
@@ -50547,7 +50547,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
     /**
      * 실행. mode = 'copy' | 'move'. → { n: 옮긴 마킹 칸 수, defects: 옮긴 결함 수, first, last } 또는 null
      */
-    async function transferSelectedDefectsToFloor(dstFc, mode) {
+    async function transferSelectedDefectsToFloor(dstFc, mode, pickedIds) {
         const bId = state.currentBuildingId;
         const srcFc = state.currentFloor;
         if (!bId || !srcFc || !dstFc || dstFc === srcFc) return null;
@@ -50561,7 +50561,8 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         if (!state.defects) state.defects = {};
         const srcList = state.defects[sk] || [];
         const sel = (typeof window.getSelectedDefectIds === 'function') ? window.getSelectedDefectIds() : null;
-        const ids = sel ? Array.from(sel) : [];
+        // 2026-12-09 창을 열 때 기억한 마킹을 쓴다 — PC에서 수정창이 닫히며 선택이 풀려 0건이 옮겨지던 문제
+        const ids = Array.isArray(pickedIds) ? pickedIds.slice() : (sel ? Array.from(sel) : []);
         const dstPool = (typeof getFloorDefectsForNumbering === 'function') ? getFloorDefectsForNumbering(dk) : (state.defects[dk] || []);
         const keepNumbers = mode === 'move' && isExteriorFc(srcFc) && isExteriorFc(dstFc);
         const plan = planDefectFloorTransfer(srcList, ids, dstPool, { keepNumbers });
@@ -50671,12 +50672,16 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         }
     }
 
+    /** 창을 열 때 고른 마킹 { bId, floor, ids } — PC에서 창 안을 누르면 수정창이 닫히며 선택이 풀리므로 미리 기억 */
+    let _defectTransferPick = null;
+
     /** 고른 마킹 → 「다른 층으로 복사·이동」 창 */
     function openDefectTransferModal() {
         if (typeof pruneHiddenDefectSelection === 'function') pruneHiddenDefectSelection();
         const sel = (typeof window.getSelectedDefectIds === 'function') ? window.getSelectedDefectIds() : null;
+        const pickedIds = sel ? Array.from(sel) : [];
         const sk = `${state.currentBuildingId}_${state.currentFloor}`;
-        const plan = planDefectFloorTransfer((state.defects || {})[sk] || [], sel ? Array.from(sel) : [], [], {});
+        const plan = planDefectFloorTransfer((state.defects || {})[sk] || [], pickedIds, [], {});
         if (!plan.members.length) {
             window.showToast?.('복사·이동할 마킹을 도면에서 먼저 고르세요. (클릭·드래그로 선택)', 'info', 2600);
             return;
@@ -50685,6 +50690,15 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         if (!floors.length) {
             window.showToast?.('이 건물에 옮길 다른 층이 없습니다.', 'info', 2200);
             return;
+        }
+        _defectTransferPick = { bId: state.currentBuildingId, floor: state.currentFloor, ids: pickedIds };
+        // 수정창이 열려 있으면 먼저 저장하며 닫는다(옮긴 마킹을 수정창이 원래 층에 다시 쓰지 않게). 닫으면 선택이 풀리니 다시 고른다
+        if (typeof isDefectModalOpen === 'function' && isDefectModalOpen() && typeof closeDefectModal === 'function') {
+            closeDefectModal();
+            const again = (typeof window.getSelectedDefectIds === 'function') ? window.getSelectedDefectIds() : null;
+            if (again) pickedIds.forEach((id) => again.add(id));
+            if (typeof updateMapSelectionBar === 'function') updateMapSelectionBar();
+            drawCanvas();
         }
         const wrap = ensureDefectTransferModal();
         const body = wrap.querySelector('#defectTransferBody');
@@ -50722,13 +50736,20 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         if (typeof window.showLoading === 'function') window.showLoading(`마킹 ${mode === 'move' ? '이동' : '복사'} 중…`);
         let res = null;
         try {
-            res = await transferSelectedDefectsToFloor(dstFc, mode);
+            const pick = _defectTransferPick;
+            if (!pick || pick.bId !== state.currentBuildingId || pick.floor !== state.currentFloor) {
+                window.showToast?.('층이 바뀌어 취소했습니다. 마킹을 다시 골라 주세요.', 'warning', 3000);
+            } else {
+                res = await transferSelectedDefectsToFloor(dstFc, mode, pick.ids);
+                if (!res) window.showToast?.('옮길 마킹을 찾지 못했습니다. 도면에서 다시 골라 주세요.', 'warning', 3500);
+            }
         } catch (e) {
             console.error('[층 복사·이동] 실패:', e);
             window.showToast?.('마킹을 옮기지 못했습니다: ' + (e && e.message ? e.message : e), 'error', 4000);
         } finally {
             if (typeof window.hideLoading === 'function') window.hideLoading();
         }
+        _defectTransferPick = null;
         if (!res) return;
         if (typeof updateMapSelectionBar === 'function') updateMapSelectionBar();
         if (typeof renderSurveyTable === 'function') renderSurveyTable();
