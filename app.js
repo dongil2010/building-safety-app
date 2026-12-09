@@ -59360,7 +59360,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         }
     }
 
-// @@app-part 13-report-export.js sha=61579caf8adf — 원본은 app/13-report-export.js (여기 말고 거기서 고칠 것)
+// @@app-part 13-report-export.js sha=ee76f8ee3014 — 원본은 app/13-report-export.js (여기 말고 거기서 고칠 것)
     // --- REPORT PREVIEW MODAL (Instant Modal Open & Pure White Paper Theme) ---
     window.openReportPreviewModalFunc = async function(opts) {
         const manageLoading = !(opts && opts.skipLoading);
@@ -61386,8 +61386,11 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                 const prevOverride = _hwpxRenderBldgOverride;
                 _hwpxRenderBldgOverride = owner.b;
                 let mapUrl = null;
+                let emfPic = null;
                 try {
                     mapUrl = await renderNdtFloorPlanCanvasDataUrlAsync(floorCode, '균열모니터');
+                    // 2026-12-09 DXF로 올린 층(또는 EMF를 고른 출력)은 EMF(벡터)로 — 그림 위치도를 먼저 만들어 도면을 읽어 둔 뒤
+                    if (mapUrl) emfPic = await hwpxNdtMapEmfPicture(owner.b, floorCode, '균열모니터');
                 } catch (e) {
                     console.warn('균열게이지 위치도 렌더 실패:', floorCode, e);
                 } finally {
@@ -61406,8 +61409,12 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                 const margin = (k) => (cellMargin ? parseInt(cellMargin.getAttribute(k) || '0', 10) : 0);
                 const maxW = cellSz ? parseInt(cellSz.getAttribute('width'), 10) - margin('left') - margin('right') : undefined;
                 const maxH = cellSz ? parseInt(cellSz.getAttribute('height'), 10) - margin('top') - margin('bottom') : undefined;
-                const { bytes, mime, ext } = await dataUrlToBytes(mapUrl);
-                const size = await loadImageSize(mapUrl);
+                let { bytes, mime, ext } = await dataUrlToBytes(mapUrl);
+                let size = await loadImageSize(mapUrl);
+                if (emfPic) {
+                    ({ bytes, mime, ext } = emfPic);
+                    size = { w: emfPic.w, h: emfPic.h };
+                }
                 counters.imgCounter += 1;
                 const imgId = `crackGaugeMap${counters.imgCounter}`;
                 zip.file(`BinData/${imgId}.${ext}`, bytes);
@@ -62037,52 +62044,131 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
     let _hwpxDeliver = null;
     const HWPX_MAP_MODE_KEY = 'bsa_hwpx_map_image_mode_v1';
 
-    /** 2026-12-07 고른 동 가운데 DXF로 올린 층이 하나라도 있나 */
-    function hwpxDongsHaveDxfFloor(dongBuildings) {
-        return (dongBuildings || []).some((b) => b && listNdtFloorCodesForBuilding(b.id).some((fc) => isFloorDxfView(b, fc)));
+    /**
+     * 2026-12-09 DXF로 올린 층인가 — DXF 층의 위치도는 고른 형식과 상관없이 늘 EMF(벡터)로 넣는다.
+     * 화면 벡터 보기(isFloorDxfView)뿐 아니라 현장에 적힌 DXF 표시·이 기기에 적어 둔 DXF 층도 DXF로 본다
+     * (이번 실행에서 벡터 자료를 못 읽었거나 벡터 보기를 꺼 둔 경우에도 EMF로 — 도면 바탕은 그림으로 들어간다).
+     */
+    function hwpxFloorFromDxf(bldg, floorCode) {
+        if (!bldg || !floorCode) return false;
+        try {
+            if (typeof window.isFloorPdfRemoved === 'function' && window.isFloorPdfRemoved(bldg, floorCode)) return false;
+            if (isFloorDxfView(bldg, floorCode)) return true;
+            return isFloorDxfMarked(bldg, floorCode) || dxfFloorKeySet().has(`${bldg.id}_${floorCode}`);
+        } catch (_e) {
+            return false;
+        }
+    }
+
+    /**
+     * 비파괴 위치도 바탕이 DXF인가: 'yes' | 'maybe'(전용 도면을 DXF·PDF로 올림 — 그려 봐야 앎) | 'no'.
+     * 비파괴 전용 도면이 있으면 그 도면, 없으면 층 도면을 본다(recordNdtFloorMap 과 같은 순서).
+     */
+    function hwpxNdtMapDxfHint(bldg, floorCode) {
+        if (!bldg || !floorCode) return 'no';
+        const key = `${bldg.id || window.state.currentBuildingId || 'default'}_${floorCode}`;
+        let ref = null;
+        try { ref = ndtDrawingRefFor(key); } catch (_e) { ref = null; }
+        const hasCustom = !!((window.state.ndtImages && window.state.ndtImages[key]) || (ref && ref.id));
+        if (hasCustom) return (ref && ref.pdfId) ? 'maybe' : 'no';
+        return hwpxFloorFromDxf(bldg, floorCode) ? 'yes' : 'no';
+    }
+
+    /**
+     * 고른 동의 도면 층이 DXF인지: 'all'(도면 층이 전부 DXF) | 'some' | 'none'.
+     * (2026-12-07 hwpxDongsHaveDxfFloor 를 넓힘 — 전부 DXF면 형식을 묻지 않는다)
+     */
+    function hwpxDongsDxfState(dongBuildings) {
+        let dxf = 0, other = 0;
+        (dongBuildings || []).forEach((b) => {
+            if (!b) return;
+            listNdtFloorCodesForBuilding(b.id).forEach((fc) => {
+                if (hwpxFloorFromDxf(b, fc)) dxf += 1;
+                else if (b.floorDrawings && b.floorDrawings[fc]) other += 1;
+            });
+        });
+        if (!dxf) return 'none';
+        return other ? 'some' : 'all';
     }
 
     /**
      * 위치도 형식을 묻는다. 'png' | 'emf' | null(취소).
-     * DXF 현장은 늘 EMF가 먼저 선택돼 있고, 그 밖의 현장은 지난번 고른 것을 먼저 보여 준다.
-     * DXF 현장에서 고른 것은 적어 두지 않는다(PDF·그림 현장의 기본값이 따라 바뀌지 않게).
+     * 2026-12-09 DXF로 올린 층은 무엇을 고르든 늘 EMF — 고르는 것은 DXF가 아닌(PDF·그림) 층의 형식뿐이다.
+     * 도면 층이 전부 DXF면 묻지 않고 'emf'. 그 밖에는 지난번 고른 것을 먼저 보여 주고 적어 둔다.
      */
-    async function askHwpxMapImageMode(dxfSite) {
-        let last = dxfSite ? 'emf' : 'png';
-        if (!dxfSite) {
-            try {
-                const saved = localStorage.getItem(HWPX_MAP_MODE_KEY);
-                if (saved === 'emf' || saved === 'svg') last = 'emf';
-            } catch (_e) { /* 저장소 없음 */ }
-        }
+    async function askHwpxMapImageMode(dxfState) {
+        if (dxfState === 'all') return 'emf';
+        let last = 'png';
+        try {
+            const saved = localStorage.getItem(HWPX_MAP_MODE_KEY);
+            if (saved === 'emf' || saved === 'svg') last = 'emf';
+        } catch (_e) { /* 저장소 없음 */ }
         if (typeof window.appChoose !== 'function') return last;
+        const someDxf = dxfState === 'some';
         const idx = await window.appChoose(
-            '위치도(결함·비파괴 도면)를 한글에 어떤 형식으로 넣을까요?',
+            someDxf
+                ? 'DXF로 올린 층의 위치도는 늘 EMF(벡터)로 넣습니다.\nPDF·그림으로 올린 층의 위치도는 어떤 형식으로 넣을까요?'
+                : '위치도(결함·비파괴 도면)를 한글에 어떤 형식으로 넣을까요?',
             [
                 { label: '그림(PNG) — 지금까지와 같음', detail: '어느 한글 버전에서나 열림' },
-                { label: 'EMF(벡터) — 확대해도 선명', detail: '한글 전 버전 호환 · 굴림 글꼴 · 결함·비파괴 위치도 모두 · DXF로 올린 층은 도면 선·글자까지 벡터(PDF·그림 층은 도면만 그림)' }
+                { label: 'EMF(벡터) — 확대해도 선명', detail: '한글 전 버전 호환 · 굴림 글꼴 · 결함·비파괴 위치도 모두 · PDF·그림 층은 표시만 벡터, 도면은 그림' }
             ],
             { title: '한글로 저장 — 위치도 형식', okText: '다음', defaultIndex: last === 'emf' ? 1 : 0 }
         );
         if (idx == null) return null;
         const mode = idx === 1 ? 'emf' : 'png';
-        if (!dxfSite) {
-            try { localStorage.setItem(HWPX_MAP_MODE_KEY, mode); } catch (_e) { /* 저장소 없음 */ }
-        }
+        try { localStorage.setItem(HWPX_MAP_MODE_KEY, mode); } catch (_e) { /* 저장소 없음 */ }
         return mode;
     }
 
-    /** EMF 를 고른 출력에서 한 층 위치도 → { bytes, mime, ext, w, h } | null(그림 그대로 쓰기) */
+    /** DXF 층인데 EMF를 못 만들어 그림으로 넣었을 때 알린다(한 출력에 층마다 한 번) */
+    const _hwpxDxfEmfFailNoted = new Set();
+    function noteHwpxDxfEmfFallback(label) {
+        const k = String(label || '');
+        if (_hwpxDxfEmfFailNoted.has(k)) return;
+        _hwpxDxfEmfFailNoted.add(k);
+        if (typeof window.showToast === 'function') {
+            window.showToast(`${k} DXF 위치도를 EMF로 만들지 못해 그림(PNG)으로 넣었습니다.`, 'warning', 5000);
+        }
+    }
+
+    /**
+     * 한 층 결함위치도 EMF → { bytes, mime, ext, w, h } | null(그림 그대로 쓰기).
+     * EMF를 고른 출력이거나 DXF로 올린 층이면 EMF.
+     */
     async function hwpxLocationMapSvgPicture(floorCode) {
-        if (_hwpxMapImageMode !== 'emf') return null;
+        const dxf = hwpxFloorFromDxf(hwpxRenderBuilding(), floorCode);
+        if (_hwpxMapImageMode !== 'emf' && !dxf) return null;
         try {
             const r = await renderFloorPlanEmfForReport(floorCode);
-            if (!r || !r.bytes) return null;
-            return { bytes: r.bytes, mime: 'image/emf', ext: 'emf', w: r.w, h: r.h };
+            if (r && r.bytes) return { bytes: r.bytes, mime: 'image/emf', ext: 'emf', w: r.w, h: r.h };
         } catch (e) {
             console.warn('[한글 위치도 EMF] 그림으로 대신 넣음:', floorCode, e);
-            return null;
         }
+        if (dxf) noteHwpxDxfEmfFallback(getFloorLabel(floorCode));
+        return null;
+    }
+
+    /**
+     * 비파괴(균열게이지 포함) 위치도 EMF → { bytes, mime, ext, w, h } | null(그림 그대로 쓰기).
+     * 부르기 전에 _hwpxRenderBldgOverride 를 그 동으로 맞춰 둔다. ownerBldg 는 DXF 판별용.
+     * EMF를 고른 출력이면 늘, 아니면 바탕이 DXF인 층만.
+     */
+    async function hwpxNdtMapEmfPicture(ownerBldg, floorCode, category) {
+        const hint = hwpxNdtMapDxfHint(ownerBldg, floorCode);
+        const emfMode = _hwpxMapImageMode === 'emf';
+        if (!emfMode && hint === 'no') return null;
+        try {
+            const r = await renderNdtFloorPlanEmfForReport(floorCode, category);
+            if (r && r.bytes && (emfMode || hint === 'yes' || r.vector)) {
+                return { bytes: r.bytes, mime: 'image/emf', ext: 'emf', w: r.w, h: r.h };
+            }
+            if (r && r.bytes) return null; // 전용 도면이 PDF였다 — 고른 형식(그림) 그대로
+        } catch (e) {
+            console.warn('[한글 비파괴 위치도 EMF] 그림으로 대신 넣음:', floorCode, category, e);
+        }
+        if (hint === 'yes') noteHwpxDxfEmfFallback(`${getFloorLabel(floorCode)} ${category || ''}`.trim());
+        return null;
     }
 
     async function pickHwpxDongBuildings(bldg, opts) {
@@ -62423,9 +62509,11 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         if (!bldg || !bldgId) { window.showToast('건축물을 먼저 선택해주세요.', 'warning'); return; }
         const dongBuildings = forSummary ? [bldg] : await pickHwpxDongBuildings(bldg);
         if (!dongBuildings) return;
-        const mapMode = forSummary ? 'png' : await askHwpxMapImageMode(hwpxDongsHaveDxfFloor(dongBuildings));
+        // 2026-12-09 DXF 층은 늘 EMF(보고서 요약으로 넘길 때는 위치도를 넣지 않는다)
+        const mapMode = forSummary ? 'png' : await askHwpxMapImageMode(hwpxDongsDxfState(dongBuildings));
         if (!mapMode) return;
         _hwpxMapImageMode = mapMode;
+        _hwpxDxfEmfFailNoted.clear();
         if (dongBuildings.length > 1 || dongBuildings[0].id !== bldg.id) {
             await exportHwpxSurveyTableDongs(dongBuildings, bldg);
             return;
@@ -62577,17 +62665,12 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                 }
             };
             // 2026-12-03 「EMF(벡터)」를 골랐을 때 비파괴 위치도 EMF(그림 위치도를 먼저 만들어 도면을 읽어 둔 뒤에 부른다)
+            // 2026-12-09 DXF로 올린 층은 고른 형식과 상관없이 늘 EMF
             const hwpxNdtMapSvgPicture = async (fc, category) => {
-                if (_hwpxMapImageMode !== 'emf') return null;
                 const sp = splitHwpxDongFloorCode(fc, dongParts);
                 if (sp.part) _hwpxRenderBldgOverride = sp.part.bldg;
                 try {
-                    const r = await renderNdtFloorPlanEmfForReport(sp.part ? sp.floorCode : fc, category);
-                    if (!r || !r.bytes) return null;
-                    return { bytes: r.bytes, mime: 'image/emf', ext: 'emf', w: r.w, h: r.h };
-                } catch (e) {
-                    console.warn('[한글 비파괴 위치도 EMF] 그림으로 대신 넣음:', fc, category, e);
-                    return null;
+                    return await hwpxNdtMapEmfPicture(sp.part ? sp.part.bldg : hwpxRenderBuilding(), sp.part ? sp.floorCode : fc, category);
                 } finally {
                     if (sp.part) _hwpxRenderBldgOverride = null;
                 }
@@ -65757,17 +65840,12 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                 }
             };
             // 2026-12-03 「EMF(벡터)」를 골랐을 때 비파괴 위치도 EMF(그림 위치도를 먼저 만들어 도면을 읽어 둔 뒤에 부른다)
+            // 2026-12-09 DXF로 올린 층은 고른 형식과 상관없이 늘 EMF
             const hwpxNdtMapSvgPicture = async (fc, category) => {
-                if (_hwpxMapImageMode !== 'emf') return null;
                 const sp = splitHwpxDongFloorCode(fc, dongParts);
                 if (sp.part) _hwpxRenderBldgOverride = sp.part.bldg;
                 try {
-                    const r = await renderNdtFloorPlanEmfForReport(sp.part ? sp.floorCode : fc, category);
-                    if (!r || !r.bytes) return null;
-                    return { bytes: r.bytes, mime: 'image/emf', ext: 'emf', w: r.w, h: r.h };
-                } catch (e) {
-                    console.warn('[한글 비파괴 위치도 EMF] 그림으로 대신 넣음:', fc, category, e);
-                    return null;
+                    return await hwpxNdtMapEmfPicture(sp.part ? sp.part.bldg : hwpxRenderBuilding(), sp.part ? sp.floorCode : fc, category);
                 } finally {
                     if (sp.part) _hwpxRenderBldgOverride = null;
                 }
