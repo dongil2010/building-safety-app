@@ -531,6 +531,8 @@
                     + '<td><textarea data-act="aedit" data-f="opinion" rows="' + rows(a.opinion) + '"' + (ed.opinion != null ? ' class="edited"' : '') + '>' + esc(a.opinion) + '</textarea>'
                     + '<div class="row" style="gap:0.4rem;margin-top:0.2rem;">'
                     + '<button type="button" class="btn ghost small" data-act="ai"' + (st.aiBusy[cat.key] ? ' disabled' : '') + '>' + (st.aiBusy[cat.key] ? 'AI 작성 중…' : 'AI 의견·분석') + '</button>'
+                    // 2026-12-09 사용자: 누를 때마다 Gemini 요금(3.5 Flash-Lite, 한 번 약 5원)
+                    + '<span class="muted small" style="margin-left:4px">건당 약 5원 발생</span>'
                     + (ed.opinion != null ? '<button type="button" class="btn ghost small" data-act="areset" data-f="opinion">자동으로 되돌리기</button>' : '')
                     + '</div>'
                     + (st.aiOp[cat.key] ? '<div class="p3ai"><div class="p3aihead">AI 의견 (참고용 · 조사표 원인추정을 보지 않고 결함 내용만으로 판단)</div>'
