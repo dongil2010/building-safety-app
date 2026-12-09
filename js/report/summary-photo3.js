@@ -276,13 +276,19 @@
         }).map(function (r) {
             const type = String(r.key).split('|')[2] || '';
             const rep = core.repairOf(r.cat, type);
-            return { key: 'cause|' + String(r.key).replace(/^part\|/, ''), cat: r.cat, cells: [r.cells[0], r.cells[3], r.cells[4], rep.short, '-'] };
+            // 회사 공용 보수방안 문구(js/report/repair-phrases.js): 2개 이상 보고서에서 쓴 문구가 있으면 그것이 기본값
+            const sug = extra && typeof extra.phraseFor === 'function' ? extra.phraseFor(r.cat, type, r.cells[3]) : null;
+            const repair = (sug && sug.best) || rep.short;
+            return {
+                key: 'cause|' + String(r.key).replace(/^part\|/, ''), cat: r.cat, type: type, base: rep.short, sug: sug, shared: !!(sug && sug.best),
+                cells: [r.cells[0], r.cells[3], r.cells[4], repair, '-']
+            };
         });
     }
     function causeRowsFinal(picks, defects, extra) {
         const ed = (extra && extra.causeEdits) || {};
         return causeRowsAuto(picks, defects, extra).map(function (r) {
-            return { key: r.key, cat: r.cat, cells: r.cells.map(function (c, i) { return ed[r.key] && ed[r.key][i] != null ? ed[r.key][i] : c; }) };
+            return { key: r.key, cat: r.cat, type: r.type, base: r.base, cells: r.cells.map(function (c, i) { return ed[r.key] && ed[r.key][i] != null ? ed[r.key][i] : c; }) };
         });
     }
 
@@ -388,7 +394,11 @@
      */
     function mount(host) {
         const st = { picks: {}, majors: {}, opEdits: {}, more: {}, key: '', partEdits: {}, partOff: {}, anaEdits: {}, causeEdits: {}, aiOp: {}, aiBusy: {} };
-        const extraOf = function () { return { partEdits: st.partEdits, partOff: st.partOff, anaEdits: st.anaEdits, causeEdits: st.causeEdits }; };
+        const phraseFor = function (cat, type, content) {
+            const rp = root.BSA && root.BSA.repairPhrases;
+            return rp ? rp.suggest(cat, type, content) : null;
+        };
+        const extraOf = function () { return { partEdits: st.partEdits, partOff: st.partOff, anaEdits: st.anaEdits, causeEdits: st.causeEdits, phraseFor: phraseFor }; };
         const el = host.el;
 
         function storeKey() {
@@ -555,15 +565,25 @@
             let h = '<table class="rep p3edit" style="table-layout:fixed;"><colgroup><col style="width:12%"><col style="width:26%">'
                 + '<col style="width:26%"><col style="width:28%"><col style="width:8%"></colgroup><tr>'
                 + CAUSE_HEAD.map(function (x) { return '<th>' + x + '</th>'; }).join('') + '</tr>';
-            rows.forEach(function (r) {
+            let lists = '';
+            rows.forEach(function (r, ri) {
                 const ed = st.causeEdits[r.key] || {};
+                // 보수방안 칸: 회사에서 쓴 문구 후보(많이 쓴 순)와 기본 문구를 목록으로
+                const opts = [];
+                ((r.sug && r.sug.list) || []).forEach(function (x) { if (opts.indexOf(x.text) < 0) opts.push(x.text); });
+                if (r.base && r.base !== '-' && opts.indexOf(r.base) < 0) opts.push(r.base);
+                if (opts.length) lists += '<datalist id="p3rp' + ri + '">' + opts.map(function (t) { return '<option value="' + esc(t) + '">'; }).join('') + '</datalist>';
                 h += '<tr data-k="' + esc(r.key) + '">' + r.cells.map(function (c, i) {
                     const v = ed[i] != null ? ed[i] : c;
-                    return '<td' + (ed[i] != null ? ' class="edited"' : '') + '><input type="text" data-act="cedit" data-c="' + i + '" value="' + esc(v) + '"></td>';
+                    const cls = ed[i] != null ? 'edited' : (i === 3 && r.shared ? 'shared' : '');
+                    const tip = i === 3 && r.sug && r.sug.list.length
+                        ? ' title="회사 문구 후보 ' + r.sug.list.length + '개 — 칸을 눌러 목록에서 고르세요' + (r.shared ? ' (지금 문구: ' + r.sug.list[0].n + '개 보고서에서 씀)' : '') + '"' : '';
+                    return '<td' + (cls ? ' class="' + cls + '"' : '') + tip + '><input type="text" data-act="cedit" data-c="' + i + '" value="' + esc(v) + '"'
+                        + (i === 3 && opts.length ? ' list="p3rp' + ri + '"' : '') + '></td>';
                 }).join('') + '</tr>';
             });
             if (!rows.length) h += '<tr><td colspan="5" class="c">3. 부분별 점검결과에 남긴 결함 줄이 없습니다.</td></tr>';
-            ce.innerHTML = h + '</table>';
+            ce.innerHTML = h + '</table>' + lists;
         }
 
         /* ── 3. 부분별 점검결과 ── */
@@ -809,6 +829,17 @@
             model: function () { return buildModel(st.picks, host.data().meta, st.majors, st.opEdits, host.data().defects, host.data().repairNote, extraOf()); },
             renderCause: function () { renderCause(); },
             causeCount: function () { return causeRowsAuto(st.picks, host.data().defects, extraOf()).length; },
+            /** 회사 문구 모음에 보낼 보수방안: 기본 문구(core.repairOf)와 다르고 비어 있지 않은 칸 */
+            causeEntries: function () {
+                const data = host.data();
+                const autoRows = causeRowsAuto(st.picks, data.defects, extraOf());
+                return causeRowsFinal(st.picks, data.defects, extraOf()).map(function (r, i) {
+                    return { cat: r.cat, type: r.type, content: (autoRows[i] && autoRows[i].cells[1]) || r.cells[1], text: r.cells[3], base: r.base };
+                }).filter(function (e) {
+                    const t = String(e.text || '').trim();
+                    return t && t !== '-' && t !== String(e.base || '').trim();
+                });
+            },
             pickedCount: function () {
                 return Object.keys(st.picks).reduce(function (n, k) { return n + st.picks[k].length; }, 0);
             }

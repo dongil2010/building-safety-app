@@ -251,6 +251,11 @@ service cloud.firestore {
         allow read, write: if isCompanyMember(companyId);
       }
 
+      // 2026-12-09 보고서 요약 5장 보수방안 문구 회사 공용 모음(js/report/repair-phrases.js) — 같은 회사 직원만 읽고 쓴다
+      match /reportPhrases/{phraseId} {
+        allow read, write: if isCompanyMember(companyId);
+      }
+
       match /siteDrawingVault/{siteKey} {
         allow read, write: if isCompanyMember(companyId);
 

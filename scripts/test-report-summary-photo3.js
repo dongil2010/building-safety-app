@@ -301,4 +301,29 @@ assert.ok(/등급/.test(prompt) && /쓰지 않는다/.test(prompt));
     assert.ok(sec.includes('5장 주요 결함사항 원인 및 보수방안') && sec.includes('주요 결함사항 원인 및 보수방안'));
 }
 
+// 2026-12-09 보수방안 문구 회사 공용 모음: 2개 이상 보고서에서 쓴 문구만 기본값
+{
+    const RP = require('../js/report/repair-phrases.js');
+    const k = RP.keyOf('nonStructure', '균열', '벽체 수직균열');
+    assert.strictEqual(k, 'nonStructure|균열|벽체');
+    assert.strictEqual(RP.keyOf('interior', '균열', '바닥 타일 균열') === RP.keyOf('interior', '균열', '벽체 타일 균열'), false, '부재가 다르면 다른 키');
+    assert.strictEqual(RP.idOf(k, '표면처리 공법'), RP.idOf(k, ' 표면처리  공법 '));
+    const docs = [
+        { id: 'a', key: k, text: 'A안', reports: ['r1'] },
+        { id: 'b', key: k, text: 'B안', reports: ['r1', 'r2'] },
+        { id: 'c', key: 'x', text: 'C', reports: ['r1', 'r2', 'r3'] }
+    ];
+    const r = RP.rank(docs, k);
+    assert.deepStrictEqual([r.best, r.list.map((x) => x.text)], ['B안', ['B안', 'A안']]);
+    assert.strictEqual(RP.rank([docs[0]], k).best, '', '1번만 쓴 문구는 기본값 아님');
+    // 5장 줄: 회사 기본값이 있으면 그것, 없으면 기존 문구
+    const ds = core.buildDefects([{ floorLabel: '지상1층', rows: [['1', '', '벽체 수직균열', '0.3/1.0', '', '○', '', '', '건조수축 및 재료적 특성', '']] }]);
+    const withP = P.causeRowsAuto({}, ds, { phraseFor: (c, t, x) => RP.rank(docs, RP.keyOf(c, t, x)) });
+    const wr = withP.filter((x) => /벽체/.test(x.cells[1]))[0];
+    assert.strictEqual(wr.cells[3], 'B안');
+    assert.ok(wr.shared && wr.base && wr.base !== 'B안');
+    const noP = P.causeRowsAuto({}, ds, {}).filter((x) => /벽체/.test(x.cells[1]))[0];
+    assert.strictEqual(noP.cells[3], wr.base);
+}
+
 console.log('test-report-summary-photo3: ok');

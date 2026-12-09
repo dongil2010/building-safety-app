@@ -1756,9 +1756,11 @@
             setTimeout(() => URL.revokeObjectURL(url), 5000);
             note.className = 'ok';
             note.textContent = '저장했습니다: ' + name;
+            return true;
         } catch (e) {
             note.className = 'err';
             note.textContent = e.message || String(e);
+            return false;
         }
     }
 
@@ -1953,8 +1955,57 @@
     $('btnCauseHwpx').addEventListener('click', () => {
         if (!state.defects.length) return;
         if (!p3.causeCount()) { $('causeNote').className = 'err'; $('causeNote').textContent = '3. 부분별 점검결과에 남긴 결함 줄이 없습니다.'; return; }
-        exportHwpx('cause');
+        exportHwpx('cause').then(async (ok) => {
+            // 한글을 만든 뒤, 기본 문구와 다르게 쓴 보수방안을 회사 문구 모음에 더한다
+            const rp = window.BSA.repairPhrases;
+            if (!ok || !rp) return;
+            const entries = p3.causeEntries();
+            if (!entries.length) return;
+            const r = await rp.record(entries, storeBase()).catch((e) => ({ saved: 0, error: e.message || String(e) }));
+            $('rpStatus').className = r.error ? 'err' : 'ok';
+            $('rpStatus').textContent = r.error ? '회사 문구 모음에 저장하지 못했습니다: ' + r.error
+                : '회사 보수방안 문구 모음에 ' + r.saved + '개를 더했습니다(2개 이상 보고서에서 쓰면 다음부터 기본값).';
+            renderRpAdmin();
+        });
     });
+
+    /* 회사 보수방안 문구 모음: 받기·관리(2026-12-09) */
+    const RP_CAT = { structure: '구조체', nonStructure: '비구조체', public: '공중이용', interior: '내장재', exterior: '외장재', attachment: '부착물', aux: '부대시설', load: '하중' };
+    function renderRpAdmin() {
+        const rp = window.BSA.repairPhrases;
+        if (!rp || !$('rpList')) return;
+        const st = rp.status();
+        if (!st.loaded) { $('rpList').innerHTML = '<p class="muted">' + esc(st.error || '아직 받지 않았습니다') + '</p>'; return; }
+        const docs = rp.docs().sort((a, b) => String(a.key).localeCompare(String(b.key)) || (b.reports.length - a.reports.length));
+        if (!docs.length) { $('rpList').innerHTML = '<p class="muted">아직 모인 문구가 없습니다.</p>'; return; }
+        const best = {};
+        docs.forEach((d) => { if (!(d.key in best)) best[d.key] = rp.rank(docs, d.key).best; });
+        $('rpList').innerHTML = '<table class="rep"><tr><th>분류</th><th>손상유형</th><th>부재</th><th>보수방안 문구</th><th>쓴 보고서</th><th>기본값</th><th></th></tr>'
+            + docs.map((d) => '<tr><td class="c">' + esc(RP_CAT[d.cat] || d.cat) + '</td><td class="c">' + esc(d.type) + '</td><td class="c">' + esc(d.member || '-') + '</td>'
+                + '<td>' + esc(d.text) + '</td><td class="c">' + d.reports.length + '</td><td class="c">' + (best[d.key] === d.text ? '✓' : '') + '</td>'
+                + '<td class="c"><button type="button" class="btn ghost small" data-rpdel="' + esc(d.id) + '">지우기</button></td></tr>').join('')
+            + '</table>';
+    }
+    async function loadRp(prompt) {
+        const rp = window.BSA.repairPhrases;
+        if (!rp) return;
+        const ok = await rp.load({ prompt: !!prompt });
+        $('rpStatus').className = 'muted';
+        $('rpStatus').textContent = ok ? '회사 보수방안 문구 ' + rp.status().count + '개를 받았습니다. 파란 칸은 회사에서 2개 이상 보고서에 쓴 문구입니다.'
+            : '회사 보수방안 문구를 받지 못했습니다(' + rp.status().error + '). 아래 「다시 받기」를 누르면 로그인 창이 뜹니다.';
+        renderRpAdmin();
+        p3.renderCause();
+    }
+    $('btnRpReload').addEventListener('click', () => loadRp(true));
+    $('rpList').addEventListener('click', async (ev) => {
+        const b = ev.target.closest('button[data-rpdel]');
+        if (!b) return;
+        if (!window.confirm('이 문구를 회사 모음에서 지울까요? (회사 직원 모두에게 적용)')) return;
+        try { await window.BSA.repairPhrases.remove(b.getAttribute('data-rpdel')); } catch (e) { $('rpStatus').className = 'err'; $('rpStatus').textContent = e.message || String(e); }
+        renderRpAdmin();
+        p3.renderCause();
+    });
+    loadRp(false);
     $('modeTabOld').addEventListener('click', () => setMode('old'));
     $('modeTabNew').addEventListener('click', () => setMode('photo3'));
     $('p3Repair').addEventListener('input', () => { state.repairNote = $('p3Repair').value; save(); });

@@ -192,6 +192,7 @@
     table.p3edit td { white-space: normal; vertical-align: top; }
     table.p3edit input[type="text"], table.p3edit textarea { width: 100%; border: 1px solid #e2e8f0; border-radius: 4px; padding: 0.2rem 0.3rem; background: #ffffff; }
     table.p3edit td.edited input, table.p3edit textarea.edited { background: #fef9c3; }
+    table.p3edit td.shared input { background: #e0f2fe; }
     table.p3edit tr.off td { background: #f1f5f9; color: #94a3b8; }
     table.p3edit tr.off input { text-decoration: line-through; }
     .p3ai { margin-top: 0.4rem; padding: 0.4rem 0.5rem; background: #f0f9ff; border-left: 3px solid #0284c7; border-radius: 4px; }
@@ -274,6 +275,13 @@
             <span class="muted" id="causeNote"></span>
         </div>
         <div id="p3Cause" style="overflow-x:auto;"></div>
+        <p class="muted" id="rpStatus" style="margin:0.5rem 0 0;"></p>
+        <details id="rpAdmin" style="margin-top:0.6rem;">
+            <summary style="cursor:pointer;font-weight:600;">회사 보수방안 문구 모음 (관리)</summary>
+            <p class="muted">5장 「한글 파일 생성」을 누를 때 기본 문구와 다르게 쓴 보수방안이 회사 서버에 모입니다(같은 보고서는 한 번으로 셈). <b>2개 이상 보고서에서 쓴 문구</b>는 다음 보고서에서 그 결함의 기본값(파란 칸)이 되고, 1번만 쓴 문구는 칸을 눌렀을 때 목록 후보로만 나옵니다. 잘못된 문구는 「지우기」로 지웁니다(회사 직원 모두에게 적용).</p>
+            <div class="row" style="margin-bottom:0.4rem;"><button type="button" class="btn ghost small" id="btnRpReload">다시 받기</button></div>
+            <div id="rpList" style="overflow-x:auto;"></div>
+        </details>
     </section>
     </div>
 
@@ -341,10 +349,13 @@
 <!-- 2026-12-02 AI는 서버 중계(로그인 토큰 필요) — 키는 서버에만. js/shared/gemini-proxy.js -->
 <script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-auth-compat.js"></script>
+<!-- 2026-12-09 보수방안 문구 회사 공용 모음(js/report/repair-phrases.js) -->
+<script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-firestore-compat.js"></script>
 <script src="js/shared/gemini-proxy.js?v=dev"></script>
 <script src="js/report/summary-ai.js?v=dev"></script>
 <script src="js/shared/hwpx-font-8pt.js?v=dev"></script>
 <script src="js/report/summary-hwpx.js?v=dev"></script>
+<script src="js/report/repair-phrases.js?v=dev"></script>
 <script src="js/report/summary-photo3.js?v=dev"></script>
 <script src="js/shared/hwpx-validate.js?v=dev"></script>
 <script src="js/report/summary-page.js?v=dev"></script>

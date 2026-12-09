@@ -3028,12 +3028,20 @@
         const round = [bldg.inspectionYear, bldg.inspectionPeriod].filter(Boolean).join(' ');
         let got = null;
         _hwpxDeliver = (blob, fileName) => { got = { blob, fileName }; };
+        // 진행 문구를 「한글 생성」이 아니라 「보고서 요약 자료 준비」로 보인다(속은 같은 상태조사표를 만든다)
+        const origLoadingText = window.updateLoadingText;
+        window.updateLoadingText = (t) => {
+            const m = /\((\d+\/\d+)\s*층\)/.exec(String(t || ''));
+            if (typeof origLoadingText === 'function') origLoadingText('보고서 요약 자료를 준비하는 중입니다...' + (m ? ` (${m[1]} 층)` : ''));
+        };
         try {
             await window.exportHwpxSurveyTable({ forReportSummary: true });
         } catch (e) {
             console.error('[보고서 요약 보내기]', e);
         } finally {
             _hwpxDeliver = null;
+            window.updateLoadingText = origLoadingText;
+            if (typeof window.hideLoading === 'function') window.hideLoading();
         }
         try {
             await reportHandoffPut(got
@@ -3127,7 +3135,7 @@
             }
         }
 
-        window.showLoading('한글(hwpx) 상태조사표를 생성하는 중입니다...');
+        window.showLoading(forSummary ? '보고서 요약 자료를 준비하는 중입니다...' : '한글(hwpx) 상태조사표를 생성하는 중입니다...');
         try {
             if (typeof JSZip === 'undefined') throw new Error('JSZip 라이브러리를 불러오지 못했습니다.');
 
@@ -4050,7 +4058,9 @@
             if (typeof window.updateLoadingText === 'function') {
                 window.updateLoadingText('한글(hwpx) 위치도 도면 준비 중...');
             }
-            if (dongParts) {
+            if (_hwpxDeliver) {
+                // 보고서 요약용: 위치도를 안 그리므로 도면도 안 받는다
+            } else if (dongParts) {
                 for (const p of dongParts) await preloadFloorDrawings(p.bldg);
             } else {
                 await preloadFloorDrawings(window.state.currentBuilding || bldg);
@@ -4061,6 +4071,8 @@
             // 호출한다(fillLocationMapForFloor 자체는 어느 쪽이든 동일).
             // 도면이 없어 못 넣었으면 false를 돌려준다(외부처럼 면이 여러 개일 때 빈 칸 정리용).
             const fillLocationMapForFloor = async (locationMapTbl, floorCode, imgSeq, opts) => {
+                // 보고서 요약으로 넘길 때는 위치도가 필요 없다 — 도면 그리기를 건너뛰어 빨리 끝낸다(2026-12-09)
+                if (_hwpxDeliver) return false;
                 try {
                     const bldgForMap = hwpxRenderBuilding();
 
@@ -6970,7 +6982,9 @@
             if (typeof window.updateLoadingText === 'function') {
                 window.updateLoadingText('한글(hwpx) 위치도 도면 준비 중...');
             }
-            if (dongParts) {
+            if (_hwpxDeliver) {
+                // 보고서 요약용: 위치도를 안 그리므로 도면도 안 받는다
+            } else if (dongParts) {
                 for (const p of dongParts) await preloadFloorDrawings(p.bldg);
             } else {
                 await preloadFloorDrawings(window.state.currentBuilding || bldg);
@@ -6981,6 +6995,8 @@
             // 호출한다(fillLocationMapForFloor 자체는 어느 쪽이든 동일).
             // 도면이 없어 못 넣었으면 false를 돌려준다(외부처럼 면이 여러 개일 때 빈 칸 정리용).
             const fillLocationMapForFloor = async (locationMapTbl, floorCode, imgSeq, opts) => {
+                // 보고서 요약으로 넘길 때는 위치도가 필요 없다 — 도면 그리기를 건너뛰어 빨리 끝낸다(2026-12-09)
+                if (_hwpxDeliver) return false;
                 try {
                     const bldgForMap = hwpxRenderBuilding();
 
