@@ -4492,6 +4492,8 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             bldg.drawingFloorCodes = bldg.drawingFloorCodes.filter((c) => c !== floorCode);
         }
         stripDeletedDrawingFloorsFromBuilding(bldg);
+        // 목록 쪽 건물 객체가 따로 있으면(동기화가 바꿔 끼움) 거기에도 삭제를 그대로 넣는다
+        mirrorFloorTombstoneToLiveBuildings(bldg, floorCode);
 
         if (window.state.currentBuildingId === bldg.id && window.state.currentFloor === floorCode) {
             const avail = (typeof window.getBuildingAvailableFloors === 'function')
@@ -4540,6 +4542,9 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             if (typeof window.resetLoadingOverlay === 'function') window.resetLoadingOverlay();
             else if (typeof window.hideLoading === 'function') window.hideLoading();
         }
+        // 클라우드 정리를 기다리는 사이 동기화가 목록 객체를 또 바꿨을 수 있다 — 한 번 더 맞추고 저장
+        mirrorFloorTombstoneToLiveBuildings(bldg, floorCode);
+        if (typeof saveStateToLocalStorage === 'function') saveStateToLocalStorage();
 
         if (typeof scheduleSyncToFirebase === 'function') scheduleSyncToFirebase();
         else if (typeof syncStateToFirebase === 'function') syncStateToFirebase();
@@ -4597,8 +4602,62 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
      * (도면을 차례로 올리는 사이 동기화가 목록을 새 객체로 바꿈) 새 도면을 목록 쪽 객체에도 넣는다.
      * 예전엔 목록 쪽 객체에 옛 도면이 남아 화면에 옛 도면이 보이고, 그 옛 도면이 기기 저장소에 다시 써졌다.
      */
+    /**
+     * 2026-12-09 「지워도 안 지워지고, 지운 층에 다시 넣어도 안 들어감」 — 수정 창 객체와 목록(state.buildings)
+     * 객체가 갈라진 뒤(삭제·변환을 기다리는 사이 동기화가 목록을 새 객체로 바꿈) 이 층의 묘비(지운 기록·지운 시각)와
+     * 다시 넣은 시각이 수정 창 객체에만 남았다. 저장·동기화는 목록 쪽을 쓰므로 지운 층은 되살아나고,
+     * 다시 넣은 층은 목록 쪽 옛 묘비에 걸려 새 도면이 걸러졌다. 이 층의 묘비 상태를 목록 쪽 객체에도 똑같이 맞춘다.
+     */
+    function liveBuildingCopiesOf(bldg) {
+        const live = new Set();
+        if (!bldg || !bldg.id) return live;
+        (window.state.buildings || []).forEach((b) => { if (b && b.id === bldg.id && b !== bldg) live.add(b); });
+        [window.state.currentBuilding, window.currentEditingBuilding].forEach((b) => {
+            if (b && b.id === bldg.id && b !== bldg) live.add(b);
+        });
+        return live;
+    }
+
+    function mirrorFloorTombstoneToLiveBuildings(bldg, floorCode) {
+        const code = floorCode == null ? '' : String(floorCode).trim();
+        if (!bldg || !bldg.id || !code) return;
+        const deleted = (bldg.deletedDrawingFloorCodes || []).some((c) => String(c || '').trim() === code);
+        const delAt = Number(bldg.deletedDrawingFloorAt && bldg.deletedDrawingFloorAt[code]) || 0;
+        const revAt = Number(bldg.drawingFloorRevivedAt && bldg.drawingFloorRevivedAt[code]) || 0;
+        liveBuildingCopiesOf(bldg).forEach((b) => {
+            const theirRev = Number(b.drawingFloorRevivedAt && b.drawingFloorRevivedAt[code]) || 0;
+            const rev = Math.max(revAt, theirRev);
+            if (rev) b.drawingFloorRevivedAt = Object.assign({}, b.drawingFloorRevivedAt, { [code]: rev });
+            if (deleted) {
+                const list = (b.deletedDrawingFloorCodes || []).filter((c) => String(c || '').trim() !== code);
+                list.push(code);
+                b.deletedDrawingFloorCodes = list;
+                if (delAt) {
+                    // 지금 지운 것이 이긴다 — 목록 쪽에 더 나중 「다시 넣은 시각」이 있어도
+                    b.deletedDrawingFloorAt = Object.assign({}, b.deletedDrawingFloorAt, { [code]: Math.max(delAt, rev + 1) });
+                }
+                ['floorDrawings', 'floorDrawingPdfs', 'floorDrawingTiers', 'floorDrawingSources'].forEach((field) => {
+                    if (b[field] && b[field][code] != null) delete b[field][code];
+                });
+                if (typeof stripDeletedDrawingFloorsFromBuilding === 'function') stripDeletedDrawingFloorsFromBuilding(b);
+            } else {
+                b.deletedDrawingFloorCodes = (b.deletedDrawingFloorCodes || []).filter((c) => String(c || '').trim() !== code);
+                if (b.deletedDrawingFloorAt && typeof b.deletedDrawingFloorAt === 'object' && b.deletedDrawingFloorAt[code] != null) {
+                    b.deletedDrawingFloorAt = Object.assign({}, b.deletedDrawingFloorAt);
+                    delete b.deletedDrawingFloorAt[code];
+                }
+            }
+            b._pendingCloudSync = true;
+            if (typeof markBuildingMetaDirty === 'function') {
+                try { markBuildingMetaDirty(b); } catch (_e) { /* ignore */ }
+            }
+        });
+    }
+
     function mirrorFloorDrawingToLiveBuildings(bldg, floorCode) {
         if (!bldg || !bldg.id || !floorCode) return;
+        // 새 도면을 넣기 전에 묘비부터 푼다(안 그러면 목록 쪽 옛 묘비가 새 도면을 걸러냄)
+        mirrorFloorTombstoneToLiveBuildings(bldg, floorCode);
         const live = new Set();
         (window.state.buildings || []).forEach((b) => { if (b && b.id === bldg.id && b !== bldg) live.add(b); });
         if (window.state.currentBuilding && window.state.currentBuilding.id === bldg.id && window.state.currentBuilding !== bldg) {
@@ -4879,6 +4938,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                         const item = newFiles[i];
                         // 사용자가 이 층 도면을 직접 다시 올렸다 — 확실한 재등록이므로 묘비를 푼다
                         forgetDeletedDrawingFloor(bldg, item.floorCode, { force: true });
+                        mirrorFloorTombstoneToLiveBuildings(bldg, item.floorCode);
                         // Check if floor already exists in floorsList, if not add it
                         const existingIdx = bldg.floorsList.findIndex(f => f.floorCode === item.floorCode);
                         const floorAddedNow = existingIdx < 0 && !floorHasDrawingData(bldg, item.floorCode);
@@ -5109,6 +5169,10 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                 if (f && f.floorCode && typeof forgetDeletedDrawingFloor === 'function') {
                     forgetDeletedDrawingFloor(bldg, f.floorCode, { force: true });
                 }
+            });
+            // 다시 넣은 층의 묘비 해제·다시 넣은 시각을 목록 쪽 객체에도(저장·동기화는 목록 쪽을 쓴다)
+            (window.selectedEditUploadedDrawings || []).forEach((it) => {
+                if (it && it.floorCode) mirrorFloorTombstoneToLiveBuildings(bldg, it.floorCode);
             });
             const floorsForKeep = (bldg.floorsList && bldg.floorsList.length)
                 ? bldg.floorsList
