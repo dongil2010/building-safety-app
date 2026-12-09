@@ -257,4 +257,21 @@ assert.ok(/등급/.test(prompt) && /쓰지 않는다/.test(prompt));
     const op1 = P.newPick(pool[0], 'pw1', pool).op;
     assert.ok(/응력집중/.test(op1) && /건조수축/.test(op1) && /등에 의한 결함으로 판단됨/.test(op1), op1);
 }
+// 2026-12-09 설치 항목(모빌렉·옥상 조경·가시설물 설치)은 비구조체가 아니라 하중조사
+{
+    const ds = core.buildDefects([
+        { floorLabel: '지하1층', rows: [['1', '서고', '모빌렉 설치', '-', '', '○', '', '', '-', '사진1']] },
+        { floorLabel: '옥상층', rows: [['1', '옥상', '옥상 조경 설치', '-', '', '○', '', '', '-', '사진2'], ['2', '옥상', '가시설물 설치', '-', '', '○', '', '', '-', ''], ['3', '옥상', '실외기 앵커 설치 미흡', '-', '', '○', '', '', '시공미흡', '']], photos: { 2: 'img2' } }
+    ]);
+    assert.deepStrictEqual(ds.map((d) => d.category), ['load', 'load', 'load', 'nonStructure']);
+    assert.ok(!core.buildGroups(ds, []).some((g) => g.category === 'load'), '보수·원인 표에는 안 들어감');
+    const rows = P.partRowsAuto({}, ds).filter((r) => r.cat === 'load');
+    assert.deepStrictEqual(rows.map((r) => r.cells.slice(1, 5)), [
+        ['추가하중', '지하1층', '모빌렉 설치', '-'], ['추가하중', '옥상층', '옥상 조경 설치', '-'], ['추가하중', '옥상층', '가시설물 설치', '-']
+    ]);
+    const lg = P.typeGroups(ds, 'load', []);
+    assert.strictEqual(lg[0].type, '추가하중');
+    assert.strictEqual(P.newPick(lg[0].items[0], 'img2', ds).op, '', '하중 항목은 의견 줄 없음');
+}
+
 console.log('test-report-summary-photo3: ok');

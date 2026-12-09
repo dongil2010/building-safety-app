@@ -46,7 +46,7 @@
             line: line,
             caption: captionOf(line),
             // 원인은 같은 분류·부재·손상유형 결함들의 원인을 모아서(2026-12-09 사용자: 개구부 균열이라도 벽체 균열 원인 전체)
-            op: d.good ? '' : core.opinionLine(d.content, (pool && core.mergedCauseOf(d, pool)) || d.cause).trim()
+            op: (d.good || d.category === 'load') ? '' : core.opinionLine(d.content, (pool && core.mergedCauseOf(d, pool)) || d.cause).trim()
         };
     }
 
@@ -112,7 +112,11 @@
         if (catKey === 'load') {
             // 하중조사: 앱의 전경사진에서 고른다(2026-12-08 사용자). 조사표 결함은 이 분류로 오지 않는다.
             const ov = overviewItems(overview);
-            return ov.length ? [{ type: '전경사진', label: '전경사진 (앱 전경사진 칸)', items: ov, count: ov.length, good: false, show: 12, best: 0 }] : [];
+            const out = ov.length ? [{ type: '전경사진', label: '전경사진 (앱 전경사진 칸)', items: ov, count: ov.length, good: false, show: 12, best: 0 }] : [];
+            // 조사표의 설치 항목(모빌렉·옥상 조경·가시설물·실외기 설치 …)도 여기서 고른다(2026-12-09 사용자)
+            const items = (defects || []).filter(function (d) { return d.category === 'load' && d.photoIds && d.photoIds.length; });
+            if (items.length) out.unshift({ type: '추가하중', label: '추가하중 (설치 항목)', items: items, count: items.length, good: false, show: 6, best: 0 });
+            return out;
         }
         const inCat = (defects || []).filter(function (d) {
             return d.category === catKey && d.photoIds && d.photoIds.length;
@@ -194,7 +198,8 @@
         const pickedIds = [];
         Object.keys(picks || {}).forEach(function (k) { (picks[k] || []).forEach(function (p) { if (p.id && !/^ov:/.test(p.id)) pickedIds.push(p.id); }); });
         const groups = core.buildGroups(defects || [], pickedIds);
-        const base = core.buildPartRows(groups).map(function (r, i) { return { key: r.key, cat: groups[i].category, cells: r.cells }; });
+        const base = core.buildPartRows(groups).map(function (r, i) { return { key: r.key, cat: groups[i].category, cells: r.cells }; })
+            .filter(function (r) { return r.cat !== 'load'; });
         // 결함이 없는 분류도 빼지 않는다(2026-12-08 사용자): 양호 항목이 있으면 「철재난간 양호」처럼 한 줄씩(최대 3줄),
         // 하중조사는 보고서 표처럼 「추가하중 | 옥상층·지상층 | 추가하중 없음」
         const out = [];
@@ -202,6 +207,24 @@
             const mine = base.filter(function (r) { return r.cat === cat.key; });
             if (mine.length) { mine.forEach(function (r) { out.push(r); }); return; }
             if (cat.key === 'load') {
+                // 조사표에 설치 항목(모빌렉 설치 …)이 있으면 그 항목을 한 줄씩, 없으면 「추가하중 없음」(2026-12-09 사용자)
+                const items = (defects || []).filter(function (d) { return d.category === 'load'; });
+                if (items.length) {
+                    const byText = {};
+                    const order = [];
+                    items.forEach(function (d) {
+                        const k = d.content.replace(/\s*상태\s*양호$/, '');
+                        if (!byText[k]) { byText[k] = []; order.push(k); }
+                        byText[k].push(d);
+                    });
+                    order.forEach(function (text) {
+                        const floors = [];
+                        byText[text].forEach(function (d) { const f = /외부/.test(d.floor) ? '외부' : d.floor; if (f && floors.indexOf(f) < 0) floors.push(f); });
+                        const where = floors.length > 1 ? floors[0] + ' 외' : (floors[0] || '-');
+                        out.push({ key: 'part|load|item|' + text, cat: 'load', cells: [cat.label, '추가하중', where, text, '-', '-'] });
+                    });
+                    return;
+                }
                 ['옥상층', '지상층'].forEach(function (f) {
                     out.push({ key: 'part|load|' + f, cat: 'load', cells: [cat.label, '추가하중', f, '추가하중 없음', '-', '-'] });
                 });

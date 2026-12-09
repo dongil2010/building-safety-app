@@ -144,16 +144,34 @@
 
     // 기타시설(부착물) = 건물 밖에 붙은 것: 외부 간판, 외벽에 부착된 구조물, 루버, 캐노피 등(2026-12-08 사용자).
     // 내부 스피커, 실외기 같은 하중 시설물, 기둥 주각부 앵커볼트는 부착물이 아니다.
-    const ATTACH_RE = /간판|앵커|비가림|캐노피|볼트\s*누락|나사산|안테나|루버|부착/;
+    const ATTACH_RE = /간판|광고판|전광판|앵커|비가림|캐노피|볼트\s*누락|나사산|안테나|루버|부착/;
+
+    // 이 낱말은 건물 밖 부착물이 거의 분명하다 — 층이 「지상1층」이어도 부착물로 본다(2026-12-09 사용자: 부착물 칸이 비던 것).
+    // 「내부·실내」라고 적힌 것만 뺀다.
+    const ATTACH_STRONG_RE = /간판|광고판|광고물|전광판|사인물|현수막|루버|캐노피|비가림|안테나/;
 
     function isOutsideAttachment(d, t, outside) {
+        if (ATTACH_STRONG_RE.test(t) && !/내부|실내/.test(t + ' ' + String(d.location || ''))) return true;
         if (!ATTACH_RE.test(t)) return false;
         if (/주각|기둥|베이스\s*플레이트|실외기|물탱크|냉각탑|냉각타워/.test(t)) return false;
         return outside || /외벽|외부|옥외/.test(t + ' ' + String(d.location || ''));
     }
 
+    // 하중조사 = 건물에 무게를 더하는 설치·적치 항목(2026-12-09 사용자: 동신학교 목포한방병원의 모빌렉 설치·
+    // 옥상 조경 설치·가시설물 설치가 비구조체에 나오던 것). 결함 말(균열·파손·미흡 …)이 같이 있으면 결함으로 둔다.
+    const LOAD_ITEM_RE = /모빌\s*[렉랙]|이동식\s*서가|조경|화단|식재|가시설|실외기|물탱크|저수조|냉각\s*(?:탑|타워)|태양광|발전기|중량물|컨테이너|큐비클|통신\s*설비|냉동\s*창고|저온\s*창고|증축|증설/;
+    const LOAD_ACT_RE = /설치|적치|증축|증설|거치/;
+    const LOAD_DEFECT_RE = /균열|누수|파손|미흡|부식|녹|들뜸|박락|박리|변형|탈락|오염|백태|이격|처짐|불량|누락/;
+    // 원인 칸에 「하중시설물」「하중 시설물 설치」라고 적은 설치 항목도 하중조사(동신대 목포한방병원 12-09)
+    function isLoadItem(t, cause) {
+        t = String(t || '');
+        if (!LOAD_ACT_RE.test(t) || LOAD_DEFECT_RE.test(t)) return false;
+        return LOAD_ITEM_RE.test(t) || /하중/.test(String(cause || ''));
+    }
+
     function classifyBase(d) {
         const t = String(d.content || '');
+        if (isLoadItem(t, d.cause)) return 'load';
         const outside = isOutsideFloor(d.floor) || /옥상/.test(String(d.floor || ''));
         // 기둥-벽체·보-벽체 접합부 균열·이격은 구조 체크와 상관없이 비구조체로 본다(사용자 규칙).
         if (isMemberWallJoint(t) && /균열|이격/.test(t)) return 'nonStructure';
@@ -699,6 +717,7 @@
         const index = {};
         defects.forEach(function (d) {
             if (d.good) return;
+            if (d.category === 'load') return; // 설치 항목(모빌렉 설치 …)은 결함이 아니다 — 보수·원인 표에 안 넣는다
             const type = typeOf ? typeOf(d) : d.typeKey;
             const key = d.category + '|' + type;
             if (index[key] == null) {
@@ -1033,6 +1052,7 @@
         repairOf: repairOf,
         buildGroups: buildGroups,
         memberOf: memberOf,
+        isLoadItem: isLoadItem,
         mergedCauseOf: mergedCauseOf,
         causeMemberOf: causeMemberOf,
         buildAggregates: buildAggregates,

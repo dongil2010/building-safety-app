@@ -1830,6 +1830,14 @@
         state.meta = (saved && saved.meta) || guess;
         state.catOverride = (saved && saved.catOverride) || {};
         state.loadLines = (saved && saved.loadLines) || '';
+        // 조사표의 설치 항목(모빌렉·옥상 조경·가시설물 설치 …)은 하중조사 줄로 채워 둔다(2026-12-09 사용자)
+        if (!state.loadLines) {
+            const seen = new Set();
+            state.loadLines = state.defects.filter((d) => d.category === 'load').map((d) => {
+                const fl = /외부/.test(d.floor) ? '외부' : d.floor;
+                return (fl ? fl + ' : ' : '') + d.content.replace(/\s*상태\s*양호$/, '');
+            }).filter((t) => (seen.has(t) ? false : (seen.add(t), true))).join('\n');
+        }
         state.repairNote = (saved && saved.repairNote) || '';
         state.markBlue = saved && saved.markBlue != null ? !!saved.markBlue : true;
         // 이번에 전회차 파일을 먼저 골랐으면 그것을, 아니면 지난번에 읽어 둔 것을 쓴다
