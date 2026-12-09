@@ -820,7 +820,7 @@
 
             const bldg = window.state.currentBuilding || { name: '건축물_점검보고서' };
             const bldgName = (bldg.name || '건축물').replace(/^🏢\s*/, '').replace(/[^a-zA-Z0-9가-힣_-]/g, '_');
-            const dateStr = new Date().toISOString().slice(0, 10).replace(/-/g, '');
+            const dateStr = bsaKoreaDateStr().replace(/-/g, '');
             const filename = `${bldgName}_정밀안전점검_보고서_${dateStr}.pdf`;
 
             const element = document.getElementById('printableReportArea') || document.getElementById('modalReportPreviewBody');
@@ -6262,7 +6262,7 @@
             });
 
             const bldgName = ((dongOpts && dongOpts.fileName) || bldg.name || '건축물').replace(/^🏢\s*/, '').replace(/[^a-zA-Z0-9가-힣_-]/g, '_');
-            const dateStr = new Date().toISOString().slice(0, 10).replace(/-/g, '');
+            const dateStr = bsaKoreaDateStr().replace(/-/g, '');
             const filename = `${bldgName}_상태조사표_전체층_${dateStr}.hwpx`;
 
             const url = URL.createObjectURL(blob);
@@ -8665,7 +8665,7 @@
             });
 
             const bldgName = ((dongOpts && dongOpts.fileName) || bldg.name || '건축물').replace(/^🏢\s*/, '').replace(/[^a-zA-Z0-9가-힣_-]/g, '_');
-            const dateStr = new Date().toISOString().slice(0, 10).replace(/-/g, '');
+            const dateStr = bsaKoreaDateStr().replace(/-/g, '');
             const filename = `${bldgName}_상태조사표_전체층_${dateStr}.hwpx`;
 
             const url = URL.createObjectURL(blob);
