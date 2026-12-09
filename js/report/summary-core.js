@@ -187,8 +187,12 @@
             return d.structural ? 'structure' : 'nonStructure';
         }
         if (/외벽|패널|실링|파라펫/.test(t)) return 'exterior';
+        // 2026-12-09 사용자: 외부 치장벽체·치장벽돌 균열은 비구조체가 아니라 외벽 마감(외장재)
+        if (/치장/.test(t) && (outside || /외부|옥외/.test(t + ' ' + String(d.location || '')))) return 'exterior';
         if (outside && (/마감재|석재|도장|타일/.test(t) || isPlasterLoose(t))) return 'exterior';
         if (/타일|천장\s*마감|마감재|도배|몰딩/.test(t) || isPlasterLoose(t)) return 'interior';
+        // 2026-12-09 사용자: 내부 창문·유리 파손 등은 내장재. 「창호 하부 벽체 균열」처럼 벽 결함은 그대로 벽으로
+        if (!outside && /창문|창호|창틀|유리|문틀/.test(t) && !/벽/.test(t)) return 'interior';
         return d.structural ? 'structure' : 'nonStructure';
     }
 

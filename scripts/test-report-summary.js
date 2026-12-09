@@ -386,6 +386,13 @@ console.log('report-summary 부재별 묶음 ok');
     assert.strictEqual(L('바닥 저온 냉동창고 설치(기존)', '하중 시설물 설치'), 'load');
     assert.strictEqual(L('바닥 통신설비 설치', '하중시설물'), 'load');
     assert.strictEqual(L('바닥 모빌렉 설치(7EA)', ''), 'load');
+    // 외부 치장벽체 균열 → 외장재(2026-12-09)
+    assert.strictEqual(api.classify({ content: '외부 치장벽체 균열', structural: false, floor: '지상1층', location: '' }), 'exterior');
+    assert.strictEqual(api.classify({ content: '치장벽돌 수직균열', structural: false, floor: '외부', location: '' }), 'exterior');
+    assert.strictEqual(api.classify({ content: '치장벽돌 균열', structural: false, floor: '지상1층', location: '로비' }), 'nonStructure');
+    // 내부 창문·유리 → 내장재(2026-12-09)
+    assert.strictEqual(api.classify({ content: '창문 유리 파손', structural: false, floor: '지상2층', location: '' }), 'interior');
+    assert.strictEqual(api.classify({ content: '창호 하부 벽체 균열', structural: false, floor: '지상2층', location: '' }), 'nonStructure');
     // 공중이용부위: 환기구·환기창·갤러리창
     assert.strictEqual(L('환기창 상태양호', ''), 'public');
     assert.strictEqual(L('갤러리창 프레임 부식', ''), 'public');
