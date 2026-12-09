@@ -148,12 +148,14 @@ const g = (no, log, name) => ({ no, kind: 'gauge', name: name || ('G' + no), gau
     assert.strictEqual(d.text, '-0.07');
     const e = cm.changeOf(g(1, { initialY: '0.3', readings: [{ date: '2026-01-05', yMm: '0.3' }] }));
     assert.strictEqual(e.allZero, true);
-    assert.strictEqual(e.text, '0', '변화 없으면 변화량 칸은 0');
-    // Y·X 둘 다 0이면 측정 칸은 0
+    assert.strictEqual(e.text, '±0', '변화 없으면 변화량 칸은 ±0');
+    const half = cm.changeOf(g(1, { initialY: '0.3', initialX: '0.1', readings: [{ date: '2026-01-05', yMm: '0.3', xMm: '0.4' }] }));
+    assert.strictEqual(half.text, '← 0.3', '한쪽만 변했으면 그쪽만');
+    // Y·X 둘 다 0이면 측정 칸은 ±0
     const z = cm.buildTableLayout([g(1, { initialY: '0', initialX: '0', readings: [{ date: '2026-01-05', yMm: '0', xMm: '0' }] })], fmt);
-    assert.strictEqual(z.cells['3,1'], '0');
-    assert.strictEqual(z.cells['4,1'], '0');
-    assert.strictEqual(z.cells['5,1'], '0');
+    assert.strictEqual(z.cells['3,1'], '±0');
+    assert.strictEqual(z.cells['4,1'], '±0');
+    assert.strictEqual(z.cells['5,1'], '±0');
     const sum = cm.buildSummaryCells(g(1, { initialY: '0.3', readings: [{ date: '2026-01-05', yMm: '0.3' }] }), 1,
         Object.assign({}, fmt, { member: () => '벽체', location: () => '1층' }));
     assert.strictEqual(sum['1,4'], '↓ 0.3');

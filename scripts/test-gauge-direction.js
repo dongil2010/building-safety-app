@@ -68,6 +68,7 @@ assert.ok(Object.keys(lay.cells).some((k) => lay.cells[k] === '↓ 0.2 / → 1')
 const lay2 = cm.buildTableLayout([{ kind: 'gauge', col: 1, gauge: { initialY: '-0.2', initialX: '0.2', readings: [{ date: '2026-01-05', yMm: '-0.2', xMm: '-0.1' }, { date: '2026-02-05', yMm: '0', xMm: '0.1' }] } }], fmt);
 assert.strictEqual(lay2.cells['3,1'], '↑ 0.2 / → 0.2');
 assert.strictEqual(lay2.cells['4,1'], '↑ 0.2 / ← 0.1');
-assert.strictEqual(lay2.cells['5,1'], '↓ 0 / → 0.1');
+assert.strictEqual(lay2.cells['5,1'], '→ 0.1', '한쪽만 0이 아니면 그쪽만');
+assert.strictEqual(lay2.cells['6,1'], '↑ 0.2 / → 0.1', '변화량: 세로 −0.2−0 = ↑0.2, 가로 0.2−0.1 = →0.1');
 
 console.log('test-gauge-direction: ok');

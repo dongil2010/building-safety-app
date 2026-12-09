@@ -130,14 +130,17 @@
             }
         }
         // 2026-12-09 화살표 + 크기(↑ 0.4 / → 0). 표는 머리글에 ㎜가 있어 단위를 안 붙이고, 요약 사진표는 mm를 붙인다
-        var text = parts.map(function (p) { return p.axis === 'len' ? fmtNum(p.value) : arrowText(p.axis, p.value); }).join(' / ');
-        var textMm = parts.map(function (p) { return (p.axis === 'len' ? fmtNum(p.value) : arrowText(p.axis, p.value)) + 'mm'; }).join(' / ');
+        // 2026-12-09 한쪽만 변했으면 변한 쪽만(0인 성분은 뺀다)
+        var shown = parts.length > 1 ? parts.filter(function (p) { return Math.round(p.value * 100) !== 0; }) : parts;
+        var text = shown.map(function (p) { return p.axis === 'len' ? fmtNum(p.value) : arrowText(p.axis, p.value); }).join(' / ');
+        var textMm = shown.map(function (p) { return (p.axis === 'len' ? fmtNum(p.value) : arrowText(p.axis, p.value)) + 'mm'; }).join(' / ');
         var allZero = parts.length > 0 && parts.every(function (p) { return Math.round(p.value * 100) === 0; });
         return {
             parts: parts,
             // 변화가 없으면 성분별 「↓ 0mm / → 0mm」 대신 「0」 (2026-10-23 요청)
-            text: allZero ? '0' : text,
-            textMm: allZero ? '0' : textMm,
+            // 2026-12-09 변화 없으면 「±0」 (예전 「0」)
+            text: allZero ? '±0' : text,
+            textMm: allZero ? '±0' : textMm,
             allZero: allZero
         };
     }
@@ -157,12 +160,16 @@
     }
 
     function gaugeText(fmt, y, x) {
-        // 2026-12-09 측정값만: 「↓ -0.2 ←0.2 / ± 0.1 ←0.1」 대신 「↑ 0.2 / ← 0.1」. 둘 다 0이면 「0」 하나
-        if (num(y) === 0 && num(x) === 0) return '0';
-        var parts = [];
-        if (!isBlank(y)) parts.push(axisNum('y', y));
-        if (!isBlank(x)) parts.push(axisNum('x', x));
-        return parts.filter(Boolean).join(' / ');
+        // 2026-12-09 측정값만: 「↓ -0.2 ←0.2 / ± 0.1 ←0.1」 대신 「↑ 0.2 / ← 0.1」.
+        // 변화 없으면(적은 값이 모두 0) 「±0」, 한쪽만 0이 아니면 그쪽만(「↓ 0 / → 0.1」 대신 「→ 0.1」)
+        var isZero = function (v) { var n = num(v); return n != null && Math.round(n * 100) === 0; };
+        var axes = [];
+        if (!isBlank(y)) axes.push(['y', y]);
+        if (!isBlank(x)) axes.push(['x', x]);
+        if (!axes.length) return '';
+        var moved = axes.filter(function (a) { return !isZero(a[1]); });
+        if (!moved.length) return '±0';
+        return moved.map(function (a) { return axisNum(a[0], a[1]); }).filter(Boolean).join(' / ');
     }
 
     function readingText(slot, fmt, reading, prev) {
