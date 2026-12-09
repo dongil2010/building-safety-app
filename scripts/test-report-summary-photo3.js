@@ -274,4 +274,31 @@ assert.ok(/등급/.test(prompt) && /쓰지 않는다/.test(prompt));
     assert.strictEqual(P.newPick(lg[0].items[0], 'img2', ds).op, '', '하중 항목은 의견 줄 없음');
 }
 
+// 2026-12-09 5장 주요 결함사항 원인 및 보수방안: 3. 부분별 점검결과에서 남긴 결함 줄만(양호·하중 줄 제외)
+{
+    const ds = core.buildDefects([{ floorLabel: '지상1층', rows: [
+        ['1', '', '벽체 수직균열', '0.3/1.0', '', '○', '', '', '건조수축 및 재료적 특성', ''],
+        ['2', '', '슬래브 백태', '-', '○', '', '', '', '상부 방수층 파손', ''],
+        ['3', '', '난간 상태양호', '-', '', '○', '', '', '-', '']
+    ] }]);
+    const auto = P.causeRowsAuto({}, ds, {});
+    assert.ok(auto.length >= 2 && auto.every((r) => !/양호/.test(r.cells[1])), JSON.stringify(auto));
+    assert.ok(auto.every((r) => r.cells.length === 5 && r.cells[3] && r.cells[4] === '-'));
+    const wall = auto.filter((r) => /벽체/.test(r.cells[1]))[0];
+    assert.strictEqual(wall.cells[2], '건조수축 및 재료적 특성');
+    // 3번 표에서 뺀 줄은 안 나온다, 고친 칸은 따라온다
+    const partKey = 'part|' + wall.key.replace(/^cause\|/, '');
+    const off = P.causeRowsAuto({}, ds, { partOff: { [partKey]: true } });
+    assert.ok(!off.some((r) => r.key === wall.key));
+    const ed = P.causeRowsFinal({}, ds, { partEdits: { [partKey]: { 3: '각 층 벽체 균열' } }, causeEdits: { [wall.key]: { 3: '직접 쓴 보수방안' } } });
+    const w2 = ed.filter((r) => r.key === wall.key)[0];
+    assert.deepStrictEqual([w2.cells[1], w2.cells[3]], ['각 층 벽체 균열', '직접 쓴 보수방안']);
+    // 한글: 원인·보수방안 표만
+    const cm = P.buildModel({}, { buildingName: '시험' }, {}, {}, ds, '', {});
+    const sec = H.buildFiles(tplFiles, cm, {}, { causeOnly: true })['Contents/section0.xml'];
+    assert.ok(sec.includes('직접') === false && sec.includes('건조수축 및 재료적 특성'));
+    assert.ok(!/주요 외관조사|현장조사 결과분석|부분별 점검결과/.test(sec.replace(/<[^>]*>/g, '')), '다른 표·소제목 없음');
+    assert.ok(sec.includes('5장 주요 결함사항 원인 및 보수방안') && sec.includes('주요 결함사항 원인 및 보수방안'));
+}
+
 console.log('test-report-summary-photo3: ok');

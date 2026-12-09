@@ -845,7 +845,7 @@
             outBlock('survey', '③ 주요 외관조사 결과 (3.3)', surveyTablesHtml(groups)),
             outBlock('part', '④ 부분별 점검결과 (3.3)', rowsTable(['구분', '손상유형', '점검부위', '점검결과', '발생원인', '비고'], withImportance(core.buildPartRows(groups), groups), [0, 1, 2, 5])),
             outBlock('analysis', '⑤ 현장조사 결과분석 (3.3)', analysisHtml(groups)),
-            outBlock('cause', '⑥ 주요 결함사항 원인 및 보수방안 (종합결론 4)', rowsTable(['구분', '조사내용', '원 인', '보수방안' + aiMark, '비 고'], withImportance(core.buildCauseRows(groups), groups), [0, 4]) + aiRepNote)
+            outBlock('cause', '⑥ 주요 결함사항 원인 및 보수방안 (5장)', rowsTable(['구분', '조사내용', '원 인', '보수방안' + aiMark, '비 고'], withImportance(core.buildCauseRows(groups), groups), [0, 4]) + aiRepNote)
         ];
         if (isB()) {
             blocks.push(outBlock('prio', '⑦ 보수 우선순위 제안 (B안 전용, 보고서 표에는 없는 참고 자료)',
@@ -860,11 +860,11 @@
     /* 보고서에 넣을 표를 장별로 골라 보기(2026-12-08 사용자: 한 화면에 다 있어 복잡하다) */
     const CHAPTER_OF = {
         main: ['gap', 'ch5'], summary: ['gap'], survey: ['ch3'], part: ['ch3'], analysis: ['ch3'],
-        cause: ['ch4'], prio: ['ch4'], review: ['ch4']
+        cause: ['ch5'], prio: ['ch5'], review: ['ch5'] // 2026-12-09 사용자: 원인 및 보수방안은 5장
     };
     const CHAPTER_KEY = 'bsaReportSummary.chapter';
     function currentChapter() {
-        try { return localStorage.getItem(CHAPTER_KEY) || 'all'; } catch (e) { return 'all'; }
+        try { const c = localStorage.getItem(CHAPTER_KEY) || 'all'; return c === 'ch4' ? 'ch5' : c; } catch (e) { return 'all'; }
     }
     function applyChapterFilter() {
         const ch = currentChapter();
@@ -1735,15 +1735,16 @@
     }
 
     async function exportHwpx(photo3) {
-        const note = photo3 ? $('p3Note') : $('hwpxNote');
+        const cause = photo3 === 'cause';
+        const note = cause ? $('causeNote') : (photo3 ? $('p3Note') : $('hwpxNote'));
         note.className = 'muted';
         note.textContent = '한글 파일을 만드는 중...';
         try {
             const blob = photo3
-                ? await buildHwpxBlob(p3.model(), { surveyOnly: true })
+                ? await buildHwpxBlob(p3.model(), cause ? { causeOnly: true } : { surveyOnly: true })
                 : await buildHwpxBlob();
             const name = (state.meta.buildingName || '건축물').replace(/[^a-zA-Z0-9가-힣_-]/g, '_')
-                + (photo3 ? '_3장_외관조사_부분별_종합결과' : '_보고서본문요약_' + variantLabel(state.variant))
+                + (cause ? '_5장_주요결함_원인_보수방안' : (photo3 ? '_3장_외관조사_부분별_종합결과' : '_보고서본문요약_' + variantLabel(state.variant)))
                 + '_' + (window.bsaKoreaDateStr ? window.bsaKoreaDateStr() : new Date(Date.now() + 9 * 3600 * 1000).toISOString().slice(0, 10)).replace(/-/g, '') + '.hwpx';
             const url = URL.createObjectURL(blob);
             const a = document.createElement('a');
@@ -1927,19 +1928,31 @@
         el: $('p3Body'),
         partEl: $('p3Part'),
         anaEl: $('p3Ana'),
+        causeEl: $('p3Cause'),
         data: () => ({ storeBase: storeBase(), legacyName: state.legacyName || '', defects: state.defects, repairNote: state.repairNote, overview: state.overview || [], photoUrl: state.photoUrl, meta: state.meta, fileName: state.fileName }),
         note: (msg, cls) => { $('p3Note').className = cls || 'muted'; $('p3Note').textContent = msg || $('p3Note').getAttribute('data-default'); }
     });
     const MODE_KEY = 'bsaReportSummary.mode';
     function setMode(mode) {
+        if (mode !== 'photo3' && mode !== 'cause') mode = 'old';
         const isNew = mode === 'photo3';
-        $('modeOld').classList.toggle('hidden', isNew);
+        const isCause = mode === 'cause';
+        $('modeOld').classList.toggle('hidden', mode !== 'old');
         $('modeNew').classList.toggle('hidden', !isNew);
-        $('modeTabOld').classList.toggle('on', !isNew);
+        $('modeCause').classList.toggle('hidden', !isCause);
+        $('modeTabOld').classList.toggle('on', mode === 'old');
         $('modeTabNew').classList.toggle('on', isNew);
-        try { localStorage.setItem(MODE_KEY, isNew ? 'photo3' : 'old'); } catch (e) { /* 무시 */ }
+        $('modeTabCause').classList.toggle('on', isCause);
+        try { localStorage.setItem(MODE_KEY, mode); } catch (e) { /* 무시 */ }
         if (isNew) { $('p3Repair').value = state.repairNote || ''; p3.render(); }
+        if (isCause) p3.renderCause();
     }
+    $('modeTabCause').addEventListener('click', () => setMode('cause'));
+    $('btnCauseHwpx').addEventListener('click', () => {
+        if (!state.defects.length) return;
+        if (!p3.causeCount()) { $('causeNote').className = 'err'; $('causeNote').textContent = '3. 부분별 점검결과에 남긴 결함 줄이 없습니다.'; return; }
+        exportHwpx('cause');
+    });
     $('modeTabOld').addEventListener('click', () => setMode('old'));
     $('modeTabNew').addEventListener('click', () => setMode('photo3'));
     $('p3Repair').addEventListener('input', () => { state.repairNote = $('p3Repair').value; save(); });

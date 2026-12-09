@@ -263,6 +263,27 @@
     }
 
     /**
+     * 5장 「주요 결함사항 원인 및 보수방안」 줄(2026-12-09 사용자): 3. 부분별 점검결과에서 남긴(빼지 않은) 결함 줄만.
+     * 양호 줄·하중조사 줄은 결함이 아니라 뺀다. 칸: 구분 / 조사내용(=점검결과) / 원인(=발생원인) / 보수방안 / 비고.
+     * 보수방안은 기존 방식과 같은 문구(core.repairOf, 짧은 것).
+     */
+    function causeRowsAuto(picks, defects, extra) {
+        return partRowsFinal(picks, defects, extra).filter(function (r) {
+            return r.cat !== 'load' && !/\|good\|/.test(r.key);
+        }).map(function (r) {
+            const type = String(r.key).split('|')[2] || '';
+            const rep = core.repairOf(r.cat, type);
+            return { key: 'cause|' + String(r.key).replace(/^part\|/, ''), cat: r.cat, cells: [r.cells[0], r.cells[3], r.cells[4], rep.short, '-'] };
+        });
+    }
+    function causeRowsFinal(picks, defects, extra) {
+        const ed = (extra && extra.causeEdits) || {};
+        return causeRowsAuto(picks, defects, extra).map(function (r) {
+            return { key: r.key, cat: r.cat, cells: r.cells.map(function (c, i) { return ed[r.key] && ed[r.key][i] != null ? ed[r.key][i] : c; }) };
+        });
+    }
+
+    /**
      * ⑤ 종합결과 표의 분류 줄 자동값: 주요 상태조사 결과 = 고른 조사결과 줄, 의견 = 의견에서 머리 줄을 뺀 것.
      * extra.anaEdits[분류] = {result, opinion} 로 고친 것이 있으면 그것.
      */
@@ -306,6 +327,8 @@
             analysis: analysis,
             opinionLineSpacing: 180,
             partRows: partRows,
+            causeRows: causeRowsFinal(picks, defects, extra),
+            causeDocTitle: '5장 주요 결함사항 원인 및 보수방안',
             repair: { text: repairNote || '' },
             docTitle: '3장 외관조사 결과 · 부분별 점검결과 · 종합결과',
             title: [meta && meta.buildingName, meta && meta.roundLabel].filter(Boolean).join(' ') || '-',
@@ -361,8 +384,8 @@
      *   host.buildHwpx(model) : Promise<Blob> (③ 표만 채운 한글 파일)
      */
     function mount(host) {
-        const st = { picks: {}, majors: {}, opEdits: {}, more: {}, key: '', partEdits: {}, partOff: {}, anaEdits: {}, aiOp: {}, aiBusy: {} };
-        const extraOf = function () { return { partEdits: st.partEdits, partOff: st.partOff, anaEdits: st.anaEdits }; };
+        const st = { picks: {}, majors: {}, opEdits: {}, more: {}, key: '', partEdits: {}, partOff: {}, anaEdits: {}, causeEdits: {}, aiOp: {}, aiBusy: {} };
+        const extraOf = function () { return { partEdits: st.partEdits, partOff: st.partOff, anaEdits: st.anaEdits, causeEdits: st.causeEdits }; };
         const el = host.el;
 
         function storeKey() {
@@ -375,14 +398,14 @@
             try {
                 localStorage.setItem(st.key, JSON.stringify({
                     picks: st.picks, majors: st.majors, opEdits: st.opEdits,
-                    partEdits: st.partEdits, partOff: st.partOff, anaEdits: st.anaEdits, aiOp: st.aiOp
+                    partEdits: st.partEdits, partOff: st.partOff, anaEdits: st.anaEdits, causeEdits: st.causeEdits, aiOp: st.aiOp
                 }));
             } catch (e) { /* 저장 실패는 화면 동작과 무관 */ }
         }
         function load() {
             st.key = storeKey();
             st.picks = {}; st.majors = {}; st.opEdits = {}; st.more = {};
-            st.partEdits = {}; st.partOff = {}; st.anaEdits = {}; st.aiOp = {};
+            st.partEdits = {}; st.partOff = {}; st.anaEdits = {}; st.causeEdits = {}; st.aiOp = {};
             try {
                 let raw = localStorage.getItem(st.key);
                 // 회차별 저장 전(건물명만) 작업 — 화면이 같은 회차라고 판단했을 때만 이어 쓴다
@@ -392,6 +415,7 @@
                 if (s) {
                     st.picks = s.picks || {}; st.majors = s.majors || {}; st.opEdits = s.opEdits || {};
                     st.partEdits = s.partEdits || {}; st.partOff = s.partOff || {}; st.anaEdits = s.anaEdits || {}; st.aiOp = s.aiOp || {};
+                    st.causeEdits = s.causeEdits || {};
                 }
                 // 2026-12-08 「외부」「부대시설」은 줄 앞에 붙이지 않게 바뀜 — 그 전에 고른 줄에서도 뗀다
                 Object.keys(st.picks).forEach(function (k) {
@@ -481,6 +505,30 @@
             el.innerHTML = core.CATEGORIES.map(function (cat) { return catHtml(cat, data); }).join('');
             renderPart();
             renderAna();
+            renderCause();
+        }
+
+        /* ── 5장 주요 결함사항 원인 및 보수방안(3. 부분별 점검결과에서 남긴 결함 줄) ── */
+        const CAUSE_HEAD = ['구분', '조사내용', '원 인', '보수방안', '비 고'];
+        function renderCause() {
+            const ce = host.causeEl;
+            if (!ce) return;
+            const data = host.data();
+            if (!data.defects.length) { ce.innerHTML = '<p class="muted">위에서 상태조사표를 먼저 불러와 주세요.</p>'; return; }
+            if (storeKey() !== st.key) load();
+            const rows = causeRowsAuto(st.picks, data.defects, extraOf());
+            let h = '<table class="rep p3edit" style="table-layout:fixed;"><colgroup><col style="width:12%"><col style="width:26%">'
+                + '<col style="width:26%"><col style="width:28%"><col style="width:8%"></colgroup><tr>'
+                + CAUSE_HEAD.map(function (x) { return '<th>' + x + '</th>'; }).join('') + '</tr>';
+            rows.forEach(function (r) {
+                const ed = st.causeEdits[r.key] || {};
+                h += '<tr data-k="' + esc(r.key) + '">' + r.cells.map(function (c, i) {
+                    const v = ed[i] != null ? ed[i] : c;
+                    return '<td' + (ed[i] != null ? ' class="edited"' : '') + '><input type="text" data-act="cedit" data-c="' + i + '" value="' + esc(v) + '"></td>';
+                }).join('') + '</tr>';
+            });
+            if (!rows.length) h += '<tr><td colspan="5" class="c">3. 부분별 점검결과에 남긴 결함 줄이 없습니다.</td></tr>';
+            ce.innerHTML = h + '</table>';
         }
 
         /* ── 3. 부분별 점검결과 ── */
@@ -597,6 +645,7 @@
                 (st.partEdits[k] = st.partEdits[k] || {})[i] = t.value;
                 t.parentNode.classList.add('edited');
                 save();
+                renderCause();
             });
             host.partEl.addEventListener('click', function (ev) {
                 const b = ev.target.closest('button[data-act]');
@@ -606,6 +655,18 @@
                 else delete st.partOff[k];
                 save();
                 renderPart();
+                renderCause();
+            });
+        }
+        if (host.causeEl) {
+            host.causeEl.addEventListener('input', function (ev) {
+                const t = ev.target;
+                if (t.getAttribute('data-act') !== 'cedit') return;
+                const k = t.closest('tr').getAttribute('data-k');
+                const i = parseInt(t.getAttribute('data-c'), 10);
+                (st.causeEdits[k] = st.causeEdits[k] || {})[i] = t.value;
+                t.parentNode.classList.add('edited');
+                save();
             });
         }
         if (host.anaEl) {
@@ -711,6 +772,8 @@
                 if (!el.closest('.hidden')) render();
             },
             model: function () { return buildModel(st.picks, host.data().meta, st.majors, st.opEdits, host.data().defects, host.data().repairNote, extraOf()); },
+            renderCause: function () { renderCause(); },
+            causeCount: function () { return causeRowsAuto(st.picks, host.data().defects, extraOf()).length; },
             pickedCount: function () {
                 return Object.keys(st.picks).reduce(function (n, k) { return n + st.picks[k].length; }, 0);
             }
@@ -722,6 +785,8 @@
         slotsOf: slotsOf,
         captionOf: captionOf,
         newPick: newPick,
+        causeRowsAuto: causeRowsAuto,
+        causeRowsFinal: causeRowsFinal,
         typeGroups: typeGroups,
         partRowsAuto: partRowsAuto,
         partRowsFinal: partRowsFinal,

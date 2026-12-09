@@ -928,18 +928,25 @@
         // 2026-12-08 「사진 골라 3장 만들기」: 3장 표(③ 주요 외관조사 결과, ④ 부분별 점검결과, ⑤ 현장조사 결과분석 =
         // 시설물 정밀육안조사에 대한 종합결과)만 남긴다(제목·구역 설정 문단은 둔다)
         const surveyOnly = !!(opts && opts.surveyOnly);
-        const keepKinds = surveyOnly ? ['survey', 'part', 'analysis'] : null;
+        // 2026-12-09 「5장 주요 결함사항 원인 및 보수방안」만(새 방식): 원인·보수방안 표와 그 소제목만 남긴다
+        const causeOnly = !!(opts && opts.causeOnly);
+        const selective = surveyOnly || causeOnly;
+        const keepKinds = surveyOnly ? ['survey', 'part', 'analysis'] : (causeOnly ? ['cause'] : null);
+        const keepHeadRe = causeOnly ? /주요\s*결함사항\s*원인/ : /주요\s*외관조사|부분별\s*점검결과|현장조사\s*결과분석/;
         const out = paras.map(function (p) {
             let px = bodyXml.slice(p.start, p.end);
             const tbls = topElements(px, 'hp:tbl');
             if (!tbls.length) {
                 if (model.title && px.indexOf('<hp:t>' + escXml(SUBTITLE_PLACEHOLDER) + '</hp:t>') >= 0) {
                     px = setPlainParaText(px, model.title);
-                } else if (surveyOnly && /<hp:secPr\b/.test(px)) {
-                    if (model.docTitle) px = setPlainParaText(px, model.docTitle);
-                } else if (surveyOnly) {
+                } else if (selective && /<hp:secPr\b/.test(px)) {
+                    const dt = causeOnly ? model.causeDocTitle : model.docTitle;
+                    if (dt) px = setPlainParaText(px, dt);
+                } else if (selective) {
                     // 다른 장의 소제목은 뺀다. ③ 소제목과 표는 기존 출력과 같은 쪽 배치(새 쪽에서 시작)를 그대로 쓴다.
-                    if (!/주요\s*외관조사|부분별\s*점검결과|현장조사\s*결과분석/.test(px.replace(/<[^>]*>/g, ''))) return '';
+                    if (!keepHeadRe.test(px.replace(/<[^>]*>/g, ''))) return '';
+                    // 원인·보수방안만 낼 때는 첫 쪽에서 시작하고 소제목은 보고서 말로(템플릿의 「⑥ … (종합결론 4)」 대신)
+                    if (causeOnly) px = setPageBreak(setPlainParaText(px, '주요 결함사항 원인 및 보수방안'), false);
                     // 소제목 아래 여백을 줄인다(2026-12-08 사용자: 표 위아래 여백이 많다)
                     px = tightenPara(px, 130, 0.3, ctx);
                 }
@@ -953,7 +960,7 @@
             if (!kind) return px;
             const wrap = function (fit) {
                 const out = setParaTableHeight(px.slice(0, tb.start) + fit.xml + px.slice(tb.end), fit.height);
-                return surveyOnly ? tightenPara(out, 100, 0, ctx) : out;
+                return selective ? tightenPara(out, 100, 0, ctx) : out;
             };
             if (kind === 'main') return wrap(fitTableHeights(fillLabelTable(tblXml, model, ctx, false), ctx));
             if (kind === 'analysis') {
@@ -979,7 +986,7 @@
             return fillRowsTable(srcTbl, rowsFor(kind, model), ctx, opts).map(function (chunk, i) {
                 if (i === 0) return wrap(chunk);
                 // 새 방식: 나뉜 표 사이는 쪽 나눔 대신 빈 줄 하나(2026-12-08 사용자). 표가 쪽에 안 들어가면 한글이 다음 쪽으로 넘긴다.
-                if (surveyOnly) return blankParaLike(px) + setPageBreak(wrap(chunk), false);
+                if (selective) return blankParaLike(px) + setPageBreak(wrap(chunk), false);
                 return setPageBreak(wrap(chunk), true);
             }).join('');
         });

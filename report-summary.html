@@ -210,8 +210,9 @@
         <div class="modebar">
             <button type="button" class="tab on" id="modeTabOld">기존 방식 · 항목 골라 요약표 6종<small>시험</small></button>
             <button type="button" class="tab" id="modeTabNew">새 방식 · 사진 골라 3장 만들기<small>시험</small></button>
+            <button type="button" class="tab" id="modeTabCause">5장 주요 결함사항 원인 및 보수방안<small>시험</small></button>
         </div>
-        <p class="muted" style="margin:0.4rem 0 0;">둘 다 시험 단계입니다. 상태조사표 파일은 한 번만 고르면 두 방식에서 같이 씁니다.</p>
+        <p class="muted" style="margin:0.4rem 0 0;">모두 시험 단계입니다. 상태조사표는 한 번만 불러오면 세 화면에서 같이 씁니다.</p>
     </section>
 
     <section class="card">
@@ -261,6 +262,18 @@
         <div id="p3Ana" style="overflow-x:auto;"></div>
         <div class="p3field" style="max-width:760px;margin-top:0.6rem;"><label for="p3Repair">기존 결함발생 부위 보수상태 조사 결과 (기존 방식과 같은 칸)</label>
             <input type="text" id="p3Repair" placeholder="예: 전회 점검 이후 보수 실시 부위 없음"></div>
+    </section>
+    </div>
+
+    <div id="modeCause" class="hidden">
+    <section class="card" id="p3CauseCard">
+        <h2>5장 주요 결함사항 원인 및 보수방안 <span class="badge must">시험</span></h2>
+        <p class="muted">「새 방식 · 사진 골라 3장 만들기」의 <b>3. 부분별 점검결과에서 남긴(빼지 않은) 결함 줄</b>만 나옵니다. 양호 줄과 하중조사 줄은 결함이 아니라 빠집니다. 줄을 빼거나 넣으려면 그쪽 3번 표에서 「✕ 빼기 / 되살리기」를 누르세요. 조사내용·원인은 3번 표의 점검결과·발생원인을 그대로 가져오고, 보수방안은 기존 방식과 같은 문구입니다. 칸을 눌러 고치면 노란색으로 표시되고 이 표에만 반영됩니다.</p>
+        <div class="row" style="margin-bottom:0.5rem;">
+            <button type="button" class="btn" id="btnCauseHwpx">한글 파일 생성 (5장 주요 결함사항 원인 및 보수방안)</button>
+            <span class="muted" id="causeNote"></span>
+        </div>
+        <div id="p3Cause" style="overflow-x:auto;"></div>
     </section>
     </div>
 
@@ -314,8 +327,7 @@
             <button type="button" class="tab on" data-ch="all">전체</button>
             <button type="button" class="tab" data-ch="gap">갑지 (결과표)</button>
             <button type="button" class="tab" data-ch="ch3">3장 (외관조사·부분별·결과분석)</button>
-            <button type="button" class="tab" data-ch="ch4">4장 (원인 및 보수방안)</button>
-            <button type="button" class="tab" data-ch="ch5">5장 (5.1 현장조사 결과)</button>
+            <button type="button" class="tab" data-ch="ch5">5장 (5.1 현장조사 결과 · 원인 및 보수방안)</button>
         </div>
         <label class="row hidden" id="blueWrap" style="gap:0.4rem;"><input type="checkbox" id="markBlue" checked> 전회차와 달라진 항목을 파란색으로 표시 (복사할 때도 그대로)</label>
         <div id="outBody"></div>
