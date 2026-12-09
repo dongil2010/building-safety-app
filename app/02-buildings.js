@@ -2006,7 +2006,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             const notesInput = document.getElementById('inputBuildingNotes');
             if (notesInput) notesInput.value = '';
             const dateInput = document.getElementById('inputBuildingDate');
-            if (dateInput) dateInput.value = new Date().toISOString().split('T')[0];
+            if (dateInput) dateInput.value = bsaKoreaDateStr();
             const typeInput = document.getElementById('inputBuildingInspectionType');
             if (typeInput) typeInput.value = '정밀안전점검';
             const yearInput = document.getElementById('inputBuildingInspectionYear');
@@ -3493,7 +3493,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                 if (!await window.appConfirm(`비슷한 건축물이 이미 있습니다 (${names}).\n그래도 새로 등록하시겠습니까?`)) return;
             }
 
-            const date = document.getElementById('inputBuildingDate')?.value || new Date().toISOString().split('T')[0];
+            const date = document.getElementById('inputBuildingDate')?.value || bsaKoreaDateStr();
             const floors = document.getElementById('inputBuildingFloors')?.value || '지상 10층 ~ 지하 2층';
             const inspectionType = document.getElementById('inputBuildingInspectionType')?.value || '정밀안전점검';
             const inspectionYear = document.getElementById('inputBuildingInspectionYear')?.value || '2026년';
@@ -3774,7 +3774,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         const editContact = document.getElementById('inputEditBuildingContactPhone');
         if (editContact) editContact.value = bldg.contactPhone || '';
         document.getElementById('inputEditBuildingFloors').value = bldg.floors || '';
-        document.getElementById('inputEditBuildingDate').value = getBuildingInspectionDate(bldg) || new Date().toISOString().split('T')[0];
+        document.getElementById('inputEditBuildingDate').value = getBuildingInspectionDate(bldg) || bsaKoreaDateStr();
         
         if (document.getElementById('inputEditBuildingInspectionType')) document.getElementById('inputEditBuildingInspectionType').value = bldg.inspectionType || '정밀안전점검';
         if (document.getElementById('inputEditBuildingInspectionYear')) document.getElementById('inputEditBuildingInspectionYear').value = bldg.inspectionYear || '2026년';

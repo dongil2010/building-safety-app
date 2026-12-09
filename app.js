@@ -1,10 +1,17 @@
 // @@app-parts 자동 생성 파일 — 여기를 고치지 말고 app/ 조각을 고친 뒤 `node scripts/app-parts.js join` (CLAUDE.md 「app.js 조각」)
-// @@app-part 01-base.js sha=5f5c8deb9115 — 원본은 app/01-base.js (여기 말고 거기서 고칠 것)
+// @@app-part 01-base.js sha=e2728391e35b — 원본은 app/01-base.js (여기 말고 거기서 고칠 것)
 /* ==========================================================================
    스마트 건축물 안전점검 현장점검 시스템 — UI 부트스트랩
    전역 상태·IndexedDB·이미지 헬퍼: js/core/state.js
    탭 진입점: js/tabs/*.js
    ========================================================================== */
+
+// 오늘 날짜(한국 시간, YYYY-MM-DD). toISOString()은 UTC라 오전 9시 전엔 어제 날짜가 나온다.
+function bsaKoreaDateStr(d) {
+    const t = (d instanceof Date ? d.getTime() : Date.now()) + 9 * 3600 * 1000;
+    return new Date(t).toISOString().slice(0, 10);
+}
+window.bsaKoreaDateStr = bsaKoreaDateStr;
 
 // --- 3. DOM CONTENT LOADED MAIN MODULE ---
 document.addEventListener('DOMContentLoaded', () => {
@@ -6245,7 +6252,7 @@ document.addEventListener('DOMContentLoaded', () => {
         }
     }
 
-// @@app-part 02-buildings.js sha=dfa0656c4b45 — 원본은 app/02-buildings.js (여기 말고 거기서 고칠 것)
+// @@app-part 02-buildings.js sha=063a59cfbc02 — 원본은 app/02-buildings.js (여기 말고 거기서 고칠 것)
     // --- 5. TAB MANAGER (진입 로직은 js/tabs/*.js) ---
     // ---- 마지막 작업 위치 기억·복원 (js/core/last-location.js, 2026-10-28) ----
     // 로그인 직후 복원 시도가 끝나기 전에는 기록·삭제를 하지 않는다(부팅 중 switchTab('tab-home')이 기록을 지우지 않게).
@@ -8253,7 +8260,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             const notesInput = document.getElementById('inputBuildingNotes');
             if (notesInput) notesInput.value = '';
             const dateInput = document.getElementById('inputBuildingDate');
-            if (dateInput) dateInput.value = new Date().toISOString().split('T')[0];
+            if (dateInput) dateInput.value = bsaKoreaDateStr();
             const typeInput = document.getElementById('inputBuildingInspectionType');
             if (typeInput) typeInput.value = '정밀안전점검';
             const yearInput = document.getElementById('inputBuildingInspectionYear');
@@ -9740,7 +9747,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                 if (!await window.appConfirm(`비슷한 건축물이 이미 있습니다 (${names}).\n그래도 새로 등록하시겠습니까?`)) return;
             }
 
-            const date = document.getElementById('inputBuildingDate')?.value || new Date().toISOString().split('T')[0];
+            const date = document.getElementById('inputBuildingDate')?.value || bsaKoreaDateStr();
             const floors = document.getElementById('inputBuildingFloors')?.value || '지상 10층 ~ 지하 2층';
             const inspectionType = document.getElementById('inputBuildingInspectionType')?.value || '정밀안전점검';
             const inspectionYear = document.getElementById('inputBuildingInspectionYear')?.value || '2026년';
@@ -10021,7 +10028,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         const editContact = document.getElementById('inputEditBuildingContactPhone');
         if (editContact) editContact.value = bldg.contactPhone || '';
         document.getElementById('inputEditBuildingFloors').value = bldg.floors || '';
-        document.getElementById('inputEditBuildingDate').value = getBuildingInspectionDate(bldg) || new Date().toISOString().split('T')[0];
+        document.getElementById('inputEditBuildingDate').value = getBuildingInspectionDate(bldg) || bsaKoreaDateStr();
         
         if (document.getElementById('inputEditBuildingInspectionType')) document.getElementById('inputEditBuildingInspectionType').value = bldg.inspectionType || '정밀안전점검';
         if (document.getElementById('inputEditBuildingInspectionYear')) document.getElementById('inputEditBuildingInspectionYear').value = bldg.inspectionYear || '2026년';
@@ -19755,7 +19762,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         if (btn) btn.focus();
     };
     window.closeNdtFloorSurveyModal = closeNdtFloorSurveyModal;
-// @@app-part 05-ndt-strength.js sha=1887f0646c02 — 원본은 app/05-ndt-strength.js (여기 말고 거기서 고칠 것)
+// @@app-part 05-ndt-strength.js sha=7e3ba2891268 — 원본은 app/05-ndt-strength.js (여기 말고 거기서 고칠 것)
     // --- 콘크리트 강도(반발경도) 추정 엔진 ---
     // 회사에서 쓰던 엑셀(반발경도-고강도포함) 자료를 그대로 옮겼다.
     // 각 행: [R, 0도 보정값, +90도 보정값, +45도 보정값, -45도 보정값, -90도 보정값]
@@ -25417,7 +25424,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                 address: sourceBldg.address || '',
                 inspector: sourceBldg.inspector || window.state.userName || '점검자',
                 contactPhone: sourceBldg.contactPhone || '',
-                date: new Date().toISOString().split('T')[0],
+                date: bsaKoreaDateStr(),
                 floors: sourceBldg.floors || '',
                 inspectionType: opts.inspectionType || sourceBldg.inspectionType || '정밀안전점검',
                 inspectionYear: nextYear,
@@ -26048,7 +26055,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                 address: sourceBldg.address || '',
                 inspector: sourceBldg.inspector || window.state.userName || '점검자',
                 contactPhone: sourceBldg.contactPhone || '',
-                date: new Date().toISOString().split('T')[0],
+                date: bsaKoreaDateStr(),
                 floors: cloneDrawings ? (sourceBldg.floors || '') : '',
                 inspectionType: sourceBldg.inspectionType || '정밀안전점검',
                 inspectionYear: year,
@@ -34258,7 +34265,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         refreshDefectQuickPickBar();
     }
 
-// @@app-part 08-defect-presets.js sha=f2b624b46fff — 원본은 app/08-defect-presets.js (여기 말고 거기서 고칠 것)
+// @@app-part 08-defect-presets.js sha=177bca2d05f7 — 원본은 app/08-defect-presets.js (여기 말고 거기서 고칠 것)
     // --- Dynamic Defect Type Presets & Custom Adding ---
     const STEEL_MEMBER_DEFECTS = [
         '상태양호',
@@ -36109,7 +36116,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
     }
 
     function defaultCrackMonitorDate() {
-        return new Date().toISOString().split('T')[0];
+        return bsaKoreaDateStr();
     }
 
     function defectNeedsCrackMonitorUi(defect) {
@@ -59037,7 +59044,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         }
     }
 
-// @@app-part 13-report-export.js sha=e57f64fd2922 — 원본은 app/13-report-export.js (여기 말고 거기서 고칠 것)
+// @@app-part 13-report-export.js sha=bcd977c1bdb6 — 원본은 app/13-report-export.js (여기 말고 거기서 고칠 것)
     // --- REPORT PREVIEW MODAL (Instant Modal Open & Pure White Paper Theme) ---
     window.openReportPreviewModalFunc = async function(opts) {
         const manageLoading = !(opts && opts.skipLoading);
@@ -59859,7 +59866,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
 
             const bldg = window.state.currentBuilding || { name: '건축물_점검보고서' };
             const bldgName = (bldg.name || '건축물').replace(/^🏢\s*/, '').replace(/[^a-zA-Z0-9가-힣_-]/g, '_');
-            const dateStr = new Date().toISOString().slice(0, 10).replace(/-/g, '');
+            const dateStr = bsaKoreaDateStr().replace(/-/g, '');
             const filename = `${bldgName}_정밀안전점검_보고서_${dateStr}.pdf`;
 
             const element = document.getElementById('printableReportArea') || document.getElementById('modalReportPreviewBody');
@@ -65301,7 +65308,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             });
 
             const bldgName = ((dongOpts && dongOpts.fileName) || bldg.name || '건축물').replace(/^🏢\s*/, '').replace(/[^a-zA-Z0-9가-힣_-]/g, '_');
-            const dateStr = new Date().toISOString().slice(0, 10).replace(/-/g, '');
+            const dateStr = bsaKoreaDateStr().replace(/-/g, '');
             const filename = `${bldgName}_상태조사표_전체층_${dateStr}.hwpx`;
 
             const url = URL.createObjectURL(blob);
@@ -67704,7 +67711,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             });
 
             const bldgName = ((dongOpts && dongOpts.fileName) || bldg.name || '건축물').replace(/^🏢\s*/, '').replace(/[^a-zA-Z0-9가-힣_-]/g, '_');
-            const dateStr = new Date().toISOString().slice(0, 10).replace(/-/g, '');
+            const dateStr = bsaKoreaDateStr().replace(/-/g, '');
             const filename = `${bldgName}_상태조사표_전체층_${dateStr}.hwpx`;
 
             const url = URL.createObjectURL(blob);

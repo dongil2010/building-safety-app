@@ -1849,7 +1849,7 @@
     }
 
     function defaultCrackMonitorDate() {
-        return new Date().toISOString().split('T')[0];
+        return bsaKoreaDateStr();
     }
 
     function defectNeedsCrackMonitorUi(defect) {

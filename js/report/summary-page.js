@@ -1734,7 +1734,7 @@
                 : await buildHwpxBlob();
             const name = (state.meta.buildingName || '건축물').replace(/[^a-zA-Z0-9가-힣_-]/g, '_')
                 + (photo3 ? '_3장_외관조사_부분별_종합결과' : '_보고서본문요약_' + variantLabel(state.variant))
-                + '_' + new Date().toISOString().slice(0, 10).replace(/-/g, '') + '.hwpx';
+                + '_' + (window.bsaKoreaDateStr ? window.bsaKoreaDateStr() : new Date(Date.now() + 9 * 3600 * 1000).toISOString().slice(0, 10)).replace(/-/g, '') + '.hwpx';
             const url = URL.createObjectURL(blob);
             const a = document.createElement('a');
             a.href = url;

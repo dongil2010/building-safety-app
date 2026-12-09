@@ -5,6 +5,13 @@
    탭 진입점: js/tabs/*.js
    ========================================================================== */
 
+// 오늘 날짜(한국 시간, YYYY-MM-DD). toISOString()은 UTC라 오전 9시 전엔 어제 날짜가 나온다.
+function bsaKoreaDateStr(d) {
+    const t = (d instanceof Date ? d.getTime() : Date.now()) + 9 * 3600 * 1000;
+    return new Date(t).toISOString().slice(0, 10);
+}
+window.bsaKoreaDateStr = bsaKoreaDateStr;
+
 // --- 3. DOM CONTENT LOADED MAIN MODULE ---
 document.addEventListener('DOMContentLoaded', () => {
     
