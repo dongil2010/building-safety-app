@@ -4047,6 +4047,13 @@
         }, { passive: false });
     }
 
+    /** 2026-12-10 결과표 관리 칸 「📷 n」 — 첨부 사진이 있을 때만 */
+    function ndtRowPhotoBtnHtml(item) {
+        const ids = (typeof window.ndtItemAllPhotoIds === 'function') ? window.ndtItemAllPhotoIds(item) : [];
+        if (!ids.length || !item || !item.id) return '';
+        return `<button type="button" class="btn btn-sm btn-outline ndt-btn-photo" title="첨부 사진 보기" onclick="window.viewNdtItemPhotos(${jsArgAttr(item.id)})"><i class="fa-solid fa-image"></i> ${ids.length}</button>`;
+    }
+
     function renderNdtSummaryTable() {
         if (state.currentBuildingId) migrateNdtDispTransfersForFloor(`${state.currentBuildingId}_${state.currentFloor}`);
         const tbody = document.getElementById('ndtTableBody');
@@ -4200,7 +4207,7 @@
                     <td class="ndt-col-disp-ratio">${escapeHtml(item.tiltRatio || '-')}</td>
                     <td>${gradeBadges[item.grade] || '-'}</td>
                     <td class="ndt-row-actions">
-                        <button type="button" class="btn btn-sm btn-outline ndt-btn-edit" onclick="window.editNdtItem(${jsArgAttr(item.id)})">수정</button>
+                        ${ndtRowPhotoBtnHtml(item)}<button type="button" class="btn btn-sm btn-outline ndt-btn-edit" onclick="window.editNdtItem(${jsArgAttr(item.id)})">수정</button>
                         <button type="button" class="btn btn-sm btn-danger-outline ndt-btn-delete" onclick="window.deleteNdtItem(${jsArgAttr(item.id)})">삭제</button>
                     </td>
                 </tr>
@@ -4221,7 +4228,7 @@
                     <td class="ndt-col-ratio">${ratioText}</td>
                     <td>${item.sectionGrade ? (sectionGradeBadges[item.sectionGrade] || item.sectionGrade) : '-'}</td>
                     <td class="ndt-row-actions">
-                        <button type="button" class="btn btn-sm btn-outline ndt-btn-edit" onclick="window.editNdtItem(${jsArgAttr(item.id)})">수정</button>
+                        ${ndtRowPhotoBtnHtml(item)}<button type="button" class="btn btn-sm btn-outline ndt-btn-edit" onclick="window.editNdtItem(${jsArgAttr(item.id)})">수정</button>
                         <button type="button" class="btn btn-sm btn-danger-outline ndt-btn-delete" onclick="window.deleteNdtItem(${jsArgAttr(item.id)})">삭제</button>
                     </td>
                 </tr>
@@ -4247,7 +4254,7 @@
                     <td style="font-weight:800; color:#4ade80;">${ratioText}</td>
                     <td>${sectionGradeBadges[item.strengthGrade] || gradeText}</td>
                     <td class="ndt-row-actions">
-                        <button type="button" class="btn btn-sm btn-outline ndt-btn-edit" onclick="window.editNdtItem(${jsArgAttr(item.id)})">수정</button>
+                        ${ndtRowPhotoBtnHtml(item)}<button type="button" class="btn btn-sm btn-outline ndt-btn-edit" onclick="window.editNdtItem(${jsArgAttr(item.id)})">수정</button>
                         <button type="button" class="btn btn-sm btn-danger-outline ndt-btn-delete" onclick="window.deleteNdtItem(${jsArgAttr(item.id)})">삭제</button>
                     </td>
                 </tr>
@@ -4265,7 +4272,7 @@
                     <td style="font-family:monospace; font-size:0.88rem;">${typeof item.carbRemainMm === 'number' ? item.carbRemainMm.toFixed(2) : '-'}</td>
                     <td style="font-weight:800; color:#4ade80;">${typeof item.carbRemainingLifeYears === 'number' ? Math.round(item.carbRemainingLifeYears) : '-'}</td>
                     <td class="ndt-row-actions">
-                        <button type="button" class="btn btn-sm btn-outline ndt-btn-edit" onclick="window.editNdtItem(${jsArgAttr(item.id)})">수정</button>
+                        ${ndtRowPhotoBtnHtml(item)}<button type="button" class="btn btn-sm btn-outline ndt-btn-edit" onclick="window.editNdtItem(${jsArgAttr(item.id)})">수정</button>
                         <button type="button" class="btn btn-sm btn-danger-outline ndt-btn-delete" onclick="window.deleteNdtItem(${jsArgAttr(item.id)})">삭제</button>
                     </td>
                 </tr>
@@ -4286,7 +4293,7 @@
                     <td style="font-weight:800; color:#4ade80;">${avgText}</td>
                     <td>${note}</td>
                     <td class="ndt-row-actions">
-                        <button type="button" class="btn btn-sm btn-outline ndt-btn-edit" onclick="window.editNdtItem(${jsArgAttr(item.id)})">수정</button>
+                        ${ndtRowPhotoBtnHtml(item)}<button type="button" class="btn btn-sm btn-outline ndt-btn-edit" onclick="window.editNdtItem(${jsArgAttr(item.id)})">수정</button>
                         <button type="button" class="btn btn-sm btn-danger-outline ndt-btn-delete" onclick="window.deleteNdtItem(${jsArgAttr(item.id)})">삭제</button>
                     </td>
                 </tr>

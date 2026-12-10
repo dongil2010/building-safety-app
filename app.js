@@ -15273,7 +15273,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         return 'ndtStrength';
     }
 
-// @@app-part 04-ndt-disp.js sha=eb64f76970da — 원본은 app/04-ndt-disp.js (여기 말고 거기서 고칠 것)
+// @@app-part 04-ndt-disp.js sha=b5d32ae5ec84 — 원본은 app/04-ndt-disp.js (여기 말고 거기서 고칠 것)
     // --- 바닥 수직변위: 그룹(NO.박스) + 다중 레벨 포인트 데이터 ---
     const NDT_DISPLACEMENT_COLORS = ['#ef4444', '#525252', '#f97316', '#22c55e', '#a855f7', '#eab308', '#06b6d4', '#ec4899'];
     const NDT_GRADE_BADGES = {
@@ -19322,6 +19322,13 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         }, { passive: false });
     }
 
+    /** 2026-12-10 결과표 관리 칸 「📷 n」 — 첨부 사진이 있을 때만 */
+    function ndtRowPhotoBtnHtml(item) {
+        const ids = (typeof window.ndtItemAllPhotoIds === 'function') ? window.ndtItemAllPhotoIds(item) : [];
+        if (!ids.length || !item || !item.id) return '';
+        return `<button type="button" class="btn btn-sm btn-outline ndt-btn-photo" title="첨부 사진 보기" onclick="window.viewNdtItemPhotos(${jsArgAttr(item.id)})"><i class="fa-solid fa-image"></i> ${ids.length}</button>`;
+    }
+
     function renderNdtSummaryTable() {
         if (state.currentBuildingId) migrateNdtDispTransfersForFloor(`${state.currentBuildingId}_${state.currentFloor}`);
         const tbody = document.getElementById('ndtTableBody');
@@ -19475,7 +19482,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                     <td class="ndt-col-disp-ratio">${escapeHtml(item.tiltRatio || '-')}</td>
                     <td>${gradeBadges[item.grade] || '-'}</td>
                     <td class="ndt-row-actions">
-                        <button type="button" class="btn btn-sm btn-outline ndt-btn-edit" onclick="window.editNdtItem(${jsArgAttr(item.id)})">수정</button>
+                        ${ndtRowPhotoBtnHtml(item)}<button type="button" class="btn btn-sm btn-outline ndt-btn-edit" onclick="window.editNdtItem(${jsArgAttr(item.id)})">수정</button>
                         <button type="button" class="btn btn-sm btn-danger-outline ndt-btn-delete" onclick="window.deleteNdtItem(${jsArgAttr(item.id)})">삭제</button>
                     </td>
                 </tr>
@@ -19496,7 +19503,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                     <td class="ndt-col-ratio">${ratioText}</td>
                     <td>${item.sectionGrade ? (sectionGradeBadges[item.sectionGrade] || item.sectionGrade) : '-'}</td>
                     <td class="ndt-row-actions">
-                        <button type="button" class="btn btn-sm btn-outline ndt-btn-edit" onclick="window.editNdtItem(${jsArgAttr(item.id)})">수정</button>
+                        ${ndtRowPhotoBtnHtml(item)}<button type="button" class="btn btn-sm btn-outline ndt-btn-edit" onclick="window.editNdtItem(${jsArgAttr(item.id)})">수정</button>
                         <button type="button" class="btn btn-sm btn-danger-outline ndt-btn-delete" onclick="window.deleteNdtItem(${jsArgAttr(item.id)})">삭제</button>
                     </td>
                 </tr>
@@ -19522,7 +19529,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                     <td style="font-weight:800; color:#4ade80;">${ratioText}</td>
                     <td>${sectionGradeBadges[item.strengthGrade] || gradeText}</td>
                     <td class="ndt-row-actions">
-                        <button type="button" class="btn btn-sm btn-outline ndt-btn-edit" onclick="window.editNdtItem(${jsArgAttr(item.id)})">수정</button>
+                        ${ndtRowPhotoBtnHtml(item)}<button type="button" class="btn btn-sm btn-outline ndt-btn-edit" onclick="window.editNdtItem(${jsArgAttr(item.id)})">수정</button>
                         <button type="button" class="btn btn-sm btn-danger-outline ndt-btn-delete" onclick="window.deleteNdtItem(${jsArgAttr(item.id)})">삭제</button>
                     </td>
                 </tr>
@@ -19540,7 +19547,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                     <td style="font-family:monospace; font-size:0.88rem;">${typeof item.carbRemainMm === 'number' ? item.carbRemainMm.toFixed(2) : '-'}</td>
                     <td style="font-weight:800; color:#4ade80;">${typeof item.carbRemainingLifeYears === 'number' ? Math.round(item.carbRemainingLifeYears) : '-'}</td>
                     <td class="ndt-row-actions">
-                        <button type="button" class="btn btn-sm btn-outline ndt-btn-edit" onclick="window.editNdtItem(${jsArgAttr(item.id)})">수정</button>
+                        ${ndtRowPhotoBtnHtml(item)}<button type="button" class="btn btn-sm btn-outline ndt-btn-edit" onclick="window.editNdtItem(${jsArgAttr(item.id)})">수정</button>
                         <button type="button" class="btn btn-sm btn-danger-outline ndt-btn-delete" onclick="window.deleteNdtItem(${jsArgAttr(item.id)})">삭제</button>
                     </td>
                 </tr>
@@ -19561,7 +19568,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                     <td style="font-weight:800; color:#4ade80;">${avgText}</td>
                     <td>${note}</td>
                     <td class="ndt-row-actions">
-                        <button type="button" class="btn btn-sm btn-outline ndt-btn-edit" onclick="window.editNdtItem(${jsArgAttr(item.id)})">수정</button>
+                        ${ndtRowPhotoBtnHtml(item)}<button type="button" class="btn btn-sm btn-outline ndt-btn-edit" onclick="window.editNdtItem(${jsArgAttr(item.id)})">수정</button>
                         <button type="button" class="btn btn-sm btn-danger-outline ndt-btn-delete" onclick="window.deleteNdtItem(${jsArgAttr(item.id)})">삭제</button>
                     </td>
                 </tr>
@@ -19910,7 +19917,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         if (btn) btn.focus();
     };
     window.closeNdtFloorSurveyModal = closeNdtFloorSurveyModal;
-// @@app-part 05-ndt-strength.js sha=7e3ba2891268 — 원본은 app/05-ndt-strength.js (여기 말고 거기서 고칠 것)
+// @@app-part 05-ndt-strength.js sha=54966bfa8652 — 원본은 app/05-ndt-strength.js (여기 말고 거기서 고칠 것)
     // --- 콘크리트 강도(반발경도) 추정 엔진 ---
     // 회사에서 쓰던 엑셀(반발경도-고강도포함) 자료를 그대로 옮겼다.
     // 각 행: [R, 0도 보정값, +90도 보정값, +45도 보정값, -45도 보정값, -90도 보정값]
@@ -21021,10 +21028,84 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             rescanBtn.disabled = true;
             try { await rescanStrengthSlotFromSavedPhoto(slotIdx); } finally { rescanBtn.disabled = false; }
         });
-        const url = await loadStrengthPhotoDataUrl(bldg.id, slot.photoId);
         const thumb = el.querySelector('.ndt-strength-photo-thumb');
+        if (thumb) {
+            thumb.style.cursor = 'pointer';
+            thumb.title = '눌러서 크게 보기';
+            thumb.addEventListener('click', () => openNdtPhotoViewer(bldg.id, slot.photoId, `R값 측정지 사진 (측정 ${slotIdx + 1})`));
+        }
+        const url = await loadStrengthPhotoDataUrl(bldg.id, slot.photoId);
         if (url && thumb) thumb.innerHTML = `<img src="${url}" style="width:100%; height:100%; object-fit:cover;">`;
     }
+
+    /** 2026-12-10 비파괴 사진(현장·측정지) 크게 보기 — 도면 미리보기 창 재사용 */
+    async function openNdtPhotoViewer(bldgId, photoId, title) {
+        if (!bldgId || !photoId) return;
+        let url = null;
+        try { url = await loadStrengthPhotoDataUrl(bldgId, photoId); } catch (e) { console.warn('비파괴 사진 불러오기 실패:', e); }
+        if (!url) {
+            window.showToast?.('사진을 불러오지 못했습니다. 인터넷 연결을 확인해 주세요.', 'warning', 2600);
+            return;
+        }
+        if (typeof window.openSurveyAlbumPhoto === 'function') {
+            const tmp = document.createElement('div');
+            tmp.setAttribute('data-photo-src', url);
+            tmp.setAttribute('data-photo-title', title || '비파괴 사진');
+            window.openSurveyAlbumPhoto(tmp);
+        } else if (typeof window.openDrawingPreviewLightbox === 'function') {
+            window.openDrawingPreviewLightbox(url, title || '비파괴 사진');
+        }
+    }
+    window.openNdtPhotoViewer = openNdtPhotoViewer;
+
+    /** 2026-12-10 항목 하나의 사진 id(현장 사진 + 강도 측정지 사진) */
+    function ndtItemAllPhotoIds(item) {
+        if (!item) return [];
+        const out = [];
+        ndtFieldPhotoIdsOf(item).forEach((p) => { if (p && !out.includes(p)) out.push(p); });
+        (Array.isArray(item.strengthSlots) ? item.strengthSlots : []).forEach((sl) => {
+            if (sl && sl.photoId && !out.includes(sl.photoId)) out.push(sl.photoId);
+        });
+        return out;
+    }
+    window.ndtItemAllPhotoIds = ndtItemAllPhotoIds;
+
+    /** 결과표 「사진 n」 단추 → 그 항목 사진을 한 화면에 모아 보기(누르면 크게) */
+    window.viewNdtItemPhotos = async function(itemId) {
+        const floorKey = `${state.currentBuildingId}_${state.currentFloor}`;
+        const item = findNdtItemInFloor(floorKey, itemId);
+        const bldgId = state.currentBuildingId;
+        const ids = ndtItemAllPhotoIds(item);
+        if (!item || !bldgId || !ids.length) {
+            window.showToast?.('이 항목에 첨부한 사진이 없습니다.', 'info', 2000);
+            return;
+        }
+        if (ids.length === 1) { openNdtPhotoViewer(bldgId, ids[0], `${item.no || ''} 사진`); return; }
+        let ov = document.getElementById('ndtItemPhotoGallery');
+        if (!ov) {
+            ov = document.createElement('div');
+            ov.id = 'ndtItemPhotoGallery';
+            ov.style.cssText = 'position:fixed; inset:0; z-index:11900; background:rgba(15,23,42,0.78); display:flex; flex-direction:column; padding:0.75rem; box-sizing:border-box;';
+            ov.addEventListener('click', (e) => { if (e.target === ov) ov.remove(); });
+            document.body.appendChild(ov);
+        }
+        const title = escapeHtml(`${item.no || ''} ${item.category || ''} 사진 ${ids.length}장`);
+        ov.innerHTML = `
+            <div style="display:flex; align-items:center; gap:0.5rem; color:#fff; font-weight:800; margin-bottom:0.5rem;">
+                <span style="flex:1;">${title}</span>
+                <button type="button" class="btn btn-sm" data-close style="background:#fff; color:#111;">닫기</button>
+            </div>
+            <div style="flex:1; overflow:auto; display:grid; grid-template-columns:repeat(auto-fill, minmax(140px, 1fr)); gap:0.5rem; align-content:start;">
+                ${ids.map((pid, i) => `<button type="button" data-pid="${escapeHtml(pid)}" style="aspect-ratio:4/3; border:none; border-radius:8px; overflow:hidden; background:#334155; color:#cbd5e1; padding:0; cursor:pointer;">${i + 1}</button>`).join('')}
+            </div>`;
+        ov.querySelector('[data-close]').addEventListener('click', () => ov.remove());
+        ov.querySelectorAll('[data-pid]').forEach((btn, i) => {
+            btn.addEventListener('click', () => openNdtPhotoViewer(bldgId, btn.dataset.pid, `${item.no || ''} 사진 ${i + 1}`));
+            loadStrengthPhotoDataUrl(bldgId, btn.dataset.pid).then((url) => {
+                if (url) btn.innerHTML = `<img src="${url}" style="width:100%; height:100%; object-fit:cover; display:block;">`;
+            }).catch(() => {});
+        });
+    };
 
     /**
      * 저장된(이 기기 또는 서버) 측정지 사진으로 R값을 다시 인식한다. 2026-11-28
@@ -21151,6 +21232,15 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                 <button type="button" class="ndt-field-photo-remove" data-photo-id="${pid}" title="사진 삭제"
                     style="position:absolute; top:2px; right:2px; width:20px; height:20px; border-radius:50%; border:none; background:rgba(239,68,68,0.9); color:#fff; font-size:0.7rem; line-height:20px; padding:0; cursor:pointer;">&times;</button>
             </div>`).join('');
+        // 2026-12-10 썸네일을 누르면 크게 보기
+        box.querySelectorAll('.ndt-field-photo-thumb').forEach((cell, i) => {
+            cell.style.cursor = 'pointer';
+            cell.title = '눌러서 크게 보기';
+            cell.addEventListener('click', (e) => {
+                if (e.target && e.target.closest && e.target.closest('.ndt-field-photo-remove')) return;
+                openNdtPhotoViewer(bldg.id, cell.dataset.photoId, `비파괴 현장 사진 ${i + 1}`);
+            });
+        });
         box.querySelectorAll('.ndt-field-photo-remove').forEach((btn) => {
             btn.addEventListener('click', (e) => {
                 e.preventDefault();
