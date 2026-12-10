@@ -9066,7 +9066,7 @@
                 const k = rrKey(it), done = checked.has(k);
                 return '<li class="rr-' + it.level + (done ? ' is-done' : '') + (k === rrActiveKey ? ' is-active' : '') + '">'
                     + '<label class="rr-check" title="다 봤으면 체크"><input type="checkbox" data-rr-check="' + esc(k) + '"' + (done ? ' checked' : '') + '></label>'
-                    + '<button type="button" data-rr-id="' + esc(it.id) + '" data-rr-key="' + esc(k) + '" title="결함위치도에서 이 결함 보기(이 창은 그대로)">'
+                    + '<button type="button" data-rr-id="' + esc(it.id) + '" data-rr-key="' + esc(k) + '" title="결함위치도로 이동해 이 결함 수정창을 바로 엽니다(이 창은 그대로)">'
                     + '<span class="rr-icon">' + icon[it.level] + '</span><span class="rr-where">' + esc(it.floorLabel) + ' ' + esc(it.no) + (it.no ? '번' : '') + '</span>'
                     + '<span class="rr-msg">' + esc(it.msg) + '</span></button>'
                     // 2026-11-08 표기 통일: 이 표기를 다른 곳에 맞추기 / 다른 곳을 이 표기로 통일(건물 전체 층, 결함 값을 바로 고침)
@@ -9137,6 +9137,21 @@
         window.showToast?.(fix.label + ' ' + found.length + '곳을 「' + target + '」로 바꿨습니다.', 'success', 2500);
         return found.length;
     }
+    function openDefectEditFromReportReview(defectId) {
+        if (!defectId || typeof openAddDefectModal !== 'function') return;
+        const located = typeof findDefectAcrossBuildingFloors === 'function'
+            ? findDefectAcrossBuildingFloors(defectId)
+            : null;
+        const list = located && state.defects ? (state.defects[located.floorKey] || []) : (getCurrentFloorDefects() || []);
+        let target = list.find((d) => d && d.id === defectId) || (located && located.defect) || null;
+        // 결함 통합으로 생긴 결함표 행(surveyExtra + mergeSourceId)은 내용·사진이 원래 통합 화살표에 있으므로 그 마킹을 연다
+        if (target && target.surveyExtra && target.mergeSourceId) {
+            const src = list.find((d) => d && d.id === target.mergeSourceId);
+            if (src) target = src;
+        }
+        if (!target) return;
+        openAddDefectModal(target.x, target.y, target.targetX, target.targetY, target, null, { revealMarkingAboveDrawer: true });
+    }
     (function bindReportReview() {
         const panel = document.getElementById('reportReviewPanel');
         const reviewBtns = ['btnModalReportReview', 'btnHeaderReportReview']
@@ -9205,9 +9220,11 @@
             const b = e.target.closest('[data-rr-id]');
             if (!b || !b.dataset.rrId) return;
             rrActiveKey = b.dataset.rrKey || '';
+            if (typeof flushDefectAutoApply === 'function') flushDefectAutoApply();
             const m = document.getElementById('reportPreviewModal');
             if (m) { m.style.display = 'none'; m.classList.remove('open'); }
             if (typeof window.viewDefectOnMapFromSurvey === 'function') window.viewDefectOnMapFromSurvey(b.dataset.rrId);
+            openDefectEditFromReportReview(b.dataset.rrId);
             drawReportReview();
         });
         // 머리를 끌어 옮기기(지도·수정창을 가리지 않게)

@@ -170,6 +170,7 @@ assert.ok(app.includes("'btnHeaderReportReview'"), '상단 검토 버튼 바인�
 assert.ok(html.indexOf('js/core/report-review.js') > 0 && html.indexOf('js/core/report-review.js') < html.indexOf('src="app.js'));
 assert.ok(/function collectReportReviewRows\(\)[\s\S]{0,900}getSurveyRowsForReport\(defects\)/.test(app));
 assert.ok(app.includes('window.viewDefectOnMapFromSurvey(b.dataset.rrId)'), '줄 누르면 결함으로');
+assert.ok(app.includes('openDefectEditFromReportReview(b.dataset.rrId)') && /function openDefectEditFromReportReview\(defectId\)[\s\S]{0,900}openAddDefectModal\(/.test(app), '줄 누르면 결함 수정창까지 바로 열기');
 // 2026-10-20 「미리보기를 닫아야 검토를 할 수 있다」: 결과 창은 미리보기 모달 밖(닫아도 남음), 체크·다시 검사·미리보기 다시 열기
 const modalBody = html.indexOf('id="modalReportPreviewBody"');
 const panelAt = html.indexOf('\n    <div id="reportReviewPanel"');
