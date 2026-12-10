@@ -1,5 +1,5 @@
 // @@app-parts 자동 생성 파일 — 여기를 고치지 말고 app/ 조각을 고친 뒤 `node scripts/app-parts.js join` (CLAUDE.md 「app.js 조각」)
-// @@app-part 01-base.js sha=50a8efef6852 — 원본은 app/01-base.js (여기 말고 거기서 고칠 것)
+// @@app-part 01-base.js sha=bf3cd8cc3173 — 원본은 app/01-base.js (여기 말고 거기서 고칠 것)
 /* ==========================================================================
    스마트 건축물 안전점검 현장점검 시스템 — UI 부트스트랩
    전역 상태·IndexedDB·이미지 헬퍼: js/core/state.js
@@ -1390,7 +1390,7 @@ document.addEventListener('DOMContentLoaded', () => {
         'ndtDrawingRefs',
         'customDefectTypes', 'customDefectCauses', 'customDefectComponents',
         'hiddenDefectComponents', 'hiddenDefectTypes', 'hiddenDefectCauses',
-        'customNdtFinishStates', 'hiddenNdtFinishStates', 'customNdtComponents',
+        'customNdtFinishStates', 'hiddenNdtFinishStates', 'customNdtComponents', 'hiddenNdtComponents',
         'defectComponentOrder', 'defectTypeOrder', 'defectCauseOrder',
         'favoriteDefectComponents', 'favoriteDefectTypes', 'favoriteDefectCauses',
         'defectPickUsage', 'defectCauseAutoCheck',
@@ -3462,6 +3462,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 customNdtFinishStates: window.state.customNdtFinishStates || [],
                 hiddenNdtFinishStates: window.state.hiddenNdtFinishStates || [],
                 customNdtComponents: window.state.customNdtComponents || [],
+                hiddenNdtComponents: window.state.hiddenNdtComponents || [],
                 defectComponentOrder: window.state.defectComponentOrder || {},
                 defectTypeOrder: window.state.defectTypeOrder || {},
                 defectCauseOrder: window.state.defectCauseOrder || {},
@@ -3691,7 +3692,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 if (parsed.hiddenDefectCauses) {
                     window.state.hiddenDefectCauses = parsed.hiddenDefectCauses;
                 }
-                ['customNdtFinishStates', 'hiddenNdtFinishStates', 'customNdtComponents'].forEach((k) => {
+                ['customNdtFinishStates', 'hiddenNdtFinishStates', 'customNdtComponents', 'hiddenNdtComponents'].forEach((k) => {
                     if (Array.isArray(parsed[k])) window.state[k] = parsed[k];
                 });
                 if (parsed.defectComponentOrder) {
@@ -31381,7 +31382,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         ctx.restore();
     }
 
-// @@app-part 07-defect-component.js sha=ca494a868707 — 원본은 app/07-defect-component.js (여기 말고 거기서 고칠 것)
+// @@app-part 07-defect-component.js sha=fd9ac14aad84 — 원본은 app/07-defect-component.js (여기 말고 거기서 고칠 것)
     // --- Dynamic Defect Component(부재 명칭) — 분류별 플랫 프리셋 ---
     // 2026-09-28 접합부는 거더/빔 구분이 필요 없음 — 큰보·작은보 → 보, 철골거더·철골빔 → 철골보
     // 2026-11-04 보(G)·보(B) 다시 넣음(사용자) — 통계 평가 표가 접합부 결함을 맞닿은 부재 줄(큰보·작은보·슬래브…)에 같이 세서
@@ -33760,12 +33761,43 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         return changed;
     }
 
+    const NDT_CONCRETE_ONLY_EXCLUDED_COMPONENTS = ['철골기둥', '철골보(G)', '철골보(B)', '데크슬래브', '조적벽체'];
+
+    function applyNdtComponentAutoDefaults(value) {
+        const v = String(value || '').trim();
+        if (!v || window._ndtFormHydrating) return;
+        const cat = document.getElementById('ndtCategory')?.value || currentNdtCategory || '';
+        if (cat === '강도' && v.includes('슬래브')) {
+            const angleEl = document.getElementById('ndtAngle');
+            if (angleEl && angleEl.value !== '90') {
+                angleEl.value = '90';
+                if (typeof syncNdtSelectSegments === 'function') syncNdtSelectSegments(document.getElementById('ndtModal'));
+                angleEl.dispatchEvent(new Event('change', { bubbles: true }));
+            }
+        } else if (cat === '탄산화') {
+            let cover = null;
+            if (v.includes('기둥') || v.includes('보')) cover = '40';
+            else if (v.includes('벽체') || v.includes('벽') || v.includes('슬래브')) cover = '20';
+            if (cover !== null) {
+                const coverEl = document.getElementById('ndtCarbCover');
+                if (coverEl) {
+                    coverEl.value = cover;
+                    if (typeof recalcNdtCarbonation === 'function') recalcNdtCarbonation();
+                }
+            }
+        }
+    }
+
     function refreshNdtComponentPickBar() {
         const select = document.getElementById('ndtComponent');
         const input = document.getElementById('ndtComponentInput');
         if (!select || !input) return;
         const current = getDefectComboValue(select, input);
-        const options = getNdtPickOptions(NDT_COMPONENT_PRESET, 'customNdtComponents');
+        const cat = document.getElementById('ndtCategory')?.value || currentNdtCategory || '';
+        let options = getNdtPickOptions(NDT_COMPONENT_PRESET, 'customNdtComponents');
+        if (cat === '강도' || cat === '탄산화') {
+            options = options.filter(v => !NDT_CONCRETE_ONLY_EXCLUDED_COMPONENTS.includes(v));
+        }
         renderQuickPickChipGroup('ndtComponentChips', options, current, (value) => {
             syncDefectComboFields(select, input, value);
             rememberNdtCustomPick(value, NDT_COMPONENT_PRESET, 'customNdtComponents');
@@ -33774,6 +33806,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             toggleNdtMeasureDimMode();
             document.getElementById('ndtDesignWidth')?.dispatchEvent(new Event('input', { bubbles: true }));
             document.getElementById('ndtDesignWeb')?.dispatchEvent(new Event('input', { bubbles: true }));
+            applyNdtComponentAutoDefaults(value);
             if (typeof scheduleNdtAutoApply === 'function') scheduleNdtAutoApply();
         });
     }
@@ -33799,6 +33832,8 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                 selectId: 'ndtComponent',
                 inputId: 'ndtComponentInput',
                 addBtnId: 'btnAddNdtComponent',
+                delBtnId: 'btnDelNdtComponent',
+                label: '부재 구분',
                 preset: NDT_COMPONENT_PRESET,
                 customKey: 'customNdtComponents',
                 populate: populateNdtComponentDropdown,
@@ -33843,6 +33878,9 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                 toggleNdtMeasureDimMode();
                 document.getElementById('ndtDesignWidth')?.dispatchEvent(new Event('input', { bubbles: true }));
                 document.getElementById('ndtDesignWeb')?.dispatchEvent(new Event('input', { bubbles: true }));
+                if (v && (mode || (select && spec.preset.includes(v)))) {
+                    applyNdtComponentAutoDefaults(v);
+                }
             }
             if (typeof scheduleNdtAutoApply === 'function') scheduleNdtAutoApply();
         };

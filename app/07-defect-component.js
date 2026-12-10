@@ -2377,12 +2377,43 @@
         return changed;
     }
 
+    const NDT_CONCRETE_ONLY_EXCLUDED_COMPONENTS = ['철골기둥', '철골보(G)', '철골보(B)', '데크슬래브', '조적벽체'];
+
+    function applyNdtComponentAutoDefaults(value) {
+        const v = String(value || '').trim();
+        if (!v || window._ndtFormHydrating) return;
+        const cat = document.getElementById('ndtCategory')?.value || currentNdtCategory || '';
+        if (cat === '강도' && v.includes('슬래브')) {
+            const angleEl = document.getElementById('ndtAngle');
+            if (angleEl && angleEl.value !== '90') {
+                angleEl.value = '90';
+                if (typeof syncNdtSelectSegments === 'function') syncNdtSelectSegments(document.getElementById('ndtModal'));
+                angleEl.dispatchEvent(new Event('change', { bubbles: true }));
+            }
+        } else if (cat === '탄산화') {
+            let cover = null;
+            if (v.includes('기둥') || v.includes('보')) cover = '40';
+            else if (v.includes('벽체') || v.includes('벽') || v.includes('슬래브')) cover = '20';
+            if (cover !== null) {
+                const coverEl = document.getElementById('ndtCarbCover');
+                if (coverEl) {
+                    coverEl.value = cover;
+                    if (typeof recalcNdtCarbonation === 'function') recalcNdtCarbonation();
+                }
+            }
+        }
+    }
+
     function refreshNdtComponentPickBar() {
         const select = document.getElementById('ndtComponent');
         const input = document.getElementById('ndtComponentInput');
         if (!select || !input) return;
         const current = getDefectComboValue(select, input);
-        const options = getNdtPickOptions(NDT_COMPONENT_PRESET, 'customNdtComponents');
+        const cat = document.getElementById('ndtCategory')?.value || currentNdtCategory || '';
+        let options = getNdtPickOptions(NDT_COMPONENT_PRESET, 'customNdtComponents');
+        if (cat === '강도' || cat === '탄산화') {
+            options = options.filter(v => !NDT_CONCRETE_ONLY_EXCLUDED_COMPONENTS.includes(v));
+        }
         renderQuickPickChipGroup('ndtComponentChips', options, current, (value) => {
             syncDefectComboFields(select, input, value);
             rememberNdtCustomPick(value, NDT_COMPONENT_PRESET, 'customNdtComponents');
@@ -2391,6 +2422,7 @@
             toggleNdtMeasureDimMode();
             document.getElementById('ndtDesignWidth')?.dispatchEvent(new Event('input', { bubbles: true }));
             document.getElementById('ndtDesignWeb')?.dispatchEvent(new Event('input', { bubbles: true }));
+            applyNdtComponentAutoDefaults(value);
             if (typeof scheduleNdtAutoApply === 'function') scheduleNdtAutoApply();
         });
     }
@@ -2416,6 +2448,8 @@
                 selectId: 'ndtComponent',
                 inputId: 'ndtComponentInput',
                 addBtnId: 'btnAddNdtComponent',
+                delBtnId: 'btnDelNdtComponent',
+                label: '부재 구분',
                 preset: NDT_COMPONENT_PRESET,
                 customKey: 'customNdtComponents',
                 populate: populateNdtComponentDropdown,
@@ -2460,6 +2494,9 @@
                 toggleNdtMeasureDimMode();
                 document.getElementById('ndtDesignWidth')?.dispatchEvent(new Event('input', { bubbles: true }));
                 document.getElementById('ndtDesignWeb')?.dispatchEvent(new Event('input', { bubbles: true }));
+                if (v && (mode || (select && spec.preset.includes(v)))) {
+                    applyNdtComponentAutoDefaults(v);
+                }
             }
             if (typeof scheduleNdtAutoApply === 'function') scheduleNdtAutoApply();
         };

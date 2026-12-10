@@ -1389,7 +1389,7 @@ document.addEventListener('DOMContentLoaded', () => {
         'ndtDrawingRefs',
         'customDefectTypes', 'customDefectCauses', 'customDefectComponents',
         'hiddenDefectComponents', 'hiddenDefectTypes', 'hiddenDefectCauses',
-        'customNdtFinishStates', 'hiddenNdtFinishStates', 'customNdtComponents',
+        'customNdtFinishStates', 'hiddenNdtFinishStates', 'customNdtComponents', 'hiddenNdtComponents',
         'defectComponentOrder', 'defectTypeOrder', 'defectCauseOrder',
         'favoriteDefectComponents', 'favoriteDefectTypes', 'favoriteDefectCauses',
         'defectPickUsage', 'defectCauseAutoCheck',
@@ -3461,6 +3461,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 customNdtFinishStates: window.state.customNdtFinishStates || [],
                 hiddenNdtFinishStates: window.state.hiddenNdtFinishStates || [],
                 customNdtComponents: window.state.customNdtComponents || [],
+                hiddenNdtComponents: window.state.hiddenNdtComponents || [],
                 defectComponentOrder: window.state.defectComponentOrder || {},
                 defectTypeOrder: window.state.defectTypeOrder || {},
                 defectCauseOrder: window.state.defectCauseOrder || {},
@@ -3690,7 +3691,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 if (parsed.hiddenDefectCauses) {
                     window.state.hiddenDefectCauses = parsed.hiddenDefectCauses;
                 }
-                ['customNdtFinishStates', 'hiddenNdtFinishStates', 'customNdtComponents'].forEach((k) => {
+                ['customNdtFinishStates', 'hiddenNdtFinishStates', 'customNdtComponents', 'hiddenNdtComponents'].forEach((k) => {
                     if (Array.isArray(parsed[k])) window.state[k] = parsed[k];
                 });
                 if (parsed.defectComponentOrder) {
