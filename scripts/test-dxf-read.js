@@ -354,4 +354,16 @@ function bbox(pts) {
     console.log('HATCH 끊긴 edge 경계 분리: ok');
 }
 
+// 2026-12-10 MTEXT 101(Embedded Object) 안의 11=삽입점을 방향으로 읽어 글자가 기울던 문제(효정요양병원 본관 외부)
+{
+    const mt = ent('MTEXT', [[8, '0'], [10, 6556033.37], [20, -182837.55], [30, 0], [40, 1512], [41, 31346], [46, 0], [71, 1], [72, 5],
+        [1, '본관동 외부 결함조사 위치도'], [101, 'Embedded Object'], [70, 1], [10, 1], [20, 0], [30, 0],
+        [11, 6556033.37], [21, -182837.55], [31, 0], [40, 31346]]);
+    const f = R.flattenDxf(R.parseDxf(dxf([{ name: 'ENTITIES', items: mt }])));
+    assert.strictEqual(f.texts.length, 1);
+    assert(Math.abs(f.texts[0].rot) < 1e-9, 'Embedded Object 뒤 11은 방향이 아니다 (rot ' + f.texts[0].rot + ')');
+    assert.strictEqual(f.texts[0].h, 1512, '높이도 본문 40');
+    console.log('MTEXT Embedded Object 무시: ok');
+}
+
 console.log('test-dxf-read: ok');

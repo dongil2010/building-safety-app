@@ -295,9 +295,14 @@
     }
 
     // 짝 값 꺼내기
+    // 2026-12-10 101(Embedded Object) 뒤는 캐드 내부용 복사본 — 거기서는 찾지 않는다.
+    // MTEXT는 그 안에 11=삽입점(실좌표)을 또 적는데, 이걸 「방향」으로 읽어 제목 글자가 1.6°쯤 기울었다(효정요양병원 본관 외부).
     function gs(e, code, def) {
         var ps = e.pairs;
-        for (var i = 0; i < ps.length; i++) if (ps[i][0] === code) return ps[i][1];
+        for (var i = 0; i < ps.length; i++) {
+            if (ps[i][0] === 101) break;
+            if (ps[i][0] === code) return ps[i][1];
+        }
         return def;
     }
     function gn(e, code, def) {
