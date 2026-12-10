@@ -20097,3 +20097,19 @@ html:not(.layout-desktop) body #tab-ndt .ndt-right-rails .ndt-unified-rail .ndt-
 html:not(.layout-desktop) body #tab-ndt .ndt-right-rails .ndt-unified-rail .ndt-rail-sep-pc {
     display: none !important;
 }
+
+/* 결과표 끔: 도면을 화면 아래까지 (높이는 JS가 --ndt-full-h로 계산) */
+html body #tab-ndt.ndt-table-off .ndt-canvas-col #ndtCanvasContainer {
+    flex: none !important;
+    height: var(--ndt-full-h, calc(100dvh - 9rem)) !important;
+    min-height: 0 !important;
+    max-height: none !important;
+    margin-bottom: 0 !important;
+}
+html body #tab-ndt.ndt-table-off .ndt-canvas-col {
+    flex: 1 1 100% !important;
+    max-height: none !important;
+}
+html body #tab-ndt.ndt-table-off #ndtSplitBar {
+    display: none !important;
+}

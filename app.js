@@ -46355,7 +46355,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         });
     }
 
-// @@app-part 10-marking.js sha=4ff3f20ce046 — 원본은 app/10-marking.js (여기 말고 거기서 고칠 것)
+// @@app-part 10-marking.js sha=fcb2deec4a38 — 원본은 app/10-marking.js (여기 말고 거기서 고칠 것)
     // --- 9. BUTTON CONTROLS & LISTENERS ---
 
     // Main Navigation Tabs Click Listener
@@ -51343,11 +51343,44 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
     const ndtResultsPanel = document.querySelector('#tab-ndt .ndt-results-panel');
     if (ndtTableToggle && ndtResultsPanel) {
         const NDT_TABLE_KEY = 'bsa.ndtResultsTableHidden';
+        const ndtTab = document.getElementById('tab-ndt');
+        // 표를 끄면 도면 칸을 도면 위쪽부터 화면 아래까지 늘린다 (--ndt-full-h)
+        const fitNdtCanvasToViewport = () => {
+            const canvas = document.getElementById('ndtCanvasContainer');
+            if (!ndtTab || !canvas || !ndtTab.classList.contains('ndt-table-off')) return;
+            let sc = canvas.parentElement;
+            while (sc && sc !== document.body) {
+                const st = getComputedStyle(sc);
+                if (/(auto|scroll)/.test(st.overflowY) && sc.scrollHeight > sc.clientHeight) break;
+                sc = sc.parentElement;
+            }
+            const isPage = !sc || sc === document.body;
+            const scTop = isPage ? 0 : sc.getBoundingClientRect().top;
+            const scrollTop = isPage ? (window.scrollY || 0) : sc.scrollTop;
+            const viewH = isPage ? (window.visualViewport ? window.visualViewport.height : window.innerHeight) : sc.clientHeight;
+            const topInScroller = canvas.getBoundingClientRect().top - scTop + scrollTop;
+            const h = Math.max(260, Math.round(viewH - Math.max(0, topInScroller) - 10));
+            ndtTab.style.setProperty('--ndt-full-h', h + 'px');
+            if (isPage) window.scrollTo(0, 0); else sc.scrollTop = 0;
+        };
         const applyNdtTableVisible = (show) => {
             ndtResultsPanel.hidden = !show;
+            if (ndtTab) {
+                ndtTab.classList.toggle('ndt-table-off', !show);
+                if (show) ndtTab.style.removeProperty('--ndt-full-h');
+            }
             ndtTableToggle.classList.toggle('active', show);
             ndtTableToggle.setAttribute('aria-pressed', show ? 'true' : 'false');
+            if (!show) requestAnimationFrame(fitNdtCanvasToViewport);
         };
+        let ndtFullHTimer = null;
+        window.addEventListener('resize', () => {
+            clearTimeout(ndtFullHTimer);
+            ndtFullHTimer = setTimeout(fitNdtCanvasToViewport, 80);
+        });
+        document.addEventListener('click', (ev) => {
+            if (ev.target && ev.target.closest && ev.target.closest('[data-tab]')) setTimeout(fitNdtCanvasToViewport, 150);
+        }, true);
         let ndtTableHidden = false;
         try { ndtTableHidden = localStorage.getItem(NDT_TABLE_KEY) === '1'; } catch (_) {}
         applyNdtTableVisible(!ndtTableHidden);
