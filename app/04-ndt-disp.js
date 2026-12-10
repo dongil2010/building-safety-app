@@ -3336,10 +3336,12 @@
                 }
 
                 const distMoved = Math.hypot(start.x - end.x, start.y - end.y);
+                // PC: 끌면 끈 자리에 박스(예전 그대로), 클릭만 하면 결함위치도처럼 박스를 점 위·빈 자리로
+                const autoPos = distMoved > 10 ? null : placeNewNdtMarkBox(start.x, start.y, currentNdtCategory);
                 const targetX = start.x;
                 const targetY = start.y;
-                const boxX = distMoved > 10 ? end.x : start.x;
-                const boxY = distMoved > 10 ? end.y : (start.y + 60);
+                const boxX = autoPos ? autoPos.boxX : end.x;
+                const boxY = autoPos ? autoPos.boxY : end.y;
 
                 if (currentNdtCategory === '균열모니터') {
                     createCrackGaugeMarkAt({ targetX, targetY, boxX, boxY });
@@ -3882,7 +3884,10 @@
                 pendingNdtPinHit = null;
                 pendingNdtPinArmed = false;
                 if (pend.part === 'rotate') return;
-                const act = ndtTouchTapAction(pend, armed, ndtSelectAddMode);
+                // 2026-12-10 하단 작성창이 열려 있으면 다른 마킹도 한 번 탭에 바로 그 작성창으로
+                const drawerOpen = (typeof isNdtModalOpen === 'function' && isNdtModalOpen())
+                    || (typeof isNdtCrackMonitorModalOpen === 'function' && isNdtCrackMonitorModalOpen());
+                const act = ndtTouchTapAction(drawerOpen ? Object.assign({}, pend, { wasSelected: true }) : pend, armed, ndtSelectAddMode);
                 applyNdtTouchTapSelection(act, pend.item && pend.item.id);
                 if (act === 'open' && pend.item) openNdtItemEditor(pend.item);
                 return;
@@ -3980,15 +3985,21 @@
                     else if (angleDeg >= -67.5 && angleDeg < -22.5) autoDir = '↗';
                 }
 
-                const distMoved = Math.hypot(start.x - end.x, start.y - end.y);
-                const targetX = start.x;
-                const targetY = start.y;
-                const boxX = distMoved > 10 ? end.x : start.x;
-                const boxY = distMoved > 10 ? end.y : (start.y + 60);
+                // 2026-12-10 터치: 결함위치도처럼 손가락을 뗀 자리(돋보기 십자)가 점, 박스는 점 위·다른 마킹과 안 겹치는 자리
+                //  기울기는 끈 방향이 기울기 방향이라 예전 그대로(누른 자리 점, 뗀 자리 박스)
+                const isTiltMark = currentNdtCategory === '기울기';
+                const autoPos = isTiltMark
+                    ? { targetX: start.x, targetY: start.y,
+                        boxX: Math.hypot(dx, dy) > 10 ? end.x : start.x, boxY: Math.hypot(dx, dy) > 10 ? end.y : start.y + 60 }
+                    : placeNewNdtMarkBox(end.x, end.y, currentNdtCategory);
+                const targetX = autoPos.targetX;
+                const targetY = autoPos.targetY;
+                const boxX = autoPos.boxX;
+                const boxY = autoPos.boxY;
 
                 if (currentNdtCategory === '균열모니터') {
                     createCrackGaugeMarkAt({ targetX, targetY, boxX, boxY });
-                } else openNdtModal(start.x, start.y, null, {
+                } else openNdtModal(targetX, targetY, null, {
                     targetX,
                     targetY,
                     boxX,

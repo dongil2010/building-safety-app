@@ -2404,6 +2404,79 @@
         return pick.part === 'box' ? { item: pc.item, part: 'box' } : { item: pc.item, part: 'target' };
     }
 
+    /**
+     * 2026-12-10 비파괴 마킹 박스 크기(이미지 좌표) — findNdtPinAt과 같은 규칙. { w, h, rot }
+     */
+    function getNdtItemBoxDims(cat, noRaw) {
+        const ndtStyleKey = getNdtStyleKey(cat);
+        const itemSize = getStyleSize(ndtStyleKey);
+        const pinScale = itemSize.pin;
+        let noStr = String(noRaw || 'NO.01');
+        if (noStr.startsWith('기울기-') || noStr.startsWith('NDT-') || noStr.startsWith('변위-')) {
+            const numPart = noStr.replace(/^[^\d]+/, '');
+            noStr = `NO.${numPart.length === 1 ? '0' + numPart : numPart}`;
+        }
+        noStr = formatPinNumberLabel(noStr, ndtStyleKey);
+        const ctx = state.ctx || null;
+        if (cat === '기울기') return { w: 168 * pinScale, h: 44 * pinScale, scale: pinScale };
+        if (cat === '강도' || cat === '탄산화') {
+            const d = measureNdtTypeCalloutDimensions(ctx, noStr, getNdtStrengthCarbTypeLabel(cat), pinScale);
+            return { w: d.boxW, h: d.boxH, scale: pinScale };
+        }
+        const d = measurePinBoxDimensions(ctx, noStr, pinScale, 1, itemSize.font);
+        return { w: d.w, h: d.h, scale: pinScale, fontSize: d.fontSize };
+    }
+
+    /**
+     * 2026-12-10 새 비파괴 마킹 자리 — 결함위치도와 같게: 점(화살표 끝)은 손가락을 뗀 자리(돋보기 십자),
+     * 박스는 점 위에 두되 이 층 다른 비파괴 마킹(박스·점·지시선)과 겹치면 가까운 빈 자리로 옮긴다.
+     * 기울기는 박스·화살표 구조가 달라 박스만 점 아래 예전 자리.
+     */
+    function placeNewNdtMarkBox(targetX, targetY, cat) {
+        const tx = Number(targetX); const ty = Number(targetY);
+        const dims = getNdtItemBoxDims(cat, cat === '균열모니터' ? 'G-00' : 'NO.00');
+        const gap = dims.fontSize || (12 * (dims.scale || 1));
+        let boxX = tx;
+        let boxY = cat === '기울기' ? ty + 60 : ty - gap - dims.h / 2;
+        if (cat === '기울기') return { targetX: tx, targetY: ty, boxX, boxY };
+        const L = (window.BSA && window.BSA.boxAutoLayout) || null;
+        if (!L || typeof L.placeNewBox !== 'function') return { targetX: tx, targetY: ty, boxX, boxY };
+        try {
+            const rot = ndtRotationAngle || 0;
+            const items = [];
+            getCurrentFloorNdtData().forEach((it) => {
+                if (!it || !it.id) return;
+                const c = it.category || '강도';
+                if (c === '변위' || c === '부재변위') return;
+                const bx = Number(it.boxX !== undefined ? it.boxX : it.x);
+                const by = Number(it.boxY !== undefined ? it.boxY : it.y);
+                if (!Number.isFinite(bx) || !Number.isFinite(by)) return;
+                const d = getNdtItemBoxDims(c, it.no);
+                const itx = Number(it.targetX !== undefined ? it.targetX : it.x);
+                const ity = Number(it.targetY !== undefined ? it.targetY : it.y);
+                const ext = L.boxExtent(d.w, d.h, rot, null);
+                items.push({
+                    id: it.id, cx: bx, cy: by, ext, lead: ext,
+                    targets: (Number.isFinite(itx) && Number.isFinite(ity)) ? [{ x: itx, y: ity }] : [],
+                    movable: false
+                });
+            });
+            if (!items.length) return { targetX: tx, targetY: ty, boxX, boxY };
+            const ext = L.boxExtent(dims.w, dims.h, rot, null);
+            const img = ndtBgImage;
+            const bw = img ? (img.naturalWidth || img.width || 0) : 0;
+            const bh = img ? (img.naturalHeight || img.height || 0) : 0;
+            const r = L.placeNewBox(items, {
+                id: '__new_ndt_mark__', cx: boxX, cy: boxY, ext, lead: ext, targets: [{ x: tx, y: ty }]
+            }, { bounds: (bw > 0 && bh > 0) ? { w: bw, h: bh } : null });
+            if (r && r.moved) { boxX = r.x; boxY = r.y; }
+        } catch (err) {
+            console.warn('[ndt-new-mark-place]', err);
+        }
+        return { targetX: tx, targetY: ty, boxX, boxY };
+    }
+    window.__bsaPlaceNewNdtMarkBox = placeNewNdtMarkBox;
+
     function pickNdtBoxFirst(cands) {
         const SH = window.BSA && window.BSA.selectedHit;
         const isSel = (k) => !!(k && selectedNdtIds && selectedNdtIds.has(k));

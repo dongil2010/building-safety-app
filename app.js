@@ -11552,7 +11552,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         });
     }
 
-// @@app-part 03-canvas.js sha=7bc6422a2859 — 원본은 app/03-canvas.js (여기 말고 거기서 고칠 것)
+// @@app-part 03-canvas.js sha=855c0a9fa402 — 원본은 app/03-canvas.js (여기 말고 거기서 고칠 것)
     // --- 8. DRAWING CANVAS ENGINE (PAN/ZOOM/ROTATE & PINS) ---
 
     function setupCanvas() {
@@ -13958,6 +13958,79 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         return pick.part === 'box' ? { item: pc.item, part: 'box' } : { item: pc.item, part: 'target' };
     }
 
+    /**
+     * 2026-12-10 비파괴 마킹 박스 크기(이미지 좌표) — findNdtPinAt과 같은 규칙. { w, h, rot }
+     */
+    function getNdtItemBoxDims(cat, noRaw) {
+        const ndtStyleKey = getNdtStyleKey(cat);
+        const itemSize = getStyleSize(ndtStyleKey);
+        const pinScale = itemSize.pin;
+        let noStr = String(noRaw || 'NO.01');
+        if (noStr.startsWith('기울기-') || noStr.startsWith('NDT-') || noStr.startsWith('변위-')) {
+            const numPart = noStr.replace(/^[^\d]+/, '');
+            noStr = `NO.${numPart.length === 1 ? '0' + numPart : numPart}`;
+        }
+        noStr = formatPinNumberLabel(noStr, ndtStyleKey);
+        const ctx = state.ctx || null;
+        if (cat === '기울기') return { w: 168 * pinScale, h: 44 * pinScale, scale: pinScale };
+        if (cat === '강도' || cat === '탄산화') {
+            const d = measureNdtTypeCalloutDimensions(ctx, noStr, getNdtStrengthCarbTypeLabel(cat), pinScale);
+            return { w: d.boxW, h: d.boxH, scale: pinScale };
+        }
+        const d = measurePinBoxDimensions(ctx, noStr, pinScale, 1, itemSize.font);
+        return { w: d.w, h: d.h, scale: pinScale, fontSize: d.fontSize };
+    }
+
+    /**
+     * 2026-12-10 새 비파괴 마킹 자리 — 결함위치도와 같게: 점(화살표 끝)은 손가락을 뗀 자리(돋보기 십자),
+     * 박스는 점 위에 두되 이 층 다른 비파괴 마킹(박스·점·지시선)과 겹치면 가까운 빈 자리로 옮긴다.
+     * 기울기는 박스·화살표 구조가 달라 박스만 점 아래 예전 자리.
+     */
+    function placeNewNdtMarkBox(targetX, targetY, cat) {
+        const tx = Number(targetX); const ty = Number(targetY);
+        const dims = getNdtItemBoxDims(cat, cat === '균열모니터' ? 'G-00' : 'NO.00');
+        const gap = dims.fontSize || (12 * (dims.scale || 1));
+        let boxX = tx;
+        let boxY = cat === '기울기' ? ty + 60 : ty - gap - dims.h / 2;
+        if (cat === '기울기') return { targetX: tx, targetY: ty, boxX, boxY };
+        const L = (window.BSA && window.BSA.boxAutoLayout) || null;
+        if (!L || typeof L.placeNewBox !== 'function') return { targetX: tx, targetY: ty, boxX, boxY };
+        try {
+            const rot = ndtRotationAngle || 0;
+            const items = [];
+            getCurrentFloorNdtData().forEach((it) => {
+                if (!it || !it.id) return;
+                const c = it.category || '강도';
+                if (c === '변위' || c === '부재변위') return;
+                const bx = Number(it.boxX !== undefined ? it.boxX : it.x);
+                const by = Number(it.boxY !== undefined ? it.boxY : it.y);
+                if (!Number.isFinite(bx) || !Number.isFinite(by)) return;
+                const d = getNdtItemBoxDims(c, it.no);
+                const itx = Number(it.targetX !== undefined ? it.targetX : it.x);
+                const ity = Number(it.targetY !== undefined ? it.targetY : it.y);
+                const ext = L.boxExtent(d.w, d.h, rot, null);
+                items.push({
+                    id: it.id, cx: bx, cy: by, ext, lead: ext,
+                    targets: (Number.isFinite(itx) && Number.isFinite(ity)) ? [{ x: itx, y: ity }] : [],
+                    movable: false
+                });
+            });
+            if (!items.length) return { targetX: tx, targetY: ty, boxX, boxY };
+            const ext = L.boxExtent(dims.w, dims.h, rot, null);
+            const img = ndtBgImage;
+            const bw = img ? (img.naturalWidth || img.width || 0) : 0;
+            const bh = img ? (img.naturalHeight || img.height || 0) : 0;
+            const r = L.placeNewBox(items, {
+                id: '__new_ndt_mark__', cx: boxX, cy: boxY, ext, lead: ext, targets: [{ x: tx, y: ty }]
+            }, { bounds: (bw > 0 && bh > 0) ? { w: bw, h: bh } : null });
+            if (r && r.moved) { boxX = r.x; boxY = r.y; }
+        } catch (err) {
+            console.warn('[ndt-new-mark-place]', err);
+        }
+        return { targetX: tx, targetY: ty, boxX, boxY };
+    }
+    window.__bsaPlaceNewNdtMarkBox = placeNewNdtMarkBox;
+
     function pickNdtBoxFirst(cands) {
         const SH = window.BSA && window.BSA.selectedHit;
         const isSel = (k) => !!(k && selectedNdtIds && selectedNdtIds.has(k));
@@ -15200,7 +15273,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         return 'ndtStrength';
     }
 
-// @@app-part 04-ndt-disp.js sha=d93e74773c30 — 원본은 app/04-ndt-disp.js (여기 말고 거기서 고칠 것)
+// @@app-part 04-ndt-disp.js sha=eb64f76970da — 원본은 app/04-ndt-disp.js (여기 말고 거기서 고칠 것)
     // --- 바닥 수직변위: 그룹(NO.박스) + 다중 레벨 포인트 데이터 ---
     const NDT_DISPLACEMENT_COLORS = ['#ef4444', '#525252', '#f97316', '#22c55e', '#a855f7', '#eab308', '#06b6d4', '#ec4899'];
     const NDT_GRADE_BADGES = {
@@ -18538,10 +18611,12 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                 }
 
                 const distMoved = Math.hypot(start.x - end.x, start.y - end.y);
+                // PC: 끌면 끈 자리에 박스(예전 그대로), 클릭만 하면 결함위치도처럼 박스를 점 위·빈 자리로
+                const autoPos = distMoved > 10 ? null : placeNewNdtMarkBox(start.x, start.y, currentNdtCategory);
                 const targetX = start.x;
                 const targetY = start.y;
-                const boxX = distMoved > 10 ? end.x : start.x;
-                const boxY = distMoved > 10 ? end.y : (start.y + 60);
+                const boxX = autoPos ? autoPos.boxX : end.x;
+                const boxY = autoPos ? autoPos.boxY : end.y;
 
                 if (currentNdtCategory === '균열모니터') {
                     createCrackGaugeMarkAt({ targetX, targetY, boxX, boxY });
@@ -19084,7 +19159,10 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                 pendingNdtPinHit = null;
                 pendingNdtPinArmed = false;
                 if (pend.part === 'rotate') return;
-                const act = ndtTouchTapAction(pend, armed, ndtSelectAddMode);
+                // 2026-12-10 하단 작성창이 열려 있으면 다른 마킹도 한 번 탭에 바로 그 작성창으로
+                const drawerOpen = (typeof isNdtModalOpen === 'function' && isNdtModalOpen())
+                    || (typeof isNdtCrackMonitorModalOpen === 'function' && isNdtCrackMonitorModalOpen());
+                const act = ndtTouchTapAction(drawerOpen ? Object.assign({}, pend, { wasSelected: true }) : pend, armed, ndtSelectAddMode);
                 applyNdtTouchTapSelection(act, pend.item && pend.item.id);
                 if (act === 'open' && pend.item) openNdtItemEditor(pend.item);
                 return;
@@ -19182,15 +19260,21 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                     else if (angleDeg >= -67.5 && angleDeg < -22.5) autoDir = '↗';
                 }
 
-                const distMoved = Math.hypot(start.x - end.x, start.y - end.y);
-                const targetX = start.x;
-                const targetY = start.y;
-                const boxX = distMoved > 10 ? end.x : start.x;
-                const boxY = distMoved > 10 ? end.y : (start.y + 60);
+                // 2026-12-10 터치: 결함위치도처럼 손가락을 뗀 자리(돋보기 십자)가 점, 박스는 점 위·다른 마킹과 안 겹치는 자리
+                //  기울기는 끈 방향이 기울기 방향이라 예전 그대로(누른 자리 점, 뗀 자리 박스)
+                const isTiltMark = currentNdtCategory === '기울기';
+                const autoPos = isTiltMark
+                    ? { targetX: start.x, targetY: start.y,
+                        boxX: Math.hypot(dx, dy) > 10 ? end.x : start.x, boxY: Math.hypot(dx, dy) > 10 ? end.y : start.y + 60 }
+                    : placeNewNdtMarkBox(end.x, end.y, currentNdtCategory);
+                const targetX = autoPos.targetX;
+                const targetY = autoPos.targetY;
+                const boxX = autoPos.boxX;
+                const boxY = autoPos.boxY;
 
                 if (currentNdtCategory === '균열모니터') {
                     createCrackGaugeMarkAt({ targetX, targetY, boxX, boxY });
-                } else openNdtModal(start.x, start.y, null, {
+                } else openNdtModal(targetX, targetY, null, {
                     targetX,
                     targetY,
                     boxX,
