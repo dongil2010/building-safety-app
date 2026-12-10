@@ -59730,7 +59730,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         }
     }
 
-// @@app-part 13-report-export.js sha=a16591a7d13f — 원본은 app/13-report-export.js (여기 말고 거기서 고칠 것)
+// @@app-part 13-report-export.js sha=910e8d3c63c4 — 원본은 app/13-report-export.js (여기 말고 거기서 고칠 것)
     // --- REPORT PREVIEW MODAL (Instant Modal Open & Pure White Paper Theme) ---
     window.openReportPreviewModalFunc = async function(opts) {
         const manageLoading = !(opts && opts.skipLoading);
@@ -62331,6 +62331,75 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         });
         shapeTable(tbl, para, pages[0], true);
         return pages.length;
+    }
+
+    /**
+     * 2026-12-10 「메모도 한글 출력에 넣어줘 표 제일 마지막에 어떤 마킹 어떤 비파괴 조사에 메모인지」 —
+     * 비파괴 결과표(쪽으로 나눴으면 마지막 조각) 바로 밑에 메모 줄을 붙인다:
+     *   ※ 메모
+     *   [부재실측] NO.03 C1(기둥) : 측면 벽 붙음
+     * 번호는 결과표·위치도와 같은 출력 번호(window._ndtOutputNoOverride). 메모 없는 표는 그대로.
+     * 문단 모양은 그 표가 들어 있는 본문 문단, 글자 모양은 표 데이터 칸 글자를 그대로 쓴다(양식마다 id가 달라서).
+     */
+    function appendHwpxNdtMemoParas(tbl, pieceCount, items, catLabel) {
+        const HP = HWPX_HP_NS;
+        if (!tbl) return 0;
+        const oneLine = (s) => String(s || '').replace(/\s*\n+\s*/g, ' / ').trim();
+        const withMemo = (items || []).filter((it) => it && oneLine(it.memo));
+        if (!withMemo.length) return 0;
+        let para = tbl.parentNode;
+        while (para && para.localName !== 'p') para = para.parentNode;
+        if (!para || !para.parentNode) return 0;
+        // splitHwpxNdtTableToPages가 나눈 조각은 원래 표 문단 바로 뒤에 차례로 붙어 있다
+        let last = para;
+        for (let k = 1; k < (pieceCount || 1); k++) {
+            const nx = last.nextElementSibling;
+            if (!nx || nx.localName !== 'p' || !nx.getElementsByTagNameNS(HP, 'tbl').length) break;
+            last = nx;
+        }
+        const doc = tbl.ownerDocument;
+        const outerRun = Array.from(para.children).find((c) => c.localName === 'run');
+        const cellRun = Array.from(tbl.getElementsByTagNameNS(HP, 'tc')).reverse()
+            .map((tc) => tc.getElementsByTagNameNS(HP, 'run')[0]).find(Boolean);
+        const charPr = (cellRun && cellRun.getAttribute('charPrIDRef')) || (outerRun && outerRun.getAttribute('charPrIDRef')) || '0';
+        const sz = Array.from(tbl.children).find((c) => c.localName === 'sz');
+        const horz = (sz && sz.getAttribute('width')) || '42520';
+        const noMap = window._ndtOutputNoOverride;
+        const makePara = (text) => {
+            const p = doc.createElementNS(HP, 'hp:p');
+            p.setAttribute('id', '0');
+            p.setAttribute('paraPrIDRef', para.getAttribute('paraPrIDRef') || '0');
+            p.setAttribute('styleIDRef', para.getAttribute('styleIDRef') || '0');
+            p.setAttribute('pageBreak', '0');
+            p.setAttribute('columnBreak', '0');
+            p.setAttribute('merged', '0');
+            const run = doc.createElementNS(HP, 'hp:run');
+            run.setAttribute('charPrIDRef', charPr);
+            const t = doc.createElementNS(HP, 'hp:t');
+            t.textContent = text;
+            run.appendChild(t);
+            p.appendChild(run);
+            const arr = doc.createElementNS(HP, 'hp:linesegarray');
+            const seg = doc.createElementNS(HP, 'hp:lineseg');
+            [['textpos', '0'], ['vertpos', '0'], ['vertsize', '1000'], ['textheight', '1000'], ['baseline', '850'],
+                ['spacing', '600'], ['horzpos', '0'], ['horzsize', horz], ['flags', '393216']].forEach(([k, v]) => seg.setAttribute(k, v));
+            arr.appendChild(seg);
+            p.appendChild(arr);
+            return p;
+        };
+        const lines = ['※ 메모'].concat(withMemo.map((it) => {
+            const no = (noMap && typeof noMap.get === 'function' && noMap.get(it.id)) || (it.no ? String(it.no) : '');
+            const comp = typeof memberNameOut === 'function' ? memberNameOut(it.component) : (it.component || '');
+            const where = [it.location || '', comp ? `(${comp})` : ''].join('').trim();
+            return `[${catLabel}] ${no}${where ? ' ' + where : ''} : ${oneLine(it.memo)}`;
+        }));
+        let anchor = last;
+        lines.forEach((text) => {
+            const p = makePara(text);
+            anchor.parentNode.insertBefore(p, anchor.nextSibling);
+            anchor = p;
+        });
+        return withMemo.length;
     }
 
     // 2026-10-20 「손글씨 메모 했던거 한글 출력할때 전경사진 뒤에 오게」 — 건물의 손글씨 메모(층마다 여러 장)를
@@ -65039,7 +65108,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                                 item.sectionGrade || '-'
                             ];
                         }), true);
-                        if (tbl) splitHwpxNdtTableToPages(tbl, MEASURE_HEADER_ROWS);
+                        if (tbl) appendHwpxNdtMemoParas(tbl, splitHwpxNdtTableToPages(tbl, MEASURE_HEADER_ROWS), measureItemsHwpx, '부재실측');
                     } else {
                         removeNdtTableById(MEASURE_TBL_ID);
                     }
@@ -65048,7 +65117,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                     if (fireproofItemsHwpx.length > 0) {
                         const tbl = findTblById(FIREPROOF_TBL_ID, ['부  위', '설계치', '검토결과']);
                         if (tbl) fillFireproofTable(tbl, fireproofItemsHwpx);
-                        if (tbl) splitHwpxNdtTableToPages(tbl, FIREPROOF_HEADER_ROWS);
+                        if (tbl) appendHwpxNdtMemoParas(tbl, splitHwpxNdtTableToPages(tbl, FIREPROOF_HEADER_ROWS), fireproofItemsHwpx, '내화피복');
                     } else {
                         removeNdtTableById(FIREPROOF_TBL_ID);
                     }
@@ -65087,7 +65156,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                         // 2026-08-24: 템플릿에 남아있던 다른 병원 이름표 칸(NO. 왼쪽의 빈 병합 칸)을
                         // 제거해서 이제 NO.가 표의 실제 0번 칸이 됨 — includeCol0=true로 채운다.
                         if (tbl) fillNdtTable(tbl, STRENGTH_HEADER_ROWS, strengthRows, true);
-                        if (tbl) splitHwpxNdtTableToPages(tbl, STRENGTH_HEADER_ROWS);
+                        if (tbl) appendHwpxNdtMemoParas(tbl, splitHwpxNdtTableToPages(tbl, STRENGTH_HEADER_ROWS), strengthItemsHwpx, '콘크리트 강도');
                     } else {
                         removeNdtTableById(STRENGTH_TBL_ID);
                     }
@@ -65309,7 +65378,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                             item.carbAgeDays != null ? `약 ${Math.round(item.carbAgeDays / 365)}년` : '-',
                             '-'
                         ]), true);
-                        if (tbl) splitHwpxNdtTableToPages(tbl, CARB_HEADER_ROWS);
+                        if (tbl) appendHwpxNdtMemoParas(tbl, splitHwpxNdtTableToPages(tbl, CARB_HEADER_ROWS), carbItemsHwpx, '탄산화');
                     } else {
                         removeNdtTableById(CARB_TBL_ID);
                     }
@@ -65332,6 +65401,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                             return [tiltNoByDong[i], item.location || '-', heightText, '-', avgText, item.tiltRatio || calc.tiltRatio || '-', item.grade || calc.grade || '-'];
                         }), true);
                         if (tbl) sortHwpxRowCellsByColAddr(tbl, HP_NS);
+                        if (tbl) appendHwpxNdtMemoParas(tbl, 1, tiltItemsHwpx, '외벽기울기');
                     } else {
                         removeNdtTableById(TILT_TBL_ID);
                     }
@@ -67727,7 +67797,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                                 item.sectionGrade || '-'
                             ];
                         }), true);
-                        if (tbl) splitHwpxNdtTableToPages(tbl, MEASURE_HEADER_ROWS);
+                        if (tbl) appendHwpxNdtMemoParas(tbl, splitHwpxNdtTableToPages(tbl, MEASURE_HEADER_ROWS), measureItemsHwpx, '부재실측');
                     } else {
                         removeNdtTableById(MEASURE_TBL_ID);
                     }
@@ -67736,7 +67806,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                     if (fireproofItemsHwpx.length > 0) {
                         const tbl = findTblById(FIREPROOF_TBL_ID, ['부  위', '설계치', '검토결과']);
                         if (tbl) fillFireproofTable(tbl, fireproofItemsHwpx);
-                        if (tbl) splitHwpxNdtTableToPages(tbl, FIREPROOF_HEADER_ROWS);
+                        if (tbl) appendHwpxNdtMemoParas(tbl, splitHwpxNdtTableToPages(tbl, FIREPROOF_HEADER_ROWS), fireproofItemsHwpx, '내화피복');
                     } else {
                         removeNdtTableById(FIREPROOF_TBL_ID);
                     }
@@ -67775,7 +67845,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                         // 2026-08-24: 템플릿에 남아있던 다른 병원 이름표 칸(NO. 왼쪽의 빈 병합 칸)을
                         // 제거해서 이제 NO.가 표의 실제 0번 칸이 됨 — includeCol0=true로 채운다.
                         if (tbl) fillNdtTable(tbl, STRENGTH_HEADER_ROWS, strengthRows, true);
-                        if (tbl) splitHwpxNdtTableToPages(tbl, STRENGTH_HEADER_ROWS);
+                        if (tbl) appendHwpxNdtMemoParas(tbl, splitHwpxNdtTableToPages(tbl, STRENGTH_HEADER_ROWS), strengthItemsHwpx, '콘크리트 강도');
                     } else {
                         removeNdtTableById(STRENGTH_TBL_ID);
                     }
@@ -67997,7 +68067,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                             item.carbAgeDays != null ? `약 ${Math.round(item.carbAgeDays / 365)}년` : '-',
                             '-'
                         ]), true);
-                        if (tbl) splitHwpxNdtTableToPages(tbl, CARB_HEADER_ROWS);
+                        if (tbl) appendHwpxNdtMemoParas(tbl, splitHwpxNdtTableToPages(tbl, CARB_HEADER_ROWS), carbItemsHwpx, '탄산화');
                     } else {
                         removeNdtTableById(CARB_TBL_ID);
                     }
@@ -68020,6 +68090,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                             return [tiltNoByDong[i], item.location || '-', heightText, '-', avgText, item.tiltRatio || calc.tiltRatio || '-', item.grade || calc.grade || '-'];
                         }), true);
                         if (tbl) sortHwpxRowCellsByColAddr(tbl, HP_NS);
+                        if (tbl) appendHwpxNdtMemoParas(tbl, 1, tiltItemsHwpx, '외벽기울기');
                     } else {
                         removeNdtTableById(TILT_TBL_ID);
                     }
