@@ -376,14 +376,6 @@
             refreshNdtMeasureOptsUi();
             if (typeof window.recalcNdtSectionAuto === 'function') window.recalcNdtSectionAuto();
             if (typeof scheduleNdtAutoApply === 'function') scheduleNdtAutoApply();
-            if (t.checked) {
-                const inpId = ({
-                    'ex-slab-on': 'ndtExcludeSlabMm', 'ex-ins-on': 'ndtExcludeInsulationMm',
-                    'ex-wall-on': 'ndtExcludeWallMm', 'ex-wall-side-on': 'ndtExcludeWallSideMm'
-                })[t.getAttribute('data-role')] || 'ndtExcludeWallMm';
-                const inp = document.getElementById(inpId);
-                if (inp) { try { inp.focus(); } catch (_e) { /* ignore */ } }
-            }
         });
         ['#ndtSlabThickness', '#ndtExcludeSlabMm', '#ndtExcludeInsulationMm', '#ndtExcludeWallMm', '#ndtExcludeWallSideMm'].forEach((sel) => {
             const el = row.querySelector(sel);

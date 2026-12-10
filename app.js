@@ -15314,7 +15314,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         return 'ndtStrength';
     }
 
-// @@app-part 04-ndt-disp.js sha=a6f5aab0d0eb — 원본은 app/04-ndt-disp.js (여기 말고 거기서 고칠 것)
+// @@app-part 04-ndt-disp.js sha=5770e9533eba — 원본은 app/04-ndt-disp.js (여기 말고 거기서 고칠 것)
     // --- 바닥 수직변위: 그룹(NO.박스) + 다중 레벨 포인트 데이터 ---
     const NDT_DISPLACEMENT_COLORS = ['#ef4444', '#525252', '#f97316', '#22c55e', '#a855f7', '#eab308', '#06b6d4', '#ec4899'];
     const NDT_GRADE_BADGES = {
@@ -15692,14 +15692,6 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             refreshNdtMeasureOptsUi();
             if (typeof window.recalcNdtSectionAuto === 'function') window.recalcNdtSectionAuto();
             if (typeof scheduleNdtAutoApply === 'function') scheduleNdtAutoApply();
-            if (t.checked) {
-                const inpId = ({
-                    'ex-slab-on': 'ndtExcludeSlabMm', 'ex-ins-on': 'ndtExcludeInsulationMm',
-                    'ex-wall-on': 'ndtExcludeWallMm', 'ex-wall-side-on': 'ndtExcludeWallSideMm'
-                })[t.getAttribute('data-role')] || 'ndtExcludeWallMm';
-                const inp = document.getElementById(inpId);
-                if (inp) { try { inp.focus(); } catch (_e) { /* ignore */ } }
-            }
         });
         ['#ndtSlabThickness', '#ndtExcludeSlabMm', '#ndtExcludeInsulationMm', '#ndtExcludeWallMm', '#ndtExcludeWallSideMm'].forEach((sel) => {
             const el = row.querySelector(sel);
