@@ -46355,7 +46355,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         });
     }
 
-// @@app-part 10-marking.js sha=2a620c70d79b — 원본은 app/10-marking.js (여기 말고 거기서 고칠 것)
+// @@app-part 10-marking.js sha=4ff3f20ce046 — 원본은 app/10-marking.js (여기 말고 거기서 고칠 것)
     // --- 9. BUTTON CONTROLS & LISTENERS ---
 
     // Main Navigation Tabs Click Listener
@@ -51338,6 +51338,27 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
     ndtRailProxy('ndtRailBtnZoomOut', 'btnNdtZoomOut');
     ndtRailProxy('ndtRailBtnStyle', 'btnOpenStyleColorModalNdt');
     ndtRailProxy('ndtRailBtnRotateDraw', 'btnRotateNdtDrawing');
+    // 아래 측정 결과표 켜기/끄기 (기기에 기억)
+    const ndtTableToggle = document.getElementById('ndtRailBtnToggleTable');
+    const ndtResultsPanel = document.querySelector('#tab-ndt .ndt-results-panel');
+    if (ndtTableToggle && ndtResultsPanel) {
+        const NDT_TABLE_KEY = 'bsa.ndtResultsTableHidden';
+        const applyNdtTableVisible = (show) => {
+            ndtResultsPanel.hidden = !show;
+            ndtTableToggle.classList.toggle('active', show);
+            ndtTableToggle.setAttribute('aria-pressed', show ? 'true' : 'false');
+        };
+        let ndtTableHidden = false;
+        try { ndtTableHidden = localStorage.getItem(NDT_TABLE_KEY) === '1'; } catch (_) {}
+        applyNdtTableVisible(!ndtTableHidden);
+        ndtTableToggle.addEventListener('click', () => {
+            const show = ndtResultsPanel.hidden;
+            applyNdtTableVisible(show);
+            try { localStorage.setItem(NDT_TABLE_KEY, show ? '0' : '1'); } catch (_) {}
+            window.dispatchEvent(new Event('resize'));
+            if (show) ndtResultsPanel.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        });
+    }
     const ndtRailPdf = document.getElementById('ndtRailBtnVectorPdf');
     if (ndtRailPdf) {
         ndtRailPdf.addEventListener('click', () => {
@@ -54177,7 +54198,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             measureUndoLast();
         }
     }, true);
-// @@app-part 12-survey-table.js sha=37ca74b3c054 — 원본은 app/12-survey-table.js (여기 말고 거기서 고칠 것)
+// @@app-part 12-survey-table.js sha=f52e10a7a887 — 원본은 app/12-survey-table.js (여기 말고 거기서 고칠 것)
     // --- 10. SURVEY TABLE & ALBUM RENDERING ---
 
     // 상태조사표 컬럼 기본 정의 (화면/PDF/엑셀 공통). size와 crackWidth/crackLength는 상호 배타적으로
@@ -58787,28 +58808,20 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             pdfChip.parentNode.insertBefore(chip, pdfChip.nextSibling);
             chip.addEventListener('click', openNdtPrintCropModal);
         }
-        const railPdf = document.getElementById('ndtRailBtnVectorPdf');
-        if (railPdf && !document.getElementById('ndtRailBtnPrintCrop')) {
+        // 우측 레일(PC·태블릿·폰 공통)에 하나, 하단 독에 하나 — 레일 버튼 모양에 맞춰 넣는다
+        [['#mobileNdtSideRail #mobileNdtBtnZoomFit', 'ndtRailBtnPrintCrop', 'mobile-rail-btn'],
+            ['#mobileNdtFabBar #mobileNdtBtnZoomFit', 'mobileNdtBtnPrintCrop', 'mobile-fab-btn']].forEach(([sel, id, cls]) => {
+            const fit = document.querySelector(sel);
+            if (!fit || document.getElementById(id)) return;
             const b = document.createElement('button');
             b.type = 'button';
-            b.id = 'ndtRailBtnPrintCrop';
-            b.className = railPdf.className;
-            b.title = title;
-            b.innerHTML = '<i class="fa-solid fa-crop-simple"></i><span>출력범위</span>';
-            railPdf.parentNode.insertBefore(b, railPdf.nextSibling);
-            b.addEventListener('click', openNdtPrintCropModal);
-        }
-        const fit = document.getElementById('mobileNdtBtnZoomFit');
-        if (fit && !document.getElementById('mobileNdtBtnPrintCrop')) {
-            const b = document.createElement('button');
-            b.type = 'button';
-            b.id = 'mobileNdtBtnPrintCrop';
-            b.className = 'mobile-fab-btn';
+            b.id = id;
+            b.className = cls;
             b.title = title;
             b.innerHTML = '<i class="fa-solid fa-crop-simple"></i><span>출력범위</span>';
             fit.parentNode.insertBefore(b, fit);
             b.addEventListener('click', openNdtPrintCropModal);
-        }
+        });
     })();
 
     /**

@@ -20084,3 +20084,16 @@ button#mobileNdtBtnAddSelect#mobileNdtBtnAddSelect.is-select-remove i {
 input[data-no-spin]::-webkit-outer-spin-button,
 input[data-no-spin]::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
 input[data-no-spin][type="number"] { -moz-appearance: textfield; appearance: textfield; }
+
+
+/* NDT 우측 레일 정리 (2026-12-10)
+   - 레일 버튼의 display:flex !important가 [hidden]을 덮어 실측에서도 새 구역·가이드·선지움·되돌·회전이 보이던 문제
+   - PC 전용(확대·축소·스타일·도면·PDF)이 폰·태블릿에도 보이던 문제 (핀치 줌·상단 도구와 중복) */
+html body #tab-ndt .ndt-right-rails .ndt-unified-rail .mobile-rail-btn[hidden],
+html body #tab-ndt .ndt-results-panel[hidden] {
+    display: none !important;
+}
+html:not(.layout-desktop) body #tab-ndt .ndt-right-rails .ndt-unified-rail .ndt-rail-pc-only,
+html:not(.layout-desktop) body #tab-ndt .ndt-right-rails .ndt-unified-rail .ndt-rail-sep-pc {
+    display: none !important;
+}

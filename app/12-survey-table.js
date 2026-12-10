@@ -4608,28 +4608,20 @@
             pdfChip.parentNode.insertBefore(chip, pdfChip.nextSibling);
             chip.addEventListener('click', openNdtPrintCropModal);
         }
-        const railPdf = document.getElementById('ndtRailBtnVectorPdf');
-        if (railPdf && !document.getElementById('ndtRailBtnPrintCrop')) {
+        // 우측 레일(PC·태블릿·폰 공통)에 하나, 하단 독에 하나 — 레일 버튼 모양에 맞춰 넣는다
+        [['#mobileNdtSideRail #mobileNdtBtnZoomFit', 'ndtRailBtnPrintCrop', 'mobile-rail-btn'],
+            ['#mobileNdtFabBar #mobileNdtBtnZoomFit', 'mobileNdtBtnPrintCrop', 'mobile-fab-btn']].forEach(([sel, id, cls]) => {
+            const fit = document.querySelector(sel);
+            if (!fit || document.getElementById(id)) return;
             const b = document.createElement('button');
             b.type = 'button';
-            b.id = 'ndtRailBtnPrintCrop';
-            b.className = railPdf.className;
-            b.title = title;
-            b.innerHTML = '<i class="fa-solid fa-crop-simple"></i><span>출력범위</span>';
-            railPdf.parentNode.insertBefore(b, railPdf.nextSibling);
-            b.addEventListener('click', openNdtPrintCropModal);
-        }
-        const fit = document.getElementById('mobileNdtBtnZoomFit');
-        if (fit && !document.getElementById('mobileNdtBtnPrintCrop')) {
-            const b = document.createElement('button');
-            b.type = 'button';
-            b.id = 'mobileNdtBtnPrintCrop';
-            b.className = 'mobile-fab-btn';
+            b.id = id;
+            b.className = cls;
             b.title = title;
             b.innerHTML = '<i class="fa-solid fa-crop-simple"></i><span>출력범위</span>';
             fit.parentNode.insertBefore(b, fit);
             b.addEventListener('click', openNdtPrintCropModal);
-        }
+        });
     })();
 
     /**

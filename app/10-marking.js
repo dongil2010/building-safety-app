@@ -4981,6 +4981,27 @@
     ndtRailProxy('ndtRailBtnZoomOut', 'btnNdtZoomOut');
     ndtRailProxy('ndtRailBtnStyle', 'btnOpenStyleColorModalNdt');
     ndtRailProxy('ndtRailBtnRotateDraw', 'btnRotateNdtDrawing');
+    // 아래 측정 결과표 켜기/끄기 (기기에 기억)
+    const ndtTableToggle = document.getElementById('ndtRailBtnToggleTable');
+    const ndtResultsPanel = document.querySelector('#tab-ndt .ndt-results-panel');
+    if (ndtTableToggle && ndtResultsPanel) {
+        const NDT_TABLE_KEY = 'bsa.ndtResultsTableHidden';
+        const applyNdtTableVisible = (show) => {
+            ndtResultsPanel.hidden = !show;
+            ndtTableToggle.classList.toggle('active', show);
+            ndtTableToggle.setAttribute('aria-pressed', show ? 'true' : 'false');
+        };
+        let ndtTableHidden = false;
+        try { ndtTableHidden = localStorage.getItem(NDT_TABLE_KEY) === '1'; } catch (_) {}
+        applyNdtTableVisible(!ndtTableHidden);
+        ndtTableToggle.addEventListener('click', () => {
+            const show = ndtResultsPanel.hidden;
+            applyNdtTableVisible(show);
+            try { localStorage.setItem(NDT_TABLE_KEY, show ? '0' : '1'); } catch (_) {}
+            window.dispatchEvent(new Event('resize'));
+            if (show) ndtResultsPanel.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        });
+    }
     const ndtRailPdf = document.getElementById('ndtRailBtnVectorPdf');
     if (ndtRailPdf) {
         ndtRailPdf.addEventListener('click', () => {
