@@ -157,10 +157,16 @@ assert.ok(/cm/.test(out[0].msg));
 out = R.reviewRows([row({ location: '남자화장실', widths: ['0.2'] }), row({ location: '남자화장실', widths: ['0.3'] }), row({ location: '남자 화장실', widths: ['0.4'] })]);
 assert.ok(out.some((x) => x.rule === 'variant' && /위치/.test(x.msg)));
 
-// 앱 연결: 미리보기 단추·결과칸·스크립트, 한글과 같은 행(getSurveyRowsForReport)을 쓴다
+// 앱 연결: 미리보기 단추·상단 툴바 단추·결과칸·스크립트, 한글과 같은 행(getSurveyRowsForReport)을 쓴다
 const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
 const app = fs.readFileSync(path.join(root, 'app.js'), 'utf8');
 assert.ok(/id="btnModalReportReview"/.test(html) && /id="reportReviewPanel"/.test(html));
+const headerBlock = html.slice(html.indexOf('id="headerReportActions"'), html.indexOf('</nav>'));
+assert.ok(/id="btnExportHwpx"[^>]*onclick="window\.exportHwpxSurveyTable\(\)"/.test(headerBlock), '상단 한글로 출력 버튼');
+assert.ok(/id="btnHeaderReportReview"/.test(headerBlock), '상단 검토 버튼');
+assert.ok(!/id="btnExportPDF"/.test(headerBlock), '상단 PDF 버튼 제거');
+assert.ok(headerBlock.indexOf('id="btnPreviewReport"') < headerBlock.indexOf('id="btnExportHwpx"') && headerBlock.indexOf('id="btnExportHwpx"') < headerBlock.indexOf('id="btnHeaderReportReview"'), '미리보기 → 한글로 출력 → 검토 순서');
+assert.ok(app.includes("'btnHeaderReportReview'"), '상단 검토 버튼 바인딩·배지');
 assert.ok(html.indexOf('js/core/report-review.js') > 0 && html.indexOf('js/core/report-review.js') < html.indexOf('src="app.js'));
 assert.ok(/function collectReportReviewRows\(\)[\s\S]{0,900}getSurveyRowsForReport\(defects\)/.test(app));
 assert.ok(app.includes('window.viewDefectOnMapFromSurvey(b.dataset.rrId)'), '줄 누르면 결함으로');

@@ -9089,8 +9089,11 @@
         panel.innerHTML = html;
         panel.hidden = false;
         syncReportReviewLayer();
-        const btn = document.getElementById('btnModalReportReview');
-        if (btn) btn.innerHTML = '<i class="fa-solid fa-list-check"></i> 검토' + (cnt.error + cnt.warn ? ' <b class="rr-badge">' + (cnt.error + cnt.warn) + '</b>' : '');
+        const badgeHtml = '<i class="fa-solid fa-list-check"></i> 검토' + (cnt.error + cnt.warn ? ' <b class="rr-badge">' + (cnt.error + cnt.warn) + '</b>' : '');
+        ['btnModalReportReview', 'btnHeaderReportReview'].forEach((id) => {
+            const b = document.getElementById(id);
+            if (b) b.innerHTML = badgeHtml;
+        });
     }
     /**
      * 2026-11-08 「표기 통일」 단추: 띄어쓰기만 다른 같은 말(보수 시공 미흡 / 보수 시공미흡)을 건물 전체 층에서 바로 고친다.
@@ -9135,11 +9138,33 @@
         return found.length;
     }
     (function bindReportReview() {
-        const btn = document.getElementById('btnModalReportReview');
         const panel = document.getElementById('reportReviewPanel');
-        if (!btn || !panel) return;
+        const reviewBtns = ['btnModalReportReview', 'btnHeaderReportReview']
+            .map((id) => document.getElementById(id))
+            .filter(Boolean);
+        if (!reviewBtns.length || !panel) return;
         const safeRun = () => { try { runReportReview(); } catch (err) { window.showToast?.('검토하지 못했습니다: ' + (err && err.message ? err.message : err), 'error', 4000); } };
-        btn.addEventListener('click', () => { panel.classList.remove('is-folded'); safeRun(); });
+        const safeTrigger = async () => {
+            try {
+                const bldg = state.currentBuilding;
+                if (!bldg) { window.showToast?.('건축물을 먼저 선택해주세요.', 'warning'); return; }
+                panel.classList.remove('is-folded');
+                if (typeof ensureBuildingFloorsFreshForReport === 'function') {
+                    if (typeof window.showLoading === 'function') window.showLoading('모든 층 최신 데이터 받는 중…');
+                    let ok = true;
+                    try {
+                        ok = await ensureBuildingFloorsFreshForReport(bldg, '검토 결과');
+                    } finally {
+                        if (typeof window.hideLoading === 'function') window.hideLoading();
+                    }
+                    if (!ok) return;
+                }
+                safeRun();
+            } catch (err) {
+                window.showToast?.('검토하지 못했습니다: ' + (err && err.message ? err.message : err), 'error', 4000);
+            }
+        };
+        reviewBtns.forEach((b) => b.addEventListener('click', safeTrigger));
         // 미리보기가 열리고 닫힐 때 창 높이(겹침 순서)를 맞춘다
         const modal = document.getElementById('reportPreviewModal');
         if (modal && typeof MutationObserver === 'function') {
