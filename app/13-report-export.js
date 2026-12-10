@@ -269,7 +269,7 @@
                 // --- 비파괴 및 변위/기울기 보고서 섹션 번호 관리 ---
                 const ndtKey = `${currentBldgId}_${floorCode}`;
                 const allNdtItems = state.ndtData ? (state.ndtData[ndtKey] || []) : [];
-                const allDispGroups = state.ndtDisplacementGroups ? (state.ndtDisplacementGroups[ndtKey] || []) : [];
+                const allDispGroups = sortNdtDispGroupsByNo(state.ndtDisplacementGroups ? (state.ndtDisplacementGroups[ndtKey] || []) : []);
 
                 const measureNdtItems = allNdtItems.filter(item => item.category === '실측');
                 const strengthNdtItems = sortNdtItemsByNo(allNdtItems.filter(item => item.category === '강도'));

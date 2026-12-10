@@ -1,5 +1,5 @@
 // @@app-parts 자동 생성 파일 — 여기를 고치지 말고 app/ 조각을 고친 뒤 `node scripts/app-parts.js join` (CLAUDE.md 「app.js 조각」)
-// @@app-part 01-base.js sha=bf3cd8cc3173 — 원본은 app/01-base.js (여기 말고 거기서 고칠 것)
+// @@app-part 01-base.js sha=31a27a03effd — 원본은 app/01-base.js (여기 말고 거기서 고칠 것)
 /* ==========================================================================
    스마트 건축물 안전점검 현장점검 시스템 — UI 부트스트랩
    전역 상태·IndexedDB·이미지 헬퍼: js/core/state.js
@@ -4780,11 +4780,11 @@ document.addEventListener('DOMContentLoaded', () => {
     // 비파괴 항목을 조사번호(NO.01, NO.02 …) 순으로 다시 세운다 — 찍은 순서가 아니라 번호 순.
     // 번호를 옮겨 바꿔도 결과표·보고서가 1번부터 나오게 한다. 여러 층을 합친 목록이면
     // 층 순서(처음 나온 순)는 그대로 두고 층 안에서만 번호 순. 번호 없는 항목은 그 층 맨 뒤.
-    function sortNdtItemsByNo(items) {
+    function sortNdtItemsByNo(items, noField = 'no') {
         if (!Array.isArray(items) || items.length < 2) return Array.isArray(items) ? items.slice() : [];
         const floorRank = new Map();
         const keyOf = (item) => {
-            const m = String((item && item.no) || '').match(/(\d+)(?:\D+(\d+))?/);
+            const m = String((item && item[noField]) || '').match(/(\d+)(?:\D+(\d+))?/);
             return m ? [Number(m[1]), m[2] != null ? Number(m[2]) : -1] : [Infinity, Infinity];
         };
         return items.map((item, idx) => {
@@ -4793,6 +4793,11 @@ document.addEventListener('DOMContentLoaded', () => {
             return { item, idx, fr: floorRank.get(fc), k: keyOf(item) };
         }).sort((a, b) => (a.fr - b.fr) || (a.k[0] - b.k[0]) || (a.k[1] - b.k[1]) || (a.idx - b.idx))
             .map(x => x.item);
+    }
+
+    /** 2026-12-10 부동침하·부재변위 구역도 조사번호(groupNo) 순 — 번호를 바꾸면 결과표·한글 출력 순서도 따라간다 */
+    function sortNdtDispGroupsByNo(groups) {
+        return sortNdtItemsByNo(groups, 'groupNo');
     }
 
     /** 2026-11-28 출력 중(한글 위치도·DXF)이면 결과표와 같은 번호(동 이어 붙임), 아니면 저장 번호 */
@@ -11594,7 +11599,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         });
     }
 
-// @@app-part 03-canvas.js sha=855c0a9fa402 — 원본은 app/03-canvas.js (여기 말고 거기서 고칠 것)
+// @@app-part 03-canvas.js sha=b00d46671f2f — 원본은 app/03-canvas.js (여기 말고 거기서 고칠 것)
     // --- 8. DRAWING CANVAS ENGINE (PAN/ZOOM/ROTATE & PINS) ---
 
     function setupCanvas() {
@@ -14218,7 +14223,8 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                 + dupes.length + '건). cleanDuplicateNdt()로 정리하세요.\n'
                 + dupes.map((d) => `${d.id}: ${d.firstFloorCode} / ${d.floorCode}`).join('\n'));
         }
-        return { allItems, allDispGroups };
+        // 층 순서는 그대로, 층 안에서는 조사번호 순(번호를 바꾸면 결과표·출력 번호도 따라감)
+        return { allItems, allDispGroups: sortNdtDispGroupsByNo(allDispGroups) };
     }
 
     // --- 카테고리별 핀/박스 색상 커스터마이징 ---
@@ -15315,7 +15321,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         return 'ndtStrength';
     }
 
-// @@app-part 04-ndt-disp.js sha=a0861e632936 — 원본은 app/04-ndt-disp.js (여기 말고 거기서 고칠 것)
+// @@app-part 04-ndt-disp.js sha=09b211a6fb64 — 원본은 app/04-ndt-disp.js (여기 말고 거기서 고칠 것)
     // --- 바닥 수직변위: 그룹(NO.박스) + 다중 레벨 포인트 데이터 ---
     const NDT_DISPLACEMENT_COLORS = ['#ef4444', '#525252', '#f97316', '#22c55e', '#a855f7', '#eab308', '#06b6d4', '#ec4899'];
     const NDT_GRADE_BADGES = {
@@ -19640,7 +19646,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
 
     // 수직변위/부재변위: 그룹 단위(측정 구역 하나 = 행 하나) 결과표
     function renderNdtDisplacementSummaryTable(tbody, thead) {
-        const groups = getCurrentFloorDisplacementGroups();
+        const groups = sortNdtDispGroupsByNo(getCurrentFloorDisplacementGroups());
         const isMemberDisp = currentNdtCategory === '부재변위';
 
         if (thead) {
@@ -59922,7 +59928,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         }
     }
 
-// @@app-part 13-report-export.js sha=910e8d3c63c4 — 원본은 app/13-report-export.js (여기 말고 거기서 고칠 것)
+// @@app-part 13-report-export.js sha=60b1e8ba87b8 — 원본은 app/13-report-export.js (여기 말고 거기서 고칠 것)
     // --- REPORT PREVIEW MODAL (Instant Modal Open & Pure White Paper Theme) ---
     window.openReportPreviewModalFunc = async function(opts) {
         const manageLoading = !(opts && opts.skipLoading);
@@ -60193,7 +60199,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                 // --- 비파괴 및 변위/기울기 보고서 섹션 번호 관리 ---
                 const ndtKey = `${currentBldgId}_${floorCode}`;
                 const allNdtItems = state.ndtData ? (state.ndtData[ndtKey] || []) : [];
-                const allDispGroups = state.ndtDisplacementGroups ? (state.ndtDisplacementGroups[ndtKey] || []) : [];
+                const allDispGroups = sortNdtDispGroupsByNo(state.ndtDisplacementGroups ? (state.ndtDisplacementGroups[ndtKey] || []) : []);
 
                 const measureNdtItems = allNdtItems.filter(item => item.category === '실측');
                 const strengthNdtItems = sortNdtItemsByNo(allNdtItems.filter(item => item.category === '강도'));

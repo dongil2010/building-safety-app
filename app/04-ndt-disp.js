@@ -4323,7 +4323,7 @@
 
     // 수직변위/부재변위: 그룹 단위(측정 구역 하나 = 행 하나) 결과표
     function renderNdtDisplacementSummaryTable(tbody, thead) {
-        const groups = getCurrentFloorDisplacementGroups();
+        const groups = sortNdtDispGroupsByNo(getCurrentFloorDisplacementGroups());
         const isMemberDisp = currentNdtCategory === '부재변위';
 
         if (thead) {

@@ -2622,7 +2622,8 @@
                 + dupes.length + '건). cleanDuplicateNdt()로 정리하세요.\n'
                 + dupes.map((d) => `${d.id}: ${d.firstFloorCode} / ${d.floorCode}`).join('\n'));
         }
-        return { allItems, allDispGroups };
+        // 층 순서는 그대로, 층 안에서는 조사번호 순(번호를 바꾸면 결과표·출력 번호도 따라감)
+        return { allItems, allDispGroups: sortNdtDispGroupsByNo(allDispGroups) };
     }
 
     // --- 카테고리별 핀/박스 색상 커스터마이징 ---
