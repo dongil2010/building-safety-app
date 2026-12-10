@@ -3670,6 +3670,123 @@
     }
     initPcMapToolbarDropdowns();
 
+    // PC 비파괴 조사(#tab-ndt) 상단 툴바 드롭다운(출력) 열기·닫기
+    function closeAllPcNdtToolbarDropdowns(opts) {
+        const toolbar = document.querySelector('#tab-ndt .ndt-top-canvas-tools');
+        if (!toolbar) return false;
+        let closedAny = false;
+        let focusTrigger = null;
+        toolbar.querySelectorAll('.toolbar-dropdown').forEach((dd) => {
+            const trigger = dd.querySelector('.toolbar-dropdown-trigger');
+            const menu = dd.querySelector('.toolbar-dropdown-menu');
+            const wasOpen = dd.classList.contains('is-open') || (menu && !menu.hidden);
+            if (wasOpen) {
+                closedAny = true;
+                if (opts && opts.restoreFocus && trigger) focusTrigger = trigger;
+            }
+            dd.classList.remove('is-open');
+            if (trigger) trigger.setAttribute('aria-expanded', 'false');
+            if (menu) menu.hidden = true;
+        });
+        toolbar.classList.remove('has-open-dropdown');
+        if (focusTrigger) {
+            try { focusTrigger.focus(); } catch (_e) { /* ignore */ }
+        }
+        return closedAny;
+    }
+    window.closePcNdtToolbarDropdowns = closeAllPcNdtToolbarDropdowns;
+
+    function initPcNdtToolbarDropdowns() {
+        const toolbar = document.querySelector('#tab-ndt .ndt-top-canvas-tools');
+        if (!toolbar || toolbar.dataset.dropdownsBound === '1') return;
+        toolbar.dataset.dropdownsBound = '1';
+
+        const dropdowns = Array.from(toolbar.querySelectorAll('.toolbar-dropdown'));
+        const setDropdownOpen = (targetDd, open) => {
+            dropdowns.forEach((dd) => {
+                const isTarget = dd === targetDd;
+                const nextOpen = isTarget ? !!open : false;
+                const trigger = dd.querySelector('.toolbar-dropdown-trigger');
+                const menu = dd.querySelector('.toolbar-dropdown-menu');
+                dd.classList.toggle('is-open', nextOpen);
+                if (trigger) trigger.setAttribute('aria-expanded', nextOpen ? 'true' : 'false');
+                if (menu) menu.hidden = !nextOpen;
+            });
+            toolbar.classList.toggle('has-open-dropdown', dropdowns.some((dd) => dd.classList.contains('is-open')));
+        };
+
+        dropdowns.forEach((dd) => {
+            const trigger = dd.querySelector('.toolbar-dropdown-trigger');
+            const menu = dd.querySelector('.toolbar-dropdown-menu');
+            if (trigger) {
+                trigger.addEventListener('click', (e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    const willOpen = !dd.classList.contains('is-open');
+                    setDropdownOpen(dd, willOpen);
+                });
+            }
+            if (menu) {
+                menu.addEventListener('click', (e) => {
+                    const btn = e.target && e.target.closest ? e.target.closest('button') : null;
+                    if (btn) closeAllPcNdtToolbarDropdowns();
+                });
+            }
+        });
+
+        let swallowDrawingPress = false;
+        let swallowReleaseTimer = 0;
+        const isDrawingCanvasTarget = (el) => !!(el && el.tagName === 'CANVAS' && el.closest('#tab-ndt #ndtCanvasContainer'));
+        const releaseSwallowSoon = () => {
+            if (!swallowDrawingPress) return;
+            clearTimeout(swallowReleaseTimer);
+            swallowReleaseTimer = setTimeout(() => { swallowDrawingPress = false; }, 400);
+        };
+        const swallowIfDrawingPress = (e) => {
+            if (!swallowDrawingPress || !isDrawingCanvasTarget(e.target)) return;
+            const t = String(e.type);
+            if (e.cancelable && (t === 'pointerdown' || t === 'click' || t === 'dblclick')) e.preventDefault();
+            e.stopPropagation();
+            e.stopImmediatePropagation();
+        };
+
+        document.addEventListener('pointerdown', (e) => {
+            if (!toolbar.classList.contains('has-open-dropdown')) return;
+            const el = e.target && e.target.closest ? e.target : (e.target && e.target.parentElement);
+            if (el && el.closest('#tab-ndt .ndt-top-canvas-tools .toolbar-dropdown')) return;
+            closeAllPcNdtToolbarDropdowns();
+            if (isDrawingCanvasTarget(el)) {
+                swallowDrawingPress = true;
+                clearTimeout(swallowReleaseTimer);
+                swallowReleaseTimer = setTimeout(() => { swallowDrawingPress = false; }, 3000);
+                swallowIfDrawingPress(e);
+            }
+        }, true);
+        ['mousedown', 'mousemove', 'touchstart', 'touchmove'].forEach((type) => {
+            document.addEventListener(type, swallowIfDrawingPress, { capture: true, passive: true });
+        });
+        ['pointerup', 'mouseup', 'touchend', 'pointercancel', 'touchcancel'].forEach((type) => {
+            document.addEventListener(type, (e) => { swallowIfDrawingPress(e); releaseSwallowSoon(); }, { capture: true, passive: true });
+        });
+        document.addEventListener('click', swallowIfDrawingPress, true);
+        document.addEventListener('dblclick', swallowIfDrawingPress, true);
+
+        document.addEventListener('keydown', (e) => {
+            if (e.key !== 'Escape') return;
+            if (!toolbar.classList.contains('has-open-dropdown')) return;
+            if (document.querySelector('.modal-overlay.open, .bsa-dialog-overlay.open')) return;
+            if (closeAllPcNdtToolbarDropdowns({ restoreFocus: true })) {
+                e.preventDefault();
+                e.stopImmediatePropagation();
+            }
+        }, true);
+
+        window.addEventListener('blur', () => {
+            if (toolbar.classList.contains('has-open-dropdown')) closeAllPcNdtToolbarDropdowns();
+        });
+    }
+    initPcNdtToolbarDropdowns();
+
     // ---- 구역(한 도면에 여러 층, 2026-09-28) ----
     // 사각형 구역마다 그룹(zoneId)을 따로 두어 번호가 구역마다 새로 시작한다. 계산은 grid-lines.js(restrictGridToZone).
     function gridHasContent(grid) {

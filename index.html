@@ -93,7 +93,7 @@
     <meta name="apple-mobile-web-app-status-bar-style" content="default">
     <meta name="apple-mobile-web-app-title" content="스마트 안전점검">
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css">
-    <link rel="stylesheet" href="styles.css?v=20261210_145350">
+    <link rel="stylesheet" href="styles.css?v=20261210_155133">
 
     <!-- FontAwesome icons for clean engineering UI -->
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
@@ -965,24 +965,28 @@
 
         <section id="tab-ndt" class="tab-content">
             <div class="ndt-top-bar">
-            <div class="section-header">
-                <h2 class="ndt-top-title">🔬 <span id="ndtFloorTitle">지상 1층 (1F)</span> 비파괴 장비 조사 현장점검</h2>
-            </div>
-
-            <!-- NDT Category Filter Chips Toolbar -->
-            <div class="map-controls-toolbar ndt-top-cats">
-                <div class="filter-group">
-                    <span class="filter-label ndt-top-cats-label"><i class="fa-solid fa-vial"></i> 비파괴 조사 항목:</span>
-                    <button type="button" id="btnNdtCatDim" class="chip active" onclick="window.setNdtCategory('실측')">📏 부재 실측</button>
-                    <button type="button" id="btnNdtCatStrength" class="chip" onclick="window.setNdtCategory('강도')">🔨 콘크리트 강도 (슈미트)</button>
-                    <button type="button" id="btnNdtCatCarb" class="chip" onclick="window.setNdtCategory('탄산화')">🧪 콘크리트 탄산화</button>
-                    <button type="button" id="btnNdtCatTilt" class="chip" onclick="window.setNdtCategory('기울기')">📐 외벽 기울기</button>
-                    <button type="button" id="btnNdtCatVert" class="chip" onclick="window.setNdtCategory('변위')">📉 부동침하 기울기</button>
-                    <button type="button" id="btnNdtCatMemberDisp" class="chip" onclick="window.setNdtCategory('부재변위')">🏗️ 부재변위</button>
-                    <button type="button" id="btnNdtCatFireproof" class="chip" onclick="window.setNdtCategory('내화피복')">🧯 내화피복 두께</button>
-                    <button type="button" id="btnNdtCatCrackMonitor" class="chip" onclick="window.setNdtCategory('균열모니터')">📈 균열 게이지·팁</button>
+                <div class="section-header">
+                    <h2 class="ndt-top-title"><span id="ndtFloorTitle">지상 1층 (1F)</span> <span class="ndt-top-subtitle">비파괴 조사</span></h2>
                 </div>
-            </div>
+
+                <!-- NDT Category Filter Chips Toolbar -->
+                <div class="map-controls-toolbar ndt-top-cats">
+                    <div class="filter-group">
+                        <button type="button" id="btnNdtCatDim" class="chip active" onclick="window.setNdtCategory('실측')" title="부재 실측"><i class="fa-solid fa-ruler-combined" aria-hidden="true"></i> 부재 실측</button>
+                        <button type="button" id="btnNdtCatStrength" class="chip" onclick="window.setNdtCategory('강도')" title="콘크리트 강도 (슈미트)"><i class="fa-solid fa-hammer" aria-hidden="true"></i> 강도</button>
+                        <button type="button" id="btnNdtCatCarb" class="chip" onclick="window.setNdtCategory('탄산화')" title="콘크리트 탄산화"><i class="fa-solid fa-flask" aria-hidden="true"></i> 탄산화</button>
+                        <button type="button" id="btnNdtCatTilt" class="chip" onclick="window.setNdtCategory('기울기')" title="외벽 기울기"><i class="fa-solid fa-compass-drafting" aria-hidden="true"></i> 기울기</button>
+                        <button type="button" id="btnNdtCatVert" class="chip" onclick="window.setNdtCategory('변위')" title="부동침하 기울기"><i class="fa-solid fa-arrow-trend-down" aria-hidden="true"></i> 부동침하</button>
+                        <button type="button" id="btnNdtCatMemberDisp" class="chip" onclick="window.setNdtCategory('부재변위')" title="부재변위"><i class="fa-solid fa-arrows-up-down" aria-hidden="true"></i> 부재변위</button>
+                        <button type="button" id="btnNdtCatFireproof" class="chip" onclick="window.setNdtCategory('내화피복')" title="내화피복 두께"><i class="fa-solid fa-fire-extinguisher" aria-hidden="true"></i> 내화피복</button>
+                        <button type="button" id="btnNdtCatCrackMonitor" class="chip" onclick="window.setNdtCategory('균열모니터')" title="균열 게이지·팁"><i class="fa-solid fa-chart-line" aria-hidden="true"></i> 균열</button>
+                    </div>
+                </div>
+
+                <div class="ndt-top-meta-actions">
+                    <button type="button" id="btnOpenNdtFloorSurvey" class="chip" onclick="window.openNdtFloorSurveyModal && window.openNdtFloorSurveyModal()" title="이 건물의 층마다 어떤 비파괴 조사를 몇 건 했는지 한 표로 보기 — 행을 누르면 그 층으로 이동"><i class="fa-solid fa-layer-group" aria-hidden="true"></i> 층별 현황</button>
+                    <button type="button" id="btnOpenPrevNdt" class="chip" onclick="window.openPrevNdtModal && window.openPrevNdtModal()" title="전차(정밀점검 3년 주기) 비파괴 장비조사 측정 위치·사진·데이터 및 첨부 자료(PDF·그림·한글)를 한눈에 확인합니다"><i class="fa-solid fa-clock-rotate-left" aria-hidden="true"></i> 전차 비파괴</button>
+                </div>
 
             <!-- NDT Top Canvas Controls — PC에서는 도면 안 오버레이로 이동 (아래 ndtCanvasContainer) -->
 
@@ -1001,19 +1005,22 @@
                     <button type="button" class="ndt-touch-cat-btn" data-ndt-cat="내화피복" onclick="window.setNdtCategory('내화피복')" title="내화피복 두께">🧯 내화피복</button>
                     <button type="button" class="ndt-touch-cat-btn" data-ndt-cat="균열모니터" onclick="window.setNdtCategory('균열모니터')" title="균열 게이지·팁">📈 균열</button>
                 </div>
-                <div class="canvas-top-toolbar ndt-top-canvas-tools">
+                <div class="canvas-top-toolbar ndt-top-canvas-tools" id="ndtCanvasTopToolbar">
                     <div class="toolbar-mode-group">
                         <button type="button" id="btnNdtModePan" class="mode-btn active" onclick="window.setNdtMode('PAN')" title="클릭·드래그=선택 · Ctrl+클릭·드래그=선택에 더함 · Shift+클릭·드래그=선택에서 뺌 · 휠클릭=화면 이동 (Esc)">
                             <i class="fa-regular fa-hand-pointer"></i> 선택 <span class="mode-shortcut">Esc</span>
                         </button>
                         <button type="button" id="btnNdtModeMark" class="mode-btn btn-mark-mode" onclick="window.setNdtMode('MARK')" title="NDT 위치 마킹 (D)">
-                            <i class="fa-solid fa-location-dot"></i> 📍 [NDT 위치 마킹] <span class="mode-shortcut">D</span>
+                            <i class="fa-solid fa-location-dot"></i> 마킹 <span class="mode-shortcut">D</span>
                         </button>
                         <button type="button" id="btnNdtMeasureDistance" class="mode-btn btn-measure-toggle" aria-pressed="false" title="거리 재기 — 도면에서 두 점을 눌러 실제 거리를 잽니다(DXF 도면은 캐드 좌표로 자동, 그 밖의 도면은 「축척 맞추기」)">
                             <i class="fa-solid fa-ruler"></i> 거리
                         </button>
+                    </div>
+                    <span class="toolbar-divider ndt-disp-divider" aria-hidden="true"></span>
+                    <div class="toolbar-assist-group ndt-disp-assist-group">
                         <button type="button" id="btnNdtNewDispGroup" class="mode-btn ndt-disp-new-group-btn" hidden title="새 측정 구역으로 마킹 — 지금 이어 찍던 구역을 끝내고, 다음에 누르는 곳부터 새 구역(NO.)의 (01) 지점으로 찍습니다 (N)">
-                            <i class="fa-solid fa-circle-plus"></i> 새 측정점 마킹 <span class="mode-shortcut">N</span>
+                            <i class="fa-solid fa-circle-plus"></i> 새 측정점 <span class="mode-shortcut">N</span>
                         </button>
                         <button type="button" id="btnNdtGuideDraw" class="mode-btn ndt-guide-draw-btn" hidden aria-pressed="false" title="가이드선 — 도면을 누른 채 끌어 가상의 직선을 긋습니다(가로·세로 자동 맞춤, Shift=15°). 선을 한 번 누르면 지웁니다. 다시 누르면 마킹으로 돌아가고, 찍는 지점이 선 위로 붙습니다 (G)">
                             <i class="fa-solid fa-grip-lines"></i> 가이드선 <span class="mode-shortcut">G</span>
@@ -1022,31 +1029,49 @@
                             <i class="fa-solid fa-magnet"></i> 붙이기 <span class="toolbar-toggle-state">ON</span>
                         </button>
                         <button type="button" id="btnNdtGuideClear" class="mode-btn ndt-guide-clear-btn" hidden title="이 층의 가이드선 모두 지우기 (찍은 지점은 그대로)">
-                            <i class="fa-solid fa-eraser"></i> 가이드 지우기
-                        </button>
-                    </div>
-
-                    <div class="toolbar-action-group">
-                        <button type="button" id="btnToggleNdtStyleSize" class="mode-btn toolbar-size-toggle pc-only-chrome" title="핀·화살표·연결선 크기 조절 패널 표시" aria-pressed="false">
-                            <i class="fa-solid fa-sliders"></i> 크기 <span class="toolbar-toggle-state">OFF</span>
+                            <i class="fa-solid fa-eraser"></i> 지우기
                         </button>
                         <button type="button" id="btnNdtUndoDispMark" class="mode-btn ndt-disp-undo-btn" hidden title="마지막 부동침하/부재변위 마킹 되돌리기">
                             <i class="fa-solid fa-rotate-left"></i> 되돌리기
                         </button>
-                        <div class="filter-group">
-                            <button type="button" id="btnOpenNdtFloorSurvey" class="chip" onclick="window.openNdtFloorSurveyModal && window.openNdtFloorSurveyModal()" title="이 건물의 층마다 어떤 비파괴 조사를 몇 건 했는지 한 표로 보기 — 행을 누르면 그 층으로 이동"><i class="fa-solid fa-layer-group"></i> 층별 조사 현황</button>
-                            <button type="button" id="btnOpenPrevNdt" class="chip" onclick="window.openPrevNdtModal && window.openPrevNdtModal()" title="전차(정밀점검 3년 주기) 비파괴 장비조사 측정 위치·사진·데이터 및 첨부 자료(PDF·그림·한글)를 한눈에 확인합니다"><i class="fa-solid fa-clock-rotate-left"></i> 전차 비파괴</button>
-                            <button type="button" id="btnOpenStyleColorModalNdt" class="chip"><i class="fa-solid fa-palette"></i> 스타일 설정</button>
-                            <button type="button" class="chip" onclick="window.exportCurrentFloorNdtVectorPdf && window.exportCurrentFloorNdtVectorPdf()" title="PDF 원본 + NDT 마킹 벡터"><i class="fa-solid fa-file-pdf"></i> 벡터 PDF</button>
-                            <button type="button" id="btnExportNdtDxf" class="chip" onclick="window.exportCurrentFloorNdtDxf && window.exportCurrentFloorNdtDxf()" title="이 층 비파괴 마킹을 DXF로 — 항목별로 도면을 나눔(강도·탄산화는 한 도면, 기울기·변위·실측 등은 각자 도면, 여러 장이면 한 DXF에 나란히). DXF로 올린 층은 원래 캐드 좌표에 원본 도면까지(BSA_NDT 레이어), PDF 층은 종이 mm"><i class="fa-solid fa-drafting-compass"></i> DXF</button>
-                        </div>
-                        <button type="button" id="btnRotateNdtDrawing" class="btn-rotate-hero" onclick="window.rotateNdtDrawing()">
-                            <i class="fa-solid fa-rotate-right"></i> 🔄 도면 90° 회전
+                    </div>
+                    <span class="toolbar-divider" aria-hidden="true"></span>
+                    <div class="toolbar-action-group">
+                        <button type="button" id="btnToggleNdtStyleSize" class="mode-btn toolbar-size-toggle pc-only-chrome" title="핀·화살표·연결선 크기 조절 패널 표시" aria-pressed="false">
+                            <i class="fa-solid fa-sliders"></i> 크기 <span class="toolbar-toggle-state">OFF</span>
                         </button>
+                        <button type="button" id="btnOpenStyleColorModalNdt" class="mode-btn" title="비파괴 마킹 색상·모양 설정">
+                            <i class="fa-solid fa-palette"></i> 스타일
+                        </button>
+                        <button type="button" id="btnRotateNdtDrawing" class="mode-btn" onclick="window.rotateNdtDrawing()" title="세로 도면 가로로 90도 회전">
+                            <i class="fa-solid fa-rotate-right"></i> 90° 회전
+                        </button>
+                        <span class="toolbar-divider" aria-hidden="true"></span>
+                        <div class="toolbar-dropdown" id="ndtToolbarMenuExport" data-toolbar-dropdown="ndt-export">
+                            <button type="button" class="mode-btn toolbar-dropdown-trigger toolbar-export-trigger" id="btnNdtToolbarMenuExport" aria-haspopup="menu" aria-expanded="false" title="비파괴 위치도 내보내기 (벡터 PDF · 출력 범위 · DXF)">
+                                <i class="fa-solid fa-file-export" aria-hidden="true"></i> 출력 <i class="fa-solid fa-chevron-down toolbar-caret" aria-hidden="true"></i>
+                            </button>
+                            <div class="toolbar-dropdown-menu toolbar-dropdown-menu-right" role="menu" hidden>
+                                <button type="button" role="menuitem" onclick="window.exportCurrentFloorNdtVectorPdf && window.exportCurrentFloorNdtVectorPdf()" title="PDF 원본 + NDT 마킹 벡터">
+                                    <i class="fa-solid fa-file-pdf" aria-hidden="true"></i>
+                                    <span class="toolbar-menu-text">
+                                        <span class="toolbar-menu-title">벡터 PDF</span>
+                                        <span class="toolbar-menu-sub">PDF 원본 + NDT 벡터 마킹</span>
+                                    </span>
+                                </button>
+                                <button type="button" id="btnExportNdtDxf" role="menuitem" onclick="window.exportCurrentFloorNdtDxf && window.exportCurrentFloorNdtDxf()" title="이 층 비파괴 마킹을 DXF로 — 항목별로 도면을 나눔(강도·탄산화는 한 도면, 기울기·변위·실측 등은 각자 도면, 여러 장이면 한 DXF에 나란히). DXF로 올린 층은 원래 캐드 좌표에 원본 도면까지(BSA_NDT 레이어), PDF 층은 종이 mm">
+                                    <i class="fa-solid fa-drafting-compass" aria-hidden="true"></i>
+                                    <span class="toolbar-menu-text">
+                                        <span class="toolbar-menu-title">DXF 도면</span>
+                                        <span class="toolbar-menu-sub">항목별 CAD 도면 내보내기</span>
+                                    </span>
+                                </button>
+                            </div>
+                        </div>
                         <div class="zoom-pill-group">
-                            <button id="btnNdtZoomIn" class="zoom-pill-btn" onclick="window.zoomNdtCanvas(1.2)"><i class="fa-solid fa-plus"></i></button>
+                            <button id="btnNdtZoomOut" class="zoom-pill-btn" onclick="window.zoomNdtCanvas(0.83)" title="축소"><i class="fa-solid fa-minus"></i></button>
                             <span id="ndtZoomScaleText" class="zoom-pill-badge">100%</span>
-                            <button id="btnNdtZoomOut" class="zoom-pill-btn" onclick="window.zoomNdtCanvas(0.83)"><i class="fa-solid fa-minus"></i></button>
+                            <button id="btnNdtZoomIn" class="zoom-pill-btn" onclick="window.zoomNdtCanvas(1.2)" title="확대"><i class="fa-solid fa-plus"></i></button>
                             <button id="btnNdtZoomFit" class="zoom-pill-btn text-btn" onclick="window.fitNdtCanvas()"><i class="fa-solid fa-expand"></i> 맞춤</button>
                         </div>
                     </div>
@@ -2237,31 +2262,31 @@
         <div class="modal-card defect-drawer-card ndt-drawer-card">
             <div class="modal-header defect-drawer-header">
                 <div class="defect-drawer-title-wrap">
-                    <h3 id="ndtModalTitle"><i class="fa-solid fa-vial"></i> 🔬 비파괴 장비 조사 측정 결과 등록</h3>
+                    <h3 id="ndtModalTitle"><i class="fa-solid fa-vial" aria-hidden="true"></i> 비파괴 측정 결과</h3>
                     <span class="defect-autosave-badge" id="ndtAutosaveBadge">자동 적용</span>
                 </div>
                 <button type="button" class="modal-close" id="btnCloseNdtModal" title="닫기 (Esc)">&times;</button>
             </div>
-            <div class="modal-body defect-drawer-body" style="display: flex; flex-direction: column; gap: 1rem;">
+            <div class="modal-body defect-drawer-body ndt-modal-body">
                 <input type="hidden" id="ndtPinId">
-                <div class="form-row" style="display: flex; gap: 0.8rem;">
-                    <div class="form-group" style="flex: 1;">
-                        <label class="form-label">📌 측정 관리번호 * <span style="font-weight:400; color:#a3a3a3; font-size:0.8em;">(직접 수정 가능)</span></label>
+                <div class="form-row ndt-top-meta-row">
+                    <div class="form-group">
+                        <label class="form-label">측정 관리번호 * <span class="form-label-hint">(직접 수정 가능)</span></label>
                         <div class="ndt-no-step-row">
                             <button type="button" class="btn btn-outline ndt-no-step-btn" data-ndt-no-step="-1" title="번호 1 줄이기 (같은 번호가 있으면 서로 바꿈)" aria-label="번호 1 줄이기">−</button>
-                            <input type="text" id="ndtNo" class="form-control" value="강도-01" style="font-weight: 800;">
+                            <input type="text" id="ndtNo" class="form-control" value="강도-01">
                             <button type="button" class="btn btn-outline ndt-no-step-btn" data-ndt-no-step="1" title="번호 1 늘리기 (같은 번호가 있으면 서로 바꿈)" aria-label="번호 1 늘리기">+</button>
                         </div>
                     </div>
-                    <div class="form-group" style="flex: 1;">
-                        <label class="form-label">🔬 비파괴 조사 항목</label>
+                    <div class="form-group">
+                        <label class="form-label">비파괴 조사 항목</label>
                         <select id="ndtCategory" class="form-select" disabled title="상단 탭에서 선택한 조사 항목이 자동으로 적용됩니다. 여기서는 바꿀 수 없습니다.">
-                            <option value="실측">📏 부재 실측 (규격)</option>
-                            <option value="강도">🔨 콘크리트 강도 (슈미트)</option>
-                            <option value="탄산화">🧪 콘크리트 탄산화 (중성화)</option>
-                            <option value="기울기">📐 외벽 기울기</option>
-                            <option value="부재변위">🏗️ 부재변위</option>
-                            <option value="내화피복">🧯 내화피복 두께</option>
+                            <option value="실측">부재 실측 (규격)</option>
+                            <option value="강도">콘크리트 강도 (슈미트)</option>
+                            <option value="탄산화">콘크리트 탄산화 (중성화)</option>
+                            <option value="기울기">외벽 기울기</option>
+                            <option value="부재변위">부재변위</option>
+                            <option value="내화피복">내화피복 두께</option>
                         </select>
                     </div>
                 </div>
@@ -2278,7 +2303,7 @@
                         <div class="defect-quick-chip-grid dqg-component ndt-quick-chip-grid" id="ndtComponentChips"></div>
                     </div>
                     <div class="form-group" id="ndtLocationFieldWrap">
-                        <label class="form-label">📍 측정 위치 *</label>
+                        <label class="form-label">측정 위치 *</label>
                         <input type="text" id="ndtLocation" class="form-control" placeholder="예: 101동 1F 기둥 C1 하부">
                     </div>
                 </div>
@@ -2290,14 +2315,14 @@
                         <div id="ndtMeasureRcDesignRow" class="form-row ndt-form-row-2col">
                             <div class="form-group" id="ndtDesignPrimaryGroup">
                                 <label class="form-label ndt-form-label">
-                                    <span id="lblNdtDesignPrimary">📐 설계 폭 (mm)</span>
+                                    <span id="lblNdtDesignPrimary">설계 폭 (mm)</span>
                                     <span class="form-label-req">*</span>
                                 </label>
                                 <input type="text" inputmode="decimal" id="ndtDesignWidth" class="form-control" placeholder="예: 400">
                             </div>
                             <div class="form-group" id="ndtDesignSecondaryGroup">
                                 <label class="form-label ndt-form-label">
-                                    <span id="lblNdtDesignSecondary">📐 설계 춤 (mm)</span>
+                                    <span id="lblNdtDesignSecondary">설계 춤 (mm)</span>
                                 </label>
                                 <input type="text" inputmode="decimal" id="ndtDesignDepth" class="form-control" placeholder="예: 600">
                             </div>
@@ -2307,67 +2332,67 @@
                     <div id="ndtMeasureSteelDesignBlock" class="ndt-steel-dim-block" style="display:none;">
                         <div class="form-row ndt-form-row-2col">
                             <div class="form-group">
-                                <label class="form-label ndt-form-label">📐 설계 높이 (mm) <span class="form-label-req">*</span></label>
+                                <label class="form-label ndt-form-label">설계 높이 (mm) <span class="form-label-req">*</span></label>
                                 <input type="text" inputmode="decimal" id="ndtDesignWebWidth" class="form-control" placeholder="H (예: 400)">
                             </div>
                             <div class="form-group">
-                                <label class="form-label ndt-form-label">📐 설계 폭 (mm) <span class="form-label-req">*</span></label>
+                                <label class="form-label ndt-form-label">설계 폭 (mm) <span class="form-label-req">*</span></label>
                                 <input type="text" inputmode="decimal" id="ndtDesignFlangeWidth" class="form-control" placeholder="B (예: 200)">
                             </div>
                         </div>
                         <div class="form-row ndt-form-row-2col">
                             <div class="form-group">
-                                <label class="form-label ndt-form-label">📐 설계 웨브 두께 (mm) <span class="form-label-req">*</span></label>
+                                <label class="form-label ndt-form-label">설계 웨브 두께 (mm) <span class="form-label-req">*</span></label>
                                 <input type="text" inputmode="decimal" id="ndtDesignWeb" class="form-control" placeholder="tw (예: 8)">
                             </div>
                             <div class="form-group">
-                                <label class="form-label ndt-form-label">📐 설계 플랜지 두께 (mm) <span class="form-label-req">*</span></label>
+                                <label class="form-label ndt-form-label">설계 플랜지 두께 (mm) <span class="form-label-req">*</span></label>
                                 <input type="text" inputmode="decimal" id="ndtDesignFlange" class="form-control" placeholder="tf (예: 13)">
                             </div>
                         </div>
                     </div>
                 </div>
 
-                <!-- 🧯 내화피복 두께 측정 전용 필드 그룹: 부재당 플렌지/웨브 각 3회 실측 + 평균 -->
-                <div id="groupNdtFireproofFields" style="display: none; flex-direction: column; gap: 0.8rem;">
+                <!-- 내화피복 두께 측정 전용 필드 그룹: 부재당 플렌지/웨브 각 3회 실측 + 평균 -->
+                <div id="groupNdtFireproofFields" class="ndt-fields-stack" style="display: none;">
                     <div class="form-group">
-                        <label class="form-label">🎨 설계치 (뿜칠 사양) *</label>
+                        <label class="form-label">설계치 (뿜칠 사양) *</label>
                         <input type="text" id="ndtFireproofDesign" class="form-control" placeholder="예: THK 25 에스코트 뿜칠">
                     </div>
-                    <div style="background: rgba(40,40,40,0.06); border:1px solid rgba(40,40,40,0.25); border-radius:8px; padding:0.7rem 0.9rem;">
-                        <label class="form-label" style="display:flex; align-items:center; justify-content:space-between;">
+                    <div class="ndt-sub-card ndt-fireproof-card">
+                        <label class="form-label ndt-sub-card-head">
                             <span>플렌지</span>
-                            <span style="display:flex; align-items:center; gap:0.3rem; font-weight:400; font-size:0.82rem;">
-                                <input type="checkbox" id="ndtFpFlangeUnavailable" style="width:auto;"> 측정불가
+                            <span class="ndt-inline-check">
+                                <input type="checkbox" id="ndtFpFlangeUnavailable"> 측정불가
                             </span>
                         </label>
-                        <div style="display: flex; gap: 0.5rem; flex-wrap: wrap;">
-                            <input type="number" step="0.01" id="ndtFpFlange1" class="form-control" placeholder="1회(mm)" style="flex: 1; min-width: 80px;">
-                            <input type="number" step="0.01" id="ndtFpFlange2" class="form-control" placeholder="2회(mm)" style="flex: 1; min-width: 80px;">
-                            <input type="number" step="0.01" id="ndtFpFlange3" class="form-control" placeholder="3회(mm)" style="flex: 1; min-width: 80px;">
-                            <input type="text" id="ndtFpFlangeAvg" class="form-control" readonly placeholder="평균" style="flex: 1; min-width: 80px; font-weight: 800; color: #4ade80;">
+                        <div class="ndt-fp-row">
+                            <input type="number" step="0.01" id="ndtFpFlange1" class="form-control" placeholder="1회(mm)">
+                            <input type="number" step="0.01" id="ndtFpFlange2" class="form-control" placeholder="2회(mm)">
+                            <input type="number" step="0.01" id="ndtFpFlange3" class="form-control" placeholder="3회(mm)">
+                            <input type="text" id="ndtFpFlangeAvg" class="form-control ndt-result-input ndt-result-grade" readonly placeholder="평균">
                         </div>
                     </div>
-                    <div style="background: rgba(40,40,40,0.06); border:1px solid rgba(40,40,40,0.25); border-radius:8px; padding:0.7rem 0.9rem;">
-                        <label class="form-label" style="display:flex; align-items:center; justify-content:space-between;">
+                    <div class="ndt-sub-card ndt-fireproof-card">
+                        <label class="form-label ndt-sub-card-head">
                             <span>웨브</span>
-                            <span style="display:flex; align-items:center; gap:0.3rem; font-weight:400; font-size:0.82rem;">
-                                <input type="checkbox" id="ndtFpWebUnavailable" style="width:auto;"> 측정불가
+                            <span class="ndt-inline-check">
+                                <input type="checkbox" id="ndtFpWebUnavailable"> 측정불가
                             </span>
                         </label>
-                        <div style="display: flex; gap: 0.5rem; flex-wrap: wrap;">
-                            <input type="number" step="0.01" id="ndtFpWeb1" class="form-control" placeholder="1회(mm)" style="flex: 1; min-width: 80px;">
-                            <input type="number" step="0.01" id="ndtFpWeb2" class="form-control" placeholder="2회(mm)" style="flex: 1; min-width: 80px;">
-                            <input type="number" step="0.01" id="ndtFpWeb3" class="form-control" placeholder="3회(mm)" style="flex: 1; min-width: 80px;">
-                            <input type="text" id="ndtFpWebAvg" class="form-control" readonly placeholder="평균" style="flex: 1; min-width: 80px; font-weight: 800; color: #4ade80;">
+                        <div class="ndt-fp-row">
+                            <input type="number" step="0.01" id="ndtFpWeb1" class="form-control" placeholder="1회(mm)">
+                            <input type="number" step="0.01" id="ndtFpWeb2" class="form-control" placeholder="2회(mm)">
+                            <input type="number" step="0.01" id="ndtFpWeb3" class="form-control" placeholder="3회(mm)">
+                            <input type="text" id="ndtFpWebAvg" class="form-control ndt-result-input ndt-result-grade" readonly placeholder="평균">
                         </div>
                     </div>
                 </div>
 
                 <!-- Dedicated Exterior Wall Tilt & Member Displacement Fields Group -->
-                <div id="groupNdtTiltFields" style="display: none; flex-direction: column; gap: 0.8rem;">
+                <div id="groupNdtTiltFields" class="ndt-fields-stack" style="display: none;">
                     <div class="form-group" id="ndtTiltSideWrap" style="display: none;">
-                        <label class="form-label">➡️ 변위 방향 * <span style="font-weight:500; font-size:0.8em;">(마킹 화살표 방향을 바라본 기준)</span></label>
+                        <label class="form-label">변위 방향 * <span class="form-label-hint">(마킹 화살표 방향을 바라본 기준)</span></label>
                         <input type="hidden" id="ndtDispSide" value="">
                         <div class="ndt-side-pad" id="ndtDispSidePad" role="group" aria-label="변위 방향 왼쪽 오른쪽">
                             <button type="button" class="ndt-dir-btn" data-side="left">← 왼쪽</button>
@@ -2375,13 +2400,13 @@
                             <button type="button" class="ndt-dir-btn" data-side="right">오른쪽 →</button>
                         </div>
                     </div>
-                    <div class="form-row" style="display: flex; gap: 0.8rem;">
+                    <div class="form-row">
                         <div class="form-group" style="flex: 1;">
-                            <label class="form-label" id="lblNdtHeight">📏 측정 높이 (H) *</label>
+                            <label class="form-label" id="lblNdtHeight">측정 높이 (H) *</label>
                             <input type="text" id="ndtHeight" class="form-control" placeholder="예: H = 3,000mm">
                         </div>
                         <div class="form-group" id="ndtDirPadWrap" style="flex: 1;">
-                            <label class="form-label">➡️ 변위 방향 *</label>
+                            <label class="form-label">변위 방향 *</label>
                             <input type="hidden" id="ndtDispDirection" value="←">
                             <div class="ndt-dir-pad" id="ndtDispDirectionPad" role="group" aria-label="변위 방향 9칸">
                                 <button type="button" class="ndt-dir-btn" data-dir="↖" title="좌상단">↖</button>
@@ -2396,70 +2421,77 @@
                             </div>
                         </div>
                     </div>
-                    <div id="ndtTiltValueSlot" style="display: flex; flex-direction: column; gap: 0.8rem;"></div>
-                    <div class="form-row" style="display: flex; gap: 0.8rem;">
+                    <div id="ndtTiltValueSlot" class="ndt-fields-stack"></div>
+                    <div class="form-row">
                         <div class="form-group" style="flex: 1;">
-                            <label class="form-label" id="lblNdtTiltRatio">📐 기울기 비율 (1/H)</label>
-                            <input type="text" id="ndtTiltRatio" class="form-control" readonly placeholder="자동 계산 (예: 1/750)" style="font-weight: 800; color: #6b6b6b;">
+                            <label class="form-label" id="lblNdtTiltRatio">기울기 비율 (1/H)</label>
+                            <input type="text" id="ndtTiltRatio" class="form-control ndt-result-input" readonly placeholder="자동 계산 (예: 1/750)">
                         </div>
                         <div class="form-group" style="flex: 1;">
-                            <label class="form-label" id="lblNdtGrade">🏷️ 기울기 안전등급</label>
-                            <input type="text" id="ndtGrade" class="form-control" readonly placeholder="자동 계산 (예: a등급)" style="font-weight: 800; color: #4ade80;">
+                            <label class="form-label" id="lblNdtGrade">기울기 안전등급</label>
+                            <input type="text" id="ndtGrade" class="form-control ndt-result-input ndt-result-grade" readonly placeholder="자동 계산 (예: a등급)">
                         </div>
                     </div>
                 </div>
 
                 <!-- Concrete Strength (콘크리트 강도/반발경도) Dedicated Fields Group -->
-                <div id="groupNdtStrengthFields" style="display: none; flex-direction: column; gap: 0.8rem;">
-                    <div class="form-row" style="display:flex; gap:0.8rem;">
-                        <div class="form-group" style="flex:1;">
-                            <label class="form-label">📐 측정 각도 (타격 방향)</label>
-                            <select id="ndtAngle" class="form-select">
+                <div id="groupNdtStrengthFields" class="ndt-fields-stack" style="display: none;">
+                    <div class="form-row ndt-strength-top-row">
+                        <div class="form-group ndt-angle-group">
+                            <label class="form-label">측정 각도 (타격 방향)</label>
+                            <select id="ndtAngle" class="form-select defect-legacy-fields" aria-hidden="true" tabindex="-1">
                                 <option value="0">0° (수평)</option>
                                 <option value="90">+90° (상향)</option>
                                 <option value="45">+45°</option>
                                 <option value="-45">-45°</option>
                                 <option value="-90">-90° (하향)</option>
                             </select>
+                            <div class="ndt-seg-group ndt-angle-seg" id="ndtAngleSeg" data-sync-select="ndtAngle" role="group" aria-label="측정 각도">
+                                <button type="button" class="ndt-seg-btn active" data-value="0" aria-pressed="true" title="0° (수평)"><span>0°</span><span class="ndt-seg-sub">수평</span></button>
+                                <button type="button" class="ndt-seg-btn" data-value="90" aria-pressed="false" title="+90° (상향타격)"><span>+90°</span><span class="ndt-seg-sub">상향타격</span></button>
+                                <button type="button" class="ndt-seg-btn" data-value="45" aria-pressed="false" title="+45° (상향)"><span>+45°</span><span class="ndt-seg-sub">상향</span></button>
+                                <button type="button" class="ndt-seg-btn" data-value="-45" aria-pressed="false" title="-45° (하향)"><span>-45°</span><span class="ndt-seg-sub">하향</span></button>
+                                <button type="button" class="ndt-seg-btn" data-value="-90" aria-pressed="false" title="-90° (하향타격)"><span>-90°</span><span class="ndt-seg-sub">하향타격</span></button>
+                            </div>
                         </div>
-                        <div class="form-group" style="flex:1;">
-                            <label class="form-label">🎯 설계강도 (Fck, MPa)</label>
+                        <div class="form-group ndt-design-strength-group">
+                            <label class="form-label">설계강도 (Fck, MPa)</label>
                             <input type="number" step="0.1" id="ndtDesignStrength" class="form-control" placeholder="예: 24">
                         </div>
                     </div>
 
-                    <div id="ndtStrengthSlotsContainer" style="display:flex; flex-direction:column; gap:0.8rem;"></div>
+                    <div id="ndtStrengthSlotsContainer" class="ndt-fields-stack"></div>
 
-                    <button type="button" id="btnAddStrengthSlot" class="btn btn-sm btn-outline" style="border-color:#6b6b6b; color:#6b6b6b; align-self:flex-start;">
-                        <i class="fa-solid fa-plus"></i> 측정 위치 추가 (플렌지/웨브 등, 최대 3개)
+                    <button type="button" id="btnAddStrengthSlot" class="btn btn-sm btn-outline ndt-add-slot-btn">
+                        <i class="fa-solid fa-plus" aria-hidden="true"></i> 측정 위치 추가 (플렌지/웨브 등, 최대 3개)
                     </button>
                 </div>
 
                 <!-- 콘크리트 탄산화(중성화) 전용 필드 그룹 -->
-                <div id="groupNdtCarbonationFields" style="display: none; flex-direction: column; gap: 0.8rem;">
-                    <div class="form-row" style="display:flex; gap:0.8rem;">
+                <div id="groupNdtCarbonationFields" class="ndt-fields-stack" style="display: none;">
+                    <div class="form-row">
                         <div class="form-group" style="flex:1;">
-                            <label class="form-label">🧪 탄산화 깊이 (mm)</label>
+                            <label class="form-label">탄산화 깊이 (mm)</label>
                             <input type="number" step="0.01" id="ndtCarbDepth" class="form-control" placeholder="예: 11.10">
                         </div>
                         <div class="form-group" style="flex:1;">
-                            <label class="form-label">🧱 피복두께 (mm)</label>
+                            <label class="form-label">피복두께 (mm)</label>
                             <input type="number" step="0.1" id="ndtCarbCover" class="form-control" placeholder="예: 40" value="40">
                         </div>
                     </div>
-                    <div style="background: rgba(40,40,40,0.08); border:1px solid rgba(40,40,40,0.3); border-radius:8px; padding:0.7rem 0.9rem; font-size:0.82rem;">
-                        <table style="width:100%; border-collapse:collapse; font-size:0.8rem;">
+                    <div class="ndt-sub-card ndt-carb-result-card">
+                        <table class="ndt-carb-table">
                             <tbody id="ndtCarbResults"></tbody>
                         </table>
                     </div>
                 </div>
 
                 <div class="form-group" id="groupNdtGenericValues">
-                    <label class="form-label" id="lblNdtValueTitle">📊 현장 측정값 (1~3회 입력 시 변위량/평균 자동 연산)</label>
-                    <div style="display: flex; gap: 0.5rem; flex-wrap: wrap;">
-                        <input type="text" id="ndtVal1" class="form-control" placeholder="1회 (예: 3.0mm)" style="flex: 1; min-width: 100px;">
-                        <input type="text" id="ndtVal2" class="form-control" placeholder="2회 (예: 3.5mm)" style="flex: 1; min-width: 100px;">
-                        <input type="text" id="ndtVal3" class="form-control" placeholder="3회 (예: 3.0mm)" style="flex: 1; min-width: 100px;">
+                    <label class="form-label" id="lblNdtValueTitle">현장 측정값 (1~3회 입력 시 변위량/평균 자동 연산)</label>
+                    <div class="ndt-values-3col">
+                        <input type="text" id="ndtVal1" class="form-control" placeholder="1회 (예: 3.0mm)">
+                        <input type="text" id="ndtVal2" class="form-control" placeholder="2회 (예: 3.5mm)">
+                        <input type="text" id="ndtVal3" class="form-control" placeholder="3회 (예: 3.0mm)">
                     </div>
                 </div>
 
@@ -2469,14 +2501,14 @@
                         <div id="ndtMeasureRcMeasuredRow" class="form-row ndt-form-row-2col">
                             <div class="form-group" id="ndtMeasuredPrimaryGroup">
                                 <label class="form-label ndt-form-label">
-                                    <span id="lblNdtMeasuredPrimary">📐 실측 폭 (mm)</span>
+                                    <span id="lblNdtMeasuredPrimary">실측 폭 (mm)</span>
                                     <span class="form-label-req">*</span>
                                 </label>
                                 <input type="text" inputmode="decimal" id="ndtMeasuredWidth" class="form-control" placeholder="예: 396">
                             </div>
                             <div class="form-group" id="ndtMeasuredSecondaryGroup">
                                 <label class="form-label ndt-form-label">
-                                    <span id="lblNdtMeasuredSecondary">📐 실측 춤 (mm)</span>
+                                    <span id="lblNdtMeasuredSecondary">실측 춤 (mm)</span>
                                 </label>
                                 <input type="text" inputmode="decimal" id="ndtMeasuredDepth" class="form-control" placeholder="예: 598">
                             </div>
@@ -2485,28 +2517,28 @@
                     <div id="ndtMeasureSteelMeasuredBlock" class="ndt-steel-dim-block" style="display:none;">
                         <div class="form-row ndt-form-row-2col">
                             <div class="form-group">
-                                <label class="form-label ndt-form-label">📐 실측 높이 (mm) <span class="form-label-req">*</span></label>
+                                <label class="form-label ndt-form-label">실측 높이 (mm) <span class="form-label-req">*</span></label>
                                 <input type="text" inputmode="decimal" id="ndtMeasuredWebWidth" class="form-control" placeholder="H (예: 398)">
                             </div>
                             <div class="form-group">
-                                <label class="form-label ndt-form-label">📐 실측 폭 (mm) <span class="form-label-req">*</span></label>
+                                <label class="form-label ndt-form-label">실측 폭 (mm) <span class="form-label-req">*</span></label>
                                 <input type="text" inputmode="decimal" id="ndtMeasuredFlangeWidth" class="form-control" placeholder="B (예: 199)">
                             </div>
                         </div>
                         <div class="form-row ndt-form-row-2col">
                             <div class="form-group">
-                                <label class="form-label ndt-form-label">📐 실측 웨브 두께 (mm) <span class="form-label-req">*</span></label>
+                                <label class="form-label ndt-form-label">실측 웨브 두께 (mm) <span class="form-label-req">*</span></label>
                                 <input type="text" inputmode="decimal" id="ndtMeasuredWeb" class="form-control" placeholder="tw (예: 8)">
                             </div>
                             <div class="form-group">
-                                <label class="form-label ndt-form-label">📐 실측 플랜지 두께 (mm) <span class="form-label-req">*</span></label>
+                                <label class="form-label ndt-form-label">실측 플랜지 두께 (mm) <span class="form-label-req">*</span></label>
                                 <input type="text" inputmode="decimal" id="ndtMeasuredFlange" class="form-control" placeholder="tf (예: 13)">
                             </div>
                         </div>
                     </div>
                     <div class="ndt-measure-finish-block">
                         <div class="form-group ndt-pick-group">
-                            <label class="form-label">🏁 마감상태 *</label>
+                            <label class="form-label">마감상태 *</label>
                             <select id="ndtFinishState" class="form-select defect-legacy-fields" aria-hidden="true" tabindex="-1"></select>
                             <div class="defect-cause-custom-row ndt-pick-direct-row">
                                 <input type="text" id="ndtFinishStateInput" class="form-control defect-quick-direct-input ndt-quick-direct-input" placeholder="마감상태 직접 입력 → 추가" autocomplete="off">
@@ -2518,55 +2550,64 @@
                     </div>
                 </div>
 
-                <div class="form-row" style="display: flex; gap: 0.8rem;">
+                <div class="form-row">
                     <div class="form-group" id="groupNdtAvgValue" style="flex: 1;">
-                        <label class="form-label" id="lblNdtAvgTitle">⚡ 변위량 / 종합 결과값</label>
-                        <input type="text" id="ndtAvgValue" class="form-control" placeholder="자동 계산 또는 직접 입력 (예: 3.2mm)" style="font-weight: 800; color: #4ade80;">
+                        <label class="form-label" id="lblNdtAvgTitle">변위량 / 종합 결과값</label>
+                        <input type="text" id="ndtAvgValue" class="form-control ndt-result-input ndt-result-grade" placeholder="자동 계산 또는 직접 입력 (예: 3.2mm)">
                     </div>
                     <div class="form-group" id="groupNdtStatus" style="flex: 1;">
-                        <label class="form-label">🟢 상태 판정 결과</label>
-                        <select id="ndtStatus" class="form-select">
-                            <option value="양호">🟢 양호 (Pass)</option>
-                            <option value="주의">🟡 주의 (Caution)</option>
-                            <option value="보강필요">🔴 보강필요 (Action)</option>
+                        <label class="form-label">상태 판정 결과</label>
+                        <select id="ndtStatus" class="form-select defect-legacy-fields" aria-hidden="true" tabindex="-1">
+                            <option value="양호">양호 (Pass)</option>
+                            <option value="주의">주의 (Caution)</option>
+                            <option value="보강필요">보강필요 (Action)</option>
                         </select>
+                        <div class="ndt-seg-group ndt-status-seg" id="ndtStatusSeg" data-sync-select="ndtStatus" role="group" aria-label="상태 판정 결과">
+                            <button type="button" class="ndt-seg-btn" data-value="양호" data-tone="good" aria-pressed="false">양호</button>
+                            <button type="button" class="ndt-seg-btn" data-value="주의" data-tone="warn" aria-pressed="false">주의</button>
+                            <button type="button" class="ndt-seg-btn" data-value="보강필요" data-tone="danger" aria-pressed="false">보강필요</button>
+                        </div>
                     </div>
                     <!-- 콘크리트 강도 전용: 강도비 100% 이상일 때 a/b등급을 가르는 건 수치가 아니라
                          손상(균열 등) 유무라서, 상태판정 대신 이 손상 여부를 물어본다. -->
                     <div class="form-group" id="groupNdtDamageStatus" style="flex: 1; display: none;">
-                        <label class="form-label">🩹 손상 여부</label>
+                        <label class="form-label">손상 여부</label>
                         <select id="ndtDamageStatus" class="form-select">
-                            <option value="상태양호">🟢 상태양호</option>
-                            <option value="균열발생">🔴 균열발생</option>
+                            <option value="상태양호">상태양호</option>
+                            <option value="균열발생">균열발생</option>
                         </select>
+                        <div class="ndt-seg-group ndt-damage-seg" id="ndtDamageStatusSeg" data-sync-select="ndtDamageStatus" role="group" aria-label="손상 여부">
+                            <button type="button" class="ndt-seg-btn active" data-value="상태양호" data-tone="good" aria-pressed="true">상태양호</button>
+                            <button type="button" class="ndt-seg-btn" data-value="균열발생" data-tone="danger" aria-pressed="false">균열발생</button>
+                        </div>
                     </div>
                     <!-- 부재 실측 전용: 상태판정 대신 단면적비율(c%)+등급을 자동 표시 (시설물 안전 및 유지관리 실시 세부지침 [표 6.24]) -->
                     <div class="form-group" id="groupNdtSectionResult" style="flex: 1; display: none;">
-                        <label class="form-label">📊 단면적 비율(c%) / 등급</label>
-                        <div style="display:flex; gap:0.5rem;">
-                            <input type="text" id="ndtSectionRatio" class="form-control" readonly placeholder="자동 계산" style="font-weight: 800; color: #6b6b6b;">
-                            <input type="text" id="ndtSectionGrade" class="form-control" readonly placeholder="자동 계산" style="font-weight: 800; color: #4ade80;">
+                        <label class="form-label">단면적 비율(c%) / 등급</label>
+                        <div class="ndt-section-result-pair">
+                            <input type="text" id="ndtSectionRatio" class="form-control ndt-result-input" readonly placeholder="자동 계산">
+                            <input type="text" id="ndtSectionGrade" class="form-control ndt-result-input ndt-result-grade" readonly placeholder="자동 계산">
                         </div>
                     </div>
                 </div>
 
                 <!-- 2026-12-10 마킹마다 메모 (실측·강도·탄산화 등 모든 비파괴 항목 공통, 자동 저장) -->
                 <div class="form-group" id="ndtMemoGroup">
-                    <label class="form-label" for="ndtMemo">📝 메모</label>
+                    <label class="form-label" for="ndtMemo">메모</label>
                     <textarea id="ndtMemo" class="form-control ndt-memo-input" rows="2" placeholder="이 마킹에 대한 메모 (예: 마감 탈락 부위, 재측정 필요 등)" autocomplete="off"></textarea>
                 </div>
 
                 <div class="form-group">
-                    <label class="form-label">📷 NDT 장비 측정 현장 사진</label>
-                    <div style="display: flex; gap: 0.5rem; margin-bottom: 0.4rem;">
-                        <button type="button" id="btnTriggerNdtCamera" class="btn" style="flex: 1; background: linear-gradient(135deg, #2a2a2a, #1f1f1f); color: white; font-size: 0.85rem;">
-                            <i class="fa-solid fa-camera"></i> 📷 즉시 촬영
+                    <label class="form-label">NDT 장비 측정 현장 사진</label>
+                    <div class="ndt-photo-action-row">
+                        <button type="button" id="btnTriggerNdtCamera" class="btn ndt-photo-btn ndt-photo-btn-primary">
+                            <i class="fa-solid fa-camera" aria-hidden="true"></i> 즉시 촬영
                         </button>
-                        <button type="button" id="btnTriggerNdtGallery" class="btn btn-outline" style="flex: 1; border-color: #6b6b6b; color: #6b6b6b; font-size: 0.85rem;">
-                            <i class="fa-solid fa-images"></i> 🖼️ 갤러리 선택
+                        <button type="button" id="btnTriggerNdtGallery" class="btn btn-outline ndt-photo-btn">
+                            <i class="fa-solid fa-images" aria-hidden="true"></i> 갤러리
                         </button>
-                        <button type="button" id="btnPasteNdtPhoto" class="btn btn-outline" style="flex: 1; border-color: #6b6b6b; color: #6b6b6b; font-size: 0.85rem;" title="Win+Shift+S로 캡처한 그림 붙여넣기 (이 창에서 Ctrl+V도 됨)">
-                            <i class="fa-solid fa-paste"></i> 붙여넣기
+                        <button type="button" id="btnPasteNdtPhoto" class="btn btn-outline ndt-photo-btn" title="Win+Shift+S로 캡처한 그림 붙여넣기 (이 창에서 Ctrl+V도 됨)">
+                            <i class="fa-solid fa-paste" aria-hidden="true"></i> 붙여넣기
                         </button>
                         <input type="file" id="inputNdtPhoto" accept="image/*" multiple style="display:none;">
                         <input type="file" id="inputNdtCamera" accept="image/*" capture="environment" style="display:none;">
@@ -2598,7 +2639,7 @@
                 <p class="ndt-crack-monitor-hint" id="ndtCrackMonitorHint">도면에 찍은 균열 게이지의 회차별 X/Y·균열길이·누적(초기치 대비)·전차 대비와 전차/현차 비교 사진을 기록합니다.</p>
                 <div class="ndt-crack-monitor-editor-bar">
                     <span id="ndtCrackMonitorDefectMeta" class="ndt-crack-monitor-defect-meta"></span>
-                    <button type="button" class="btn btn-sm btn-outline" id="btnDeleteNdtCrackGaugeMark" hidden title="이 게이지 마킹과 기록을 삭제"><i class="fa-solid fa-trash"></i> 마킹 삭제</button>
+                    <button type="button" class="btn btn-sm btn-danger-outline" id="btnDeleteNdtCrackGaugeMark" hidden title="이 게이지 마킹과 기록을 삭제"><i class="fa-solid fa-trash"></i> 마킹 삭제</button>
                 </div>
                 <div class="defect-crack-monitor-meta" id="ndtCrackGaugeMarkFields" style="display:none;">
                     <label>부재<input type="text" id="crackGaugeMarkComponent" class="form-control" placeholder="예: 기둥 C1" autocomplete="off"></label>
@@ -2705,18 +2746,18 @@
         <div class="modal-card defect-drawer-card ndt-drawer-card">
             <div class="modal-header defect-drawer-header">
                 <div class="defect-drawer-title-wrap">
-                    <h3 id="ndtDispModalTitle"><i class="fa-solid fa-arrows-up-down"></i> 📉 부동침하 기울기 측정</h3>
+                    <h3 id="ndtDispModalTitle"><i class="fa-solid fa-arrows-up-down" aria-hidden="true"></i> 부동침하 기울기 측정</h3>
                 </div>
                 <button type="button" class="modal-close" id="btnCloseNdtDisplacementModal" title="닫기 (Esc)">&times;</button>
             </div>
-            <div class="modal-body defect-drawer-body" style="display: flex; flex-direction: column; gap: 1rem;">
+            <div class="modal-body defect-drawer-body ndt-modal-body">
                 <input type="hidden" id="ndtDispGroupId">
                 <input type="hidden" id="ndtDispPointId">
                 <div id="ndtDispModalHint" class="ndt-disp-modal-hint"></div>
 
                 <div id="groupNdtDispInfo" class="ndt-standard-fields-stack">
                     <div class="form-group ndt-pick-group">
-                        <label class="form-label">📍 측정 위치 *</label>
+                        <label class="form-label">측정 위치 *</label>
                         <select id="ndtDispLocationType" class="form-select defect-legacy-fields" aria-hidden="true" tabindex="-1">
                             <option value="보">보</option>
                             <option value="슬래브">슬래브</option>
@@ -2725,21 +2766,21 @@
                         <div class="defect-quick-chip-grid dqg-component ndt-quick-chip-grid" id="ndtDispLocationChips"></div>
                     </div>
                     <div class="form-group">
-                        <label class="form-label">📏 총 측정길이 (m) *</label>
+                        <label class="form-label">총 측정길이 (m) *</label>
                         <input type="number" id="ndtDispMeasureLength" class="form-control" data-no-spin step="0.1" min="0" placeholder="예: 12" inputmode="decimal">
                     </div>
                 </div>
 
                 <div id="ndtDispMinorDamageRow" class="form-group" style="display:none;">
-                    <label class="form-label" style="display:flex; align-items:flex-start; gap:0.4rem; cursor:pointer; line-height:1.4;">
-                        <input type="checkbox" id="ndtDispHasMinorDamage" style="width:auto; margin-top:0.2rem;">
-                        <span>⚠️ 경미한 손상(균열 등) 동반 — 처짐비가 L/480 이내여도 a 대신 b등급으로 판정</span>
+                    <label class="form-label ndt-inline-check-card">
+                        <input type="checkbox" id="ndtDispHasMinorDamage">
+                        <span>경미한 손상(균열 등) 동반 — 처짐비가 L/480 이내여도 a 대신 b등급으로 판정</span>
                     </label>
                 </div>
 
                 <div class="form-group">
-                    <label class="form-label" id="lblNdtDispLevel">📊 레벨값 (mm)</label>
-                    <input type="number" id="ndtDispLevel" class="form-control" data-no-spin step="0.1" placeholder="비워 두면 나중에 구역에서 일괄 입력" inputmode="decimal" style="font-weight: 800; color: #4ade80;">
+                    <label class="form-label" id="lblNdtDispLevel">레벨값 (mm)</label>
+                    <input type="number" id="ndtDispLevel" class="form-control ndt-result-input ndt-result-grade" data-no-spin step="0.1" placeholder="비워 두면 나중에 구역에서 일괄 입력" inputmode="decimal">
                 </div>
             </div>
             <div class="modal-footer defect-drawer-footer" style="justify-content: space-between; flex-wrap: wrap; gap: 0.4rem;">
@@ -2766,11 +2807,11 @@
                 </div>
                 <button type="button" class="modal-close" id="btnCloseNdtDispGroupEditModal" title="닫기 (Esc)">&times;</button>
             </div>
-            <div class="modal-body defect-drawer-body" style="display: flex; flex-direction: column; gap: 1rem;">
+            <div class="modal-body defect-drawer-body ndt-modal-body">
                 <input type="hidden" id="ndtDispEditGroupId">
                 <div class="ndt-standard-fields-stack">
                     <div class="form-group ndt-pick-group">
-                        <label class="form-label">📍 측정 위치 *</label>
+                        <label class="form-label">측정 위치 *</label>
                         <select id="ndtDispEditLocationType" class="form-select defect-legacy-fields" aria-hidden="true" tabindex="-1">
                             <option value="보">보</option>
                             <option value="슬래브">슬래브</option>
@@ -2779,29 +2820,33 @@
                         <div class="defect-quick-chip-grid dqg-component ndt-quick-chip-grid" id="ndtDispEditLocationChips"></div>
                     </div>
                     <div class="form-group">
-                        <label class="form-label">📏 총 측정길이 (m) *</label>
+                        <label class="form-label">총 측정길이 (m) *</label>
                         <input type="number" id="ndtDispEditMeasureLength" class="form-control" data-no-spin step="0.1" min="0" inputmode="decimal">
                     </div>
                 </div>
                 <div class="form-group">
-                    <label class="form-label">🎨 구역 색상</label>
+                    <label class="form-label">구역 색상</label>
                     <input type="color" id="ndtDispEditColor" class="ndt-disp-color-input" title="도면·그래프·표에서 이 구역을 표시하는 색">
                 </div>
                 <div id="ndtDispEditMinorDamageRow" class="form-group" style="display:none;">
-                    <label class="form-label" style="display:flex; align-items:flex-start; gap:0.4rem; cursor:pointer; line-height:1.4;">
-                        <input type="checkbox" id="ndtDispEditHasMinorDamage" style="width:auto; margin-top:0.2rem;">
-                        <span>⚠️ 경미한 손상(균열 등) 동반 — 처짐비가 L/480 이내여도 a 대신 b등급으로 판정</span>
+                    <label class="form-label ndt-inline-check-card">
+                        <input type="checkbox" id="ndtDispEditHasMinorDamage">
+                        <span>경미한 손상(균열 등) 동반 — 처짐비가 L/480 이내여도 a 대신 b등급으로 판정</span>
                     </label>
                 </div>
                 <div class="form-group">
                     <div style="display:flex; align-items:center; justify-content:space-between; gap:0.5rem; margin-bottom:0.35rem;">
-                        <label class="form-label" for="ndtDispEditLevelUnit" style="margin:0;">📊 측정 지점 레벨</label>
+                        <label class="form-label" for="ndtDispEditLevelUnit" style="margin:0;">측정 지점 레벨</label>
                         <div style="display:flex; align-items:center; gap:0.35rem;">
                             <span style="font-size:0.78rem; color:#64748b;">단위</span>
-                            <select id="ndtDispEditLevelUnit" class="form-select" style="width:auto; padding:0.2rem 1.8rem 0.2rem 0.5rem; font-weight:700;" title="레벨값을 mm로 읽을지 cm로 읽을지">
+                            <select id="ndtDispEditLevelUnit" class="form-select ndt-unit-select defect-legacy-fields" aria-hidden="true" tabindex="-1" title="레벨값을 mm로 읽을지 cm로 읽을지">
                                 <option value="mm">mm</option>
                                 <option value="cm">cm</option>
                             </select>
+                            <div class="ndt-seg-group ndt-seg-compact" id="ndtDispEditLevelUnitSeg" data-sync-select="ndtDispEditLevelUnit" role="group" aria-label="레벨 단위">
+                                <button type="button" class="ndt-seg-btn active" data-value="mm" aria-pressed="true">mm</button>
+                                <button type="button" class="ndt-seg-btn" data-value="cm" aria-pressed="false">cm</button>
+                            </div>
                         </div>
                     </div>
                     <div id="ndtDispEditLevelUnitHint" class="ndt-disp-modal-hint" style="margin-bottom:0.3rem;"></div>
@@ -2809,16 +2854,16 @@
                     <div id="ndtDispEditPointList" class="option-manager-list ndt-disp-edit-point-list"></div>
                 </div>
                 <div class="form-group">
-                    <label class="form-label">📷 장비 측정 현장 사진</label>
-                    <div style="display: flex; gap: 0.5rem; margin-bottom: 0.4rem;">
-                        <button type="button" id="btnNdtDispEditCamera" class="btn" style="flex: 1; background: linear-gradient(135deg, #2a2a2a, #1f1f1f); color: white; font-size: 0.85rem;">
-                            <i class="fa-solid fa-camera"></i> 📷 즉시 촬영
+                    <label class="form-label">장비 측정 현장 사진</label>
+                    <div class="ndt-photo-action-row">
+                        <button type="button" id="btnNdtDispEditCamera" class="btn ndt-photo-btn ndt-photo-btn-primary">
+                            <i class="fa-solid fa-camera" aria-hidden="true"></i> 즉시 촬영
                         </button>
-                        <button type="button" id="btnNdtDispEditGallery" class="btn btn-outline" style="flex: 1; border-color: #6b6b6b; color: #6b6b6b; font-size: 0.85rem;">
-                            <i class="fa-solid fa-images"></i> 🖼️ 갤러리 선택
+                        <button type="button" id="btnNdtDispEditGallery" class="btn btn-outline ndt-photo-btn">
+                            <i class="fa-solid fa-images" aria-hidden="true"></i> 갤러리
                         </button>
-                        <button type="button" id="btnNdtDispEditPaste" class="btn btn-outline" style="flex: 1; border-color: #6b6b6b; color: #6b6b6b; font-size: 0.85rem;" title="Win+Shift+S로 캡처한 그림 붙여넣기 (창에서 Ctrl+V도 됨)">
-                            <i class="fa-solid fa-paste"></i> 붙여넣기
+                        <button type="button" id="btnNdtDispEditPaste" class="btn btn-outline ndt-photo-btn" title="Win+Shift+S로 캡처한 그림 붙여넣기 (창에서 Ctrl+V도 됨)">
+                            <i class="fa-solid fa-paste" aria-hidden="true"></i> 붙여넣기
                         </button>
                         <input type="file" id="inputNdtDispEditPhoto" accept="image/*" multiple style="display:none;">
                         <input type="file" id="inputNdtDispEditCamera" accept="image/*" capture="environment" style="display:none;">
@@ -3888,119 +3933,119 @@
 
     <!-- Core → 탭 분류 → 기존 엔진(app.js) -->
     <!-- 오류 기록은 맨 먼저 — 아래 스크립트들이 읽히다 터져도 잡아야 한다 -->
-    <script src="js/core/error-log.js?v=20261210_145350"></script>
-    <script src="js/core/silent-update.js?v=20261210_145350"></script>
-    <script src="js/core/offline-precache.js?v=20261210_145350"></script>
-    <script src="js/core/floor-identity.js?v=20261210_145350"></script>
-    <script src="js/core/floor-rename.js?v=20261210_145350"></script>
-    <script src="js/core/prev-summary.js?v=20261210_145350"></script>
-    <script src="js/core/prev-ndt.js?v=20261210_145350"></script>
-    <script src="js/report/hwp-read.js?v=20261210_145350"></script>
-    <script src="js/core/survey-xlsx.js?v=20261210_145350"></script>
-    <script src="js/core/state.js?v=20261210_145350"></script>
-    <script src="js/core/ndt-disp-transfer.js?v=20261210_145350"></script>
-    <script src="js/core/ndt-grade.js?v=20261210_145350"></script>
-    <script src="js/core/last-location.js?v=20261210_145350"></script>
-    <script src="js/core/home-sites.js?v=20261210_145350"></script>
-    <script src="js/tabs/registry.js?v=20261210_145350"></script>
-    <script src="js/core/dxf-read.js?v=20261210_145350"></script>
-    <script src="js/core/dxf-to-pdf.js?v=20261210_145350"></script>
-    <script src="js/core/dxf-view.js?v=20261210_145350"></script>
-    <script src="js/core/drawing-edit-vector.js?v=20261210_145350"></script>
-    <script src="js/pdf-vector-bridge.js?v=20261210_145350"></script>
-    <script src="js/pdf-vector-snap.js?v=20261210_145350"></script>
-    <script src="js/core/dxf-write.js?v=20261210_145350"></script>
-    <script src="js/core/svg-write.js?v=20261210_145350"></script>
-    <script src="js/core/emf-write.js?v=20261210_145350"></script>
-    <script src="js/core/vector-canvas.js?v=20261210_145350"></script>
-    <script src="js/core/marking-align.js?v=20261210_145350"></script>
-    <script src="js/dxf-marking-export.js?v=20261210_145350"></script>
-    <script src="js/core/layout-mode.js?v=20261210_145350"></script>
-    <script src="js/core/performance.js?v=20261210_145350"></script>
-    <script src="js/shared/app-dialog.js?v=20261210_145350"></script>
-    <script src="js/core/mobile-app-update.js?v=20261210_145350"></script>
-    <script src="js/shared/app-update-button.js?v=20261210_145350"></script>
-    <script src="js/shared/measure-keypad.js?v=20261210_145350"></script>
-    <script src="js/shared/photo-zoom-viewer.js?v=20261210_145350"></script>
-    <script src="js/shared/photo-crop.js?v=20261210_145350"></script>
-    <script src="js/shared/drawing-editor.js?v=20261210_145350"></script>
-    <script src="js/shared/photo-drop.js?v=20261210_145350"></script>
-    <script src="js/shared/hwpx-survey-row-fit.js?v=20261210_145350"></script>
-    <script src="js/shared/hwpx-font-8pt.js?v=20261210_145350"></script>
-    <script src="js/core/mobile-keyboard.js?v=20261210_145350"></script>
-    <script src="js/shared/typing-popup.js?v=20261210_145350"></script>
-    <script src="js/shared/typed-preset-mode.js?v=20261210_145350"></script>
-    <script src="js/shared/finish-member-chooser.js?v=20261210_145350"></script>
-    <script src="js/tabs/home.js?v=20261210_145350"></script>
-    <script src="js/tabs/map.js?v=20261210_145350"></script>
-    <script src="js/tabs/survey.js?v=20261210_145350"></script>
-    <script src="js/core/report-review.js?v=20261210_145350"></script>
-    <script src="js/core/good-type.js?v=20261210_145350"></script>
-    <script src="js/core/r-bar-check.js?v=20261210_145350"></script>
-    <script src="js/tabs/stats.js?v=20261210_145350"></script>
-    <script src="js/tabs/ndt.js?v=20261210_145350"></script>
-    <script src="js/shared/gemini-proxy.js?v=20261210_145350"></script>
-    <script src="js/shared/report.js?v=20261210_145350"></script>
-    <script src="js/shared/hwpx-survey-slots.js?v=20261210_145350"></script>
-    <script src="js/shared/hwpx-ndt-maps.js?v=20261210_145350"></script>
-    <script src="js/shared/cad-unmarked-place.js?v=20261210_145350"></script>
-    <script src="js/shared/arrow-survey-number.js?v=20261210_145350"></script>
-    <script src="js/shared/defect-merge.js?v=20261210_145350"></script>
-    <script src="js/shared/defect-sub-no.js?v=20261210_145350"></script>
-    <script src="js/shared/korean-text-wrap.js?v=20261210_145350"></script>
-    <script src="js/shared/hwpx-import.js?v=20261210_145350"></script>
-    <script src="js/shared/hwpx-validate.js?v=20261210_145350"></script>
-    <script src="js/shared/hwpx-crack-monitor.js?v=20261210_145350"></script>
-    <script src="js/shared/auth.js?v=20261210_145350"></script>
-    <script src="js/core/firebase-storage-assets.js?v=20261210_145350"></script>
-    <script src="js/core/drawing-floor-tombstone.js?v=20261210_145350"></script>
-    <script src="js/core/ls-quota.js?v=20261210_145350"></script>
-    <script src="js/core/cad-desktop-import.js?v=20261210_145350"></script>
-    <script src="js/shared/cad-frame-detect.js?v=20261210_145350"></script>
-    <script src="js/core/selected-hit.js?v=20261210_145350"></script>
-    <script src="js/core/ndt-split.js?v=20261210_145350"></script>
-    <script src="js/core/defect-content-clear.js?v=20261210_145350"></script>
-    <script src="js/core/drawing-resize.js?v=20261210_145350"></script>
-    <script src="js/core/data-health.js?v=20261210_145350"></script>
-    <script src="js/core/defect-lint.js?v=20261210_145350"></script>
-    <script src="js/core/round-done.js?v=20261210_145350"></script>
-    <script src="js/core/round-archive.js?v=20261210_145350"></script>
-    <script src="js/core/building-meta-merge.js?v=20261210_145350"></script>
-    <script src="js/core/edit-history.js?v=20261210_145350"></script>
-    <script src="js/core/no-conflict.js?v=20261210_145350"></script>
-    <script src="js/core/company-vocab.js?v=20261210_145350"></script>
-    <script src="js/core/sync-merge.js?v=20261210_145350"></script>
-    <script src="js/core/floor-sync-guard.js?v=20261210_145350"></script>
-    <script src="js/core/gauge-photo-store.js?v=20261210_145350"></script>
-    <script src="js/core/offline-prep.js?v=20261210_145350"></script>
-    <script src="js/core/sync-progress.js?v=20261210_145350"></script>
-    <script src="js/core/sync-retry.js?v=20261210_145350"></script>
-    <script src="js/core/root-doc-shards.js?v=20261210_145350"></script>
-    <script src="js/core/building-docs.js?v=20261210_145350"></script>
-    <script src="js/core/strength-age.js?v=20261210_145350"></script>
-    <script src="js/core/ndt-measure-opts.js?v=20261210_145350"></script>
-    <script src="js/core/company-settings-merge.js?v=20261210_145350"></script>
-    <script src="js/core/cache-purge-guard.js?v=20261210_145350"></script>
-    <script src="js/core/drawing-memo.js?v=20261210_145350"></script>
-    <script src="js/core/sketch-memo.js?v=20261210_145350"></script>
-    <script src="js/core/memo-author-sync.js?v=20261210_145350"></script>
-    <script src="js/core/guide-shapes.js?v=20261210_145350"></script>
-    <script src="js/core/struct-members.js?v=20261210_145350"></script>
-    <script src="js/core/prev-round-photo-match.js?v=20261210_145350"></script>
-    <script src="js/shared/defect-quick-presets.js?v=20261210_145350"></script>
-    <script src="js/shared/grid-lines.js?v=20261210_145350"></script>
-    <script src="js/shared/grid-auto-detect.js?v=20261210_145350"></script>
-    <script src="js/shared/box-auto-layout.js?v=20261210_145350"></script>
-    <script src="js/shared/crack-width-badge.js?v=20261210_145350"></script>
-    <script src="js/shared/print-crop.js?v=20261210_145350"></script>
-    <script src="js/core/legend-layout.js?v=20261210_145350"></script>
-    <script src="js/core/error-log-view.js?v=20261210_145350"></script>
-    <script src="js/core/photo-relay-native.js?v=20261210_145350"></script>
-    <script src="js/core/middle-drag-pan.js?v=20261210_145350"></script>
-    <script src="app.js?v=20261210_145350"></script>
+    <script src="js/core/error-log.js?v=20261210_155133"></script>
+    <script src="js/core/silent-update.js?v=20261210_155133"></script>
+    <script src="js/core/offline-precache.js?v=20261210_155133"></script>
+    <script src="js/core/floor-identity.js?v=20261210_155133"></script>
+    <script src="js/core/floor-rename.js?v=20261210_155133"></script>
+    <script src="js/core/prev-summary.js?v=20261210_155133"></script>
+    <script src="js/core/prev-ndt.js?v=20261210_155133"></script>
+    <script src="js/report/hwp-read.js?v=20261210_155133"></script>
+    <script src="js/core/survey-xlsx.js?v=20261210_155133"></script>
+    <script src="js/core/state.js?v=20261210_155133"></script>
+    <script src="js/core/ndt-disp-transfer.js?v=20261210_155133"></script>
+    <script src="js/core/ndt-grade.js?v=20261210_155133"></script>
+    <script src="js/core/last-location.js?v=20261210_155133"></script>
+    <script src="js/core/home-sites.js?v=20261210_155133"></script>
+    <script src="js/tabs/registry.js?v=20261210_155133"></script>
+    <script src="js/core/dxf-read.js?v=20261210_155133"></script>
+    <script src="js/core/dxf-to-pdf.js?v=20261210_155133"></script>
+    <script src="js/core/dxf-view.js?v=20261210_155133"></script>
+    <script src="js/core/drawing-edit-vector.js?v=20261210_155133"></script>
+    <script src="js/pdf-vector-bridge.js?v=20261210_155133"></script>
+    <script src="js/pdf-vector-snap.js?v=20261210_155133"></script>
+    <script src="js/core/dxf-write.js?v=20261210_155133"></script>
+    <script src="js/core/svg-write.js?v=20261210_155133"></script>
+    <script src="js/core/emf-write.js?v=20261210_155133"></script>
+    <script src="js/core/vector-canvas.js?v=20261210_155133"></script>
+    <script src="js/core/marking-align.js?v=20261210_155133"></script>
+    <script src="js/dxf-marking-export.js?v=20261210_155133"></script>
+    <script src="js/core/layout-mode.js?v=20261210_155133"></script>
+    <script src="js/core/performance.js?v=20261210_155133"></script>
+    <script src="js/shared/app-dialog.js?v=20261210_155133"></script>
+    <script src="js/core/mobile-app-update.js?v=20261210_155133"></script>
+    <script src="js/shared/app-update-button.js?v=20261210_155133"></script>
+    <script src="js/shared/measure-keypad.js?v=20261210_155133"></script>
+    <script src="js/shared/photo-zoom-viewer.js?v=20261210_155133"></script>
+    <script src="js/shared/photo-crop.js?v=20261210_155133"></script>
+    <script src="js/shared/drawing-editor.js?v=20261210_155133"></script>
+    <script src="js/shared/photo-drop.js?v=20261210_155133"></script>
+    <script src="js/shared/hwpx-survey-row-fit.js?v=20261210_155133"></script>
+    <script src="js/shared/hwpx-font-8pt.js?v=20261210_155133"></script>
+    <script src="js/core/mobile-keyboard.js?v=20261210_155133"></script>
+    <script src="js/shared/typing-popup.js?v=20261210_155133"></script>
+    <script src="js/shared/typed-preset-mode.js?v=20261210_155133"></script>
+    <script src="js/shared/finish-member-chooser.js?v=20261210_155133"></script>
+    <script src="js/tabs/home.js?v=20261210_155133"></script>
+    <script src="js/tabs/map.js?v=20261210_155133"></script>
+    <script src="js/tabs/survey.js?v=20261210_155133"></script>
+    <script src="js/core/report-review.js?v=20261210_155133"></script>
+    <script src="js/core/good-type.js?v=20261210_155133"></script>
+    <script src="js/core/r-bar-check.js?v=20261210_155133"></script>
+    <script src="js/tabs/stats.js?v=20261210_155133"></script>
+    <script src="js/tabs/ndt.js?v=20261210_155133"></script>
+    <script src="js/shared/gemini-proxy.js?v=20261210_155133"></script>
+    <script src="js/shared/report.js?v=20261210_155133"></script>
+    <script src="js/shared/hwpx-survey-slots.js?v=20261210_155133"></script>
+    <script src="js/shared/hwpx-ndt-maps.js?v=20261210_155133"></script>
+    <script src="js/shared/cad-unmarked-place.js?v=20261210_155133"></script>
+    <script src="js/shared/arrow-survey-number.js?v=20261210_155133"></script>
+    <script src="js/shared/defect-merge.js?v=20261210_155133"></script>
+    <script src="js/shared/defect-sub-no.js?v=20261210_155133"></script>
+    <script src="js/shared/korean-text-wrap.js?v=20261210_155133"></script>
+    <script src="js/shared/hwpx-import.js?v=20261210_155133"></script>
+    <script src="js/shared/hwpx-validate.js?v=20261210_155133"></script>
+    <script src="js/shared/hwpx-crack-monitor.js?v=20261210_155133"></script>
+    <script src="js/shared/auth.js?v=20261210_155133"></script>
+    <script src="js/core/firebase-storage-assets.js?v=20261210_155133"></script>
+    <script src="js/core/drawing-floor-tombstone.js?v=20261210_155133"></script>
+    <script src="js/core/ls-quota.js?v=20261210_155133"></script>
+    <script src="js/core/cad-desktop-import.js?v=20261210_155133"></script>
+    <script src="js/shared/cad-frame-detect.js?v=20261210_155133"></script>
+    <script src="js/core/selected-hit.js?v=20261210_155133"></script>
+    <script src="js/core/ndt-split.js?v=20261210_155133"></script>
+    <script src="js/core/defect-content-clear.js?v=20261210_155133"></script>
+    <script src="js/core/drawing-resize.js?v=20261210_155133"></script>
+    <script src="js/core/data-health.js?v=20261210_155133"></script>
+    <script src="js/core/defect-lint.js?v=20261210_155133"></script>
+    <script src="js/core/round-done.js?v=20261210_155133"></script>
+    <script src="js/core/round-archive.js?v=20261210_155133"></script>
+    <script src="js/core/building-meta-merge.js?v=20261210_155133"></script>
+    <script src="js/core/edit-history.js?v=20261210_155133"></script>
+    <script src="js/core/no-conflict.js?v=20261210_155133"></script>
+    <script src="js/core/company-vocab.js?v=20261210_155133"></script>
+    <script src="js/core/sync-merge.js?v=20261210_155133"></script>
+    <script src="js/core/floor-sync-guard.js?v=20261210_155133"></script>
+    <script src="js/core/gauge-photo-store.js?v=20261210_155133"></script>
+    <script src="js/core/offline-prep.js?v=20261210_155133"></script>
+    <script src="js/core/sync-progress.js?v=20261210_155133"></script>
+    <script src="js/core/sync-retry.js?v=20261210_155133"></script>
+    <script src="js/core/root-doc-shards.js?v=20261210_155133"></script>
+    <script src="js/core/building-docs.js?v=20261210_155133"></script>
+    <script src="js/core/strength-age.js?v=20261210_155133"></script>
+    <script src="js/core/ndt-measure-opts.js?v=20261210_155133"></script>
+    <script src="js/core/company-settings-merge.js?v=20261210_155133"></script>
+    <script src="js/core/cache-purge-guard.js?v=20261210_155133"></script>
+    <script src="js/core/drawing-memo.js?v=20261210_155133"></script>
+    <script src="js/core/sketch-memo.js?v=20261210_155133"></script>
+    <script src="js/core/memo-author-sync.js?v=20261210_155133"></script>
+    <script src="js/core/guide-shapes.js?v=20261210_155133"></script>
+    <script src="js/core/struct-members.js?v=20261210_155133"></script>
+    <script src="js/core/prev-round-photo-match.js?v=20261210_155133"></script>
+    <script src="js/shared/defect-quick-presets.js?v=20261210_155133"></script>
+    <script src="js/shared/grid-lines.js?v=20261210_155133"></script>
+    <script src="js/shared/grid-auto-detect.js?v=20261210_155133"></script>
+    <script src="js/shared/box-auto-layout.js?v=20261210_155133"></script>
+    <script src="js/shared/crack-width-badge.js?v=20261210_155133"></script>
+    <script src="js/shared/print-crop.js?v=20261210_155133"></script>
+    <script src="js/core/legend-layout.js?v=20261210_155133"></script>
+    <script src="js/core/error-log-view.js?v=20261210_155133"></script>
+    <script src="js/core/photo-relay-native.js?v=20261210_155133"></script>
+    <script src="js/core/middle-drag-pan.js?v=20261210_155133"></script>
+    <script src="app.js?v=20261210_155133"></script>
 
     <script>
-        window.BSA_APP_VERSION = '20261210_145350';
+        window.BSA_APP_VERSION = '20261210_155133';
 
         (function () {
             var el = document.getElementById('appVersionText');
@@ -4041,7 +4086,7 @@
                     if (window.caches && caches.keys) caches.keys().then(function(ks) { ks.forEach(function(k) { caches.delete(k); }); }).catch(function() {});
                     return;
                 }
-                navigator.serviceWorker.register('./sw.js?v=20261210_145350')
+                navigator.serviceWorker.register('./sw.js?v=20261210_155133')
 
                     .then(function(registration) {
                         console.log('✅ ServiceWorker Registered Successfully with scope:', registration.scope);

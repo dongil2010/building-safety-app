@@ -20562,3 +20562,2111 @@ html body #tab-ndt.ndt-table-off #ndtSplitBar {
 /* ===== 2026-12-10 비파괴 마킹 메모 ===== */
 .ndt-memo-input { resize: vertical; min-height: 2.6rem; font-size: 0.9rem; }
 .ndt-row-memo { margin-top: 2px; font-size: 0.78rem; font-weight: 500; color: #8a8a8a; white-space: normal; word-break: break-all; }
+
+/* ==========================================================================
+   2026-12-10 PC 비파괴 장비 조사(#tab-ndt) 상단 바 & 플로팅 툴바 디자인 리파인
+   - #tab-map 과 동일한 Zinc/Slate 클린 CAD 톤, 위계 정리, 출력 드롭다운 통합
+   - PC 전용(min-width: 1025px + not .layout-tablet + not .layout-desktop)
+   ========================================================================== */
+@media (min-width: 1025px) {
+    /* 1행: 층 제목 · 8대 항목 세그먼트 · 우측 보조 조회 액션 */
+    html:not(.layout-tablet):not(.layout-desktop) #tab-ndt .ndt-top-bar {
+        display: flex;
+        align-items: center;
+        flex-wrap: nowrap;
+        gap: 0.5rem;
+        margin-bottom: 0.45rem;
+        padding: 0.32rem 0.5rem;
+        background: #ffffff;
+        border: 1px solid #e4e4e7;
+        border-radius: 10px;
+        box-shadow: 0 1px 3px rgba(15, 23, 42, 0.06);
+        overflow-x: auto;
+        overflow-y: hidden;
+    }
+
+    html:not(.layout-tablet):not(.layout-desktop) #tab-ndt .ndt-top-bar .ndt-top-title {
+        font-size: 0.8rem;
+        font-weight: 800;
+        color: #18181b;
+        display: inline-flex;
+        align-items: center;
+        gap: 0.35rem;
+        padding: 0 0.2rem;
+    }
+
+    html:not(.layout-tablet):not(.layout-desktop) #tab-ndt .ndt-top-bar .ndt-top-subtitle {
+        font-size: 0.72rem;
+        font-weight: 600;
+        color: #71717a;
+    }
+
+    html:not(.layout-tablet):not(.layout-desktop) #tab-ndt .ndt-top-bar .ndt-top-cats .filter-group {
+        display: inline-flex;
+        align-items: center;
+        flex-wrap: nowrap !important;
+        gap: 2px;
+        padding: 2px;
+        background: #f4f4f5;
+        border: 1px solid #e4e4e7;
+        border-radius: 8px;
+    }
+
+    html:not(.layout-tablet):not(.layout-desktop) #tab-ndt .ndt-top-bar .ndt-top-cats .chip {
+        height: 26px;
+        padding: 0 0.52rem;
+        border-radius: 6px;
+        border: 1px solid transparent;
+        background: transparent;
+        color: #52525b;
+        font-size: 0.73rem;
+        font-weight: 700;
+        display: inline-flex;
+        align-items: center;
+        gap: 0.3rem;
+        white-space: nowrap;
+        box-shadow: none;
+        transition: background 0.14s ease, color 0.14s ease, border-color 0.14s ease, box-shadow 0.14s ease;
+    }
+
+    html:not(.layout-tablet):not(.layout-desktop) #tab-ndt .ndt-top-bar .ndt-top-cats .chip > i {
+        font-size: 0.74rem;
+        opacity: 0.78;
+    }
+
+    html:not(.layout-tablet):not(.layout-desktop) #tab-ndt .ndt-top-bar .ndt-top-cats .chip:hover {
+        background: #e4e4e7;
+        color: #18181b;
+    }
+
+    html:not(.layout-tablet):not(.layout-desktop) #tab-ndt .ndt-top-bar .ndt-top-cats .chip.active {
+        background: #ffffff !important;
+        border-color: #bae6fd !important;
+        color: #0369a1 !important;
+        box-shadow: 0 1px 2px rgba(2, 132, 199, 0.14);
+    }
+
+    html:not(.layout-tablet):not(.layout-desktop) #tab-ndt .ndt-top-bar .ndt-top-cats .chip.active > i {
+        color: #0284c7;
+        opacity: 1;
+    }
+
+    html:not(.layout-tablet):not(.layout-desktop) #tab-ndt .ndt-top-bar .ndt-top-meta-actions {
+        margin-left: auto;
+        display: inline-flex;
+        align-items: center;
+        gap: 0.3rem;
+        flex-shrink: 0;
+    }
+
+    html:not(.layout-tablet):not(.layout-desktop) #tab-ndt .ndt-top-bar .ndt-top-meta-actions .chip {
+        height: 28px;
+        padding: 0 0.55rem;
+        border-radius: 7px;
+        border: 1px solid #d4d4d8;
+        background: #ffffff;
+        color: #27272a;
+        font-size: 0.73rem;
+        font-weight: 700;
+        display: inline-flex;
+        align-items: center;
+        gap: 0.3rem;
+        white-space: nowrap;
+        box-shadow: none;
+    }
+
+    html:not(.layout-tablet):not(.layout-desktop) #tab-ndt .ndt-top-bar .ndt-top-meta-actions .chip > i {
+        font-size: 0.74rem;
+        color: #52525b;
+    }
+
+    html:not(.layout-tablet):not(.layout-desktop) #tab-ndt .ndt-top-bar .ndt-top-meta-actions .chip:hover {
+        background: #f4f4f5;
+        border-color: #a1a1aa;
+        color: #18181b;
+    }
+
+    /* 2행: 도면 위 플로팅 작업 툴바 (#tab-map 과 동일 시스템) */
+    html:not(.layout-tablet):not(.layout-desktop) #tab-ndt .ndt-top-canvas-tools {
+        justify-content: flex-start !important;
+        align-items: center !important;
+        flex-wrap: wrap !important;
+        gap: 0.34rem !important;
+        padding: 0.28rem 0.45rem !important;
+        overflow: visible !important;
+        background: rgba(255, 255, 255, 0.95) !important;
+        backdrop-filter: blur(8px);
+        border: 1px solid #d4d4d8 !important;
+        border-radius: 10px !important;
+        box-shadow: 0 4px 16px rgba(15, 23, 42, 0.08) !important;
+    }
+
+    html:not(.layout-tablet):not(.layout-desktop) #tab-ndt .ndt-top-canvas-tools.has-open-dropdown {
+        z-index: 50 !important;
+    }
+
+    html:not(.layout-tablet):not(.layout-desktop) #tab-ndt .ndt-top-canvas-tools .toolbar-divider {
+        width: 1px;
+        height: 18px;
+        background: #d4d4d8;
+        flex-shrink: 0;
+        margin: 0 0.06rem;
+    }
+
+    /* 변위/가이드 버튼이 모두 hidden일 때 빈 그룹·구분선 숨김 */
+    html:not(.layout-tablet):not(.layout-desktop) #tab-ndt .ndt-top-canvas-tools .ndt-disp-assist-group:not(:has(> button:not([hidden]))) {
+        display: none !important;
+    }
+    html:not(.layout-tablet):not(.layout-desktop) #tab-ndt .ndt-top-canvas-tools .ndt-disp-divider:has(+ .ndt-disp-assist-group:not(:has(> button:not([hidden])))) {
+        display: none !important;
+    }
+
+    /* 1구역: 상시 배타 모드 세그먼트 */
+    html:not(.layout-tablet):not(.layout-desktop) #tab-ndt .ndt-top-canvas-tools .toolbar-mode-group {
+        display: inline-flex;
+        align-items: center;
+        flex-wrap: nowrap;
+        gap: 2px;
+        padding: 2px;
+        background: #f4f4f5;
+        border: 1px solid #e4e4e7;
+        border-radius: 8px;
+        flex-shrink: 0;
+    }
+
+    html:not(.layout-tablet):not(.layout-desktop) #tab-ndt .ndt-top-canvas-tools .toolbar-mode-group > .mode-btn {
+        height: 26px;
+        padding: 0 0.48rem;
+        font-size: 0.74rem;
+        font-weight: 700;
+        border: 1px solid transparent;
+        background: transparent;
+        color: #3f3f46;
+        border-radius: 6px;
+        gap: 0.24rem;
+        white-space: nowrap;
+        box-shadow: none !important;
+    }
+
+    html:not(.layout-tablet):not(.layout-desktop) #tab-ndt .ndt-top-canvas-tools .toolbar-mode-group > .mode-btn:hover {
+        background: #e4e4e7;
+        border-color: transparent;
+        color: #18181b;
+    }
+
+    html:not(.layout-tablet):not(.layout-desktop) #tab-ndt .ndt-top-canvas-tools .toolbar-mode-group > .mode-btn.active {
+        background: #171717 !important;
+        border-color: #171717 !important;
+        color: #ffffff !important;
+        box-shadow: 0 1px 2px rgba(0, 0, 0, 0.14) !important;
+    }
+
+    html:not(.layout-tablet):not(.layout-desktop) #tab-ndt .ndt-top-canvas-tools .toolbar-mode-group > .btn-mark-mode.active {
+        background: #b91c1c !important;
+        border-color: #991b1b !important;
+        color: #ffffff !important;
+    }
+
+    /* 단축키 키캡 경량화 */
+    html:not(.layout-tablet):not(.layout-desktop) #tab-ndt .ndt-top-canvas-tools .mode-shortcut {
+        min-width: auto;
+        border: none;
+        background: rgba(0, 0, 0, 0.06);
+        border-radius: 4px;
+        padding: 1px 4px;
+        font-size: 0.65rem;
+        font-weight: 700;
+        opacity: 0.72;
+        margin-left: 0.1rem;
+    }
+
+    html:not(.layout-tablet):not(.layout-desktop) #tab-ndt .ndt-top-canvas-tools .mode-btn.active .mode-shortcut {
+        background: rgba(255, 255, 255, 0.18);
+        border: none;
+        opacity: 0.92;
+    }
+
+    /* 2~3구역: 변위 보조 & 스타일/회전/출력/줌 */
+    html:not(.layout-tablet):not(.layout-desktop) #tab-ndt .ndt-top-canvas-tools .toolbar-assist-group {
+        display: inline-flex;
+        align-items: center;
+        flex-wrap: nowrap;
+        gap: 0.24rem;
+        flex-shrink: 0;
+    }
+
+    html:not(.layout-tablet):not(.layout-desktop) #tab-ndt .ndt-top-canvas-tools .toolbar-action-group {
+        display: flex;
+        align-items: center;
+        gap: 0.26rem;
+        flex: 1 1 auto;
+        flex-wrap: wrap;
+        min-width: 0;
+    }
+
+    html:not(.layout-tablet):not(.layout-desktop) #tab-ndt .ndt-top-canvas-tools .toolbar-assist-group > .mode-btn,
+    html:not(.layout-tablet):not(.layout-desktop) #tab-ndt .ndt-top-canvas-tools .toolbar-action-group > .mode-btn,
+    html:not(.layout-tablet):not(.layout-desktop) #tab-ndt .ndt-top-canvas-tools .toolbar-dropdown > .toolbar-dropdown-trigger {
+        height: 30px;
+        padding: 0 0.52rem;
+        font-size: 0.74rem;
+        font-weight: 700;
+        border: 1px solid #d4d4d8;
+        background: #ffffff;
+        color: #18181b;
+        border-radius: 7px;
+        gap: 0.28rem;
+        white-space: nowrap;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        letter-spacing: 0;
+        box-shadow: none;
+    }
+
+    html:not(.layout-tablet):not(.layout-desktop) #tab-ndt .ndt-top-canvas-tools .toolbar-assist-group > .mode-btn:hover,
+    html:not(.layout-tablet):not(.layout-desktop) #tab-ndt .ndt-top-canvas-tools .toolbar-action-group > .mode-btn:hover,
+    html:not(.layout-tablet):not(.layout-desktop) #tab-ndt .ndt-top-canvas-tools .toolbar-dropdown > .toolbar-dropdown-trigger:hover {
+        background: #f4f4f5;
+        border-color: #a1a1aa;
+        color: #18181b;
+    }
+
+    /* 위계 정리: 보조 토글(붙이기·크기)은 검정 솔리드 대신 옅은 블루 틴트로 구분 */
+    html:not(.layout-tablet):not(.layout-desktop) #tab-ndt .ndt-top-canvas-tools .ndt-guide-snap-btn.active,
+    html:not(.layout-tablet):not(.layout-desktop) #tab-ndt .ndt-top-canvas-tools .toolbar-size-toggle.is-on,
+    html:not(.layout-tablet):not(.layout-desktop) #tab-ndt .ndt-top-canvas-tools .toolbar-size-toggle[aria-pressed="true"] {
+        background: #eff6ff !important;
+        border-color: #93c5fd !important;
+        color: #1d4ed8 !important;
+        box-shadow: none !important;
+    }
+
+    html:not(.layout-tablet):not(.layout-desktop) #tab-ndt .ndt-top-canvas-tools .toolbar-toggle-state {
+        font-size: 0.65rem;
+        font-weight: 800;
+        padding: 0.06rem 0.3rem;
+        border-radius: 4px;
+        background: rgba(0, 0, 0, 0.06);
+        color: inherit;
+    }
+
+    html:not(.layout-tablet):not(.layout-desktop) #tab-ndt .ndt-top-canvas-tools .ndt-guide-snap-btn.active .toolbar-toggle-state,
+    html:not(.layout-tablet):not(.layout-desktop) #tab-ndt .ndt-top-canvas-tools .toolbar-size-toggle.is-on .toolbar-toggle-state,
+    html:not(.layout-tablet):not(.layout-desktop) #tab-ndt .ndt-top-canvas-tools .toolbar-size-toggle[aria-pressed="true"] .toolbar-toggle-state {
+        background: rgba(37, 99, 235, 0.14);
+        color: #1d4ed8;
+    }
+
+    html:not(.layout-tablet):not(.layout-desktop) #tab-ndt .ndt-top-canvas-tools .ndt-guide-draw-btn.active {
+        background: #0284c7 !important;
+        border-color: #0284c7 !important;
+        color: #ffffff !important;
+    }
+
+    html:not(.layout-tablet):not(.layout-desktop) #tab-ndt .ndt-top-canvas-tools .ndt-guide-clear-btn:hover {
+        background: #fef2f2;
+        border-color: #fca5a5;
+        color: #dc2626;
+    }
+
+    html:not(.layout-tablet):not(.layout-desktop) #tab-ndt .ndt-top-canvas-tools .toolbar-dropdown.is-open > .toolbar-dropdown-trigger {
+        background: #171717 !important;
+        border-color: #171717 !important;
+        color: #ffffff !important;
+    }
+
+    /* 단일 액센트: 출력 드롭다운 */
+    html:not(.layout-tablet):not(.layout-desktop) #tab-ndt .ndt-top-canvas-tools .toolbar-dropdown > .toolbar-export-trigger,
+    html:not(.layout-tablet):not(.layout-desktop) #tab-ndt .ndt-top-canvas-tools .toolbar-dropdown.is-open > .toolbar-export-trigger {
+        position: relative;
+        background: #0369a1 !important;
+        border-color: #0369a1 !important;
+        color: #ffffff !important;
+    }
+
+    html:not(.layout-tablet):not(.layout-desktop) #tab-ndt .ndt-top-canvas-tools .toolbar-dropdown > .toolbar-export-trigger:hover {
+        background: #075985 !important;
+        border-color: #075985 !important;
+        color: #ffffff !important;
+    }
+
+    html:not(.layout-tablet):not(.layout-desktop) #tab-ndt .ndt-top-canvas-tools #btnNdtToolbarMenuExport.has-crop-set::after {
+        content: "";
+        position: absolute;
+        top: 3px;
+        right: 3px;
+        width: 6px;
+        height: 6px;
+        border-radius: 999px;
+        background: #34d399;
+        box-shadow: 0 0 0 1.5px #0369a1;
+    }
+
+    /* 드롭다운 메뉴 */
+    html:not(.layout-tablet):not(.layout-desktop) #tab-ndt .ndt-top-canvas-tools .toolbar-dropdown {
+        position: relative;
+        display: inline-flex;
+        flex-shrink: 0;
+    }
+
+    html:not(.layout-tablet):not(.layout-desktop) #tab-ndt .ndt-top-canvas-tools .toolbar-caret {
+        font-size: 0.62rem;
+        opacity: 0.78;
+        transition: transform 0.15s ease;
+        margin-left: 0.04rem;
+    }
+
+    html:not(.layout-tablet):not(.layout-desktop) #tab-ndt .ndt-top-canvas-tools .toolbar-dropdown.is-open .toolbar-caret {
+        transform: rotate(180deg);
+        opacity: 1;
+    }
+
+    html:not(.layout-tablet):not(.layout-desktop) #tab-ndt .ndt-top-canvas-tools .toolbar-dropdown-menu {
+        position: absolute;
+        top: calc(100% + 6px);
+        left: 0;
+        min-width: 214px;
+        padding: 5px;
+        background: #ffffff;
+        border: 1px solid #d4d4d8;
+        border-radius: 10px;
+        box-shadow: 0 12px 30px rgba(15, 23, 42, 0.16);
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+        z-index: 60;
+    }
+
+    html:not(.layout-tablet):not(.layout-desktop) #tab-ndt .ndt-top-canvas-tools .toolbar-dropdown-menu[hidden] {
+        display: none !important;
+    }
+
+    html:not(.layout-tablet):not(.layout-desktop) #tab-ndt .ndt-top-canvas-tools .toolbar-dropdown-menu-right {
+        left: auto;
+        right: 0;
+    }
+
+    html:not(.layout-tablet):not(.layout-desktop) #tab-ndt .ndt-top-canvas-tools .toolbar-dropdown-menu > button {
+        width: 100%;
+        display: flex;
+        align-items: center;
+        justify-content: flex-start;
+        gap: 0.55rem;
+        padding: 0.44rem 0.6rem;
+        border: 0;
+        border-radius: 7px;
+        background: transparent;
+        color: #18181b;
+        font-size: 0.76rem;
+        font-weight: 700;
+        text-align: left;
+        cursor: pointer;
+        white-space: nowrap;
+        box-shadow: none;
+        transition: background 0.12s ease, color 0.12s ease;
+    }
+
+    html:not(.layout-tablet):not(.layout-desktop) #tab-ndt .ndt-top-canvas-tools .toolbar-dropdown-menu > button:hover {
+        background: #f4f4f5;
+        color: #09090b;
+    }
+
+    html:not(.layout-tablet):not(.layout-desktop) #tab-ndt .ndt-top-canvas-tools .toolbar-dropdown-menu > button > i {
+        width: 1rem;
+        text-align: center;
+        font-size: 0.85rem;
+        color: #0369a1;
+        flex-shrink: 0;
+    }
+
+    html:not(.layout-tablet):not(.layout-desktop) #tab-ndt .ndt-top-canvas-tools .toolbar-menu-text {
+        display: flex;
+        flex-direction: column;
+        min-width: 0;
+        flex: 1;
+    }
+
+    html:not(.layout-tablet):not(.layout-desktop) #tab-ndt .ndt-top-canvas-tools .toolbar-menu-title {
+        font-size: 0.77rem;
+        font-weight: 700;
+        line-height: 1.25;
+        color: inherit;
+    }
+
+    html:not(.layout-tablet):not(.layout-desktop) #tab-ndt .ndt-top-canvas-tools .toolbar-menu-sub {
+        font-size: 0.67rem;
+        font-weight: 500;
+        line-height: 1.25;
+        color: #71717a;
+        margin-top: 1px;
+    }
+
+    html:not(.layout-tablet):not(.layout-desktop) #tab-ndt .ndt-top-canvas-tools .toolbar-dropdown-menu > button.is-set {
+        background: #eff6ff;
+        color: #1d4ed8;
+    }
+
+    html:not(.layout-tablet):not(.layout-desktop) #tab-ndt .ndt-top-canvas-tools .toolbar-dropdown-menu > button.is-set > i {
+        color: #2563eb;
+    }
+
+    html:not(.layout-tablet):not(.layout-desktop) #tab-ndt .ndt-top-canvas-tools .toolbar-dropdown-menu > button.is-set .toolbar-menu-sub {
+        color: #3b82f6;
+    }
+
+    /* 줌 컨트롤 우측 고정 (- 100% + 맞춤) */
+    html:not(.layout-tablet):not(.layout-desktop) #tab-ndt .ndt-top-canvas-tools .zoom-pill-group {
+        margin-left: auto;
+        height: 30px;
+        display: inline-flex;
+        align-items: center;
+        background: #f4f4f5;
+        border: 1px solid #d4d4d8;
+        border-radius: 7px;
+        padding: 2px;
+        gap: 1px;
+        flex-shrink: 0;
+    }
+
+    html:not(.layout-tablet):not(.layout-desktop) #tab-ndt .ndt-top-canvas-tools .zoom-pill-btn {
+        height: 24px;
+        padding: 0 0.42rem;
+        font-size: 0.72rem;
+        font-weight: 700;
+        border-radius: 5px;
+        color: #18181b;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 0.22rem;
+        white-space: nowrap;
+    }
+
+    html:not(.layout-tablet):not(.layout-desktop) #tab-ndt .ndt-top-canvas-tools .zoom-pill-btn:hover {
+        background: #e4e4e7;
+    }
+
+    html:not(.layout-tablet):not(.layout-desktop) #tab-ndt .ndt-top-canvas-tools .zoom-pill-btn.text-btn {
+        color: #0369a1;
+        font-size: 0.72rem;
+        padding: 0 0.46rem;
+    }
+
+    html:not(.layout-tablet):not(.layout-desktop) #tab-ndt .ndt-top-canvas-tools .zoom-pill-badge {
+        min-width: 2.75rem;
+        text-align: center;
+        font-size: 0.72rem;
+        font-weight: 800;
+        font-variant-numeric: tabular-nums;
+        padding: 0 0.18rem;
+        color: #18181b;
+    }
+
+    /* 다크 모드 대응 */
+    html:not(.layout-tablet):not(.layout-desktop) body.theme-dark #tab-ndt .ndt-top-bar {
+        background: #18181b;
+        border-color: #3f3f46;
+    }
+
+    html:not(.layout-tablet):not(.layout-desktop) body.theme-dark #tab-ndt .ndt-top-bar .ndt-top-title {
+        color: #f4f4f5;
+    }
+
+    html:not(.layout-tablet):not(.layout-desktop) body.theme-dark #tab-ndt .ndt-top-bar .ndt-top-subtitle {
+        color: #a1a1aa;
+    }
+
+    html:not(.layout-tablet):not(.layout-desktop) body.theme-dark #tab-ndt .ndt-top-bar .ndt-top-cats .filter-group {
+        background: #27272a;
+        border-color: #3f3f46;
+    }
+
+    html:not(.layout-tablet):not(.layout-desktop) body.theme-dark #tab-ndt .ndt-top-bar .ndt-top-cats .chip {
+        color: #d4d4d8;
+    }
+
+    html:not(.layout-tablet):not(.layout-desktop) body.theme-dark #tab-ndt .ndt-top-bar .ndt-top-cats .chip:hover {
+        background: #3f3f46;
+        color: #ffffff;
+    }
+
+    html:not(.layout-tablet):not(.layout-desktop) body.theme-dark #tab-ndt .ndt-top-bar .ndt-top-cats .chip.active {
+        background: #0c4a6e !important;
+        border-color: #0284c7 !important;
+        color: #e0f2fe !important;
+    }
+
+    html:not(.layout-tablet):not(.layout-desktop) body.theme-dark #tab-ndt .ndt-top-bar .ndt-top-cats .chip.active > i {
+        color: #38bdf8;
+    }
+
+    html:not(.layout-tablet):not(.layout-desktop) body.theme-dark #tab-ndt .ndt-top-bar .ndt-top-meta-actions .chip {
+        background: #27272a;
+        border-color: #3f3f46;
+        color: #f4f4f5;
+    }
+
+    html:not(.layout-tablet):not(.layout-desktop) body.theme-dark #tab-ndt .ndt-top-bar .ndt-top-meta-actions .chip > i {
+        color: #a1a1aa;
+    }
+
+    html:not(.layout-tablet):not(.layout-desktop) body.theme-dark #tab-ndt .ndt-top-bar .ndt-top-meta-actions .chip:hover {
+        background: #3f3f46;
+        border-color: #52525b;
+    }
+
+    html:not(.layout-tablet):not(.layout-desktop) body.theme-dark #tab-ndt .ndt-top-canvas-tools {
+        background: rgba(24, 24, 27, 0.94) !important;
+        border-color: #3f3f46 !important;
+    }
+
+    html:not(.layout-tablet):not(.layout-desktop) body.theme-dark #tab-ndt .ndt-top-canvas-tools .toolbar-divider {
+        background: #3f3f46;
+    }
+
+    html:not(.layout-tablet):not(.layout-desktop) body.theme-dark #tab-ndt .ndt-top-canvas-tools .toolbar-mode-group,
+    html:not(.layout-tablet):not(.layout-desktop) body.theme-dark #tab-ndt .ndt-top-canvas-tools .zoom-pill-group {
+        background: #27272a;
+        border-color: #3f3f46;
+    }
+
+    html:not(.layout-tablet):not(.layout-desktop) body.theme-dark #tab-ndt .ndt-top-canvas-tools .toolbar-mode-group > .mode-btn {
+        color: #d4d4d8;
+    }
+
+    html:not(.layout-tablet):not(.layout-desktop) body.theme-dark #tab-ndt .ndt-top-canvas-tools .toolbar-mode-group > .mode-btn:hover {
+        background: #3f3f46;
+        color: #ffffff;
+    }
+
+    html:not(.layout-tablet):not(.layout-desktop) body.theme-dark #tab-ndt .ndt-top-canvas-tools .toolbar-mode-group > .mode-btn.active {
+        background: #f4f4f5 !important;
+        border-color: #f4f4f5 !important;
+        color: #18181b !important;
+    }
+
+    html:not(.layout-tablet):not(.layout-desktop) body.theme-dark #tab-ndt .ndt-top-canvas-tools .toolbar-mode-group > .btn-mark-mode.active {
+        background: #dc2626 !important;
+        border-color: #dc2626 !important;
+        color: #ffffff !important;
+    }
+
+    html:not(.layout-tablet):not(.layout-desktop) body.theme-dark #tab-ndt .ndt-top-canvas-tools .mode-shortcut {
+        background: rgba(255, 255, 255, 0.12);
+    }
+
+    html:not(.layout-tablet):not(.layout-desktop) body.theme-dark #tab-ndt .ndt-top-canvas-tools .toolbar-assist-group > .mode-btn,
+    html:not(.layout-tablet):not(.layout-desktop) body.theme-dark #tab-ndt .ndt-top-canvas-tools .toolbar-action-group > .mode-btn,
+    html:not(.layout-tablet):not(.layout-desktop) body.theme-dark #tab-ndt .ndt-top-canvas-tools .toolbar-dropdown > .toolbar-dropdown-trigger {
+        background: #27272a;
+        border-color: #3f3f46;
+        color: #f4f4f5;
+    }
+
+    html:not(.layout-tablet):not(.layout-desktop) body.theme-dark #tab-ndt .ndt-top-canvas-tools .toolbar-assist-group > .mode-btn:hover,
+    html:not(.layout-tablet):not(.layout-desktop) body.theme-dark #tab-ndt .ndt-top-canvas-tools .toolbar-action-group > .mode-btn:hover,
+    html:not(.layout-tablet):not(.layout-desktop) body.theme-dark #tab-ndt .ndt-top-canvas-tools .toolbar-dropdown > .toolbar-dropdown-trigger:hover {
+        background: #3f3f46;
+        border-color: #52525b;
+    }
+
+    html:not(.layout-tablet):not(.layout-desktop) body.theme-dark #tab-ndt .ndt-top-canvas-tools .ndt-guide-snap-btn.active,
+    html:not(.layout-tablet):not(.layout-desktop) body.theme-dark #tab-ndt .ndt-top-canvas-tools .toolbar-size-toggle.is-on,
+    html:not(.layout-tablet):not(.layout-desktop) body.theme-dark #tab-ndt .ndt-top-canvas-tools .toolbar-size-toggle[aria-pressed="true"] {
+        background: rgba(37, 99, 235, 0.2) !important;
+        border-color: #3b82f6 !important;
+        color: #93c5fd !important;
+    }
+
+    html:not(.layout-tablet):not(.layout-desktop) body.theme-dark #tab-ndt .ndt-top-canvas-tools .toolbar-toggle-state {
+        background: rgba(255, 255, 255, 0.12);
+    }
+
+    html:not(.layout-tablet):not(.layout-desktop) body.theme-dark #tab-ndt .ndt-top-canvas-tools .ndt-guide-snap-btn.active .toolbar-toggle-state,
+    html:not(.layout-tablet):not(.layout-desktop) body.theme-dark #tab-ndt .ndt-top-canvas-tools .toolbar-size-toggle.is-on .toolbar-toggle-state,
+    html:not(.layout-tablet):not(.layout-desktop) body.theme-dark #tab-ndt .ndt-top-canvas-tools .toolbar-size-toggle[aria-pressed="true"] .toolbar-toggle-state {
+        background: rgba(59, 130, 246, 0.25);
+        color: #bfdbfe;
+    }
+
+    html:not(.layout-tablet):not(.layout-desktop) body.theme-dark #tab-ndt .ndt-top-canvas-tools .toolbar-dropdown-menu {
+        background: #1f1f23;
+        border-color: #3f3f46;
+    }
+
+    html:not(.layout-tablet):not(.layout-desktop) body.theme-dark #tab-ndt .ndt-top-canvas-tools .toolbar-dropdown-menu > button {
+        color: #f4f4f5;
+    }
+
+    html:not(.layout-tablet):not(.layout-desktop) body.theme-dark #tab-ndt .ndt-top-canvas-tools .toolbar-dropdown-menu > button:hover {
+        background: #2e2e36;
+    }
+
+    html:not(.layout-tablet):not(.layout-desktop) body.theme-dark #tab-ndt .ndt-top-canvas-tools .toolbar-dropdown-menu > button > i {
+        color: #38bdf8;
+    }
+
+    html:not(.layout-tablet):not(.layout-desktop) body.theme-dark #tab-ndt .ndt-top-canvas-tools .toolbar-menu-sub {
+        color: #a1a1aa;
+    }
+
+    html:not(.layout-tablet):not(.layout-desktop) body.theme-dark #tab-ndt .ndt-top-canvas-tools .toolbar-dropdown-menu > button.is-set {
+        background: rgba(37, 99, 235, 0.2);
+        color: #93c5fd;
+    }
+
+    html:not(.layout-tablet):not(.layout-desktop) body.theme-dark #tab-ndt .ndt-top-canvas-tools .zoom-pill-btn,
+    html:not(.layout-tablet):not(.layout-desktop) body.theme-dark #tab-ndt .ndt-top-canvas-tools .zoom-pill-badge {
+        color: #f4f4f5;
+    }
+
+    html:not(.layout-tablet):not(.layout-desktop) body.theme-dark #tab-ndt .ndt-top-canvas-tools .zoom-pill-btn:hover {
+        background: #3f3f46;
+    }
+
+    html:not(.layout-tablet):not(.layout-desktop) body.theme-dark #tab-ndt .ndt-top-canvas-tools .zoom-pill-btn.text-btn {
+        color: #38bdf8;
+    }
+}
+
+/* ==========================================================================
+   2026-12-10 비파괴 데이터 입력창 4종 PC · 모바일 통합 디자인 리파인
+   - 대상: #ndtModal, #ndtCrackMonitorModal, #ndtDisplacementModal, #ndtDisplacementGroupEditModal
+   - 폼 컨트롤 통일, 위계 정리, 균열 게이지 표 가독성, 모바일 터치 시트 최적화
+   ========================================================================== */
+
+/* 1. 드로어 카드 크기 & 셸 (PC/공통) */
+#ndtModal .ndt-drawer-card,
+#ndtDisplacementModal .ndt-drawer-card,
+#ndtDisplacementGroupEditModal .ndt-drawer-card {
+    width: min(476px, calc(100% - 20px));
+    max-width: 476px;
+    background: #ffffff;
+    border: 1px solid #e4e4e7;
+    border-radius: 14px;
+    box-shadow: 0 18px 44px rgba(15, 23, 42, 0.18);
+}
+
+#ndtModal.ndt-drawer-in-canvas .ndt-drawer-card,
+#ndtDisplacementModal.ndt-drawer-in-canvas .ndt-drawer-card,
+#ndtDisplacementGroupEditModal.ndt-drawer-in-canvas .ndt-drawer-card {
+    width: min(476px, 100%);
+}
+
+#ndtCrackMonitorModal .ndt-drawer-card,
+#ndtCrackMonitorModal .ndt-crack-drawer-card {
+    width: min(680px, calc(100% - 20px));
+    max-width: 680px;
+    background: #ffffff;
+    border: 1px solid #e4e4e7;
+    border-radius: 14px;
+    box-shadow: 0 18px 44px rgba(15, 23, 42, 0.18);
+}
+
+#ndtCrackMonitorModal.ndt-drawer-in-canvas .ndt-drawer-card {
+    width: min(680px, 100%);
+}
+
+/* 2. 헤더 · 바디 · 푸터 */
+#ndtModal .defect-drawer-header,
+#ndtCrackMonitorModal .defect-drawer-header,
+#ndtDisplacementModal .defect-drawer-header,
+#ndtDisplacementGroupEditModal .defect-drawer-header {
+    padding: 0.72rem 1rem;
+    min-height: 48px;
+    background: #ffffff;
+    border-bottom: 1px solid #e4e4e7;
+    flex-shrink: 0;
+}
+
+#ndtModal .defect-drawer-title-wrap h3,
+#ndtCrackMonitorModal .defect-drawer-title-wrap h3,
+#ndtDisplacementModal .defect-drawer-title-wrap h3,
+#ndtDisplacementGroupEditModal .defect-drawer-title-wrap h3 {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.45rem;
+    font-size: 0.94rem;
+    font-weight: 800;
+    color: #18181b;
+    letter-spacing: -0.01em;
+}
+
+#ndtModal .defect-drawer-title-wrap h3 i,
+#ndtCrackMonitorModal .defect-drawer-title-wrap h3 i,
+#ndtDisplacementModal .defect-drawer-title-wrap h3 i,
+#ndtDisplacementGroupEditModal .defect-drawer-title-wrap h3 i {
+    color: #0369a1;
+    font-size: 0.9rem;
+}
+
+#ndtModal .modal-close,
+#ndtCrackMonitorModal .modal-close,
+#ndtDisplacementModal .modal-close,
+#ndtDisplacementGroupEditModal .modal-close {
+    width: 30px;
+    height: 30px;
+    border-radius: 7px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    color: #71717a;
+    transition: background 0.14s ease, color 0.14s ease;
+}
+
+#ndtModal .modal-close:hover,
+#ndtCrackMonitorModal .modal-close:hover,
+#ndtDisplacementModal .modal-close:hover,
+#ndtDisplacementGroupEditModal .modal-close:hover {
+    background: #f4f4f5;
+    color: #18181b;
+}
+
+#ndtModal .defect-drawer-body,
+#ndtDisplacementModal .defect-drawer-body,
+#ndtDisplacementGroupEditModal .defect-drawer-body {
+    display: flex;
+    flex-direction: column;
+    gap: 0.85rem;
+    padding: 0.88rem 1rem !important;
+    background: #ffffff;
+}
+
+#ndtCrackMonitorModal .ndt-crack-monitor-modal-body {
+    padding: 0.88rem 1rem !important;
+    background: #f8fafc;
+}
+
+#ndtModal .defect-drawer-footer,
+#ndtCrackMonitorModal .defect-drawer-footer,
+#ndtDisplacementModal .defect-drawer-footer,
+#ndtDisplacementGroupEditModal .defect-drawer-footer {
+    padding: 0.65rem 1rem;
+    background: #ffffff;
+    border-top: 1px solid #e4e4e7;
+    gap: 0.45rem;
+}
+
+#ndtModal .defect-drawer-footer .btn,
+#ndtCrackMonitorModal .defect-drawer-footer .btn,
+#ndtDisplacementModal .defect-drawer-footer .btn,
+#ndtDisplacementGroupEditModal .defect-drawer-footer .btn {
+    height: 36px;
+    padding: 0 0.85rem;
+    border-radius: 8px;
+    font-size: 0.82rem;
+    font-weight: 700;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.35rem;
+}
+
+#ndtModal .defect-drawer-footer .btn-primary,
+#ndtCrackMonitorModal .defect-drawer-footer .btn-primary,
+#ndtDisplacementModal .defect-drawer-footer .btn-primary,
+#ndtDisplacementGroupEditModal .defect-drawer-footer .btn-primary {
+    background: #0369a1;
+    border-color: #0369a1;
+    color: #ffffff;
+}
+
+#ndtModal .defect-drawer-footer .btn-primary:hover,
+#ndtCrackMonitorModal .defect-drawer-footer .btn-primary:hover,
+#ndtDisplacementModal .defect-drawer-footer .btn-primary:hover,
+#ndtDisplacementGroupEditModal .defect-drawer-footer .btn-primary:hover {
+    background: #075985;
+    border-color: #075985;
+}
+
+/* 3. 통일된 입력창 · 셀렉트 · 라벨 */
+#ndtModal .form-group,
+#ndtCrackMonitorModal .form-group,
+#ndtDisplacementModal .form-group,
+#ndtDisplacementGroupEditModal .form-group {
+    margin-bottom: 0;
+    display: flex;
+    flex-direction: column;
+}
+
+#ndtModal .form-row,
+#ndtDisplacementModal .form-row,
+#ndtDisplacementGroupEditModal .form-row {
+    display: flex;
+    gap: 0.65rem;
+    flex-wrap: wrap;
+}
+
+#ndtModal .ndt-top-meta-row > .form-group {
+    flex: 1 1 calc(50% - 0.35rem);
+    min-width: 0;
+}
+
+#ndtModal .ndt-fields-stack,
+#ndtDisplacementModal .ndt-fields-stack,
+#ndtDisplacementGroupEditModal .ndt-fields-stack {
+    display: flex;
+    flex-direction: column;
+    gap: 0.78rem;
+}
+
+#ndtModal .form-label,
+#ndtCrackMonitorModal .form-label,
+#ndtDisplacementModal .form-label,
+#ndtDisplacementGroupEditModal .form-label {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.25rem;
+    font-size: 0.76rem;
+    font-weight: 700;
+    color: #3f3f46;
+    margin-bottom: 0.3rem;
+    line-height: 1.3;
+}
+
+#ndtModal .ndt-form-label {
+    min-height: 0;
+    margin-bottom: 0.3rem;
+    font-size: 0.76rem;
+    align-items: center;
+    white-space: normal;
+}
+
+#ndtModal .form-label-hint {
+    font-size: 0.71rem;
+    font-weight: 500;
+    color: #71717a;
+}
+
+#ndtModal .ndt-field-help {
+    font-size: 0.72rem;
+    color: #71717a;
+    margin-top: 0.28rem;
+    line-height: 1.35;
+}
+
+#ndtModal .form-control,
+#ndtModal .form-select,
+#ndtCrackMonitorModal .form-control,
+#ndtCrackMonitorModal .form-select,
+#ndtDisplacementModal .form-control,
+#ndtDisplacementModal .form-select,
+#ndtDisplacementGroupEditModal .form-control,
+#ndtDisplacementGroupEditModal .form-select {
+    width: 100%;
+    height: 36px;
+    padding: 0 0.65rem;
+    font-size: 0.84rem;
+    font-weight: 500;
+    color: #18181b;
+    background-color: #ffffff;
+    border: 1px solid #d4d4d8 !important;
+    border-radius: 8px !important;
+    box-sizing: border-box;
+    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03);
+    transition: border-color 0.14s ease, box-shadow 0.14s ease, background-color 0.14s ease;
+}
+
+#ndtModal .form-control::placeholder,
+#ndtCrackMonitorModal .form-control::placeholder,
+#ndtDisplacementModal .form-control::placeholder,
+#ndtDisplacementGroupEditModal .form-control::placeholder {
+    color: #a1a1aa;
+    font-weight: 400;
+}
+
+#ndtModal .form-select,
+#ndtCrackMonitorModal .form-select,
+#ndtDisplacementModal .form-select,
+#ndtDisplacementGroupEditModal .form-select {
+    appearance: none !important;
+    -webkit-appearance: none !important;
+    -moz-appearance: none !important;
+    height: auto;
+    min-height: 36px;
+    line-height: 1.25;
+    padding-top: 0.42rem;
+    padding-bottom: 0.42rem;
+    padding-right: 1.95rem;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12' fill='none'%3E%3Cpath d='M3 4.5L6 7.5L9 4.5' stroke='%2352525b' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+    background-repeat: no-repeat;
+    background-position: right 0.6rem center;
+    background-size: 12px 12px;
+    cursor: pointer;
+}
+
+#ndtModal .form-select::picker-icon,
+#ndtCrackMonitorModal .form-select::picker-icon,
+#ndtDisplacementModal .form-select::picker-icon,
+#ndtDisplacementGroupEditModal .form-select::picker-icon {
+    display: none !important;
+}
+
+#ndtModal #ndtCategory:disabled {
+    background-image: none !important;
+    padding-right: 0.65rem !important;
+    font-weight: 700;
+    color: #3f3f46;
+}
+
+/* 세그먼트 선택 컨트롤 (측정 각도 · 상태 판정 · 손상 여부 · 레벨 단위) */
+#ndtModal #ndtDamageStatus {
+    display: none !important;
+}
+
+#ndtModal .ndt-strength-top-row .ndt-angle-group {
+    flex: 1.45 1 220px;
+    min-width: 0;
+}
+
+#ndtModal .ndt-strength-top-row .ndt-design-strength-group {
+    flex: 0.75 1 110px;
+    min-width: 0;
+}
+
+#ndtModal .ndt-seg-group,
+#ndtDisplacementGroupEditModal .ndt-seg-group {
+    display: grid;
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(0, 1fr);
+    gap: 2px;
+    padding: 2px;
+    height: 36px;
+    background: #f4f4f5;
+    border: 1px solid #e4e4e7;
+    border-radius: 8px;
+    box-sizing: border-box;
+    width: 100%;
+}
+
+#ndtDisplacementGroupEditModal .ndt-seg-group.ndt-seg-compact {
+    width: auto;
+    min-width: 84px;
+    height: 30px;
+}
+
+#ndtModal .ndt-seg-btn,
+#ndtDisplacementGroupEditModal .ndt-seg-btn {
+    border: 1px solid transparent;
+    border-radius: 6px;
+    background: transparent;
+    color: #52525b;
+    font-size: 0.78rem;
+    font-weight: 700;
+    cursor: pointer;
+    white-space: nowrap;
+    padding: 0 0.35rem;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    transition: background 0.14s ease, color 0.14s ease, border-color 0.14s ease, box-shadow 0.14s ease;
+}
+
+#ndtModal .ndt-seg-btn:hover,
+#ndtDisplacementGroupEditModal .ndt-seg-btn:hover {
+    background: #e4e4e7;
+    color: #18181b;
+}
+
+#ndtModal .ndt-seg-btn.active,
+#ndtDisplacementGroupEditModal .ndt-seg-btn.active {
+    background: #ffffff;
+    border-color: #bae6fd;
+    color: #0369a1;
+    box-shadow: 0 1px 2px rgba(2, 132, 199, 0.14);
+}
+
+#ndtModal .ndt-seg-btn[data-tone="good"].active {
+    background: #ffffff;
+    border-color: #86efac;
+    color: #15803d;
+    box-shadow: 0 1px 2px rgba(22, 163, 74, 0.14);
+}
+
+#ndtModal .ndt-seg-btn[data-tone="warn"].active {
+    background: #ffffff;
+    border-color: #fcd34d;
+    color: #b45309;
+    box-shadow: 0 1px 2px rgba(217, 119, 6, 0.14);
+}
+
+#ndtModal .ndt-seg-btn[data-tone="danger"].active {
+    background: #ffffff;
+    border-color: #fca5a5;
+    color: #dc2626;
+    box-shadow: 0 1px 2px rgba(220, 38, 38, 0.14);
+}
+
+#ndtModal .ndt-seg-group.ndt-angle-seg {
+    height: auto;
+    min-height: 44px;
+}
+
+#ndtModal .ndt-angle-seg .ndt-seg-btn {
+    flex-direction: column;
+    gap: 1px;
+    padding: 4px 2px;
+    line-height: 1.15;
+}
+
+#ndtModal .ndt-seg-sub {
+    font-size: 0.62rem;
+    font-weight: 600;
+    opacity: 0.72;
+    line-height: 1.1;
+    letter-spacing: -0.02em;
+}
+
+#ndtModal .ndt-seg-btn.active .ndt-seg-sub {
+    opacity: 0.94;
+}
+
+#ndtModal .form-control:focus,
+#ndtModal .form-select:focus,
+#ndtCrackMonitorModal .form-control:focus,
+#ndtCrackMonitorModal .form-select:focus,
+#ndtDisplacementModal .form-control:focus,
+#ndtDisplacementModal .form-select:focus,
+#ndtDisplacementGroupEditModal .form-control:focus,
+#ndtDisplacementGroupEditModal .form-select:focus {
+    border-color: #0284c7 !important;
+    box-shadow: 0 0 0 3px rgba(2, 132, 199, 0.14) !important;
+    outline: none;
+}
+
+#ndtModal .form-select:disabled,
+#ndtModal .form-control:disabled {
+    background-color: #f4f4f5;
+    border-color: #e4e4e7 !important;
+    color: #52525b;
+    cursor: default;
+    opacity: 1;
+}
+
+#ndtModal .form-control[readonly],
+#ndtModal .ndt-result-input,
+#ndtDisplacementModal .ndt-result-input {
+    background-color: #f8fafc;
+    border-color: #e2e8f0 !important;
+    color: #0f172a;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+}
+
+#ndtModal .ndt-result-grade,
+#ndtDisplacementModal .ndt-result-grade {
+    color: #15803d !important;
+    font-weight: 800;
+}
+
+#ndtModal textarea.form-control {
+    height: auto;
+    min-height: 68px;
+    padding: 0.52rem 0.65rem;
+    line-height: 1.45;
+}
+
+#ndtDisplacementGroupEditModal .ndt-unit-select {
+    width: auto !important;
+    height: 30px;
+    padding: 0 1.7rem 0 0.55rem;
+    font-size: 0.78rem;
+    font-weight: 700;
+}
+
+/* 4. 관리번호 통합 스텝퍼 (− / NO / +) */
+#ndtModal .ndt-no-step-row {
+    display: flex;
+    align-items: stretch;
+    gap: 0;
+    height: 36px;
+    border: 1px solid #d4d4d8;
+    border-radius: 8px;
+    overflow: hidden;
+    background: #ffffff;
+    transition: border-color 0.14s ease, box-shadow 0.14s ease;
+}
+
+#ndtModal .ndt-no-step-row:focus-within {
+    border-color: #0284c7;
+    box-shadow: 0 0 0 3px rgba(2, 132, 199, 0.14);
+}
+
+#ndtModal .ndt-no-step-btn {
+    min-width: 34px;
+    height: 100%;
+    padding: 0;
+    border: 0 !important;
+    border-radius: 0 !important;
+    background: #f4f4f5;
+    color: #27272a;
+    font-size: 0.95rem;
+    font-weight: 800;
+    box-shadow: none !important;
+}
+
+#ndtModal .ndt-no-step-btn:hover {
+    background: #e4e4e7;
+    color: #09090b;
+}
+
+#ndtModal .ndt-no-step-row .form-control {
+    border: 0 !important;
+    border-radius: 0 !important;
+    height: 100%;
+    text-align: center;
+    font-weight: 800;
+    box-shadow: none !important;
+    border-left: 1px solid #e4e4e7 !important;
+    border-right: 1px solid #e4e4e7 !important;
+}
+
+/* 5. 부재 구분 · 마감상태 칩 & 직접입력 줄 */
+#ndtModal .ndt-pick-direct-row {
+    display: flex;
+    align-items: center;
+    gap: 0.35rem;
+    margin-bottom: 0.35rem;
+}
+
+#ndtModal .ndt-pick-direct-row .btn {
+    height: 36px;
+    padding: 0 0.72rem;
+    border-radius: 8px;
+    border: 1px solid #d4d4d8;
+    background: #ffffff;
+    color: #27272a;
+    font-size: 0.78rem;
+    font-weight: 700;
+    white-space: nowrap;
+}
+
+#ndtModal .ndt-pick-direct-row .btn:hover {
+    background: #f4f4f5;
+    border-color: #a1a1aa;
+}
+
+#ndtModal .ndt-pick-direct-row .ndt-pick-del-btn:hover {
+    background: #fef2f2;
+    border-color: #fca5a5;
+    color: #dc2626;
+}
+
+#ndtModal .ndt-quick-chip-grid,
+#ndtDisplacementModal .ndt-quick-chip-grid,
+#ndtDisplacementGroupEditModal .ndt-quick-chip-grid {
+    gap: 0.3rem;
+}
+
+#ndtModal .ndt-quick-chip-grid .defect-quick-chip,
+#ndtDisplacementModal .ndt-quick-chip-grid .defect-quick-chip,
+#ndtDisplacementGroupEditModal .ndt-quick-chip-grid .defect-quick-chip {
+    min-height: 32px;
+    padding: 0.25rem 0.35rem;
+    border: 1px solid #e4e4e7;
+    border-radius: 7px;
+    background: #ffffff;
+    color: #3f3f46;
+    font-size: 0.75rem;
+    font-weight: 600;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    transition: background 0.12s ease, border-color 0.12s ease, color 0.12s ease;
+}
+
+#ndtModal .ndt-quick-chip-grid .defect-quick-chip:hover,
+#ndtDisplacementModal .ndt-quick-chip-grid .defect-quick-chip:hover,
+#ndtDisplacementGroupEditModal .ndt-quick-chip-grid .defect-quick-chip:hover {
+    background: #f4f4f5;
+    border-color: #cbd5e1;
+    color: #18181b;
+}
+
+#ndtModal .ndt-quick-chip-grid .defect-quick-chip.active,
+#ndtDisplacementModal .ndt-quick-chip-grid .defect-quick-chip.active,
+#ndtDisplacementGroupEditModal .ndt-quick-chip-grid .defect-quick-chip.active {
+    background: #18181b;
+    border-color: #18181b;
+    color: #ffffff;
+    font-weight: 700;
+}
+
+#ndtModal .dqg-finish .defect-quick-chip.active {
+    background: #0369a1;
+    border-color: #0369a1;
+    color: #ffffff;
+}
+
+/* 6. 부재 실측 옵션 & 서브 카드 */
+#ndtModal #ndtMeasureOptsRow.ndt-measure-opts {
+    background: #f8fafc;
+    border: 1px solid #e4e4e7;
+    border-radius: 8px;
+    padding: 0.5rem 0.65rem;
+    gap: 0.45rem 0.65rem;
+    margin-top: 0.35rem;
+}
+
+#ndtModal .ndt-mo-chip {
+    height: 28px;
+    padding: 0 0.6rem;
+    border-radius: 6px;
+    border: 1px solid #d4d4d8;
+    background: #ffffff;
+    color: #3f3f46;
+    font-size: 0.74rem;
+    font-weight: 700;
+}
+
+#ndtModal .ndt-mo-chip.active,
+#ndtModal .ndt-mo-chip[aria-pressed="true"] {
+    background: #18181b;
+    border-color: #18181b;
+    color: #ffffff;
+}
+
+#ndtModal .ndt-section-result-pair,
+#ndtModal .ndt-values-3col {
+    display: grid;
+    gap: 0.45rem;
+}
+
+#ndtModal .ndt-section-result-pair {
+    grid-template-columns: 1fr 1fr;
+}
+
+#ndtModal .ndt-values-3col {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+#ndtModal .ndt-sub-card {
+    background: #f8fafc;
+    border: 1px solid #e4e4e7;
+    border-radius: 10px;
+    padding: 0.72rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.55rem;
+}
+
+#ndtModal .ndt-sub-card-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 0.1rem;
+}
+
+#ndtModal .ndt-inline-check {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    font-size: 0.75rem;
+    font-weight: 600;
+    color: #52525b;
+    cursor: pointer;
+}
+
+#ndtModal .ndt-inline-check input[type="checkbox"] {
+    width: auto;
+    margin: 0;
+}
+
+#ndtModal .ndt-fp-row {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 0.4rem;
+}
+
+#ndtModal .ndt-carb-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.8rem;
+}
+
+/* 7. 외벽 기울기 / 부재변위 방향 패드 */
+#ndtModal .ndt-side-pad {
+    display: grid;
+    grid-template-columns: 1fr 0.72fr 1fr;
+    grid-auto-rows: 38px;
+    gap: 0.35rem;
+}
+
+#ndtModal .ndt-dir-pad {
+    grid-template-columns: repeat(3, 36px);
+    grid-template-rows: repeat(3, 36px);
+    gap: 0.3rem;
+}
+
+#ndtModal .ndt-dir-btn {
+    border: 1px solid #d4d4d8;
+    border-radius: 8px;
+    background: #ffffff;
+    color: #27272a;
+    font-size: 0.96rem;
+    font-weight: 700;
+}
+
+#ndtModal .ndt-side-pad .ndt-dir-btn {
+    font-size: 0.84rem;
+}
+
+#ndtModal .ndt-dir-btn:hover {
+    border-color: #0284c7;
+    color: #0369a1;
+    background: #f0f9ff;
+}
+
+#ndtModal .ndt-dir-btn.active {
+    background: #0369a1;
+    border-color: #0369a1;
+    color: #ffffff;
+    box-shadow: 0 1px 3px rgba(3, 105, 161, 0.25);
+}
+
+#ndtModal .ndt-dir-btn.ndt-dir-zero {
+    font-size: 0.86rem;
+    font-weight: 800;
+    color: #52525b;
+}
+
+#ndtModal .ndt-dir-btn.ndt-dir-zero.active {
+    color: #ffffff;
+}
+
+/* 8. 콘크리트 강도 (앤빌·재령·R값 그리드·계산표) */
+#ndtModal .ndt-anvil-row {
+    align-items: flex-end;
+}
+
+#ndtModal .ndt-anvil-hint {
+    height: 36px;
+    padding: 0 0.65rem;
+    border-radius: 8px;
+    background: #f4f4f5;
+    border: 1px solid #e4e4e7;
+    color: #52525b;
+    font-size: 0.76rem;
+    font-weight: 600;
+    display: flex;
+    align-items: center;
+}
+
+#ndtModal .ndt-strength-r-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 0.45rem;
+    width: 100%;
+    margin-bottom: 0.35rem;
+}
+
+#ndtModal .ndt-strength-r-actions {
+    display: inline-flex;
+    gap: 0.3rem;
+    flex-shrink: 0;
+}
+
+#ndtModal .ndt-strength-r-actions .btn {
+    height: 28px;
+    padding: 0 0.55rem;
+    border-radius: 6px;
+    font-size: 0.72rem;
+    font-weight: 700;
+}
+
+#ndtModal .ndt-strength-slot-remove {
+    height: 36px;
+    width: 36px;
+    padding: 0;
+    border-radius: 8px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+}
+
+#ndtModal .ndt-strength-r-actions .ndt-strength-slot-add-r {
+    border-color: #d4d4d8;
+    color: #27272a;
+    background: #ffffff;
+}
+
+#ndtModal .ndt-strength-r-actions .ndt-strength-slot-add-r:hover {
+    background: #f4f4f5;
+    border-color: #a1a1aa;
+}
+
+#ndtModal .ndt-r-values-grid {
+    gap: 0.3rem;
+}
+
+#ndtModal .ndt-r-value-cell {
+    min-height: 32px;
+    border: 1px solid #d4d4d8;
+    border-radius: 7px;
+    background: #ffffff;
+    padding: 0.08rem 0.16rem 0.08rem 0.22rem;
+    transition: border-color 0.12s ease, box-shadow 0.12s ease;
+}
+
+#ndtModal .ndt-r-value-cell:focus-within {
+    border-color: #0284c7;
+    box-shadow: 0 0 0 2px rgba(2, 132, 199, 0.14);
+}
+
+#ndtModal .ndt-r-value-cell .ndt-r-value-input,
+#ndtModal .form-control.ndt-r-value-input {
+    border: none !important;
+    border-radius: 0 !important;
+    background: transparent !important;
+    box-shadow: none !important;
+    height: 100% !important;
+    min-height: 0 !important;
+    padding: 0 !important;
+    font-size: 0.82rem;
+    font-weight: 600;
+    color: #18181b;
+    font-variant-numeric: tabular-nums;
+}
+
+#ndtModal .ndt-r-value-cell .ndt-r-value-input:focus,
+#ndtModal .form-control.ndt-r-value-input:focus {
+    border: none !important;
+    box-shadow: none !important;
+    outline: none;
+}
+
+#ndtModal .ndt-strength-calc-card {
+    background: #f0f9ff;
+    border: 1px solid #bae6fd;
+    border-radius: 8px;
+    padding: 0.65rem 0.75rem;
+    font-size: 0.8rem;
+}
+
+#ndtModal .ndt-strength-calc-summary {
+    margin-bottom: 0.45rem;
+    color: #334155;
+    font-weight: 600;
+}
+
+#ndtModal .ndt-strength-calc-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.78rem;
+}
+
+#ndtModal .ndt-strength-calc-table th {
+    padding: 0.25rem 0.35rem;
+    text-align: left;
+    color: #0369a1;
+    font-weight: 700;
+    border-bottom: 1px solid #bae6fd;
+}
+
+#ndtModal .ndt-add-slot-btn {
+    align-self: flex-start;
+    height: 34px;
+    border-radius: 8px;
+    border: 1px dashed #cbd5e1;
+    background: #f8fafc;
+    color: #3f3f46;
+    font-weight: 700;
+}
+
+#ndtModal .ndt-add-slot-btn:hover {
+    border-color: #0284c7;
+    color: #0369a1;
+    background: #f0f9ff;
+}
+
+/* 9. 현장 사진 액션 버튼 행 (촬영 / 갤러리 / 붙여넣기) */
+#ndtModal .ndt-photo-action-row,
+#ndtDisplacementGroupEditModal .ndt-photo-action-row {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0.4rem;
+    margin-bottom: 0.45rem;
+}
+
+#ndtModal .ndt-photo-btn,
+#ndtDisplacementGroupEditModal .ndt-photo-btn {
+    height: 36px;
+    padding: 0 0.5rem;
+    border-radius: 8px;
+    border: 1px solid #d4d4d8;
+    background: #ffffff;
+    color: #27272a;
+    font-size: 0.78rem;
+    font-weight: 700;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.35rem;
+    white-space: nowrap;
+}
+
+#ndtModal .ndt-photo-btn:hover,
+#ndtDisplacementGroupEditModal .ndt-photo-btn:hover {
+    background: #f4f4f5;
+    border-color: #a1a1aa;
+    color: #18181b;
+}
+
+#ndtModal .ndt-photo-btn.ndt-photo-btn-primary,
+#ndtDisplacementGroupEditModal .ndt-photo-btn.ndt-photo-btn-primary {
+    background: #18181b;
+    border-color: #18181b;
+    color: #ffffff;
+}
+
+#ndtModal .ndt-photo-btn.ndt-photo-btn-primary:hover,
+#ndtDisplacementGroupEditModal .ndt-photo-btn.ndt-photo-btn-primary:hover {
+    background: #27272a;
+    border-color: #27272a;
+    color: #ffffff;
+}
+
+/* 10. 부동침하/부재변위 모달 보조 스타일 */
+#ndtDisplacementModal .ndt-inline-check-card,
+#ndtDisplacementGroupEditModal .ndt-inline-check-card {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.45rem;
+    padding: 0.55rem 0.65rem;
+    border-radius: 8px;
+    background: #fffbeb;
+    border: 1px solid #fde68a;
+    color: #92400e;
+    font-size: 0.78rem;
+    font-weight: 600;
+    line-height: 1.4;
+    cursor: pointer;
+}
+
+#ndtDisplacementModal .ndt-inline-check-card input,
+#ndtDisplacementGroupEditModal .ndt-inline-check-card input {
+    width: auto;
+    margin-top: 0.15rem;
+}
+
+/* 11. 균열 게이지·팁 모달 (#ndtCrackMonitorModal) 최적화 */
+#ndtCrackMonitorModal .ndt-crack-monitor-hint {
+    font-size: 0.78rem;
+    color: #64748b;
+    line-height: 1.4;
+    margin: 0 0 0.55rem;
+}
+
+#ndtCrackMonitorModal .ndt-crack-monitor-editor-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    margin-bottom: 0.65rem;
+}
+
+#ndtCrackMonitorModal .ndt-crack-monitor-defect-meta {
+    font-size: 0.78rem;
+    font-weight: 700;
+    color: #3f3f46;
+}
+
+#ndtCrackMonitorModal #ndtCrackGaugeMarkFields {
+    margin-bottom: 0.7rem;
+}
+
+#ndtCrackMonitorModal .defect-crack-monitor-block {
+    background: #ffffff;
+    border: 1px solid #e4e4e7;
+    border-radius: 10px;
+    padding: 0.75rem;
+    margin-bottom: 0;
+    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+}
+
+#ndtCrackMonitorModal .defect-crack-monitor-head {
+    font-size: 0.85rem;
+    font-weight: 800;
+    color: #18181b;
+    margin-bottom: 0.55rem;
+}
+
+#ndtCrackMonitorModal .defect-crack-monitor-meta {
+    gap: 0.5rem;
+    margin-bottom: 0.6rem;
+}
+
+#ndtCrackMonitorModal .defect-crack-monitor-meta label {
+    font-size: 0.73rem;
+    font-weight: 700;
+    color: #3f3f46;
+    gap: 0.25rem;
+}
+
+#ndtCrackMonitorModal .defect-crack-monitor-table-wrap {
+    overflow-x: auto !important;
+    overflow-y: visible;
+    -webkit-overflow-scrolling: touch;
+    border: 1px solid #e4e4e7;
+    border-radius: 8px;
+    background: #ffffff;
+    margin-bottom: 0.5rem;
+}
+
+#ndtCrackMonitorModal .defect-crack-monitor-table {
+    table-layout: auto !important;
+    min-width: 580px;
+}
+
+#ndtCrackMonitorModal .defect-crack-monitor-table-tip {
+    min-width: 470px;
+}
+
+#ndtCrackMonitorModal .defect-crack-monitor-table th {
+    background: #f4f4f5;
+    color: #3f3f46;
+    font-size: 0.71rem;
+    font-weight: 700;
+    padding: 0.38rem 0.35rem;
+    white-space: nowrap;
+    border-color: #e4e4e7;
+}
+
+#ndtCrackMonitorModal .defect-crack-monitor-table td {
+    padding: 0.3rem 0.28rem;
+    font-size: 0.75rem;
+    white-space: nowrap;
+    border-color: #e4e4e7;
+}
+
+#ndtCrackMonitorModal .defect-crack-monitor-table input {
+    height: 30px;
+    min-width: 54px;
+    padding: 0 0.38rem;
+    font-size: 0.76rem;
+    border: 1px solid #d4d4d8;
+    border-radius: 6px;
+    background: #ffffff;
+    color: #18181b;
+}
+
+#ndtCrackMonitorModal .defect-crack-monitor-table input[data-gauge-round],
+#ndtCrackMonitorModal .defect-crack-monitor-table input[data-tip-round] {
+    min-width: 78px;
+}
+
+#ndtCrackMonitorModal .defect-crack-monitor-table input[type="date"] {
+    min-width: 112px;
+}
+
+#ndtCrackMonitorModal .defect-crack-monitor-table input[data-gauge-note],
+#ndtCrackMonitorModal .defect-crack-monitor-table input[data-tip-note] {
+    min-width: 84px;
+}
+
+#ndtCrackMonitorModal .defect-crack-monitor-add {
+    height: 34px;
+    border: 1px dashed #cbd5e1;
+    border-radius: 8px;
+    background: #f8fafc;
+    color: #3f3f46;
+    font-size: 0.78rem;
+    font-weight: 700;
+}
+
+#ndtCrackMonitorModal .defect-crack-monitor-add:hover {
+    border-color: #0284c7;
+    background: #f0f9ff;
+    color: #0369a1;
+}
+
+#ndtCrackMonitorModal .crack-monitor-photo-compare {
+    margin-top: 0.6rem;
+    padding: 0.6rem;
+    border: 1px solid #e4e4e7;
+    border-radius: 8px;
+    background: #f8fafc;
+}
+
+#ndtCrackMonitorModal .crack-monitor-photo-actions .btn {
+    min-width: 28px;
+    height: 28px;
+    padding: 0 0.35rem;
+    border-radius: 6px;
+    border: 1px solid #d4d4d8;
+    background: #ffffff;
+    color: #3f3f46;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+}
+
+#ndtCrackMonitorModal .crack-monitor-photo-actions .btn:hover:not(:disabled) {
+    background: #f4f4f5;
+    border-color: #a1a1aa;
+    color: #18181b;
+}
+
+#ndtCrackMonitorModal .crack-monitor-photo-actions .crack-monitor-photo-clear:hover:not(:disabled) {
+    background: #fef2f2;
+    border-color: #fca5a5;
+    color: #dc2626;
+}
+
+/* 12. 모바일 · 소형 태블릿 터치 최적화 (≤768px 또는 가로 ≤1024px) */
+@media (max-width: 768px), (orientation: landscape) and (max-width: 1024px) {
+    html:not(.layout-desktop) #ndtModal .ndt-drawer-card,
+    html:not(.layout-desktop) #ndtModal.ndt-drawer-in-canvas .ndt-drawer-card,
+    html:not(.layout-desktop) #ndtDisplacementModal .ndt-drawer-card,
+    html:not(.layout-desktop) #ndtDisplacementModal.ndt-drawer-in-canvas .ndt-drawer-card,
+    html:not(.layout-desktop) #ndtDisplacementGroupEditModal .ndt-drawer-card,
+    html:not(.layout-desktop) #ndtDisplacementGroupEditModal.ndt-drawer-in-canvas .ndt-drawer-card {
+        width: 100%;
+        max-width: 100%;
+        height: 58vh;
+        height: 58dvh;
+        max-height: 58vh;
+        max-height: 58dvh;
+        min-height: 50vh;
+        min-height: 50dvh;
+        border-radius: 18px 18px 0 0;
+        border-left: 0;
+        border-right: 0;
+        border-bottom: 0;
+    }
+
+    html:not(.layout-desktop) #ndtCrackMonitorModal .ndt-drawer-card,
+    html:not(.layout-desktop) #ndtCrackMonitorModal.ndt-drawer-in-canvas .ndt-drawer-card {
+        width: 100%;
+        max-width: 100%;
+        height: 82vh;
+        height: 82dvh;
+        max-height: 82vh;
+        max-height: 82dvh;
+        border-radius: 18px 18px 0 0;
+        border-left: 0;
+        border-right: 0;
+        border-bottom: 0;
+    }
+
+    html:not(.layout-desktop) #ndtModal .defect-drawer-header,
+    html:not(.layout-desktop) #ndtCrackMonitorModal .defect-drawer-header,
+    html:not(.layout-desktop) #ndtDisplacementModal .defect-drawer-header,
+    html:not(.layout-desktop) #ndtDisplacementGroupEditModal .defect-drawer-header {
+        position: relative;
+        padding: 0.85rem 0.9rem 0.62rem;
+    }
+
+    html:not(.layout-desktop) #ndtModal .defect-drawer-header::before,
+    html:not(.layout-desktop) #ndtCrackMonitorModal .defect-drawer-header::before,
+    html:not(.layout-desktop) #ndtDisplacementModal .defect-drawer-header::before,
+    html:not(.layout-desktop) #ndtDisplacementGroupEditModal .defect-drawer-header::before {
+        content: "";
+        position: absolute;
+        top: 7px;
+        left: 50%;
+        transform: translateX(-50%);
+        width: 36px;
+        height: 4px;
+        border-radius: 999px;
+        background: #d4d4d8;
+    }
+
+    html:not(.layout-desktop) #ndtModal .defect-drawer-body,
+    html:not(.layout-desktop) #ndtCrackMonitorModal .ndt-crack-monitor-modal-body,
+    html:not(.layout-desktop) #ndtDisplacementModal .defect-drawer-body,
+    html:not(.layout-desktop) #ndtDisplacementGroupEditModal .defect-drawer-body {
+        padding: 0.78rem 0.85rem !important;
+        gap: 0.78rem !important;
+    }
+
+    html:not(.layout-desktop) #ndtModal .defect-drawer-footer,
+    html:not(.layout-desktop) #ndtCrackMonitorModal .defect-drawer-footer,
+    html:not(.layout-desktop) #ndtDisplacementModal .defect-drawer-footer,
+    html:not(.layout-desktop) #ndtDisplacementGroupEditModal .defect-drawer-footer {
+        padding: 0.58rem 0.85rem max(0.62rem, env(safe-area-inset-bottom, 0px));
+    }
+
+    html:not(.layout-desktop) #ndtModal .defect-drawer-footer .btn,
+    html:not(.layout-desktop) #ndtCrackMonitorModal .defect-drawer-footer .btn,
+    html:not(.layout-desktop) #ndtDisplacementModal .defect-drawer-footer .btn,
+    html:not(.layout-desktop) #ndtDisplacementGroupEditModal .defect-drawer-footer .btn {
+        height: 40px;
+        font-size: 0.86rem;
+    }
+
+    html:not(.layout-desktop) #ndtModal .form-control,
+    html:not(.layout-desktop) #ndtModal .form-select,
+    html:not(.layout-desktop) #ndtCrackMonitorModal .form-control,
+    html:not(.layout-desktop) #ndtCrackMonitorModal .form-select,
+    html:not(.layout-desktop) #ndtDisplacementModal .form-control,
+    html:not(.layout-desktop) #ndtDisplacementModal .form-select,
+    html:not(.layout-desktop) #ndtDisplacementGroupEditModal .form-control,
+    html:not(.layout-desktop) #ndtDisplacementGroupEditModal .form-select {
+        height: 40px;
+        min-height: 40px;
+        font-size: 0.88rem;
+    }
+
+    html:not(.layout-desktop) #ndtModal .ndt-seg-group {
+        height: 40px;
+    }
+
+    html:not(.layout-desktop) #ndtModal .ndt-seg-group.ndt-angle-seg {
+        height: auto;
+        min-height: 46px;
+    }
+
+    html:not(.layout-desktop) #ndtDisplacementGroupEditModal .ndt-seg-group.ndt-seg-compact {
+        height: 34px;
+    }
+
+    html:not(.layout-desktop) #ndtModal .ndt-seg-btn,
+    html:not(.layout-desktop) #ndtDisplacementGroupEditModal .ndt-seg-btn {
+        font-size: 0.82rem;
+    }
+
+    html:not(.layout-desktop) #ndtModal .ndt-no-step-row,
+    html:not(.layout-desktop) #ndtModal .ndt-pick-direct-row .btn,
+    html:not(.layout-desktop) #ndtModal .ndt-photo-btn,
+    html:not(.layout-desktop) #ndtDisplacementGroupEditModal .ndt-photo-btn {
+        height: 40px;
+    }
+
+    html:not(.layout-desktop) #ndtModal .ndt-strength-slot-remove {
+        height: 40px;
+        width: 40px;
+    }
+
+    html:not(.layout-desktop) #ndtModal .ndt-no-step-btn {
+        min-width: 38px;
+    }
+
+    /* 모바일에서도 폭/춤 2열 쌍 유지(빠른 숫자 연속 입력) */
+    html:not(.layout-desktop) #ndtModal .ndt-form-row-2col {
+        grid-template-columns: 1fr 1fr;
+        gap: 0.45rem;
+    }
+
+    html:not(.layout-desktop) #ndtModal .ndt-fp-row {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    html:not(.layout-desktop) #ndtModal .ndt-quick-chip-grid .defect-quick-chip,
+    html:not(.layout-desktop) #ndtDisplacementModal .ndt-quick-chip-grid .defect-quick-chip,
+    html:not(.layout-desktop) #ndtDisplacementGroupEditModal .ndt-quick-chip-grid .defect-quick-chip {
+        min-height: 36px;
+        font-size: 0.78rem;
+    }
+
+    html:not(.layout-desktop) #ndtModal .ndt-r-values-grid {
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+        gap: 0.35rem;
+    }
+
+    html:not(.layout-desktop) #ndtModal .ndt-r-value-cell {
+        min-height: 36px;
+    }
+
+    html:not(.layout-desktop) #ndtCrackMonitorModal .crack-monitor-photo-actions .btn {
+        min-width: 32px;
+        height: 32px;
+    }
+}
+
+/* 13. 다크 모드 대응 */
+body.theme-dark #ndtModal .ndt-drawer-card,
+body.theme-dark #ndtCrackMonitorModal .ndt-drawer-card,
+body.theme-dark #ndtDisplacementModal .ndt-drawer-card,
+body.theme-dark #ndtDisplacementGroupEditModal .ndt-drawer-card,
+body.theme-dark #ndtModal .defect-drawer-header,
+body.theme-dark #ndtCrackMonitorModal .defect-drawer-header,
+body.theme-dark #ndtDisplacementModal .defect-drawer-header,
+body.theme-dark #ndtDisplacementGroupEditModal .defect-drawer-header,
+body.theme-dark #ndtModal .defect-drawer-body,
+body.theme-dark #ndtDisplacementModal .defect-drawer-body,
+body.theme-dark #ndtDisplacementGroupEditModal .defect-drawer-body,
+body.theme-dark #ndtModal .defect-drawer-footer,
+body.theme-dark #ndtCrackMonitorModal .defect-drawer-footer,
+body.theme-dark #ndtDisplacementModal .defect-drawer-footer,
+body.theme-dark #ndtDisplacementGroupEditModal .defect-drawer-footer {
+    background: #18181b;
+    border-color: #3f3f46;
+}
+
+body.theme-dark #ndtCrackMonitorModal .ndt-crack-monitor-modal-body {
+    background: #121215;
+}
+
+body.theme-dark #ndtModal .defect-drawer-title-wrap h3,
+body.theme-dark #ndtCrackMonitorModal .defect-drawer-title-wrap h3,
+body.theme-dark #ndtDisplacementModal .defect-drawer-title-wrap h3,
+body.theme-dark #ndtDisplacementGroupEditModal .defect-drawer-title-wrap h3 {
+    color: #f4f4f5;
+}
+
+body.theme-dark #ndtModal .defect-drawer-title-wrap h3 i,
+body.theme-dark #ndtCrackMonitorModal .defect-drawer-title-wrap h3 i,
+body.theme-dark #ndtDisplacementModal .defect-drawer-title-wrap h3 i,
+body.theme-dark #ndtDisplacementGroupEditModal .defect-drawer-title-wrap h3 i {
+    color: #38bdf8;
+}
+
+body.theme-dark #ndtModal .form-label,
+body.theme-dark #ndtCrackMonitorModal .form-label,
+body.theme-dark #ndtDisplacementModal .form-label,
+body.theme-dark #ndtDisplacementGroupEditModal .form-label {
+    color: #d4d4d8;
+}
+
+body.theme-dark #ndtModal .form-control,
+body.theme-dark #ndtModal .form-select,
+body.theme-dark #ndtCrackMonitorModal .form-control,
+body.theme-dark #ndtCrackMonitorModal .form-select,
+body.theme-dark #ndtDisplacementModal .form-control,
+body.theme-dark #ndtDisplacementModal .form-select,
+body.theme-dark #ndtDisplacementGroupEditModal .form-control,
+body.theme-dark #ndtDisplacementGroupEditModal .form-select {
+    background-color: #27272a;
+    border-color: #3f3f46 !important;
+    color: #f4f4f5;
+}
+
+body.theme-dark #ndtModal .form-control:focus,
+body.theme-dark #ndtModal .form-select:focus,
+body.theme-dark #ndtCrackMonitorModal .form-control:focus,
+body.theme-dark #ndtCrackMonitorModal .form-select:focus,
+body.theme-dark #ndtDisplacementModal .form-control:focus,
+body.theme-dark #ndtDisplacementModal .form-select:focus,
+body.theme-dark #ndtDisplacementGroupEditModal .form-control:focus,
+body.theme-dark #ndtDisplacementGroupEditModal .form-select:focus {
+    border-color: #38bdf8 !important;
+    box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.16) !important;
+}
+
+body.theme-dark #ndtModal .form-select:disabled,
+body.theme-dark #ndtModal .form-control[readonly],
+body.theme-dark #ndtModal .ndt-result-input,
+body.theme-dark #ndtDisplacementModal .ndt-result-input {
+    background-color: #1f1f24;
+    border-color: #3f3f46 !important;
+    color: #e4e4e7;
+}
+
+body.theme-dark #ndtModal .ndt-result-grade,
+body.theme-dark #ndtDisplacementModal .ndt-result-grade {
+    color: #4ade80 !important;
+}
+
+body.theme-dark #ndtModal .ndt-no-step-row,
+body.theme-dark #ndtModal .ndt-r-value-cell,
+body.theme-dark #ndtModal .ndt-quick-chip-grid .defect-quick-chip,
+body.theme-dark #ndtDisplacementModal .ndt-quick-chip-grid .defect-quick-chip,
+body.theme-dark #ndtDisplacementGroupEditModal .ndt-quick-chip-grid .defect-quick-chip,
+body.theme-dark #ndtModal .ndt-pick-direct-row .btn,
+body.theme-dark #ndtModal .ndt-photo-btn:not(.ndt-photo-btn-primary),
+body.theme-dark #ndtDisplacementGroupEditModal .ndt-photo-btn:not(.ndt-photo-btn-primary),
+body.theme-dark #ndtModal .ndt-dir-btn {
+    background: #27272a;
+    border-color: #3f3f46;
+    color: #e4e4e7;
+}
+
+body.theme-dark #ndtModal .ndt-no-step-btn {
+    background: #3f3f46;
+    color: #f4f4f5;
+}
+
+body.theme-dark #ndtModal .ndt-sub-card,
+body.theme-dark #ndtModal #ndtMeasureOptsRow.ndt-measure-opts,
+body.theme-dark #ndtModal .ndt-anvil-hint,
+body.theme-dark #ndtCrackMonitorModal .defect-crack-monitor-block,
+body.theme-dark #ndtCrackMonitorModal .crack-monitor-photo-compare {
+    background: #27272a;
+    border-color: #3f3f46;
+    color: #e4e4e7;
+}
+
+body.theme-dark #ndtModal .ndt-strength-calc-card {
+    background: rgba(14, 116, 144, 0.18);
+    border-color: rgba(56, 189, 248, 0.35);
+}
+
+body.theme-dark #ndtModal .ndt-r-value-input {
+    color: #f4f4f5;
+}
+
+body.theme-dark #ndtCrackMonitorModal .defect-crack-monitor-head {
+    color: #f4f4f5;
+}
+
+body.theme-dark #ndtCrackMonitorModal .defect-crack-monitor-table th {
+    background: #1f1f24;
+    color: #d4d4d8;
+    border-color: #3f3f46;
+}
+
+body.theme-dark #ndtCrackMonitorModal .defect-crack-monitor-table td {
+    border-color: #3f3f46;
+}
+
+body.theme-dark #ndtCrackMonitorModal .defect-crack-monitor-table input {
+    background: #18181b;
+    border-color: #3f3f46;
+    color: #f4f4f5;
+}
+
+body.theme-dark #ndtCrackMonitorModal .crack-monitor-photo-actions .btn {
+    background: #18181b;
+    border-color: #3f3f46;
+    color: #e4e4e7;
+}
+
+body.theme-dark #ndtModal #ndtCategory:disabled {
+    color: #a1a1aa;
+}
+
+body.theme-dark #ndtModal .ndt-seg-group,
+body.theme-dark #ndtDisplacementGroupEditModal .ndt-seg-group {
+    background: #27272a;
+    border-color: #3f3f46;
+}
+
+body.theme-dark #ndtModal .ndt-seg-btn,
+body.theme-dark #ndtDisplacementGroupEditModal .ndt-seg-btn {
+    color: #d4d4d8;
+}
+
+body.theme-dark #ndtModal .ndt-seg-btn:hover,
+body.theme-dark #ndtDisplacementGroupEditModal .ndt-seg-btn:hover {
+    background: #3f3f46;
+    color: #ffffff;
+}
+
+body.theme-dark #ndtModal .ndt-seg-btn.active,
+body.theme-dark #ndtDisplacementGroupEditModal .ndt-seg-btn.active {
+    background: #0c4a6e;
+    border-color: #0284c7;
+    color: #e0f2fe;
+}
+
+body.theme-dark #ndtModal .ndt-seg-btn[data-tone="good"].active {
+    background: rgba(22, 163, 74, 0.22);
+    border-color: #22c55e;
+    color: #86efac;
+}
+
+body.theme-dark #ndtModal .ndt-seg-btn[data-tone="warn"].active {
+    background: rgba(217, 119, 6, 0.22);
+    border-color: #f59e0b;
+    color: #fde68a;
+}
+
+body.theme-dark #ndtModal .ndt-seg-btn[data-tone="danger"].active {
+    background: rgba(220, 38, 38, 0.22);
+    border-color: #ef4444;
+    color: #fca5a5;
+}

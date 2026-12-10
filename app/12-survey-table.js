@@ -4158,6 +4158,8 @@
             const b = document.getElementById(id);
             if (b) b.classList.toggle('is-set', on);
         });
+        const exportTrigger = document.getElementById('btnNdtToolbarMenuExport');
+        if (exportTrigger) exportTrigger.classList.toggle('has-crop-set', on);
     }
 
     /** 범위 안에 그릴 범례의 크기(범위 좌표). 범례 항목이 없으면 null. */
@@ -4597,14 +4599,15 @@
     window.openNdtPrintCropModal = openNdtPrintCropModal;
     (function installNdtPrintCropButtons() {
         const title = '비파괴 조사 위치도 출력 범위 — 한글·PDF 비파괴 위치도에 넣을 부분을 정합니다(정하지 않으면 도면 전체)';
-        const pdfChip = document.querySelector('#tab-ndt .ndt-top-canvas-tools .filter-group [onclick*="exportCurrentFloorNdtVectorPdf"]');
+        const pdfChip = document.querySelector('#tab-ndt .ndt-top-canvas-tools [onclick*="exportCurrentFloorNdtVectorPdf"]');
         if (pdfChip && !document.getElementById('btnOpenNdtPrintCropModal')) {
             const chip = document.createElement('button');
             chip.type = 'button';
             chip.id = 'btnOpenNdtPrintCropModal';
-            chip.className = 'chip';
+            chip.className = 'ndt-print-crop-menuitem';
+            chip.setAttribute('role', 'menuitem');
             chip.title = title;
-            chip.innerHTML = '<i class="fa-solid fa-crop-simple"></i> 출력 범위';
+            chip.innerHTML = '<i class="fa-solid fa-crop-simple" aria-hidden="true"></i><span class="toolbar-menu-text"><span class="toolbar-menu-title">출력 범위</span><span class="toolbar-menu-sub">위치도에 넣을 영역 지정</span></span>';
             pdfChip.parentNode.insertBefore(chip, pdfChip.nextSibling);
             chip.addEventListener('click', openNdtPrintCropModal);
         }

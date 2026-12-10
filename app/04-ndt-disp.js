@@ -200,29 +200,29 @@
 
     const NDT_DIM_LABELS = {
         beam: {
-            designPrimary: '📐 설계 폭 (mm)',
-            designSecondary: '📐 설계 춤 (mm)',
-            measuredPrimary: '📐 실측 폭 (mm)',
-            measuredSecondary: '📐 실측 춤 (mm)',
+            designPrimary: '설계 폭 (mm)',
+            designSecondary: '설계 춤 (mm)',
+            measuredPrimary: '실측 폭 (mm)',
+            measuredSecondary: '실측 춤 (mm)',
             designPrimaryPh: '예: 400',
             designSecondaryPh: '예: 600',
             measuredPrimaryPh: '예: 396',
             measuredSecondaryPh: '예: 598'
         },
         column: {
-            designPrimary: '📐 설계 정면폭 (mm)',
-            designSecondary: '📐 설계 측면폭 (mm)',
-            measuredPrimary: '📐 실측 정면폭 (mm)',
-            measuredSecondary: '📐 실측 측면폭 (mm)',
+            designPrimary: '설계 정면폭 (mm)',
+            designSecondary: '설계 측면폭 (mm)',
+            measuredPrimary: '실측 정면폭 (mm)',
+            measuredSecondary: '실측 측면폭 (mm)',
             designPrimaryPh: '예: 600',
             designSecondaryPh: '예: 600',
             measuredPrimaryPh: '예: 595',
             measuredSecondaryPh: '예: 595'
         },
         thickness: {
-            designPrimary: '📐 설계 두께 (mm)',
+            designPrimary: '설계 두께 (mm)',
             designSecondary: '',
-            measuredPrimary: '📐 실측 두께 (mm)',
+            measuredPrimary: '실측 두께 (mm)',
             measuredSecondary: '',
             designPrimaryPh: '예: 200',
             designSecondaryPh: '',
@@ -230,9 +230,9 @@
             measuredSecondaryPh: ''
         },
         circle: {
-            designPrimary: '📐 설계 지름 (mm)',
+            designPrimary: '설계 지름 (mm)',
             designSecondary: '',
-            measuredPrimary: '📐 실측 지름 (mm)',
+            measuredPrimary: '실측 지름 (mm)',
             measuredSecondary: '',
             designPrimaryPh: '예: 500',
             designSecondaryPh: '',

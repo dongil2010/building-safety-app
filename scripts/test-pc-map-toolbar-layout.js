@@ -85,7 +85,7 @@ assert.ok(/id="btnModeArea"[\s\S]*?>\s*<i[^>]*><\/i>\s*영역\s*<span/.test(mode
 assert.ok(/id="btnBoxAutoLayout"[^>]*>\s*박스 정리\s*<\/button>/.test(pcToolbar), '박스 정리 라벨 단축');
 assert.ok(/id="btnAlignMarkingsPendingQuick"[^>]*hidden/.test(pcToolbar), '대기 중 빠른 버튼 기본 hidden');
 assert.ok(html.includes('id="mobileMapSideRail"') && html.includes('<span>핀</span>'), '모바일 레일 유지');
-assert.ok(html.includes('id="btnNdtModeMark"') && html.includes('[NDT 위치 마킹]'), 'NDT 툴바 유지');
+assert.ok(html.includes('id="btnNdtModeMark"') && html.includes('id="ndtCanvasTopToolbar"'), 'NDT 툴바 유지');
 
 // 4) 줌 순서: 축소(-) → 배율 → 확대(+) → 맞춤
 const zOut = pcToolbar.indexOf('id="btnZoomOut"');

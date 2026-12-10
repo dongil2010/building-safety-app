@@ -6291,7 +6291,7 @@ document.addEventListener('DOMContentLoaded', () => {
         }
     }
 
-// @@app-part 02-buildings.js sha=c244379aca49 — 원본은 app/02-buildings.js (여기 말고 거기서 고칠 것)
+// @@app-part 02-buildings.js sha=4b20676a153f — 원본은 app/02-buildings.js (여기 말고 거기서 고칠 것)
     // --- 5. TAB MANAGER (진입 로직은 js/tabs/*.js) ---
     // ---- 마지막 작업 위치 기억·복원 (js/core/last-location.js, 2026-10-28) ----
     // 로그인 직후 복원 시도가 끝나기 전에는 기록·삭제를 하지 않는다(부팅 중 switchTab('tab-home')이 기록을 지우지 않게).
@@ -6400,6 +6400,7 @@ document.addEventListener('DOMContentLoaded', () => {
         // 2026-11-28 거리 재기도 끝낸다(막대가 다른 탭 위에 남지 않게)
         try {
             if (typeof window.closePcMapToolbarDropdowns === 'function') window.closePcMapToolbarDropdowns();
+            if (typeof window.closePcNdtToolbarDropdowns === 'function') window.closePcNdtToolbarDropdowns();
             if (window.measureState && typeof window.endMeasure === 'function') window.endMeasure();
         } catch (_e) { /* ignore */ }
         try {
@@ -15313,7 +15314,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         return 'ndtStrength';
     }
 
-// @@app-part 04-ndt-disp.js sha=cf986d14ce67 — 원본은 app/04-ndt-disp.js (여기 말고 거기서 고칠 것)
+// @@app-part 04-ndt-disp.js sha=a6f5aab0d0eb — 원본은 app/04-ndt-disp.js (여기 말고 거기서 고칠 것)
     // --- 바닥 수직변위: 그룹(NO.박스) + 다중 레벨 포인트 데이터 ---
     const NDT_DISPLACEMENT_COLORS = ['#ef4444', '#525252', '#f97316', '#22c55e', '#a855f7', '#eab308', '#06b6d4', '#ec4899'];
     const NDT_GRADE_BADGES = {
@@ -15515,29 +15516,29 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
 
     const NDT_DIM_LABELS = {
         beam: {
-            designPrimary: '📐 설계 폭 (mm)',
-            designSecondary: '📐 설계 춤 (mm)',
-            measuredPrimary: '📐 실측 폭 (mm)',
-            measuredSecondary: '📐 실측 춤 (mm)',
+            designPrimary: '설계 폭 (mm)',
+            designSecondary: '설계 춤 (mm)',
+            measuredPrimary: '실측 폭 (mm)',
+            measuredSecondary: '실측 춤 (mm)',
             designPrimaryPh: '예: 400',
             designSecondaryPh: '예: 600',
             measuredPrimaryPh: '예: 396',
             measuredSecondaryPh: '예: 598'
         },
         column: {
-            designPrimary: '📐 설계 정면폭 (mm)',
-            designSecondary: '📐 설계 측면폭 (mm)',
-            measuredPrimary: '📐 실측 정면폭 (mm)',
-            measuredSecondary: '📐 실측 측면폭 (mm)',
+            designPrimary: '설계 정면폭 (mm)',
+            designSecondary: '설계 측면폭 (mm)',
+            measuredPrimary: '실측 정면폭 (mm)',
+            measuredSecondary: '실측 측면폭 (mm)',
             designPrimaryPh: '예: 600',
             designSecondaryPh: '예: 600',
             measuredPrimaryPh: '예: 595',
             measuredSecondaryPh: '예: 595'
         },
         thickness: {
-            designPrimary: '📐 설계 두께 (mm)',
+            designPrimary: '설계 두께 (mm)',
             designSecondary: '',
-            measuredPrimary: '📐 실측 두께 (mm)',
+            measuredPrimary: '실측 두께 (mm)',
             measuredSecondary: '',
             designPrimaryPh: '예: 200',
             designSecondaryPh: '',
@@ -15545,9 +15546,9 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             measuredSecondaryPh: ''
         },
         circle: {
-            designPrimary: '📐 설계 지름 (mm)',
+            designPrimary: '설계 지름 (mm)',
             designSecondary: '',
-            measuredPrimary: '📐 실측 지름 (mm)',
+            measuredPrimary: '실측 지름 (mm)',
             measuredSecondary: '',
             designPrimaryPh: '예: 500',
             designSecondaryPh: '',
@@ -19984,7 +19985,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         if (btn) btn.focus();
     };
     window.closeNdtFloorSurveyModal = closeNdtFloorSurveyModal;
-// @@app-part 05-ndt-strength.js sha=8ea8445f9621 — 원본은 app/05-ndt-strength.js (여기 말고 거기서 고칠 것)
+// @@app-part 05-ndt-strength.js sha=7e197f3c4b2f — 원본은 app/05-ndt-strength.js (여기 말고 거기서 고칠 것)
     // --- 콘크리트 강도(반발경도) 추정 엔진 ---
     // 회사에서 쓰던 엑셀(반발경도-고강도포함) 자료를 그대로 옮겼다.
     // 각 행: [R, 0도 보정값, +90도 보정값, +45도 보정값, -45도 보정값, -90도 보정값]
@@ -20719,11 +20720,11 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             if (stdGrp) stdGrp.style.display = 'none';
             if (statusGrp) statusGrp.style.display = 'none';
             if (tiltGrp) tiltGrp.style.display = 'flex';
-            if (valTitle) valTitle.textContent = '📊 세점 측정값 (양 단부 평균 - 중앙부 = 처짐량 연산)';
-            if (avgTitle) avgTitle.textContent = '⚡ 처짐량 (예: 3.2mm)';
-            if (lblHeight) lblHeight.textContent = '📏 부재 길이 (L) *';
-            if (lblTiltRatio) lblTiltRatio.textContent = '📐 처짐비 (1/L)';
-            if (lblGrade) lblGrade.textContent = '🏷️ 처짐 안전등급';
+            if (valTitle) valTitle.textContent = '세점 측정값 (양 단부 평균 - 중앙부 = 처짐량 연산)';
+            if (avgTitle) avgTitle.textContent = '처짐량 (예: 3.2mm)';
+            if (lblHeight) lblHeight.textContent = '부재 길이 (L) *';
+            if (lblTiltRatio) lblTiltRatio.textContent = '처짐비 (1/L)';
+            if (lblGrade) lblGrade.textContent = '처짐 안전등급';
             if (v1El) v1El.placeholder = '단부 1 (예: 5.0mm)';
             if (v2El) v2El.placeholder = '중앙부 (예: 2.0mm)';
             if (v3El) v3El.placeholder = '단부 2 (예: 5.0mm)';
@@ -20731,11 +20732,11 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             if (stdGrp) stdGrp.style.display = 'none';
             if (statusGrp) statusGrp.style.display = 'none';
             if (tiltGrp) tiltGrp.style.display = 'flex';
-            if (valTitle) valTitle.textContent = '📊 현장 측정값 (1~3회 입력 시 변위량 자동 연산)';
-            if (avgTitle) avgTitle.textContent = '⚡ 변위량 (예: 3.2mm)';
-            if (lblHeight) lblHeight.textContent = '📏 측정 높이 (H) *';
-            if (lblTiltRatio) lblTiltRatio.textContent = '📐 기울기 비율 (1/H)';
-            if (lblGrade) lblGrade.textContent = '🏷️ 기울기 안전등급';
+            if (valTitle) valTitle.textContent = '현장 측정값 (1~3회 입력 시 변위량 자동 연산)';
+            if (avgTitle) avgTitle.textContent = '변위량 (예: 3.2mm)';
+            if (lblHeight) lblHeight.textContent = '측정 높이 (H) *';
+            if (lblTiltRatio) lblTiltRatio.textContent = '기울기 비율 (1/H)';
+            if (lblGrade) lblGrade.textContent = '기울기 안전등급';
             if (v1El) v1El.placeholder = '1회 (예: 3.0mm)';
             if (v2El) v2El.placeholder = '2회 (예: 3.5mm)';
             if (v3El) v3El.placeholder = '3회 (예: 3.0mm)';
@@ -20743,8 +20744,8 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             if (stdGrp) stdGrp.style.display = 'flex';
             if (statusGrp) statusGrp.style.display = 'none'; // 상태판정 대신 단면적비율(c%)/등급 자동표시
             if (tiltGrp) tiltGrp.style.display = 'none';
-            if (valTitle) valTitle.textContent = '📊 실측 폭/치수 측정값 (1~3회 입력 시 평균 자동 연산)';
-            if (avgTitle) avgTitle.textContent = '⚡ 실측 폭/치수 평균';
+            if (valTitle) valTitle.textContent = '실측 폭/치수 측정값 (1~3회 입력 시 평균 자동 연산)';
+            if (avgTitle) avgTitle.textContent = '실측 폭/치수 평균';
             if (v1El) v1El.placeholder = '1회 측정값(mm)';
             if (v2El) v2El.placeholder = '2회 측정값(mm)';
             if (v3El) v3El.placeholder = '3회 측정값(mm)';
@@ -20756,8 +20757,8 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             if (stdGrp) stdGrp.style.display = 'flex';
             if (statusGrp) statusGrp.style.display = 'flex';
             if (tiltGrp) tiltGrp.style.display = 'none';
-            if (valTitle) valTitle.textContent = '📊 현장 측정값 (1~3회 입력 시 평균 자동 연산)';
-            if (avgTitle) avgTitle.textContent = '⚡ 평균 / 종합 결과값';
+            if (valTitle) valTitle.textContent = '현장 측정값 (1~3회 입력 시 평균 자동 연산)';
+            if (avgTitle) avgTitle.textContent = '평균 / 종합 결과값';
             if (v1El) v1El.placeholder = '1회 측정값';
             if (v2El) v2El.placeholder = '2회 측정값';
             if (v3El) v3El.placeholder = '3회 측정값';
@@ -20883,49 +20884,49 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         const container = document.getElementById('ndtStrengthSlotsContainer');
         if (!container) return;
         container.innerHTML = ndtStrengthSlots.map((slot, idx) => `
-            <div class="ndt-strength-slot-card" data-slot="${idx}" style="border:1px solid var(--border-color); border-radius:10px; padding:0.7rem; display:flex; flex-direction:column; gap:0.6rem;">
+            <div class="ndt-strength-slot-card ndt-sub-card" data-slot="${idx}">
                 <div style="display:flex; gap:0.5rem; align-items:flex-end;">
                     <div class="form-group" style="flex:1; min-width:0; margin:0;">
-                        <label class="form-label">📍 측정 위치 ${ndtStrengthSlots.length > 1 ? `(${idx + 1})` : ''}${idx === 0 ? ' *' : ''}</label>
+                        <label class="form-label">측정 위치 ${ndtStrengthSlots.length > 1 ? `(${idx + 1})` : ''}${idx === 0 ? ' *' : ''}</label>
                         <input type="text" class="form-control ndt-strength-slot-location" data-slot="${idx}" value="${slot.location || ''}" placeholder="예: 101동 1F 기둥 C1 하부(플렌지)" style="width:100%; min-width:0; box-sizing:border-box;">
                     </div>
-                    ${ndtStrengthSlots.length > 1 ? `<button type="button" class="btn btn-sm btn-outline ndt-strength-slot-remove" data-slot="${idx}" style="border-color:#ef4444; color:#ef4444; flex-shrink:0;" title="이 위치 삭제"><i class="fa-solid fa-trash"></i></button>` : ''}
+                    ${ndtStrengthSlots.length > 1 ? `<button type="button" class="btn btn-sm btn-danger-outline ndt-strength-slot-remove" data-slot="${idx}" style="flex-shrink:0;" title="이 위치 삭제"><i class="fa-solid fa-trash"></i></button>` : ''}
                 </div>
                 <div class="form-group" style="margin:0;">
-                    <label class="form-label">📷 R값 측정지 사진 스캔 (사진에서 숫자 자동 인식)</label>
-                    <div style="display:flex; gap:0.5rem;">
-                        <button type="button" class="btn ndt-strength-slot-scan-btn" data-slot="${idx}" data-mode="camera" style="flex:1; background: linear-gradient(135deg, #2a2a2a, #1f1f1f); color:white; font-size:0.85rem;">
-                            <i class="fa-solid fa-camera"></i> 측정지 촬영
+                    <label class="form-label">R값 측정지 사진 스캔 (사진에서 숫자 자동 인식)</label>
+                    <div class="ndt-photo-action-row">
+                        <button type="button" class="btn ndt-photo-btn ndt-photo-btn-primary ndt-strength-slot-scan-btn" data-slot="${idx}" data-mode="camera">
+                            <i class="fa-solid fa-camera" aria-hidden="true"></i> 측정지 촬영
                         </button>
-                        <button type="button" class="btn ndt-strength-slot-scan-btn" data-slot="${idx}" data-mode="gallery" style="flex:1; background: linear-gradient(135deg, #2a2a2a, #1f1f1f); color:white; font-size:0.85rem;">
-                            <i class="fa-solid fa-image"></i> 갤러리에서
+                        <button type="button" class="btn btn-outline ndt-photo-btn ndt-strength-slot-scan-btn" data-slot="${idx}" data-mode="gallery">
+                            <i class="fa-solid fa-image" aria-hidden="true"></i> 갤러리
                         </button>
-                        <button type="button" class="btn ndt-strength-slot-scan-btn" data-slot="${idx}" data-mode="paste" style="flex:1; background: linear-gradient(135deg, #2a2a2a, #1f1f1f); color:white; font-size:0.85rem;" title="Win+Shift+S로 캡처한 그림 붙여넣기 (이 창에서 Ctrl+V도 됨)">
-                            <i class="fa-solid fa-paste"></i> 붙여넣기
+                        <button type="button" class="btn btn-outline ndt-photo-btn ndt-strength-slot-scan-btn" data-slot="${idx}" data-mode="paste" title="Win+Shift+S로 캡처한 그림 붙여넣기 (이 창에서 Ctrl+V도 됨)">
+                            <i class="fa-solid fa-paste" aria-hidden="true"></i> 붙여넣기
                         </button>
                     </div>
-                    <div style="font-size:0.72rem; color:var(--text-muted); margin-top:0.25rem;">찍은 뒤 측정지 부분만 잘라서 인식·저장합니다. PC는 Win+Shift+S로 캡처 → 「붙여넣기」 또는 Ctrl+V.</div>
+                    <div class="ndt-field-help">찍은 뒤 측정지 부분만 잘라서 인식·저장합니다. PC는 Win+Shift+S 캡처 → 「붙여넣기」 또는 Ctrl+V.</div>
                     <div id="rScanStatus-${idx}" style="font-size:0.78rem; color:var(--text-muted); margin-top:0.3rem;"></div>
                     <div id="ndtStrengthPhotoPreview-${idx}" style="margin-top:0.4rem;"></div>
                 </div>
                 <div class="form-group" style="margin:0;">
-                    <label class="form-label" style="display:flex; justify-content:space-between; align-items:center; gap:0.5rem;">
-                        <span>🔢 R값 (반발경도) — 최대 ${MAX_R_VALUES_PER_SLOT}개, 인식/입력 후 꼭 확인해주세요</span>
-                        <span style="display:flex; gap:0.35rem; flex-shrink:0;">
-                            <button type="button" class="btn btn-sm btn-outline ndt-strength-slot-clear-r" data-slot="${idx}" style="border-color:#ef4444; color:#ef4444;" title="R값 전체 지우기"><i class="fa-solid fa-eraser"></i> 초기화</button>
-                            <button type="button" class="btn btn-sm btn-outline ndt-strength-slot-add-r" data-slot="${idx}" style="border-color:#6b6b6b; color:#6b6b6b;"><i class="fa-solid fa-plus"></i> 추가</button>
+                    <label class="form-label ndt-strength-r-head">
+                        <span>R값 (반발경도) <span class="form-label-hint">최대 ${MAX_R_VALUES_PER_SLOT}개, 인식 후 확인</span></span>
+                        <span class="ndt-strength-r-actions">
+                            <button type="button" class="btn btn-sm btn-danger-outline ndt-strength-slot-clear-r" data-slot="${idx}" title="R값 전체 지우기"><i class="fa-solid fa-eraser"></i> 초기화</button>
+                            <button type="button" class="btn btn-sm btn-outline ndt-strength-slot-add-r" data-slot="${idx}"><i class="fa-solid fa-plus"></i> 추가</button>
                         </span>
                     </label>
                     <div id="ndtRValuesList-${idx}" class="ndt-r-values-grid">${rValueChipsHtml(idx)}</div>
                 </div>
-                <div style="background: rgba(2,132,199,0.08); border:1px solid rgba(2,132,199,0.3); border-radius:8px; padding:0.7rem 0.9rem; font-size:0.82rem;">
-                    <div id="ndtStrengthCalcSummary-${idx}" style="margin-bottom:0.5rem; color:var(--text-muted);">R값을 입력하면 자동으로 계산됩니다.</div>
-                    <table style="width:100%; border-collapse:collapse; font-size:0.8rem;">
+                <div class="ndt-strength-calc-card">
+                    <div id="ndtStrengthCalcSummary-${idx}" class="ndt-strength-calc-summary">R값을 입력하면 자동으로 계산됩니다.</div>
+                    <table class="ndt-strength-calc-table">
                         <thead>
-                            <tr style="text-align:left; color:var(--text-muted); border-bottom:1px solid rgba(2,132,199,0.3);">
-                                <th style="padding:0.25rem 0.4rem; width:1.6rem;">포함</th>
-                                <th style="padding:0.25rem 0.4rem;">추정식</th>
-                                <th style="padding:0.25rem 0.4rem; text-align:right;">압축강도 (MPa)</th>
+                            <tr>
+                                <th style="width:2.8rem; white-space:nowrap;">포함</th>
+                                <th>추정식</th>
+                                <th style="text-align:right;">압축강도 (MPa)</th>
                             </tr>
                         </thead>
                         <tbody id="ndtStrengthFormulaResults-${idx}"></tbody>
@@ -20941,9 +20942,10 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             });
         });
         container.querySelectorAll('.ndt-strength-slot-remove').forEach(el => {
-            el.addEventListener('click', async (e) => {
+            el.addEventListener('click', async () => {
+                const idx = parseInt(el.dataset.slot, 10);
+                if (!Number.isInteger(idx) || idx < 0 || idx >= ndtStrengthSlots.length) return;
                 if (!await window.confirmDelete('이 측정 위치와 입력한 R값을 삭제할까요?')) return;
-                const idx = parseInt(e.currentTarget.dataset.slot, 10);
                 const bldgForRemove = window.state.currentBuilding;
                 const removedPhotoId = ndtStrengthSlots[idx] && ndtStrengthSlots[idx].photoId;
                 if (bldgForRemove && bldgForRemove.id && removedPhotoId) deleteStrengthPhotoStorage(bldgForRemove.id, removedPhotoId);
@@ -21855,14 +21857,13 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         const designRow = design && design.closest('.form-row');
         if (!designRow || !designRow.parentNode) return null;
         const row = document.createElement('div');
-        row.className = 'form-row';
-        row.style.cssText = 'display:flex; gap:0.8rem; align-items:flex-end;';
+        row.className = 'form-row ndt-anvil-row';
         row.innerHTML = '<div class="form-group" style="flex:1;">'
-            + '<label class="form-label" for="ndtAnvilAvg">🔨 앤빌 장비평균 (기준 82, 건물 공통)</label>'
+            + '<label class="form-label" for="ndtAnvilAvg">앤빌 장비평균 (기준 82, 건물 공통)</label>'
             + '<input type="number" step="0.1" min="1" id="ndtAnvilAvg" class="form-control" placeholder="비우면 보정 없음 (예: 80)">'
             + '</div>'
             + '<div class="form-group" style="flex:1;">'
-            + '<div id="ndtAnvilFactorHint" style="font-size:0.82rem; color:var(--text-muted); padding-bottom:0.55rem;">보정 없음 (×1.00)</div>'
+            + '<div id="ndtAnvilFactorHint" class="ndt-anvil-hint">보정 없음 (×1.00)</div>'
             + '</div>';
         designRow.parentNode.insertBefore(row, designRow.nextSibling);
         const input = row.querySelector('#ndtAnvilAvg');
@@ -21911,11 +21912,11 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         const row = document.createElement('div');
         row.className = 'form-row ndt-strength-age-row';
         row.innerHTML = '<div class="form-group">'
-            + '<label class="form-label" for="ndtStrengthAgeBldg">📅 재령일 직접 입력 (건물 공통, 일)</label>'
+            + '<label class="form-label" for="ndtStrengthAgeBldg">재령일 직접 입력 (건물 공통, 일)</label>'
             + '<input type="text" inputmode="numeric" id="ndtStrengthAgeBldg" class="form-control" placeholder="비우면 자동 (준공일 기준)" autocomplete="off">'
             + '</div>'
             + '<div class="form-group">'
-            + '<label class="form-label" for="ndtStrengthAgeItem">📅 이 항목만 재령일 (일)</label>'
+            + '<label class="form-label" for="ndtStrengthAgeItem">이 항목만 재령일 (일)</label>'
             + '<input type="text" inputmode="numeric" id="ndtStrengthAgeItem" class="form-control" placeholder="비우면 건물 값" autocomplete="off">'
             + '</div>'
             + '<div class="ndt-strength-age-hint" id="ndtStrengthAgeHint"></div>';
@@ -22792,6 +22793,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         renderNdtItemPhotoList();
 
         window.toggleNdtModalFields();
+        syncNdtSelectSegments();
         toggleNdtMeasureDimMode();
         renderNdtStrengthSlots();
         recalcAllStrengthSlots();
@@ -23764,6 +23766,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
 
         const ndtAngleEl = document.getElementById('ndtAngle');
         if (ndtAngleEl) ndtAngleEl.addEventListener('change', recalcAllStrengthSlots);
+        initNdtSelectSegments();
         ensureAnvilInputRow();
         ensureStrengthAgeRow();
 
@@ -23923,9 +23926,9 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
 
         if (modalTitleEl) {
             if (isMemberDisp) {
-                modalTitleEl.innerHTML = `<i class="fa-solid fa-arrows-up-down"></i> 🏗️ 부재처짐 (부재변위) 측정`;
+                modalTitleEl.innerHTML = `<i class="fa-solid fa-arrows-up-down" aria-hidden="true"></i> 부재처짐 (부재변위) 측정`;
             } else {
-                modalTitleEl.innerHTML = `<i class="fa-solid fa-arrows-up-down"></i> 📉 부동침하 기울기 측정`;
+                modalTitleEl.innerHTML = `<i class="fa-solid fa-arrows-up-down" aria-hidden="true"></i> 부동침하 기울기 측정`;
             }
         }
 
@@ -24446,10 +24449,49 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         }
     }
 
+    /** 숨겨진 select ↔ 세그먼트 버튼 동기화 */
+    function syncNdtSelectSegments(root) {
+        (root || document).querySelectorAll('.ndt-seg-group[data-sync-select]').forEach((group) => {
+            const sel = document.getElementById(group.dataset.syncSelect);
+            const val = sel ? String(sel.value || '') : '';
+            group.querySelectorAll('.ndt-seg-btn').forEach((btn) => {
+                const active = btn.dataset.value === val;
+                btn.classList.toggle('active', active);
+                btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+            });
+        });
+    }
+
+    function initNdtSelectSegments() {
+        document.querySelectorAll('.ndt-seg-group[data-sync-select]').forEach((group) => {
+            if (group.dataset.segBound === '1') return;
+            group.dataset.segBound = '1';
+            const sel = document.getElementById(group.dataset.syncSelect);
+            group.addEventListener('click', (e) => {
+                const btn = e.target && e.target.closest ? e.target.closest('.ndt-seg-btn') : null;
+                if (!btn || !group.contains(btn) || !sel) return;
+                const nextVal = btn.dataset.value;
+                if (sel.value !== nextVal) {
+                    sel.value = nextVal;
+                    syncNdtSelectSegments(group.parentElement);
+                    sel.dispatchEvent(new Event('change', { bubbles: true }));
+                } else {
+                    syncNdtSelectSegments(group.parentElement);
+                }
+            });
+            if (sel && sel.dataset.segChangeBound !== '1') {
+                sel.dataset.segChangeBound = '1';
+                sel.addEventListener('change', () => syncNdtSelectSegments(group.parentElement));
+            }
+        });
+        syncNdtSelectSegments();
+    }
+
     /** 레벨 단위 선택 안내문·입력칸 placeholder를 선택한 단위에 맞춘다(저장된 숫자는 건드리지 않음) */
     function refreshNdtDispEditLevelUnitUi(group) {
         const sel = document.getElementById('ndtDispEditLevelUnit');
         const unit = (sel && sel.value === 'mm') ? 'mm' : 'cm';
+        syncNdtSelectSegments(document.getElementById('ndtDisplacementGroupEditModal'));
         const hint = document.getElementById('ndtDispEditLevelUnitHint');
         if (hint) {
             const legacy = group && group.levelUnit !== 'mm' && group.levelUnit !== 'cm';
@@ -46609,7 +46651,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         });
     }
 
-// @@app-part 10-marking.js sha=fcb2deec4a38 — 원본은 app/10-marking.js (여기 말고 거기서 고칠 것)
+// @@app-part 10-marking.js sha=620e123ab320 — 원본은 app/10-marking.js (여기 말고 거기서 고칠 것)
     // --- 9. BUTTON CONTROLS & LISTENERS ---
 
     // Main Navigation Tabs Click Listener
@@ -50280,6 +50322,123 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         });
     }
     initPcMapToolbarDropdowns();
+
+    // PC 비파괴 조사(#tab-ndt) 상단 툴바 드롭다운(출력) 열기·닫기
+    function closeAllPcNdtToolbarDropdowns(opts) {
+        const toolbar = document.querySelector('#tab-ndt .ndt-top-canvas-tools');
+        if (!toolbar) return false;
+        let closedAny = false;
+        let focusTrigger = null;
+        toolbar.querySelectorAll('.toolbar-dropdown').forEach((dd) => {
+            const trigger = dd.querySelector('.toolbar-dropdown-trigger');
+            const menu = dd.querySelector('.toolbar-dropdown-menu');
+            const wasOpen = dd.classList.contains('is-open') || (menu && !menu.hidden);
+            if (wasOpen) {
+                closedAny = true;
+                if (opts && opts.restoreFocus && trigger) focusTrigger = trigger;
+            }
+            dd.classList.remove('is-open');
+            if (trigger) trigger.setAttribute('aria-expanded', 'false');
+            if (menu) menu.hidden = true;
+        });
+        toolbar.classList.remove('has-open-dropdown');
+        if (focusTrigger) {
+            try { focusTrigger.focus(); } catch (_e) { /* ignore */ }
+        }
+        return closedAny;
+    }
+    window.closePcNdtToolbarDropdowns = closeAllPcNdtToolbarDropdowns;
+
+    function initPcNdtToolbarDropdowns() {
+        const toolbar = document.querySelector('#tab-ndt .ndt-top-canvas-tools');
+        if (!toolbar || toolbar.dataset.dropdownsBound === '1') return;
+        toolbar.dataset.dropdownsBound = '1';
+
+        const dropdowns = Array.from(toolbar.querySelectorAll('.toolbar-dropdown'));
+        const setDropdownOpen = (targetDd, open) => {
+            dropdowns.forEach((dd) => {
+                const isTarget = dd === targetDd;
+                const nextOpen = isTarget ? !!open : false;
+                const trigger = dd.querySelector('.toolbar-dropdown-trigger');
+                const menu = dd.querySelector('.toolbar-dropdown-menu');
+                dd.classList.toggle('is-open', nextOpen);
+                if (trigger) trigger.setAttribute('aria-expanded', nextOpen ? 'true' : 'false');
+                if (menu) menu.hidden = !nextOpen;
+            });
+            toolbar.classList.toggle('has-open-dropdown', dropdowns.some((dd) => dd.classList.contains('is-open')));
+        };
+
+        dropdowns.forEach((dd) => {
+            const trigger = dd.querySelector('.toolbar-dropdown-trigger');
+            const menu = dd.querySelector('.toolbar-dropdown-menu');
+            if (trigger) {
+                trigger.addEventListener('click', (e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    const willOpen = !dd.classList.contains('is-open');
+                    setDropdownOpen(dd, willOpen);
+                });
+            }
+            if (menu) {
+                menu.addEventListener('click', (e) => {
+                    const btn = e.target && e.target.closest ? e.target.closest('button') : null;
+                    if (btn) closeAllPcNdtToolbarDropdowns();
+                });
+            }
+        });
+
+        let swallowDrawingPress = false;
+        let swallowReleaseTimer = 0;
+        const isDrawingCanvasTarget = (el) => !!(el && el.tagName === 'CANVAS' && el.closest('#tab-ndt #ndtCanvasContainer'));
+        const releaseSwallowSoon = () => {
+            if (!swallowDrawingPress) return;
+            clearTimeout(swallowReleaseTimer);
+            swallowReleaseTimer = setTimeout(() => { swallowDrawingPress = false; }, 400);
+        };
+        const swallowIfDrawingPress = (e) => {
+            if (!swallowDrawingPress || !isDrawingCanvasTarget(e.target)) return;
+            const t = String(e.type);
+            if (e.cancelable && (t === 'pointerdown' || t === 'click' || t === 'dblclick')) e.preventDefault();
+            e.stopPropagation();
+            e.stopImmediatePropagation();
+        };
+
+        document.addEventListener('pointerdown', (e) => {
+            if (!toolbar.classList.contains('has-open-dropdown')) return;
+            const el = e.target && e.target.closest ? e.target : (e.target && e.target.parentElement);
+            if (el && el.closest('#tab-ndt .ndt-top-canvas-tools .toolbar-dropdown')) return;
+            closeAllPcNdtToolbarDropdowns();
+            if (isDrawingCanvasTarget(el)) {
+                swallowDrawingPress = true;
+                clearTimeout(swallowReleaseTimer);
+                swallowReleaseTimer = setTimeout(() => { swallowDrawingPress = false; }, 3000);
+                swallowIfDrawingPress(e);
+            }
+        }, true);
+        ['mousedown', 'mousemove', 'touchstart', 'touchmove'].forEach((type) => {
+            document.addEventListener(type, swallowIfDrawingPress, { capture: true, passive: true });
+        });
+        ['pointerup', 'mouseup', 'touchend', 'pointercancel', 'touchcancel'].forEach((type) => {
+            document.addEventListener(type, (e) => { swallowIfDrawingPress(e); releaseSwallowSoon(); }, { capture: true, passive: true });
+        });
+        document.addEventListener('click', swallowIfDrawingPress, true);
+        document.addEventListener('dblclick', swallowIfDrawingPress, true);
+
+        document.addEventListener('keydown', (e) => {
+            if (e.key !== 'Escape') return;
+            if (!toolbar.classList.contains('has-open-dropdown')) return;
+            if (document.querySelector('.modal-overlay.open, .bsa-dialog-overlay.open')) return;
+            if (closeAllPcNdtToolbarDropdowns({ restoreFocus: true })) {
+                e.preventDefault();
+                e.stopImmediatePropagation();
+            }
+        }, true);
+
+        window.addEventListener('blur', () => {
+            if (toolbar.classList.contains('has-open-dropdown')) closeAllPcNdtToolbarDropdowns();
+        });
+    }
+    initPcNdtToolbarDropdowns();
 
     // ---- 구역(한 도면에 여러 층, 2026-09-28) ----
     // 사각형 구역마다 그룹(zoneId)을 따로 두어 번호가 구역마다 새로 시작한다. 계산은 grid-lines.js(restrictGridToZone).
@@ -54485,7 +54644,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             measureUndoLast();
         }
     }, true);
-// @@app-part 12-survey-table.js sha=5da20a2895ea — 원본은 app/12-survey-table.js (여기 말고 거기서 고칠 것)
+// @@app-part 12-survey-table.js sha=fbe439908df2 — 원본은 app/12-survey-table.js (여기 말고 거기서 고칠 것)
     // --- 10. SURVEY TABLE & ALBUM RENDERING ---
 
     // 상태조사표 컬럼 기본 정의 (화면/PDF/엑셀 공통). size와 crackWidth/crackLength는 상호 배타적으로
@@ -58645,6 +58804,8 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             const b = document.getElementById(id);
             if (b) b.classList.toggle('is-set', on);
         });
+        const exportTrigger = document.getElementById('btnNdtToolbarMenuExport');
+        if (exportTrigger) exportTrigger.classList.toggle('has-crop-set', on);
     }
 
     /** 범위 안에 그릴 범례의 크기(범위 좌표). 범례 항목이 없으면 null. */
@@ -59084,14 +59245,15 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
     window.openNdtPrintCropModal = openNdtPrintCropModal;
     (function installNdtPrintCropButtons() {
         const title = '비파괴 조사 위치도 출력 범위 — 한글·PDF 비파괴 위치도에 넣을 부분을 정합니다(정하지 않으면 도면 전체)';
-        const pdfChip = document.querySelector('#tab-ndt .ndt-top-canvas-tools .filter-group [onclick*="exportCurrentFloorNdtVectorPdf"]');
+        const pdfChip = document.querySelector('#tab-ndt .ndt-top-canvas-tools [onclick*="exportCurrentFloorNdtVectorPdf"]');
         if (pdfChip && !document.getElementById('btnOpenNdtPrintCropModal')) {
             const chip = document.createElement('button');
             chip.type = 'button';
             chip.id = 'btnOpenNdtPrintCropModal';
-            chip.className = 'chip';
+            chip.className = 'ndt-print-crop-menuitem';
+            chip.setAttribute('role', 'menuitem');
             chip.title = title;
-            chip.innerHTML = '<i class="fa-solid fa-crop-simple"></i> 출력 범위';
+            chip.innerHTML = '<i class="fa-solid fa-crop-simple" aria-hidden="true"></i><span class="toolbar-menu-text"><span class="toolbar-menu-title">출력 범위</span><span class="toolbar-menu-sub">위치도에 넣을 영역 지정</span></span>';
             pdfChip.parentNode.insertBefore(chip, pdfChip.nextSibling);
             chip.addEventListener('click', openNdtPrintCropModal);
         }
