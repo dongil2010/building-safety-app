@@ -20113,3 +20113,7 @@ html body #tab-ndt.ndt-table-off .ndt-canvas-col {
 html body #tab-ndt.ndt-table-off #ndtSplitBar {
     display: none !important;
 }
+
+/* ===== 2026-12-10 비파괴 마킹 메모 ===== */
+.ndt-memo-input { resize: vertical; min-height: 2.6rem; font-size: 0.9rem; }
+.ndt-row-memo { margin-top: 2px; font-size: 0.78rem; font-weight: 500; color: #8a8a8a; white-space: normal; word-break: break-all; }

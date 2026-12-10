@@ -2604,6 +2604,7 @@
             if (compEl) compEl.value = memberNameOut(existingItem.component) || '';
             populateNdtComponentDropdown(memberNameOut(existingItem.component) || '');
             if (locEl) locEl.value = existingItem.location || '';
+            { const memoEl = document.getElementById('ndtMemo'); if (memoEl) memoEl.value = existingItem.memo || ''; }
             if (heightEl) heightEl.value = existingItem.height || '';
             setNdtDispDirection(existingItem.dispDirection || '-', { silent: true });
             if (dispDirEl) dispDirEl.value = normalizeNdtDispDirSymbol(existingItem.dispDirection || '-');
@@ -2664,7 +2665,9 @@
                         excludeInsulationOn: !!existingItem.excludeInsulation,
                         excludeInsulationMm: existingItem.excludeInsulationThickness,
                         excludeWallOn: !!existingItem.excludeWall,
-                        excludeWallMm: existingItem.excludeWallThickness
+                        excludeWallMm: existingItem.excludeWallThickness,
+                        excludeWallSideOn: !!existingItem.excludeWallSide,
+                        excludeWallSideMm: existingItem.excludeWallSideThickness
                     }
                     : null);
                 if (moApi && measuredDepthElExisting) measuredDepthElExisting.value = moApi.depthInputValue(existingItem);
@@ -2732,6 +2735,7 @@
             if (compEl) compEl.value = '';
             populateNdtComponentDropdown('');
             if (locEl) locEl.value = '';
+            { const memoEl = document.getElementById('ndtMemo'); if (memoEl) memoEl.value = ''; }
             if (heightEl) heightEl.value = '';
             setNdtDispDirection(extraOpts?.dispDirection || '-', { silent: true });
             if (dispDirEl) dispDirEl.value = normalizeNdtDispDirSymbol(extraOpts?.dispDirection || '-');
@@ -2924,6 +2928,8 @@
         const formattedHeight = rawHeightStr ? formatHeightValue(rawHeightStr) : '';
         const dispDir = document.getElementById('ndtDispDirection')?.value || '';
         const dispSide = document.getElementById('ndtDispSide')?.value || '';
+        // 2026-12-10 마킹마다 메모(모든 비파괴 항목 공통)
+        const memo = (document.getElementById('ndtMemo')?.value || '').trim();
         const v1 = document.getElementById('ndtVal1')?.value || '';
         const v2 = document.getElementById('ndtVal2')?.value || '';
         const v3 = document.getElementById('ndtVal3')?.value || '';
@@ -2963,6 +2969,7 @@
         let measureOneSide = null, slabThickness = null, measuredDepthBelowSlab = null;
         let excludeSlab = false, excludeSlabThickness = null, excludeInsulation = false, excludeInsulationThickness = null;
         let excludeWall = false, excludeWallThickness = null, measuredDepthRaw = null, measuredWidthRaw = null;
+        let excludeWallSide = false, excludeWallSideThickness = null;
         if (cat === '실측') {
             if (dimKind === 'steel') {
                 const designSteel = readNdtSteelDims('ndtDesign');
@@ -3024,7 +3031,9 @@
                 excludeInsulationThickness = mo ? mo.excludeInsulationMm : null;
                 excludeWall = !!(mo && mo.excludeWallOn);
                 excludeWallThickness = mo ? mo.excludeWallMm : null;
-                measuredDepthRaw = (excludeSlab || excludeInsulation) ? (mo ? mo.rawD : null) : null;
+                excludeWallSide = !!(mo && mo.excludeWallSideOn);
+                excludeWallSideThickness = mo ? mo.excludeWallSideMm : null;
+                measuredDepthRaw = (excludeSlab || excludeInsulation || excludeWallSide) ? (mo ? mo.rawD : null) : null;
                 measuredWidthRaw = excludeWall ? (mo ? mo.rawW : null) : null;
                 if (measuredWidth !== null) avg = String(measuredWidth);
                 const sectionCalc = calcSectionGrade(designWidth, designDepth,
@@ -3116,7 +3125,8 @@
                 sectionRatio, sectionGrade,
                 measureOneSide, slabThickness, measuredDepthBelowSlab,
                 excludeSlab, excludeSlabThickness, excludeInsulation, excludeInsulationThickness,
-                excludeWall, excludeWallThickness, measuredDepthRaw, measuredWidthRaw
+                excludeWall, excludeWallThickness, measuredDepthRaw, measuredWidthRaw,
+                excludeWallSide, excludeWallSideThickness
             }
             : {
                 finishState: null, measureDimMode: null,
@@ -3126,7 +3136,8 @@
                 sectionRatio: null, sectionGrade: null,
                 measureOneSide: null, slabThickness: null, measuredDepthBelowSlab: null,
                 excludeSlab: false, excludeSlabThickness: null, excludeInsulation: false, excludeInsulationThickness: null,
-                excludeWall: false, excludeWallThickness: null, measuredDepthRaw: null, measuredWidthRaw: null
+                excludeWall: false, excludeWallThickness: null, measuredDepthRaw: null, measuredWidthRaw: null,
+                excludeWallSide: false, excludeWallSideThickness: null
             };
 
         // 내화피복 두께: 플렌지/웨브 실측값을 모으고, 평균은 한 부재(최대 6개소) 기준으로 저장.
@@ -3200,6 +3211,7 @@
                     ...carbExtra,
                     ...measureExtra,
                     ...fireproofExtra,
+                    memo,
                     photoIds: ndtItemPhotoIds.slice(),
                     inspectorName: existing.inspectorName || window.state.userName || ''
                 };
@@ -3236,6 +3248,7 @@
                 ...carbExtra,
                 ...measureExtra,
                 ...fireproofExtra,
+                memo,
                 photoIds: ndtItemPhotoIds.slice(),
                 inspectorName: window.state.userName || '',
                 updatedAt: Date.now(),

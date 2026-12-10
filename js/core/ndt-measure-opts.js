@@ -4,6 +4,8 @@
  *  - 「슬래브 두께 합산」(보만): 입력한 춤 + 슬래브 두께 = 실측 춤.
  *  - 「슬래브/단열 두께 제외」(보): 체크만이면 주석만. mm를 적으면 잰 춤에 더한다(2026-11-26, 예전엔 뺐음). 합산과 슬래브 제외는 서로 못 켬.
  *  - 「벽체 두께 제외」(기둥 사각/원형): 체크만이면 주석만. mm를 적으면 폭·지름에서 뺀다.
+ *    2026-12-10 사각기둥은 「정면 벽체 두께 제외」(정면에서 뺌)·「측면 벽체 두께 제외」(측면에서 뺌) 두 개로 나눔.
+ *    정면 = 예전 excludeWall(…Thickness), 측면 = excludeWallSide(…Thickness). 원형은 지름 하나라 그대로.
  * 순수 함수 — app.js와 테스트가 같이 쓴다.
  */
 (function (root) {
@@ -22,6 +24,7 @@
     function supportsExcludeSlab(kind) { return kind === 'beam'; }
     function supportsExcludeInsulation(kind) { return kind === 'beam'; }
     function supportsExcludeWall(kind) { return kind === 'column' || kind === 'circle'; }
+    function supportsExcludeWallSide(kind) { return kind === 'column'; }
 
     function normOneSide(kind, oneSide) {
         if (!supportsOneSide(kind)) return null;
@@ -41,7 +44,7 @@
      * 입력값 → 저장값·계산값
      * o: { kind, designW, designD, rawW, rawD, oneSide, slabOn, slab,
      *      excludeSlabOn, excludeSlabMm, excludeInsulationOn, excludeInsulationMm,
-     *      excludeWallOn, excludeWallMm }
+     *      excludeWallOn, excludeWallMm, excludeWallSideOn, excludeWallSideMm }
      */
     function resolveRc(o) {
         o = o || {};
@@ -51,11 +54,13 @@
         var exSlabOn = !!(supportsExcludeSlab(kind) && flag(o.excludeSlabOn));
         var exInsOn = !!(supportsExcludeInsulation(kind) && flag(o.excludeInsulationOn));
         var exWallOn = !!(supportsExcludeWall(kind) && flag(o.excludeWallOn));
+        var exWallSideOn = !!(supportsExcludeWallSide(kind) && flag(o.excludeWallSideOn));
         if (slabOn && exSlabOn) exSlabOn = false;
         var slab = slabOn ? num(o.slab) : null;
         var exSlabMm = exSlabOn ? num(o.excludeSlabMm) : null;
         var exInsMm = exInsOn ? num(o.excludeInsulationMm) : null;
         var exWallMm = exWallOn ? num(o.excludeWallMm) : null;
+        var exWallSideMm = exWallSideOn ? num(o.excludeWallSideMm) : null;
         var rawW = num(o.rawW);
         var rawD = num(o.rawD);
         var designW = num(o.designW);
@@ -66,6 +71,8 @@
             // 2026-11-26 「제외」 = 잰 춤에 슬래브·단열이 빠져 있다는 뜻 → 보 춤 = 잰 춤 + 두께 (예전엔 뺐음)
             if (exSlabMm) depthTotal = depthTotal + exSlabMm;
             if (exInsMm) depthTotal = depthTotal + exInsMm;
+            // 2026-12-10 기둥 측면 벽체 두께 → 측면(춤 칸)에서 뺀다
+            if (exWallSideMm) depthTotal = depthTotal - exWallSideMm;
             depthTotal = clampPositive(depthTotal, rawD);
         }
         var widthTotal = rawW;
@@ -89,7 +96,9 @@
             excludeInsulationOn: exInsOn,
             excludeInsulationMm: exInsMm,
             excludeWallOn: exWallOn,
-            excludeWallMm: exWallMm
+            excludeWallMm: exWallMm,
+            excludeWallSideOn: exWallSideOn,
+            excludeWallSideMm: exWallSideMm
         };
     }
 
@@ -143,7 +152,13 @@
         if (supportsExcludeInsulation(kind)) addBeamEx(item.excludeInsulation, item.excludeInsulationThickness, '단열');
         if (beamExMm.length) parts.push(beamExMm.join(', ') + ' 미포함');
         if (beamExFlag.length) parts.push(beamExFlag.join(', ') + ' 두께 제외');
-        if (supportsExcludeWall(kind)) {
+        if (supportsExcludeWallSide(kind)) {
+            // 사각기둥: 어느 쪽에서 뺐는지 보이게 「정면 벽체 40 제외」·「측면 벽체 두께 제외」
+            var wf = excludePartNote(item.excludeWall, item.excludeWallThickness, '정면 벽체', '정면 벽체 두께 제외');
+            if (wf) parts.push(wf);
+            var ws = excludePartNote(item.excludeWallSide, item.excludeWallSideThickness, '측면 벽체', '측면 벽체 두께 제외');
+            if (ws) parts.push(ws);
+        } else if (supportsExcludeWall(kind)) {
             var w = excludePartNote(item.excludeWall, item.excludeWallThickness, '벽체', '벽체 두께 제외');
             if (w) parts.push(w);
         }
@@ -154,6 +169,12 @@
     function depthInputValue(item) {
         if (!item) return '';
         var raw = num(item.measuredDepthRaw);
+        if (flag(item.excludeWallSide)) {
+            if (raw !== null) return raw;
+            var storedS = num(item.measuredDepth);
+            var addS = num(item.excludeWallSideThickness) || 0;
+            if (storedS !== null && addS) return Math.round((storedS + addS) * 100) / 100;
+        }
         if (raw !== null && (flag(item.excludeSlab) || flag(item.excludeInsulation))) return raw;
         var s = num(item.slabThickness);
         if (s !== null) {
@@ -201,7 +222,7 @@
     var api = {
         supportsOneSide: supportsOneSide, supportsSlab: supportsSlab, normOneSide: normOneSide, sideNames: sideNames,
         supportsExcludeSlab: supportsExcludeSlab, supportsExcludeInsulation: supportsExcludeInsulation,
-        supportsExcludeWall: supportsExcludeWall,
+        supportsExcludeWall: supportsExcludeWall, supportsExcludeWallSide: supportsExcludeWallSide,
         resolveRc: resolveRc, measuredForCalc: measuredForCalc, oneSideNote: oneSideNote, slabNote: slabNote,
         excludeNote: excludeNote, displayDepth: displayDepth, depthInputValue: depthInputValue, widthInputValue: widthInputValue
     };

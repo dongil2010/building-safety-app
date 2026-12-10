@@ -96,6 +96,21 @@ function testModule() {
     const circFlag = mo.resolveRc({ kind: 'circle', rawW: 600, excludeWallOn: true });
     assert.strictEqual(circFlag.storeW, 600);
     assert.strictEqual(mo.excludeNote({ excludeWall: true }, 'circle'), '벽체 두께 제외');
+
+    // 2026-12-10 사각기둥 정면/측면 벽체 두께 따로
+    assert.ok(mo.supportsExcludeWallSide('column') && !mo.supportsExcludeWallSide('circle') && !mo.supportsExcludeWallSide('beam'));
+    const colSide = mo.resolveRc({ kind: 'column', rawW: 500, rawD: 600, excludeWallSideOn: true, excludeWallSideMm: 30 });
+    assert.deepStrictEqual([colSide.storeW, colSide.storeD], [500, 570], '측면 벽체는 측면에서 뺌');
+    const colBoth = mo.resolveRc({ kind: 'column', rawW: 500, rawD: 600, excludeWallOn: true, excludeWallMm: 40, excludeWallSideOn: true, excludeWallSideMm: 30 });
+    assert.deepStrictEqual([colBoth.storeW, colBoth.storeD], [460, 570]);
+    const circSide = mo.resolveRc({ kind: 'circle', rawW: 600, excludeWallSideOn: true, excludeWallSideMm: 30 });
+    assert.strictEqual(circSide.excludeWallSideOn, false, '원형은 측면 없음');
+    const savedSide = { measuredDepth: 570, measuredDepthRaw: 600, excludeWallSide: true, excludeWallSideThickness: 30 };
+    assert.strictEqual(mo.depthInputValue(savedSide), 600, '다시 열면 빼기 전 측면');
+    assert.strictEqual(mo.depthInputValue({ measuredDepth: 570, excludeWallSide: true, excludeWallSideThickness: 30 }), 600);
+    assert.strictEqual(mo.excludeNote({ excludeWall: true, excludeWallThickness: 40, excludeWallSide: true }, 'column'),
+        '정면 벽체 40 제외 · 측면 벽체 두께 제외');
+    assert.strictEqual(mo.excludeNote({ excludeWallSide: true, excludeWallSideThickness: 30 }, 'column'), '측면 벽체 30 제외');
 }
 
 function loadFormat() {

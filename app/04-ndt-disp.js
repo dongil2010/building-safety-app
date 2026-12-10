@@ -338,8 +338,13 @@
             + '<input type="text" inputmode="decimal" id="ndtExcludeInsulationMm" class="form-control ndt-mo-slab-input" placeholder="mm (선택)" autocomplete="off" hidden>'
             + '</div>'
             + '<div class="ndt-mo-group" data-role="ex-wall">'
-            + '<label class="ndt-mo-check"><input type="checkbox" data-role="ex-wall-on"> 벽체 두께 제외</label>'
+            + '<label class="ndt-mo-check"><input type="checkbox" data-role="ex-wall-on"> <span data-role="ex-wall-label">벽체 두께 제외</span></label>'
             + '<input type="text" inputmode="decimal" id="ndtExcludeWallMm" class="form-control ndt-mo-slab-input" placeholder="mm (선택)" autocomplete="off" hidden>'
+            + '</div>'
+            // 2026-12-10 사각기둥은 정면/측면 벽체 두께를 따로 — 어느 쪽에서 뺐는지 알 수 있게
+            + '<div class="ndt-mo-group" data-role="ex-wall-side">'
+            + '<label class="ndt-mo-check"><input type="checkbox" data-role="ex-wall-side-on"> 측면 벽체 두께 제외</label>'
+            + '<input type="text" inputmode="decimal" id="ndtExcludeWallSideMm" class="form-control ndt-mo-slab-input" placeholder="mm (선택)" autocomplete="off" hidden>'
             + '</div>'
             + '<div class="ndt-mo-hint" data-role="hint" hidden></div>';
         anchor.parentNode.insertBefore(row, anchor.nextSibling);
@@ -372,13 +377,15 @@
             if (typeof window.recalcNdtSectionAuto === 'function') window.recalcNdtSectionAuto();
             if (typeof scheduleNdtAutoApply === 'function') scheduleNdtAutoApply();
             if (t.checked) {
-                const inpId = t.getAttribute('data-role') === 'ex-slab-on' ? 'ndtExcludeSlabMm'
-                    : (t.getAttribute('data-role') === 'ex-ins-on' ? 'ndtExcludeInsulationMm' : 'ndtExcludeWallMm');
+                const inpId = ({
+                    'ex-slab-on': 'ndtExcludeSlabMm', 'ex-ins-on': 'ndtExcludeInsulationMm',
+                    'ex-wall-on': 'ndtExcludeWallMm', 'ex-wall-side-on': 'ndtExcludeWallSideMm'
+                })[t.getAttribute('data-role')] || 'ndtExcludeWallMm';
                 const inp = document.getElementById(inpId);
                 if (inp) { try { inp.focus(); } catch (_e) { /* ignore */ } }
             }
         });
-        ['#ndtSlabThickness', '#ndtExcludeSlabMm', '#ndtExcludeInsulationMm', '#ndtExcludeWallMm'].forEach((sel) => {
+        ['#ndtSlabThickness', '#ndtExcludeSlabMm', '#ndtExcludeInsulationMm', '#ndtExcludeWallMm', '#ndtExcludeWallSideMm'].forEach((sel) => {
             const el = row.querySelector(sel);
             if (el) el.addEventListener('input', () => {
                 if (typeof window.recalcNdtSectionAuto === 'function') window.recalcNdtSectionAuto();
@@ -403,6 +410,7 @@
         setChk('ex-slab-on', o && o.excludeSlabOn, '#ndtExcludeSlabMm', o && o.excludeSlabMm);
         setChk('ex-ins-on', o && o.excludeInsulationOn, '#ndtExcludeInsulationMm', o && o.excludeInsulationMm);
         setChk('ex-wall-on', o && o.excludeWallOn, '#ndtExcludeWallMm', o && o.excludeWallMm);
+        setChk('ex-wall-side-on', o && o.excludeWallSideOn, '#ndtExcludeWallSideMm', o && o.excludeWallSideMm);
         refreshNdtMeasureOptsUi();
     }
 
@@ -413,7 +421,8 @@
                 oneSide: null, slabOn: false, slab: null,
                 excludeSlabOn: false, excludeSlabMm: null,
                 excludeInsulationOn: false, excludeInsulationMm: null,
-                excludeWallOn: false, excludeWallMm: null
+                excludeWallOn: false, excludeWallMm: null,
+                excludeWallSideOn: false, excludeWallSideMm: null
             };
         }
         const val = (sel) => { const el = row.querySelector(sel); return el ? el.value : null; };
@@ -427,7 +436,9 @@
             excludeInsulationOn: on('ex-ins-on'),
             excludeInsulationMm: val('#ndtExcludeInsulationMm'),
             excludeWallOn: on('ex-wall-on'),
-            excludeWallMm: val('#ndtExcludeWallMm')
+            excludeWallMm: val('#ndtExcludeWallMm'),
+            excludeWallSideOn: on('ex-wall-side-on'),
+            excludeWallSideMm: val('#ndtExcludeWallSideMm')
         };
     }
 
@@ -440,7 +451,8 @@
             oneSide: ui.oneSide, slabOn: ui.slabOn, slab: ui.slab,
             excludeSlabOn: ui.excludeSlabOn, excludeSlabMm: ui.excludeSlabMm,
             excludeInsulationOn: ui.excludeInsulationOn, excludeInsulationMm: ui.excludeInsulationMm,
-            excludeWallOn: ui.excludeWallOn, excludeWallMm: ui.excludeWallMm
+            excludeWallOn: ui.excludeWallOn, excludeWallMm: ui.excludeWallMm,
+            excludeWallSideOn: ui.excludeWallSideOn, excludeWallSideMm: ui.excludeWallSideMm
         });
     }
 
@@ -489,6 +501,10 @@
         visCheck('ex-slab', 'ex-slab-on', '#ndtExcludeSlabMm', showExSlab);
         visCheck('ex-ins', 'ex-ins-on', '#ndtExcludeInsulationMm', showExIns);
         visCheck('ex-wall', 'ex-wall-on', '#ndtExcludeWallMm', showExWall);
+        const showExWallSide = typeof api.supportsExcludeWallSide === 'function' && api.supportsExcludeWallSide(kind) && os !== 'primary';
+        visCheck('ex-wall-side', 'ex-wall-side-on', '#ndtExcludeWallSideMm', showExWallSide);
+        const wallLbl = row.querySelector('[data-role="ex-wall-label"]');
+        if (wallLbl) wallLbl.textContent = kind === 'column' ? '정면 벽체 두께 제외' : '벽체 두께 제외';
         // 안 잰 쪽 칸은 잠근다(값은 지우지 않음 — 다시 끄면 그대로)
         const lock = (el, locked) => {
             if (!el) return;
@@ -511,9 +527,14 @@
             parts.push(`실측 춤 = ${rawD}${mo.excludeSlabMm ? ` + 슬래브 ${mo.excludeSlabMm}` : ''}${mo.excludeInsulationMm ? ` + 단열 ${mo.excludeInsulationMm}` : ''} = ${mo.storeD} mm`);
         }
         if (mo && mo.excludeWallMm && mo.rawW > 0 && mo.storeW != null) {
-            parts.push(`실측 폭/지름 = ${mo.rawW} − 벽체 ${mo.excludeWallMm} = ${mo.storeW} mm`);
+            parts.push(getNdtFormDimKind() === 'column'
+                ? `실측 정면 = ${mo.rawW} − 벽체 ${mo.excludeWallMm} = ${mo.storeW} mm`
+                : `실측 폭/지름 = ${mo.rawW} − 벽체 ${mo.excludeWallMm} = ${mo.storeW} mm`);
         }
-        if (mo && ((mo.excludeSlabOn && !mo.excludeSlabMm) || (mo.excludeInsulationOn && !mo.excludeInsulationMm) || (mo.excludeWallOn && !mo.excludeWallMm))) {
+        if (mo && mo.excludeWallSideMm && mo.rawD > 0 && mo.storeD != null) {
+            parts.push(`실측 측면 = ${mo.rawD} − 벽체 ${mo.excludeWallSideMm} = ${mo.storeD} mm`);
+        }
+        if (mo && ((mo.excludeSlabOn && !mo.excludeSlabMm) || (mo.excludeInsulationOn && !mo.excludeInsulationMm) || (mo.excludeWallOn && !mo.excludeWallMm) || (mo.excludeWallSideOn && !mo.excludeWallSideMm))) {
             parts.push('두께를 비워 두면 실측값은 그대로 두고 제외 표시만 남깁니다');
         }
         if (mo && mo.oneSide) parts.push('안 잰 쪽은 설계치수로 보고 단면적 비율을 냅니다');
@@ -4054,6 +4075,12 @@
         return `<button type="button" class="btn btn-sm btn-outline ndt-btn-photo" title="첨부 사진 보기" onclick="window.viewNdtItemPhotos(${jsArgAttr(item.id)})"><i class="fa-solid fa-image"></i> ${ids.length}</button>`;
     }
 
+    /** 2026-12-10 결과표 위치 칸 아래 마킹 메모(앱 화면만, 한글 출력엔 안 넣음) */
+    function ndtMemoCellHtml(item) {
+        const m = item && typeof item.memo === 'string' ? item.memo.trim() : '';
+        return m ? `<div class="ndt-row-memo" title="메모">📝 ${escapeHtml(m).replace(/\n/g, '<br>')}</div>` : '';
+    }
+
     function renderNdtSummaryTable() {
         if (state.currentBuildingId) migrateNdtDispTransfersForFloor(`${state.currentBuildingId}_${state.currentFloor}`);
         const tbody = document.getElementById('ndtTableBody');
@@ -4201,7 +4228,7 @@
             tbody.innerHTML = items.map((item, idx) => `
                 <tr>
                     <td style="font-weight:700; color:#6b6b6b;">${item.no || (idx + 1)}</td>
-                    <td style="font-weight:700;">${escapeHtml(item.location || '-')}</td>
+                    <td style="font-weight:700;">${escapeHtml(item.location || '-')}${ndtMemoCellHtml(item)}</td>
                     <td style="font-weight:700; color:#6b6b6b;">${formatHeightValue(item.height) || '-'}</td>
                     <td class="ndt-col-disp-value">${escapeHtml(item.avgValue || '-')}</td>
                     <td class="ndt-col-disp-ratio">${escapeHtml(item.tiltRatio || '-')}</td>
@@ -4220,7 +4247,7 @@
                 return `
                 <tr>
                     <td class="ndt-col-no">${item.no || (idx + 1)}</td>
-                    <td class="ndt-col-location">${escapeHtml(item.location || '-')}</td>
+                    <td class="ndt-col-location">${escapeHtml(item.location || '-')}${ndtMemoCellHtml(item)}</td>
                     <td>${escapeHtml(memberNameOut(item.component) || '-')}</td>
                     <td class="ndt-col-dim">${designText}</td>
                     <td class="ndt-col-dim">${measuredText}</td>
@@ -4247,7 +4274,7 @@
                 return `
                 <tr>
                     <td style="font-weight:700; color:#6b6b6b;">${item.no || (idx + 1)}</td>
-                    <td style="font-weight:700;">${escapeHtml(locText)}</td>
+                    <td style="font-weight:700;">${escapeHtml(locText)}${ndtMemoCellHtml(item)}</td>
                     <td>${escapeHtml(memberNameOut(item.component) || '-')}</td>
                     <td style="font-family:monospace; font-size:0.88rem;">${escapeHtml(item.designStrength != null ? item.designStrength : '-')}</td>
                     <td style="font-family:monospace; font-size:0.88rem;">${measuredText}</td>
@@ -4265,7 +4292,7 @@
             tbody.innerHTML = items.map((rawCarb) => refreshCarbItemResults(rawCarb)).map((item, idx) => `
                 <tr>
                     <td style="font-weight:700; color:#6b6b6b;">${item.no || (idx + 1)}</td>
-                    <td style="font-weight:700;">${escapeHtml(item.location || '-')}</td>
+                    <td style="font-weight:700;">${escapeHtml(item.location || '-')}${ndtMemoCellHtml(item)}</td>
                     <td>${escapeHtml(memberNameOut(item.component) || '-')}</td>
                     <td style="font-family:monospace; font-size:0.88rem;">${escapeHtml(item.carbDepth != null ? item.carbDepth : '-')}</td>
                     <td style="font-family:monospace; font-size:0.88rem;">${escapeHtml(item.carbCover != null ? item.carbCover : '-')}</td>
@@ -4287,7 +4314,7 @@
                 return `
                 <tr>
                     <td style="font-weight:700; color:#6b6b6b;">${item.no || (idx + 1)}</td>
-                    <td style="font-weight:700;">${escapeHtml(item.location || '-')}</td>
+                    <td style="font-weight:700;">${escapeHtml(item.location || '-')}${ndtMemoCellHtml(item)}</td>
                     <td>${escapeHtml(memberNameOut(item.component) || '-')}</td>
                     <td style="font-family:monospace; font-size:0.88rem;">${escapeHtml(item.fireproofDesign || '-')}</td>
                     <td style="font-weight:800; color:#4ade80;">${avgText}</td>

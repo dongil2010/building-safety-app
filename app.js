@@ -15273,7 +15273,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         return 'ndtStrength';
     }
 
-// @@app-part 04-ndt-disp.js sha=b5d32ae5ec84 — 원본은 app/04-ndt-disp.js (여기 말고 거기서 고칠 것)
+// @@app-part 04-ndt-disp.js sha=cf986d14ce67 — 원본은 app/04-ndt-disp.js (여기 말고 거기서 고칠 것)
     // --- 바닥 수직변위: 그룹(NO.박스) + 다중 레벨 포인트 데이터 ---
     const NDT_DISPLACEMENT_COLORS = ['#ef4444', '#525252', '#f97316', '#22c55e', '#a855f7', '#eab308', '#06b6d4', '#ec4899'];
     const NDT_GRADE_BADGES = {
@@ -15613,8 +15613,13 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             + '<input type="text" inputmode="decimal" id="ndtExcludeInsulationMm" class="form-control ndt-mo-slab-input" placeholder="mm (선택)" autocomplete="off" hidden>'
             + '</div>'
             + '<div class="ndt-mo-group" data-role="ex-wall">'
-            + '<label class="ndt-mo-check"><input type="checkbox" data-role="ex-wall-on"> 벽체 두께 제외</label>'
+            + '<label class="ndt-mo-check"><input type="checkbox" data-role="ex-wall-on"> <span data-role="ex-wall-label">벽체 두께 제외</span></label>'
             + '<input type="text" inputmode="decimal" id="ndtExcludeWallMm" class="form-control ndt-mo-slab-input" placeholder="mm (선택)" autocomplete="off" hidden>'
+            + '</div>'
+            // 2026-12-10 사각기둥은 정면/측면 벽체 두께를 따로 — 어느 쪽에서 뺐는지 알 수 있게
+            + '<div class="ndt-mo-group" data-role="ex-wall-side">'
+            + '<label class="ndt-mo-check"><input type="checkbox" data-role="ex-wall-side-on"> 측면 벽체 두께 제외</label>'
+            + '<input type="text" inputmode="decimal" id="ndtExcludeWallSideMm" class="form-control ndt-mo-slab-input" placeholder="mm (선택)" autocomplete="off" hidden>'
             + '</div>'
             + '<div class="ndt-mo-hint" data-role="hint" hidden></div>';
         anchor.parentNode.insertBefore(row, anchor.nextSibling);
@@ -15647,13 +15652,15 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             if (typeof window.recalcNdtSectionAuto === 'function') window.recalcNdtSectionAuto();
             if (typeof scheduleNdtAutoApply === 'function') scheduleNdtAutoApply();
             if (t.checked) {
-                const inpId = t.getAttribute('data-role') === 'ex-slab-on' ? 'ndtExcludeSlabMm'
-                    : (t.getAttribute('data-role') === 'ex-ins-on' ? 'ndtExcludeInsulationMm' : 'ndtExcludeWallMm');
+                const inpId = ({
+                    'ex-slab-on': 'ndtExcludeSlabMm', 'ex-ins-on': 'ndtExcludeInsulationMm',
+                    'ex-wall-on': 'ndtExcludeWallMm', 'ex-wall-side-on': 'ndtExcludeWallSideMm'
+                })[t.getAttribute('data-role')] || 'ndtExcludeWallMm';
                 const inp = document.getElementById(inpId);
                 if (inp) { try { inp.focus(); } catch (_e) { /* ignore */ } }
             }
         });
-        ['#ndtSlabThickness', '#ndtExcludeSlabMm', '#ndtExcludeInsulationMm', '#ndtExcludeWallMm'].forEach((sel) => {
+        ['#ndtSlabThickness', '#ndtExcludeSlabMm', '#ndtExcludeInsulationMm', '#ndtExcludeWallMm', '#ndtExcludeWallSideMm'].forEach((sel) => {
             const el = row.querySelector(sel);
             if (el) el.addEventListener('input', () => {
                 if (typeof window.recalcNdtSectionAuto === 'function') window.recalcNdtSectionAuto();
@@ -15678,6 +15685,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         setChk('ex-slab-on', o && o.excludeSlabOn, '#ndtExcludeSlabMm', o && o.excludeSlabMm);
         setChk('ex-ins-on', o && o.excludeInsulationOn, '#ndtExcludeInsulationMm', o && o.excludeInsulationMm);
         setChk('ex-wall-on', o && o.excludeWallOn, '#ndtExcludeWallMm', o && o.excludeWallMm);
+        setChk('ex-wall-side-on', o && o.excludeWallSideOn, '#ndtExcludeWallSideMm', o && o.excludeWallSideMm);
         refreshNdtMeasureOptsUi();
     }
 
@@ -15688,7 +15696,8 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                 oneSide: null, slabOn: false, slab: null,
                 excludeSlabOn: false, excludeSlabMm: null,
                 excludeInsulationOn: false, excludeInsulationMm: null,
-                excludeWallOn: false, excludeWallMm: null
+                excludeWallOn: false, excludeWallMm: null,
+                excludeWallSideOn: false, excludeWallSideMm: null
             };
         }
         const val = (sel) => { const el = row.querySelector(sel); return el ? el.value : null; };
@@ -15702,7 +15711,9 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             excludeInsulationOn: on('ex-ins-on'),
             excludeInsulationMm: val('#ndtExcludeInsulationMm'),
             excludeWallOn: on('ex-wall-on'),
-            excludeWallMm: val('#ndtExcludeWallMm')
+            excludeWallMm: val('#ndtExcludeWallMm'),
+            excludeWallSideOn: on('ex-wall-side-on'),
+            excludeWallSideMm: val('#ndtExcludeWallSideMm')
         };
     }
 
@@ -15715,7 +15726,8 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             oneSide: ui.oneSide, slabOn: ui.slabOn, slab: ui.slab,
             excludeSlabOn: ui.excludeSlabOn, excludeSlabMm: ui.excludeSlabMm,
             excludeInsulationOn: ui.excludeInsulationOn, excludeInsulationMm: ui.excludeInsulationMm,
-            excludeWallOn: ui.excludeWallOn, excludeWallMm: ui.excludeWallMm
+            excludeWallOn: ui.excludeWallOn, excludeWallMm: ui.excludeWallMm,
+            excludeWallSideOn: ui.excludeWallSideOn, excludeWallSideMm: ui.excludeWallSideMm
         });
     }
 
@@ -15764,6 +15776,10 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         visCheck('ex-slab', 'ex-slab-on', '#ndtExcludeSlabMm', showExSlab);
         visCheck('ex-ins', 'ex-ins-on', '#ndtExcludeInsulationMm', showExIns);
         visCheck('ex-wall', 'ex-wall-on', '#ndtExcludeWallMm', showExWall);
+        const showExWallSide = typeof api.supportsExcludeWallSide === 'function' && api.supportsExcludeWallSide(kind) && os !== 'primary';
+        visCheck('ex-wall-side', 'ex-wall-side-on', '#ndtExcludeWallSideMm', showExWallSide);
+        const wallLbl = row.querySelector('[data-role="ex-wall-label"]');
+        if (wallLbl) wallLbl.textContent = kind === 'column' ? '정면 벽체 두께 제외' : '벽체 두께 제외';
         // 안 잰 쪽 칸은 잠근다(값은 지우지 않음 — 다시 끄면 그대로)
         const lock = (el, locked) => {
             if (!el) return;
@@ -15786,9 +15802,14 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             parts.push(`실측 춤 = ${rawD}${mo.excludeSlabMm ? ` + 슬래브 ${mo.excludeSlabMm}` : ''}${mo.excludeInsulationMm ? ` + 단열 ${mo.excludeInsulationMm}` : ''} = ${mo.storeD} mm`);
         }
         if (mo && mo.excludeWallMm && mo.rawW > 0 && mo.storeW != null) {
-            parts.push(`실측 폭/지름 = ${mo.rawW} − 벽체 ${mo.excludeWallMm} = ${mo.storeW} mm`);
+            parts.push(getNdtFormDimKind() === 'column'
+                ? `실측 정면 = ${mo.rawW} − 벽체 ${mo.excludeWallMm} = ${mo.storeW} mm`
+                : `실측 폭/지름 = ${mo.rawW} − 벽체 ${mo.excludeWallMm} = ${mo.storeW} mm`);
         }
-        if (mo && ((mo.excludeSlabOn && !mo.excludeSlabMm) || (mo.excludeInsulationOn && !mo.excludeInsulationMm) || (mo.excludeWallOn && !mo.excludeWallMm))) {
+        if (mo && mo.excludeWallSideMm && mo.rawD > 0 && mo.storeD != null) {
+            parts.push(`실측 측면 = ${mo.rawD} − 벽체 ${mo.excludeWallSideMm} = ${mo.storeD} mm`);
+        }
+        if (mo && ((mo.excludeSlabOn && !mo.excludeSlabMm) || (mo.excludeInsulationOn && !mo.excludeInsulationMm) || (mo.excludeWallOn && !mo.excludeWallMm) || (mo.excludeWallSideOn && !mo.excludeWallSideMm))) {
             parts.push('두께를 비워 두면 실측값은 그대로 두고 제외 표시만 남깁니다');
         }
         if (mo && mo.oneSide) parts.push('안 잰 쪽은 설계치수로 보고 단면적 비율을 냅니다');
@@ -19329,6 +19350,12 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         return `<button type="button" class="btn btn-sm btn-outline ndt-btn-photo" title="첨부 사진 보기" onclick="window.viewNdtItemPhotos(${jsArgAttr(item.id)})"><i class="fa-solid fa-image"></i> ${ids.length}</button>`;
     }
 
+    /** 2026-12-10 결과표 위치 칸 아래 마킹 메모(앱 화면만, 한글 출력엔 안 넣음) */
+    function ndtMemoCellHtml(item) {
+        const m = item && typeof item.memo === 'string' ? item.memo.trim() : '';
+        return m ? `<div class="ndt-row-memo" title="메모">📝 ${escapeHtml(m).replace(/\n/g, '<br>')}</div>` : '';
+    }
+
     function renderNdtSummaryTable() {
         if (state.currentBuildingId) migrateNdtDispTransfersForFloor(`${state.currentBuildingId}_${state.currentFloor}`);
         const tbody = document.getElementById('ndtTableBody');
@@ -19476,7 +19503,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             tbody.innerHTML = items.map((item, idx) => `
                 <tr>
                     <td style="font-weight:700; color:#6b6b6b;">${item.no || (idx + 1)}</td>
-                    <td style="font-weight:700;">${escapeHtml(item.location || '-')}</td>
+                    <td style="font-weight:700;">${escapeHtml(item.location || '-')}${ndtMemoCellHtml(item)}</td>
                     <td style="font-weight:700; color:#6b6b6b;">${formatHeightValue(item.height) || '-'}</td>
                     <td class="ndt-col-disp-value">${escapeHtml(item.avgValue || '-')}</td>
                     <td class="ndt-col-disp-ratio">${escapeHtml(item.tiltRatio || '-')}</td>
@@ -19495,7 +19522,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                 return `
                 <tr>
                     <td class="ndt-col-no">${item.no || (idx + 1)}</td>
-                    <td class="ndt-col-location">${escapeHtml(item.location || '-')}</td>
+                    <td class="ndt-col-location">${escapeHtml(item.location || '-')}${ndtMemoCellHtml(item)}</td>
                     <td>${escapeHtml(memberNameOut(item.component) || '-')}</td>
                     <td class="ndt-col-dim">${designText}</td>
                     <td class="ndt-col-dim">${measuredText}</td>
@@ -19522,7 +19549,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                 return `
                 <tr>
                     <td style="font-weight:700; color:#6b6b6b;">${item.no || (idx + 1)}</td>
-                    <td style="font-weight:700;">${escapeHtml(locText)}</td>
+                    <td style="font-weight:700;">${escapeHtml(locText)}${ndtMemoCellHtml(item)}</td>
                     <td>${escapeHtml(memberNameOut(item.component) || '-')}</td>
                     <td style="font-family:monospace; font-size:0.88rem;">${escapeHtml(item.designStrength != null ? item.designStrength : '-')}</td>
                     <td style="font-family:monospace; font-size:0.88rem;">${measuredText}</td>
@@ -19540,7 +19567,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             tbody.innerHTML = items.map((rawCarb) => refreshCarbItemResults(rawCarb)).map((item, idx) => `
                 <tr>
                     <td style="font-weight:700; color:#6b6b6b;">${item.no || (idx + 1)}</td>
-                    <td style="font-weight:700;">${escapeHtml(item.location || '-')}</td>
+                    <td style="font-weight:700;">${escapeHtml(item.location || '-')}${ndtMemoCellHtml(item)}</td>
                     <td>${escapeHtml(memberNameOut(item.component) || '-')}</td>
                     <td style="font-family:monospace; font-size:0.88rem;">${escapeHtml(item.carbDepth != null ? item.carbDepth : '-')}</td>
                     <td style="font-family:monospace; font-size:0.88rem;">${escapeHtml(item.carbCover != null ? item.carbCover : '-')}</td>
@@ -19562,7 +19589,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                 return `
                 <tr>
                     <td style="font-weight:700; color:#6b6b6b;">${item.no || (idx + 1)}</td>
-                    <td style="font-weight:700;">${escapeHtml(item.location || '-')}</td>
+                    <td style="font-weight:700;">${escapeHtml(item.location || '-')}${ndtMemoCellHtml(item)}</td>
                     <td>${escapeHtml(memberNameOut(item.component) || '-')}</td>
                     <td style="font-family:monospace; font-size:0.88rem;">${escapeHtml(item.fireproofDesign || '-')}</td>
                     <td style="font-weight:800; color:#4ade80;">${avgText}</td>
@@ -19917,7 +19944,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         if (btn) btn.focus();
     };
     window.closeNdtFloorSurveyModal = closeNdtFloorSurveyModal;
-// @@app-part 05-ndt-strength.js sha=54966bfa8652 — 원본은 app/05-ndt-strength.js (여기 말고 거기서 고칠 것)
+// @@app-part 05-ndt-strength.js sha=8ea8445f9621 — 원본은 app/05-ndt-strength.js (여기 말고 거기서 고칠 것)
     // --- 콘크리트 강도(반발경도) 추정 엔진 ---
     // 회사에서 쓰던 엑셀(반발경도-고강도포함) 자료를 그대로 옮겼다.
     // 각 행: [R, 0도 보정값, +90도 보정값, +45도 보정값, -45도 보정값, -90도 보정값]
@@ -22523,6 +22550,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             if (compEl) compEl.value = memberNameOut(existingItem.component) || '';
             populateNdtComponentDropdown(memberNameOut(existingItem.component) || '');
             if (locEl) locEl.value = existingItem.location || '';
+            { const memoEl = document.getElementById('ndtMemo'); if (memoEl) memoEl.value = existingItem.memo || ''; }
             if (heightEl) heightEl.value = existingItem.height || '';
             setNdtDispDirection(existingItem.dispDirection || '-', { silent: true });
             if (dispDirEl) dispDirEl.value = normalizeNdtDispDirSymbol(existingItem.dispDirection || '-');
@@ -22583,7 +22611,9 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                         excludeInsulationOn: !!existingItem.excludeInsulation,
                         excludeInsulationMm: existingItem.excludeInsulationThickness,
                         excludeWallOn: !!existingItem.excludeWall,
-                        excludeWallMm: existingItem.excludeWallThickness
+                        excludeWallMm: existingItem.excludeWallThickness,
+                        excludeWallSideOn: !!existingItem.excludeWallSide,
+                        excludeWallSideMm: existingItem.excludeWallSideThickness
                     }
                     : null);
                 if (moApi && measuredDepthElExisting) measuredDepthElExisting.value = moApi.depthInputValue(existingItem);
@@ -22651,6 +22681,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             if (compEl) compEl.value = '';
             populateNdtComponentDropdown('');
             if (locEl) locEl.value = '';
+            { const memoEl = document.getElementById('ndtMemo'); if (memoEl) memoEl.value = ''; }
             if (heightEl) heightEl.value = '';
             setNdtDispDirection(extraOpts?.dispDirection || '-', { silent: true });
             if (dispDirEl) dispDirEl.value = normalizeNdtDispDirSymbol(extraOpts?.dispDirection || '-');
@@ -22843,6 +22874,8 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         const formattedHeight = rawHeightStr ? formatHeightValue(rawHeightStr) : '';
         const dispDir = document.getElementById('ndtDispDirection')?.value || '';
         const dispSide = document.getElementById('ndtDispSide')?.value || '';
+        // 2026-12-10 마킹마다 메모(모든 비파괴 항목 공통)
+        const memo = (document.getElementById('ndtMemo')?.value || '').trim();
         const v1 = document.getElementById('ndtVal1')?.value || '';
         const v2 = document.getElementById('ndtVal2')?.value || '';
         const v3 = document.getElementById('ndtVal3')?.value || '';
@@ -22882,6 +22915,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         let measureOneSide = null, slabThickness = null, measuredDepthBelowSlab = null;
         let excludeSlab = false, excludeSlabThickness = null, excludeInsulation = false, excludeInsulationThickness = null;
         let excludeWall = false, excludeWallThickness = null, measuredDepthRaw = null, measuredWidthRaw = null;
+        let excludeWallSide = false, excludeWallSideThickness = null;
         if (cat === '실측') {
             if (dimKind === 'steel') {
                 const designSteel = readNdtSteelDims('ndtDesign');
@@ -22943,7 +22977,9 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                 excludeInsulationThickness = mo ? mo.excludeInsulationMm : null;
                 excludeWall = !!(mo && mo.excludeWallOn);
                 excludeWallThickness = mo ? mo.excludeWallMm : null;
-                measuredDepthRaw = (excludeSlab || excludeInsulation) ? (mo ? mo.rawD : null) : null;
+                excludeWallSide = !!(mo && mo.excludeWallSideOn);
+                excludeWallSideThickness = mo ? mo.excludeWallSideMm : null;
+                measuredDepthRaw = (excludeSlab || excludeInsulation || excludeWallSide) ? (mo ? mo.rawD : null) : null;
                 measuredWidthRaw = excludeWall ? (mo ? mo.rawW : null) : null;
                 if (measuredWidth !== null) avg = String(measuredWidth);
                 const sectionCalc = calcSectionGrade(designWidth, designDepth,
@@ -23035,7 +23071,8 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                 sectionRatio, sectionGrade,
                 measureOneSide, slabThickness, measuredDepthBelowSlab,
                 excludeSlab, excludeSlabThickness, excludeInsulation, excludeInsulationThickness,
-                excludeWall, excludeWallThickness, measuredDepthRaw, measuredWidthRaw
+                excludeWall, excludeWallThickness, measuredDepthRaw, measuredWidthRaw,
+                excludeWallSide, excludeWallSideThickness
             }
             : {
                 finishState: null, measureDimMode: null,
@@ -23045,7 +23082,8 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                 sectionRatio: null, sectionGrade: null,
                 measureOneSide: null, slabThickness: null, measuredDepthBelowSlab: null,
                 excludeSlab: false, excludeSlabThickness: null, excludeInsulation: false, excludeInsulationThickness: null,
-                excludeWall: false, excludeWallThickness: null, measuredDepthRaw: null, measuredWidthRaw: null
+                excludeWall: false, excludeWallThickness: null, measuredDepthRaw: null, measuredWidthRaw: null,
+                excludeWallSide: false, excludeWallSideThickness: null
             };
 
         // 내화피복 두께: 플렌지/웨브 실측값을 모으고, 평균은 한 부재(최대 6개소) 기준으로 저장.
@@ -23119,6 +23157,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                     ...carbExtra,
                     ...measureExtra,
                     ...fireproofExtra,
+                    memo,
                     photoIds: ndtItemPhotoIds.slice(),
                     inspectorName: existing.inspectorName || window.state.userName || ''
                 };
@@ -23155,6 +23194,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                 ...carbExtra,
                 ...measureExtra,
                 ...fireproofExtra,
+                memo,
                 photoIds: ndtItemPhotoIds.slice(),
                 inspectorName: window.state.userName || '',
                 updatedAt: Date.now(),
