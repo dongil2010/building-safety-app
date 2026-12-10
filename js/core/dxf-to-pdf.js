@@ -259,13 +259,14 @@
      * 글자 놓을 자리(PDF 점). widthPt = 글자 폭(점), size = 글꼴 크기(점).
      * 반환 { x, y, rotate(도) } — 기준선 왼쪽 점(회전 중심).
      */
-    function placeText(t, fit, widthPt, size) {
+    function placeText(t, fit, widthPt, size, hb) {
         var p = worldToPdf(fit, t.x, t.y);
         var hPt = t.h * fit.s;
         var dx = 0, dy = 0;
         if (t.hAlign === 1) dx = -widthPt / 2;
         else if (t.hAlign === 2) dx = -widthPt;
-        if (t.vAlign === 1) dy = size * 0.21; // 아래: 내림 글자 만큼 위로
+        if (hb) dy = (t.vAlign === 2 ? -hPt / 2 : (t.vAlign === 3 ? -hPt : 0)) + hb.desc * size; // 한글: 글자 아래 = 기준선
+        else if (t.vAlign === 1) dy = size * 0.21; // 아래: 내림 글자 만큼 위로
         else if (t.vAlign === 2) dy = -hPt / 2;
         else if (t.vAlign === 3) dy = -hPt;
         var r = (t.rot || 0) * Math.PI / 180;
@@ -416,6 +417,27 @@
     var RASTER_PX = 56; // 글꼴 em 크기(픽셀)
     var RASTER_FONT = '"Malgun Gothic", "Noto Sans KR", "Apple SD Gothic Neo", sans-serif';
 
+    // 2026-12-10 한글은 캐드(SHX 큰글꼴)에서 높이 h 안에 기준선 위로 꽉 찬다 — 대문자 비율(÷0.72)로 그리면
+    // 1.2배쯤 크고 기준선 아래로 내려가 밑줄을 뚫었다. 실제 한글 글자 상자를 재서 맞춘다(dxf-view.js와 같음).
+    var HANGUL_RE = /[\u1100-\u11FF\u3130-\u318F\uAC00-\uD7AF]/;
+    var hangulBox = null;
+    function getHangulBox() {
+        if (hangulBox) return hangulBox;
+        var asc = 0.86, desc = 0.1;
+        try {
+            var c = makeCanvas(4, 4);
+            var g = c && c.getContext('2d');
+            if (g) {
+                g.font = '100px ' + RASTER_FONT;
+                var m = g.measureText('한글각뷁');
+                var a = m.actualBoundingBoxAscent / 100, d = m.actualBoundingBoxDescent / 100;
+                if (a > 0.4 && a < 1.4 && d > -0.3 && d < 0.5) { asc = a; desc = d; }
+            }
+        } catch (e) { /* 못 재면 맑은 고딕 어림값 */ }
+        hangulBox = { asc: asc, desc: desc };
+        return hangulBox;
+    }
+
     /** 한글 등 글자 → 투명 PNG dataURL + 크기 정보 */
     function rasterizeText(text) {
         var probe = makeCanvas(4, 4);
@@ -493,7 +515,8 @@
             if (!(hPt >= MIN_TEXT_PT)) { skippedSmall++; continue; }
             var str = String(t.text || '').replace(/[\u0000-\u001f]/g, '');
             if (!str.trim()) continue;
-            var size = hPt / CAP_RATIO;
+            var hb = HANGUL_RE.test(str) ? getHangulBox() : null;
+            var size = hb ? hPt / (hb.asc + hb.desc) : hPt / CAP_RATIO;
             var drawn = false;
             if (isWinAnsiText(str)) {
                 try {
@@ -520,7 +543,7 @@
             if (!entry) { skippedRaster++; continue; }
             var k = size / RASTER_PX; // 캔버스 1px = k 점
             var r = entry.ras;
-            var pl2 = placeText(t, fit, r.textW * k, size);
+            var pl2 = placeText(t, fit, r.textW * k, size, hb);
             // 그림 왼쪽 아래 = 기준선 왼쪽에서 (-pad, -(H-base)) 만큼(글자 방향 기준)
             var ox = -r.pad * k, oy = -(r.h - r.base) * k;
             var rr = pl2.rotate * Math.PI / 180;

@@ -437,6 +437,26 @@
         return { k: k, vx0: vx0 - padPt, vy0: vy0 - padPt, vx1: vx1 + padPt, vy1: vy1 + padPt };
     }
 
+    // 2026-12-10 한글은 캐드(SHX 큰글꼴)에서 글자 높이 h 안에 기준선 위로 꽉 찬다.
+    // 대문자 높이 비율(÷0.72)로 그리면 맑은 고딕 한글은 1.2배쯤 크고 기준선 아래로 내려가 제목 밑줄을 뚫었다.
+    // → 한글이 든 글자는 실제 한글 글자 상자(위·아래)를 재서 높이 h에 맞추고 아래를 기준선에 올린다.
+    var HANGUL_RE = /[ᄀ-ᇿ㄰-㆏가-힯]/;
+    var hangulBox = null;
+    function getHangulBox(ctx) {
+        if (hangulBox) return hangulBox;
+        var asc = 0.86, desc = 0.1;
+        try {
+            ctx.save();
+            ctx.font = '100px ' + FONT_FAMILY;
+            var m = ctx.measureText('한글각뷁');
+            ctx.restore();
+            var a = m.actualBoundingBoxAscent / 100, d = m.actualBoundingBoxDescent / 100;
+            if (a > 0.4 && a < 1.4 && d > -0.3 && d < 0.5) { asc = a; desc = d; }
+        } catch (e) { /* 못 재면 맑은 고딕 어림값 */ }
+        hangulBox = { asc: asc, desc: desc };
+        return hangulBox;
+    }
+
     /** 글자만 그린다(ctx 변환은 이 안에서 정하고 되돌린다). 그린 글자 수 */
     function drawTexts(ctx, model, M, vx0, vy0, vx1, vy1) {
         var a = M[0], b = M[1], c = M[2], d = M[3], e = M[4], f = M[5];
@@ -452,7 +472,8 @@
             for (var ti = 0; ti < texts.length; ti++) {
                 var t = texts[ti];
                 var hPx = t[2] * k;
-                var size = hPx / CAP_RATIO;
+                var hb = HANGUL_RE.test(t[6]) ? getHangulBox(ctx) : null;
+                var size = hb ? hPx / (hb.asc + hb.desc) : hPx / CAP_RATIO;
                 if (size < MIN_TEXT_PX) continue;
                 var tx = t[0], ty = t[1];
                 var reach = t[2] * (String(t[6]).length + 2);
@@ -468,7 +489,11 @@
                 if (font !== lastFont) { ctx.font = font; lastFont = font; }
                 ctx.textAlign = t[4] === 1 ? 'center' : (t[4] === 2 ? 'right' : 'left');
                 var off = 0;
-                if (t[5] === 1) off = -size * 0.21;
+                if (hb) {
+                    // 한글 글자 아래 = 기준선(기준선·아래 맞춤 같음)
+                    off = (t[5] === 2 ? hPx / 2 : (t[5] === 3 ? hPx : 0)) - hb.desc * size;
+                }
+                else if (t[5] === 1) off = -size * 0.21;
                 else if (t[5] === 2) off = hPx / 2;
                 else if (t[5] === 3) off = hPx;
                 ctx.fillText(t[6], 0, off);
