@@ -2872,6 +2872,12 @@
                     pushJob(window.BSA.prevSummary.docId(b.id, p.id), p.dataUrl);
                 });
             }
+            if (Array.isArray(b.prevNdtImages) && window.BSA && window.BSA.prevNdt) {
+                b.prevNdtImages.forEach((p) => {
+                    if (!p || !p.id) return;
+                    pushJob(window.BSA.prevNdt.docId(b.id, p.id), p.dataUrl);
+                });
+            }
             const prefix = b.id + '_';
             const ndt = window.state.ndtData || {};
             Object.keys(ndt).forEach((k) => {

@@ -93,7 +93,7 @@
     <meta name="apple-mobile-web-app-status-bar-style" content="default">
     <meta name="apple-mobile-web-app-title" content="스마트 안전점검">
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css">
-    <link rel="stylesheet" href="styles.css?v=20261210_140558">
+    <link rel="stylesheet" href="styles.css?v=20261210_145350">
 
     <!-- FontAwesome icons for clean engineering UI -->
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
@@ -1035,6 +1035,7 @@
                         </button>
                         <div class="filter-group">
                             <button type="button" id="btnOpenNdtFloorSurvey" class="chip" onclick="window.openNdtFloorSurveyModal && window.openNdtFloorSurveyModal()" title="이 건물의 층마다 어떤 비파괴 조사를 몇 건 했는지 한 표로 보기 — 행을 누르면 그 층으로 이동"><i class="fa-solid fa-layer-group"></i> 층별 조사 현황</button>
+                            <button type="button" id="btnOpenPrevNdt" class="chip" onclick="window.openPrevNdtModal && window.openPrevNdtModal()" title="전차(정밀점검 3년 주기) 비파괴 장비조사 측정 위치·사진·데이터 및 첨부 자료(PDF·그림·한글)를 한눈에 확인합니다"><i class="fa-solid fa-clock-rotate-left"></i> 전차 비파괴</button>
                             <button type="button" id="btnOpenStyleColorModalNdt" class="chip"><i class="fa-solid fa-palette"></i> 스타일 설정</button>
                             <button type="button" class="chip" onclick="window.exportCurrentFloorNdtVectorPdf && window.exportCurrentFloorNdtVectorPdf()" title="PDF 원본 + NDT 마킹 벡터"><i class="fa-solid fa-file-pdf"></i> 벡터 PDF</button>
                             <button type="button" id="btnExportNdtDxf" class="chip" onclick="window.exportCurrentFloorNdtDxf && window.exportCurrentFloorNdtDxf()" title="이 층 비파괴 마킹을 DXF로 — 항목별로 도면을 나눔(강도·탄산화는 한 도면, 기울기·변위·실측 등은 각자 도면, 여러 장이면 한 DXF에 나란히). DXF로 올린 층은 원래 캐드 좌표에 원본 도면까지(BSA_NDT 레이어), PDF 층은 종이 mm"><i class="fa-solid fa-drafting-compass"></i> DXF</button>
@@ -1178,6 +1179,10 @@
                         <i class="fa-solid fa-table-list"></i>
                         <span>표</span>
                     </button>
+                    <button type="button" class="mobile-rail-btn" id="mobileNdtBtnPrevNdt" onclick="window.openPrevNdtModal && window.openPrevNdtModal()" title="전차 비파괴(3년 주기) 위치·사진·데이터 확인">
+                        <i class="fa-solid fa-clock-rotate-left"></i>
+                        <span>전차</span>
+                    </button>
                     <div class="ndt-rail-sep ndt-rail-sep-pc" aria-hidden="true"></div>
                     <button type="button" class="mobile-rail-btn ndt-rail-pc-only" id="ndtRailBtnZoomIn" title="확대">
                         <i class="fa-solid fa-plus"></i>
@@ -1237,6 +1242,9 @@
                     <div class="ndt-results-head-actions">
                     <button type="button" class="btn btn-sm btn-outline ndt-results-excel-btn ndt-floor-survey-btn" onclick="window.openNdtFloorSurveyModal && window.openNdtFloorSurveyModal()" title="이 건물의 층마다 어떤 비파괴 조사를 몇 건 했는지 한 표로 보기">
                         <i class="fa-solid fa-layer-group"></i> 층별 조사 현황
+                    </button>
+                    <button type="button" class="btn btn-sm btn-outline ndt-results-excel-btn ndt-prev-ndt-btn" onclick="window.openPrevNdtModal && window.openPrevNdtModal()" title="전차(정밀점검 3년 주기) 비파괴 조사 위치·사진·데이터 확인">
+                        <i class="fa-solid fa-clock-rotate-left"></i> 전차 비파괴
                     </button>
                     <button type="button" class="btn btn-sm btn-outline ndt-results-excel-btn" onclick="window.exportNdtTableExcel()">
                         <i class="fa-solid fa-file-excel"></i> NDT 결과 엑셀 다운로드
@@ -1305,6 +1313,95 @@
         </div>
         <div class="prev-summary-viewer-scroll" id="prevSummaryViewerScroll">
             <img id="prevSummaryViewerImg" alt="전차 종합결론 크게 보기">
+        </div>
+    </div>
+
+    <!-- MODAL: 전차 비파괴 장비조사 확인 (정밀점검 3년 주기 — 과거 회차 자동 조회 + 외부 PDF·그림·한글 첨부) -->
+    <div class="modal-overlay" id="prevNdtModal">
+        <div class="modal-card prev-ndt-card" role="dialog" aria-modal="true" aria-labelledby="prevNdtModalTitle">
+            <div class="modal-header prev-ndt-header">
+                <div class="prev-ndt-title-wrap">
+                    <h3 id="prevNdtModalTitle"><i class="fa-solid fa-clock-rotate-left"></i> 전차 비파괴 장비조사</h3>
+                    <span id="prevNdtCycleBadge" class="prev-ndt-cycle-badge" hidden>정밀점검 3년 주기</span>
+                </div>
+                <button type="button" class="modal-close" id="btnClosePrevNdtModal" title="닫기">&times;</button>
+            </div>
+            <div class="prev-ndt-mode-bar" role="tablist" aria-label="전차 비파괴 데이터 출처">
+                <button type="button" class="prev-ndt-mode-tab active" role="tab" aria-selected="true" data-pndt-mode="round">
+                    <i class="fa-solid fa-clock-rotate-left"></i> 앱 과거 회차 조회
+                </button>
+                <button type="button" class="prev-ndt-mode-tab" role="tab" aria-selected="false" data-pndt-mode="files">
+                    <i class="fa-solid fa-folder-open"></i> 첨부 자료 (PDF·그림·한글)
+                    <span class="prev-ndt-files-badge" id="prevNdtFilesBadge" hidden>0</span>
+                </button>
+            </div>
+            <div class="modal-body prev-ndt-body">
+                <!-- 패널 1: 앱 과거 회차 자동 조회 -->
+                <div id="prevNdtRoundPane" class="prev-ndt-pane">
+                    <div class="prev-ndt-round-bar">
+                        <label class="prev-ndt-select-label">
+                            <span>전차 회차</span>
+                            <select id="prevNdtRoundSelect" class="styled-select prev-ndt-select"></select>
+                        </label>
+                        <button type="button" class="btn btn-sm btn-outline" id="btnPrevNdtRefreshRound" title="선택한 전차 회차의 모든 층 데이터를 서버에서 다시 받습니다">
+                            <i class="fa-solid fa-rotate"></i> 서버에서 최신 받기
+                        </button>
+                        <span id="prevNdtRoundStatus" class="prev-ndt-round-status"></span>
+                    </div>
+                    <div class="prev-ndt-filter-bar">
+                        <label class="prev-ndt-select-label">
+                            <span>층</span>
+                            <select id="prevNdtFloorSelect" class="styled-select prev-ndt-select"></select>
+                        </label>
+                        <div class="prev-ndt-cat-chips" id="prevNdtCatChips" aria-label="비파괴 항목 필터"></div>
+                        <div class="prev-ndt-view-tabs" id="prevNdtViewTabs" role="tablist" aria-label="보기 영역">
+                            <button type="button" class="chip active" data-pndt-view="all">전체</button>
+                            <button type="button" class="chip" data-pndt-view="maps">📍 위치도</button>
+                            <button type="button" class="chip" data-pndt-view="data">📊 점검 데이터</button>
+                            <button type="button" class="chip" data-pndt-view="photos">📷 현장 사진</button>
+                        </div>
+                    </div>
+                    <div id="prevNdtSummaryStrip" class="prev-ndt-summary-strip"></div>
+                    <div id="prevNdtRoundBody" class="prev-ndt-round-body">
+                        <div id="prevNdtMapsSection" class="prev-ndt-section"></div>
+                        <div id="prevNdtDataSection" class="prev-ndt-section"></div>
+                        <div id="prevNdtPhotosSection" class="prev-ndt-section"></div>
+                    </div>
+                </div>
+                <!-- 패널 2: 외부 첨부 자료 (PDF·그림·한글) -->
+                <div id="prevNdtFilesPane" class="prev-ndt-pane" hidden>
+                    <p class="prev-summary-hint">앱에 3년 전 정밀점검 데이터가 없을 때 지난 보고서의 <b>비파괴 위치도·측정표·현장 사진</b>(그림·PDF·한글 <code>.hwpx</code>/<code>.hwp</code>)을 넣어 두고 확인합니다. PC에서는 캡처 후 <b>Ctrl+V</b>로 바로 붙여 넣을 수 있습니다.</p>
+                    <div class="prev-summary-toolbar prev-ndt-files-toolbar">
+                        <button type="button" class="btn btn-primary btn-sm" id="btnPrevNdtFile"><i class="fa-solid fa-file-import"></i> 파일 넣기 (PDF·그림·한글)</button>
+                        <button type="button" class="btn btn-outline btn-sm" id="btnPrevNdtCamera"><i class="fa-solid fa-camera"></i> 촬영</button>
+                        <button type="button" class="btn btn-outline btn-sm" id="btnPrevNdtPaste"><i class="fa-solid fa-paste"></i> 붙여넣기</button>
+                        <label class="prev-ndt-tag-filter-wrap">
+                            <span>분류</span>
+                            <select id="prevNdtFileTagFilter" class="styled-select prev-ndt-select"></select>
+                        </label>
+                    </div>
+                    <div id="prevNdtFilesList" class="prev-summary-list prev-ndt-files-list"></div>
+                    <div id="prevNdtTablesList" class="prev-ndt-tables-list"></div>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-outline" id="btnClosePrevNdtModal2">닫기</button>
+            </div>
+        </div>
+    </div>
+    <!-- 전차 비파괴 크게 보기 (위치도·현장 사진·그래프·첨부 자료 공용 확대 뷰어) -->
+    <div class="prev-summary-viewer prev-ndt-viewer" id="prevNdtViewer" hidden aria-hidden="true">
+        <div class="prev-summary-viewer-bar">
+            <span id="prevNdtViewerTitle" class="prev-summary-viewer-title">전차 비파괴</span>
+            <button type="button" class="btn btn-sm btn-outline" id="btnPrevNdtViewerPrev" title="이전 그림"><i class="fa-solid fa-chevron-left"></i></button>
+            <button type="button" class="btn btn-sm btn-outline" id="btnPrevNdtViewerNext" title="다음 그림"><i class="fa-solid fa-chevron-right"></i></button>
+            <button type="button" class="btn btn-sm btn-outline" id="btnPrevNdtViewerZoomOut" title="축소"><i class="fa-solid fa-magnifying-glass-minus"></i></button>
+            <button type="button" class="btn btn-sm btn-outline" id="btnPrevNdtViewerZoomIn" title="확대"><i class="fa-solid fa-magnifying-glass-plus"></i></button>
+            <button type="button" class="btn btn-sm btn-outline" id="btnPrevNdtViewerFit" title="화면 폭에 맞춤"><i class="fa-solid fa-expand"></i></button>
+            <button type="button" class="modal-close prev-summary-viewer-close" id="btnPrevNdtViewerClose" title="닫기">&times;</button>
+        </div>
+        <div class="prev-summary-viewer-scroll" id="prevNdtViewerScroll">
+            <img id="prevNdtViewerImg" alt="전차 비파괴 크게 보기">
         </div>
     </div>
 
@@ -3791,117 +3888,119 @@
 
     <!-- Core → 탭 분류 → 기존 엔진(app.js) -->
     <!-- 오류 기록은 맨 먼저 — 아래 스크립트들이 읽히다 터져도 잡아야 한다 -->
-    <script src="js/core/error-log.js?v=20261210_140558"></script>
-    <script src="js/core/silent-update.js?v=20261210_140558"></script>
-    <script src="js/core/offline-precache.js?v=20261210_140558"></script>
-    <script src="js/core/floor-identity.js?v=20261210_140558"></script>
-    <script src="js/core/floor-rename.js?v=20261210_140558"></script>
-    <script src="js/core/prev-summary.js?v=20261210_140558"></script>
-    <script src="js/core/survey-xlsx.js?v=20261210_140558"></script>
-    <script src="js/core/state.js?v=20261210_140558"></script>
-    <script src="js/core/ndt-disp-transfer.js?v=20261210_140558"></script>
-    <script src="js/core/ndt-grade.js?v=20261210_140558"></script>
-    <script src="js/core/last-location.js?v=20261210_140558"></script>
-    <script src="js/core/home-sites.js?v=20261210_140558"></script>
-    <script src="js/tabs/registry.js?v=20261210_140558"></script>
-    <script src="js/core/dxf-read.js?v=20261210_140558"></script>
-    <script src="js/core/dxf-to-pdf.js?v=20261210_140558"></script>
-    <script src="js/core/dxf-view.js?v=20261210_140558"></script>
-    <script src="js/core/drawing-edit-vector.js?v=20261210_140558"></script>
-    <script src="js/pdf-vector-bridge.js?v=20261210_140558"></script>
-    <script src="js/pdf-vector-snap.js?v=20261210_140558"></script>
-    <script src="js/core/dxf-write.js?v=20261210_140558"></script>
-    <script src="js/core/svg-write.js?v=20261210_140558"></script>
-    <script src="js/core/emf-write.js?v=20261210_140558"></script>
-    <script src="js/core/vector-canvas.js?v=20261210_140558"></script>
-    <script src="js/core/marking-align.js?v=20261210_140558"></script>
-    <script src="js/dxf-marking-export.js?v=20261210_140558"></script>
-    <script src="js/core/layout-mode.js?v=20261210_140558"></script>
-    <script src="js/core/performance.js?v=20261210_140558"></script>
-    <script src="js/shared/app-dialog.js?v=20261210_140558"></script>
-    <script src="js/core/mobile-app-update.js?v=20261210_140558"></script>
-    <script src="js/shared/app-update-button.js?v=20261210_140558"></script>
-    <script src="js/shared/measure-keypad.js?v=20261210_140558"></script>
-    <script src="js/shared/photo-zoom-viewer.js?v=20261210_140558"></script>
-    <script src="js/shared/photo-crop.js?v=20261210_140558"></script>
-    <script src="js/shared/drawing-editor.js?v=20261210_140558"></script>
-    <script src="js/shared/photo-drop.js?v=20261210_140558"></script>
-    <script src="js/shared/hwpx-survey-row-fit.js?v=20261210_140558"></script>
-    <script src="js/shared/hwpx-font-8pt.js?v=20261210_140558"></script>
-    <script src="js/core/mobile-keyboard.js?v=20261210_140558"></script>
-    <script src="js/shared/typing-popup.js?v=20261210_140558"></script>
-    <script src="js/shared/typed-preset-mode.js?v=20261210_140558"></script>
-    <script src="js/shared/finish-member-chooser.js?v=20261210_140558"></script>
-    <script src="js/tabs/home.js?v=20261210_140558"></script>
-    <script src="js/tabs/map.js?v=20261210_140558"></script>
-    <script src="js/tabs/survey.js?v=20261210_140558"></script>
-    <script src="js/core/report-review.js?v=20261210_140558"></script>
-    <script src="js/core/good-type.js?v=20261210_140558"></script>
-    <script src="js/core/r-bar-check.js?v=20261210_140558"></script>
-    <script src="js/tabs/stats.js?v=20261210_140558"></script>
-    <script src="js/tabs/ndt.js?v=20261210_140558"></script>
-    <script src="js/shared/gemini-proxy.js?v=20261210_140558"></script>
-    <script src="js/shared/report.js?v=20261210_140558"></script>
-    <script src="js/shared/hwpx-survey-slots.js?v=20261210_140558"></script>
-    <script src="js/shared/hwpx-ndt-maps.js?v=20261210_140558"></script>
-    <script src="js/shared/cad-unmarked-place.js?v=20261210_140558"></script>
-    <script src="js/shared/arrow-survey-number.js?v=20261210_140558"></script>
-    <script src="js/shared/defect-merge.js?v=20261210_140558"></script>
-    <script src="js/shared/defect-sub-no.js?v=20261210_140558"></script>
-    <script src="js/shared/korean-text-wrap.js?v=20261210_140558"></script>
-    <script src="js/shared/hwpx-import.js?v=20261210_140558"></script>
-    <script src="js/shared/hwpx-validate.js?v=20261210_140558"></script>
-    <script src="js/shared/hwpx-crack-monitor.js?v=20261210_140558"></script>
-    <script src="js/shared/auth.js?v=20261210_140558"></script>
-    <script src="js/core/firebase-storage-assets.js?v=20261210_140558"></script>
-    <script src="js/core/drawing-floor-tombstone.js?v=20261210_140558"></script>
-    <script src="js/core/ls-quota.js?v=20261210_140558"></script>
-    <script src="js/core/cad-desktop-import.js?v=20261210_140558"></script>
-    <script src="js/shared/cad-frame-detect.js?v=20261210_140558"></script>
-    <script src="js/core/selected-hit.js?v=20261210_140558"></script>
-    <script src="js/core/ndt-split.js?v=20261210_140558"></script>
-    <script src="js/core/defect-content-clear.js?v=20261210_140558"></script>
-    <script src="js/core/drawing-resize.js?v=20261210_140558"></script>
-    <script src="js/core/data-health.js?v=20261210_140558"></script>
-    <script src="js/core/defect-lint.js?v=20261210_140558"></script>
-    <script src="js/core/round-done.js?v=20261210_140558"></script>
-    <script src="js/core/round-archive.js?v=20261210_140558"></script>
-    <script src="js/core/building-meta-merge.js?v=20261210_140558"></script>
-    <script src="js/core/edit-history.js?v=20261210_140558"></script>
-    <script src="js/core/no-conflict.js?v=20261210_140558"></script>
-    <script src="js/core/company-vocab.js?v=20261210_140558"></script>
-    <script src="js/core/sync-merge.js?v=20261210_140558"></script>
-    <script src="js/core/floor-sync-guard.js?v=20261210_140558"></script>
-    <script src="js/core/gauge-photo-store.js?v=20261210_140558"></script>
-    <script src="js/core/offline-prep.js?v=20261210_140558"></script>
-    <script src="js/core/sync-progress.js?v=20261210_140558"></script>
-    <script src="js/core/sync-retry.js?v=20261210_140558"></script>
-    <script src="js/core/root-doc-shards.js?v=20261210_140558"></script>
-    <script src="js/core/building-docs.js?v=20261210_140558"></script>
-    <script src="js/core/strength-age.js?v=20261210_140558"></script>
-    <script src="js/core/ndt-measure-opts.js?v=20261210_140558"></script>
-    <script src="js/core/company-settings-merge.js?v=20261210_140558"></script>
-    <script src="js/core/cache-purge-guard.js?v=20261210_140558"></script>
-    <script src="js/core/drawing-memo.js?v=20261210_140558"></script>
-    <script src="js/core/sketch-memo.js?v=20261210_140558"></script>
-    <script src="js/core/memo-author-sync.js?v=20261210_140558"></script>
-    <script src="js/core/guide-shapes.js?v=20261210_140558"></script>
-    <script src="js/core/struct-members.js?v=20261210_140558"></script>
-    <script src="js/core/prev-round-photo-match.js?v=20261210_140558"></script>
-    <script src="js/shared/defect-quick-presets.js?v=20261210_140558"></script>
-    <script src="js/shared/grid-lines.js?v=20261210_140558"></script>
-    <script src="js/shared/grid-auto-detect.js?v=20261210_140558"></script>
-    <script src="js/shared/box-auto-layout.js?v=20261210_140558"></script>
-    <script src="js/shared/crack-width-badge.js?v=20261210_140558"></script>
-    <script src="js/shared/print-crop.js?v=20261210_140558"></script>
-    <script src="js/core/legend-layout.js?v=20261210_140558"></script>
-    <script src="js/core/error-log-view.js?v=20261210_140558"></script>
-    <script src="js/core/photo-relay-native.js?v=20261210_140558"></script>
-    <script src="js/core/middle-drag-pan.js?v=20261210_140558"></script>
-    <script src="app.js?v=20261210_140558"></script>
+    <script src="js/core/error-log.js?v=20261210_145350"></script>
+    <script src="js/core/silent-update.js?v=20261210_145350"></script>
+    <script src="js/core/offline-precache.js?v=20261210_145350"></script>
+    <script src="js/core/floor-identity.js?v=20261210_145350"></script>
+    <script src="js/core/floor-rename.js?v=20261210_145350"></script>
+    <script src="js/core/prev-summary.js?v=20261210_145350"></script>
+    <script src="js/core/prev-ndt.js?v=20261210_145350"></script>
+    <script src="js/report/hwp-read.js?v=20261210_145350"></script>
+    <script src="js/core/survey-xlsx.js?v=20261210_145350"></script>
+    <script src="js/core/state.js?v=20261210_145350"></script>
+    <script src="js/core/ndt-disp-transfer.js?v=20261210_145350"></script>
+    <script src="js/core/ndt-grade.js?v=20261210_145350"></script>
+    <script src="js/core/last-location.js?v=20261210_145350"></script>
+    <script src="js/core/home-sites.js?v=20261210_145350"></script>
+    <script src="js/tabs/registry.js?v=20261210_145350"></script>
+    <script src="js/core/dxf-read.js?v=20261210_145350"></script>
+    <script src="js/core/dxf-to-pdf.js?v=20261210_145350"></script>
+    <script src="js/core/dxf-view.js?v=20261210_145350"></script>
+    <script src="js/core/drawing-edit-vector.js?v=20261210_145350"></script>
+    <script src="js/pdf-vector-bridge.js?v=20261210_145350"></script>
+    <script src="js/pdf-vector-snap.js?v=20261210_145350"></script>
+    <script src="js/core/dxf-write.js?v=20261210_145350"></script>
+    <script src="js/core/svg-write.js?v=20261210_145350"></script>
+    <script src="js/core/emf-write.js?v=20261210_145350"></script>
+    <script src="js/core/vector-canvas.js?v=20261210_145350"></script>
+    <script src="js/core/marking-align.js?v=20261210_145350"></script>
+    <script src="js/dxf-marking-export.js?v=20261210_145350"></script>
+    <script src="js/core/layout-mode.js?v=20261210_145350"></script>
+    <script src="js/core/performance.js?v=20261210_145350"></script>
+    <script src="js/shared/app-dialog.js?v=20261210_145350"></script>
+    <script src="js/core/mobile-app-update.js?v=20261210_145350"></script>
+    <script src="js/shared/app-update-button.js?v=20261210_145350"></script>
+    <script src="js/shared/measure-keypad.js?v=20261210_145350"></script>
+    <script src="js/shared/photo-zoom-viewer.js?v=20261210_145350"></script>
+    <script src="js/shared/photo-crop.js?v=20261210_145350"></script>
+    <script src="js/shared/drawing-editor.js?v=20261210_145350"></script>
+    <script src="js/shared/photo-drop.js?v=20261210_145350"></script>
+    <script src="js/shared/hwpx-survey-row-fit.js?v=20261210_145350"></script>
+    <script src="js/shared/hwpx-font-8pt.js?v=20261210_145350"></script>
+    <script src="js/core/mobile-keyboard.js?v=20261210_145350"></script>
+    <script src="js/shared/typing-popup.js?v=20261210_145350"></script>
+    <script src="js/shared/typed-preset-mode.js?v=20261210_145350"></script>
+    <script src="js/shared/finish-member-chooser.js?v=20261210_145350"></script>
+    <script src="js/tabs/home.js?v=20261210_145350"></script>
+    <script src="js/tabs/map.js?v=20261210_145350"></script>
+    <script src="js/tabs/survey.js?v=20261210_145350"></script>
+    <script src="js/core/report-review.js?v=20261210_145350"></script>
+    <script src="js/core/good-type.js?v=20261210_145350"></script>
+    <script src="js/core/r-bar-check.js?v=20261210_145350"></script>
+    <script src="js/tabs/stats.js?v=20261210_145350"></script>
+    <script src="js/tabs/ndt.js?v=20261210_145350"></script>
+    <script src="js/shared/gemini-proxy.js?v=20261210_145350"></script>
+    <script src="js/shared/report.js?v=20261210_145350"></script>
+    <script src="js/shared/hwpx-survey-slots.js?v=20261210_145350"></script>
+    <script src="js/shared/hwpx-ndt-maps.js?v=20261210_145350"></script>
+    <script src="js/shared/cad-unmarked-place.js?v=20261210_145350"></script>
+    <script src="js/shared/arrow-survey-number.js?v=20261210_145350"></script>
+    <script src="js/shared/defect-merge.js?v=20261210_145350"></script>
+    <script src="js/shared/defect-sub-no.js?v=20261210_145350"></script>
+    <script src="js/shared/korean-text-wrap.js?v=20261210_145350"></script>
+    <script src="js/shared/hwpx-import.js?v=20261210_145350"></script>
+    <script src="js/shared/hwpx-validate.js?v=20261210_145350"></script>
+    <script src="js/shared/hwpx-crack-monitor.js?v=20261210_145350"></script>
+    <script src="js/shared/auth.js?v=20261210_145350"></script>
+    <script src="js/core/firebase-storage-assets.js?v=20261210_145350"></script>
+    <script src="js/core/drawing-floor-tombstone.js?v=20261210_145350"></script>
+    <script src="js/core/ls-quota.js?v=20261210_145350"></script>
+    <script src="js/core/cad-desktop-import.js?v=20261210_145350"></script>
+    <script src="js/shared/cad-frame-detect.js?v=20261210_145350"></script>
+    <script src="js/core/selected-hit.js?v=20261210_145350"></script>
+    <script src="js/core/ndt-split.js?v=20261210_145350"></script>
+    <script src="js/core/defect-content-clear.js?v=20261210_145350"></script>
+    <script src="js/core/drawing-resize.js?v=20261210_145350"></script>
+    <script src="js/core/data-health.js?v=20261210_145350"></script>
+    <script src="js/core/defect-lint.js?v=20261210_145350"></script>
+    <script src="js/core/round-done.js?v=20261210_145350"></script>
+    <script src="js/core/round-archive.js?v=20261210_145350"></script>
+    <script src="js/core/building-meta-merge.js?v=20261210_145350"></script>
+    <script src="js/core/edit-history.js?v=20261210_145350"></script>
+    <script src="js/core/no-conflict.js?v=20261210_145350"></script>
+    <script src="js/core/company-vocab.js?v=20261210_145350"></script>
+    <script src="js/core/sync-merge.js?v=20261210_145350"></script>
+    <script src="js/core/floor-sync-guard.js?v=20261210_145350"></script>
+    <script src="js/core/gauge-photo-store.js?v=20261210_145350"></script>
+    <script src="js/core/offline-prep.js?v=20261210_145350"></script>
+    <script src="js/core/sync-progress.js?v=20261210_145350"></script>
+    <script src="js/core/sync-retry.js?v=20261210_145350"></script>
+    <script src="js/core/root-doc-shards.js?v=20261210_145350"></script>
+    <script src="js/core/building-docs.js?v=20261210_145350"></script>
+    <script src="js/core/strength-age.js?v=20261210_145350"></script>
+    <script src="js/core/ndt-measure-opts.js?v=20261210_145350"></script>
+    <script src="js/core/company-settings-merge.js?v=20261210_145350"></script>
+    <script src="js/core/cache-purge-guard.js?v=20261210_145350"></script>
+    <script src="js/core/drawing-memo.js?v=20261210_145350"></script>
+    <script src="js/core/sketch-memo.js?v=20261210_145350"></script>
+    <script src="js/core/memo-author-sync.js?v=20261210_145350"></script>
+    <script src="js/core/guide-shapes.js?v=20261210_145350"></script>
+    <script src="js/core/struct-members.js?v=20261210_145350"></script>
+    <script src="js/core/prev-round-photo-match.js?v=20261210_145350"></script>
+    <script src="js/shared/defect-quick-presets.js?v=20261210_145350"></script>
+    <script src="js/shared/grid-lines.js?v=20261210_145350"></script>
+    <script src="js/shared/grid-auto-detect.js?v=20261210_145350"></script>
+    <script src="js/shared/box-auto-layout.js?v=20261210_145350"></script>
+    <script src="js/shared/crack-width-badge.js?v=20261210_145350"></script>
+    <script src="js/shared/print-crop.js?v=20261210_145350"></script>
+    <script src="js/core/legend-layout.js?v=20261210_145350"></script>
+    <script src="js/core/error-log-view.js?v=20261210_145350"></script>
+    <script src="js/core/photo-relay-native.js?v=20261210_145350"></script>
+    <script src="js/core/middle-drag-pan.js?v=20261210_145350"></script>
+    <script src="app.js?v=20261210_145350"></script>
 
     <script>
-        window.BSA_APP_VERSION = '20261210_140558';
+        window.BSA_APP_VERSION = '20261210_145350';
 
         (function () {
             var el = document.getElementById('appVersionText');
@@ -3942,7 +4041,7 @@
                     if (window.caches && caches.keys) caches.keys().then(function(ks) { ks.forEach(function(k) { caches.delete(k); }); }).catch(function() {});
                     return;
                 }
-                navigator.serviceWorker.register('./sw.js?v=20261210_140558')
+                navigator.serviceWorker.register('./sw.js?v=20261210_145350')
 
                     .then(function(registration) {
                         console.log('✅ ServiceWorker Registered Successfully with scope:', registration.scope);

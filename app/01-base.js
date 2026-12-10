@@ -3246,6 +3246,15 @@ document.addEventListener('DOMContentLoaded', () => {
                 persistPhotoUrlToIdb(key, p.dataUrl);
             });
         });
+        (buildings || []).forEach((b) => {
+            if (!b || !b.id || !Array.isArray(b.prevNdtImages) || !window.BSA || !window.BSA.prevNdt) return;
+            b.prevNdtImages.forEach((p) => {
+                if (!p || !p.id || !p.dataUrl) return;
+                const key = window.BSA.prevNdt.docId(b.id, p.id);
+                if (_idbPersistedPhotoKeys.has(key)) return;
+                persistPhotoUrlToIdb(key, p.dataUrl);
+            });
+        });
     }
 
     // ── 기기 저장 공간 가득 참 처리(2026-10-20) ─────────────────────────────
@@ -3377,9 +3386,15 @@ document.addEventListener('DOMContentLoaded', () => {
                         caption: (p && p.caption != null) ? String(p.caption) : ''
                     })).filter((p) => p.id);
                 }
-                // 전차 종합결론 그림 본문은 IndexedDB·클라우드에만(목록에는 ID·이름만)
+                // 전차 종합결론·전차 비파괴 그림 본문은 IndexedDB·클라우드에만(목록에는 ID·이름만)
                 if (Array.isArray(rest.prevSummaryImages) && window.BSA && window.BSA.prevSummary) {
                     rest.prevSummaryImages = window.BSA.prevSummary.sanitize(rest.prevSummaryImages);
+                }
+                if (Array.isArray(rest.prevNdtImages) && window.BSA && window.BSA.prevNdt) {
+                    rest.prevNdtImages = window.BSA.prevNdt.sanitize(rest.prevNdtImages);
+                }
+                if (Array.isArray(rest.prevNdtTables) && window.BSA && window.BSA.prevNdt) {
+                    rest.prevNdtTables = window.BSA.prevNdt.sanitizeTables(rest.prevNdtTables);
                 }
                 return rest;
             });
@@ -4282,6 +4297,19 @@ document.addEventListener('DOMContentLoaded', () => {
                 merged.prevSummaryImages = pvs.images;
                 merged.prevSummaryDeleted = pvs.deleted;
             }
+            // 전차 비파괴 첨부 자료·한글 표: 합집합 + 지운 표시
+            if (window.BSA && window.BSA.prevNdt && (localMatch?.prevNdtImages || b.prevNdtImages
+                || localMatch?.prevNdtDeleted || b.prevNdtDeleted)) {
+                const pndt = window.BSA.prevNdt.merge(localMatch, b);
+                merged.prevNdtImages = pndt.images;
+                merged.prevNdtDeleted = pndt.deleted;
+            }
+            if (window.BSA && window.BSA.prevNdt && (localMatch?.prevNdtTables || b.prevNdtTables
+                || localMatch?.prevNdtTablesDeleted || b.prevNdtTablesDeleted)) {
+                const pndtTbl = window.BSA.prevNdt.mergeTables(localMatch, b);
+                merged.prevNdtTables = pndtTbl.tables;
+                merged.prevNdtTablesDeleted = pndtTbl.deleted;
+            }
             mergeBuildingTrashState(merged, localMatch, b);
             if (_buildingMetaMerge && typeof _buildingMetaMerge.overlay === 'function') {
                 _buildingMetaMerge.overlay(merged, localMatch, b);
@@ -4415,6 +4443,12 @@ document.addEventListener('DOMContentLoaded', () => {
         }
         if (Array.isArray(rest.prevSummaryImages) && window.BSA && window.BSA.prevSummary) {
             rest.prevSummaryImages = window.BSA.prevSummary.sanitize(rest.prevSummaryImages);
+        }
+        if (Array.isArray(rest.prevNdtImages) && window.BSA && window.BSA.prevNdt) {
+            rest.prevNdtImages = window.BSA.prevNdt.sanitize(rest.prevNdtImages);
+        }
+        if (Array.isArray(rest.prevNdtTables) && window.BSA && window.BSA.prevNdt) {
+            rest.prevNdtTables = window.BSA.prevNdt.sanitizeTables(rest.prevNdtTables);
         }
         if (!rest.trashedAt) delete rest.trashedAt;
         return rest;
@@ -4564,6 +4598,11 @@ document.addEventListener('DOMContentLoaded', () => {
         (bldg.prevSummaryImages || []).forEach((p) => {
             if (p && p.id && window.BSA && window.BSA.prevSummary) {
                 photoDeleteJobs.push(deletePrevSummaryStorage(window.BSA.prevSummary.docId(bldg.id, p.id)));
+            }
+        });
+        (bldg.prevNdtImages || []).forEach((p) => {
+            if (p && p.id && window.BSA && window.BSA.prevNdt) {
+                photoDeleteJobs.push(deletePrevSummaryStorage(window.BSA.prevNdt.docId(bldg.id, p.id)));
             }
         });
         purgeLocalStateForDeletedBuilding(bldg.id);

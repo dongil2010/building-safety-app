@@ -13696,6 +13696,449 @@ html.layout-desktop #tab-ndt .canvas-hint {
 }
 
 /* ============================================================
+   전차 비파괴 장비조사 확인 (정밀점검 3년 주기)
+   ============================================================ */
+.prev-ndt-card {
+    max-width: 1160px;
+    width: 96%;
+    height: 90vh;
+    max-height: 92vh;
+    display: flex;
+    flex-direction: column;
+}
+.prev-ndt-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+}
+.prev-ndt-title-wrap {
+    display: flex;
+    align-items: center;
+    gap: 0.55rem;
+    flex-wrap: wrap;
+    min-width: 0;
+}
+.prev-ndt-cycle-badge {
+    display: inline-flex;
+    align-items: center;
+    padding: 0.18rem 0.55rem;
+    border-radius: 999px;
+    font-size: 0.74rem;
+    font-weight: 700;
+    background: rgba(37, 99, 235, 0.12);
+    color: #1d4ed8;
+    border: 1px solid rgba(37, 99, 235, 0.3);
+}
+.prev-ndt-cycle-badge.is-3yr {
+    background: rgba(22, 163, 74, 0.14);
+    color: #15803d;
+    border-color: rgba(22, 163, 74, 0.35);
+}
+.prev-ndt-cycle-badge.is-muted {
+    background: rgba(100, 116, 139, 0.12);
+    color: var(--text-secondary, #475569);
+    border-color: rgba(100, 116, 139, 0.28);
+}
+.prev-ndt-mode-bar {
+    display: flex;
+    gap: 0.45rem;
+    padding: 0.5rem 1.25rem;
+    border-bottom: 1px solid var(--border-color, #e2e8f0);
+    background: var(--bg-secondary, #f8fafc);
+    flex-wrap: wrap;
+}
+.prev-ndt-mode-tab {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    padding: 0.42rem 0.85rem;
+    border-radius: 8px;
+    border: 1px solid var(--border-color, #cbd5e1);
+    background: var(--bg-primary, #ffffff);
+    color: var(--text-secondary, #475569);
+    font-size: 0.84rem;
+    font-weight: 700;
+    cursor: pointer;
+}
+.prev-ndt-mode-tab.active {
+    background: #1e293b;
+    color: #ffffff;
+    border-color: #1e293b;
+}
+.prev-ndt-files-badge {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 1.35em;
+    padding: 0 0.38em;
+    border-radius: 999px;
+    background: #2563eb;
+    color: #ffffff;
+    font-size: 0.74rem;
+    line-height: 1.4;
+}
+.prev-ndt-body {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+}
+.prev-ndt-pane[hidden] { display: none; }
+.prev-ndt-pane {
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+}
+.prev-ndt-round-bar,
+.prev-ndt-filter-bar {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    flex-wrap: wrap;
+}
+.prev-ndt-select-label,
+.prev-ndt-tag-filter-wrap {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    font-size: 0.8rem;
+    font-weight: 700;
+    color: var(--text-secondary, #475569);
+}
+.prev-ndt-select {
+    min-width: 120px;
+    max-width: 320px;
+    height: 32px;
+    padding: 0.2rem 0.55rem;
+    font-size: 0.82rem;
+}
+.prev-ndt-round-status {
+    font-size: 0.78rem;
+    color: #b45309;
+    font-weight: 600;
+}
+.prev-ndt-cat-chips,
+.prev-ndt-view-tabs {
+    display: flex;
+    align-items: center;
+    gap: 0.35rem;
+    flex-wrap: wrap;
+}
+.prev-ndt-cat-chips .chip.is-empty {
+    opacity: 0.48;
+}
+.prev-ndt-chip-cnt {
+    font-weight: 800;
+    opacity: 0.82;
+}
+.prev-ndt-view-tabs {
+    margin-left: auto;
+}
+.prev-ndt-summary-strip {
+    display: flex;
+    gap: 0.55rem;
+    flex-wrap: wrap;
+}
+.prev-ndt-stat-card {
+    flex: 1 1 140px;
+    min-width: 130px;
+    max-width: 240px;
+    padding: 0.55rem 0.75rem;
+    border-radius: 10px;
+    border: 1px solid var(--border-color, #e2e8f0);
+    background: var(--bg-secondary, #f8fafc);
+    display: flex;
+    flex-direction: column;
+    gap: 0.12rem;
+}
+.prev-ndt-stat-card span {
+    font-size: 0.74rem;
+    color: var(--text-secondary, #64748b);
+    font-weight: 700;
+}
+.prev-ndt-stat-card strong {
+    font-size: 0.98rem;
+    color: var(--text-primary, #0f172a);
+    font-weight: 800;
+}
+.prev-ndt-stat-card small {
+    font-size: 0.72rem;
+    color: var(--text-secondary, #64748b);
+}
+.prev-ndt-round-body {
+    display: flex;
+    flex-direction: column;
+    gap: 1rem;
+}
+.prev-ndt-round-body[data-loading="1"] {
+    opacity: 0.65;
+}
+.prev-ndt-section[hidden] { display: none; }
+.prev-ndt-sec-title {
+    margin: 0 0 0.5rem;
+    font-size: 0.94rem;
+    font-weight: 800;
+    color: var(--text-primary, #0f172a);
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
+}
+.prev-ndt-sec-title small {
+    font-weight: 600;
+    color: var(--text-secondary, #64748b);
+}
+.prev-ndt-maps-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+    gap: 0.75rem;
+}
+.prev-ndt-map-card {
+    border: 1px solid var(--border-color, #e2e8f0);
+    border-radius: 10px;
+    overflow: hidden;
+    background: var(--bg-secondary, #fafafa);
+    display: flex;
+    flex-direction: column;
+}
+.prev-ndt-map-head {
+    padding: 0.45rem 0.65rem;
+    font-size: 0.8rem;
+    font-weight: 700;
+    color: var(--text-primary, #1e293b);
+    border-bottom: 1px solid var(--border-color, #e2e8f0);
+}
+.prev-ndt-map-body {
+    padding: 0.45rem;
+    min-height: 160px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+.prev-ndt-img-open {
+    display: block;
+    width: 100%;
+    padding: 0;
+    border: none;
+    background: #fff;
+    cursor: zoom-in;
+    border-radius: 6px;
+    overflow: hidden;
+}
+.prev-ndt-img-open img {
+    display: block;
+    width: 100%;
+    max-height: 320px;
+    object-fit: contain;
+    background: #fff;
+}
+.prev-ndt-map-loading,
+.prev-ndt-map-none,
+.prev-ndt-empty {
+    padding: 1.35rem 1rem;
+    text-align: center;
+    color: var(--text-secondary, #64748b);
+    font-size: 0.84rem;
+    font-weight: 600;
+}
+.prev-ndt-empty-lg {
+    padding: 2.4rem 1.2rem;
+    border: 1px dashed var(--border-color, #cbd5e1);
+    border-radius: 12px;
+}
+.prev-ndt-empty-lg i {
+    font-size: 2rem;
+    margin-bottom: 0.5rem;
+    color: #94a3b8;
+    display: block;
+}
+.prev-ndt-empty-sub {
+    margin: 0.4rem 0 0;
+    font-size: 0.8rem;
+    font-weight: 500;
+}
+.prev-ndt-table-block {
+    margin-bottom: 0.85rem;
+}
+.prev-ndt-table-block h5 {
+    margin: 0 0 0.35rem;
+    font-size: 0.86rem;
+    font-weight: 800;
+    color: var(--text-primary, #1e293b);
+}
+.prev-ndt-table-scroll {
+    overflow-x: auto;
+    border: 1px solid var(--border-color, #e2e8f0);
+    border-radius: 8px;
+}
+.prev-ndt-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.8rem;
+    background: var(--bg-primary, #ffffff);
+    color: var(--text-primary, #0f172a);
+}
+.prev-ndt-table th,
+.prev-ndt-table td {
+    padding: 0.42rem 0.55rem;
+    border-bottom: 1px solid var(--border-color, #e2e8f0);
+    text-align: left;
+    vertical-align: middle;
+}
+.prev-ndt-table th {
+    background: var(--bg-secondary, #f8fafc);
+    font-weight: 700;
+    white-space: nowrap;
+}
+.prev-ndt-memo {
+    font-size: 0.72rem;
+    color: var(--text-secondary, #64748b);
+    margin-top: 0.15rem;
+}
+.prev-ndt-muted {
+    color: #94a3b8;
+}
+.prev-ndt-row-actions {
+    white-space: nowrap;
+    display: flex;
+    gap: 0.25rem;
+    align-items: center;
+}
+.prev-ndt-photos-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(165px, 1fr));
+    gap: 0.65rem;
+}
+.prev-ndt-photo-card {
+    border: 1px solid var(--border-color, #e2e8f0);
+    border-radius: 10px;
+    background: var(--bg-secondary, #fafafa);
+    padding: 0.4rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.35rem;
+    text-align: left;
+    cursor: zoom-in;
+    color: var(--text-primary, #0f172a);
+}
+.prev-ndt-photo-thumb {
+    aspect-ratio: 4 / 3;
+    border-radius: 6px;
+    overflow: hidden;
+    background: #e2e8f0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 0.75rem;
+    color: #64748b;
+}
+.prev-ndt-photo-thumb img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+}
+.prev-ndt-photo-cap {
+    display: flex;
+    flex-direction: column;
+    gap: 0.1rem;
+    font-size: 0.74rem;
+    line-height: 1.3;
+}
+.prev-ndt-photo-cap strong {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.prev-ndt-photo-cap span {
+    color: var(--text-secondary, #64748b);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.prev-ndt-files-toolbar {
+    align-items: center;
+}
+.prev-ndt-tag-filter-wrap {
+    margin-left: auto;
+}
+.prev-ndt-item-tag {
+    border: 1px solid #cbd5e1;
+    border-radius: 6px;
+    background: #fff;
+    color: #334155;
+    font-size: 0.75rem;
+    height: 2rem;
+    padding: 0 0.35rem;
+}
+.prev-ndt-hwpx-tbl {
+    border: 1px solid var(--border-color, #e2e8f0);
+    border-radius: 10px;
+    background: var(--bg-secondary, #fafafa);
+    padding: 0.55rem 0.7rem;
+    margin-bottom: 0.65rem;
+}
+.prev-ndt-hwpx-tbl summary {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    cursor: pointer;
+    font-weight: 700;
+    font-size: 0.84rem;
+}
+.prev-ndt-hwpx-tbl-title {
+    flex: 1 1 auto;
+}
+.prev-ndt-hwpx-tbl-src {
+    color: var(--text-secondary, #64748b);
+    font-weight: 500;
+}
+.prev-ndt-tbl-del {
+    margin-left: 0.25rem;
+}
+.prev-ndt-hwpx-tbl .prev-ndt-table-scroll {
+    margin-top: 0.55rem;
+}
+body.theme-dark .prev-ndt-mode-tab.active {
+    background: #2563eb;
+    border-color: #2563eb;
+}
+body.theme-dark .prev-ndt-cycle-badge {
+    color: #93c5fd;
+}
+body.theme-dark .prev-ndt-cycle-badge.is-3yr {
+    color: #4ade80;
+}
+body.theme-dark .prev-summary-item {
+    background: #1e293b;
+    border-color: #334155;
+}
+body.theme-dark .prev-summary-item-head {
+    color: #cbd5e1;
+}
+body.theme-dark .prev-ndt-item-tag {
+    background: #0f172a;
+    color: #e2e8f0;
+    border-color: #475569;
+}
+@media (max-width: 768px) {
+    .prev-ndt-card {
+        width: 100%;
+        height: 96dvh;
+        max-height: 96dvh;
+        border-radius: 12px 12px 0 0;
+    }
+    .prev-ndt-view-tabs {
+        margin-left: 0;
+    }
+    .prev-ndt-tag-filter-wrap {
+        margin-left: 0;
+    }
+}
+
+/* ============================================================
    태블릿 터치 UI (layout-tablet)
    - PC 강제 레이아웃 해제 → 모바일 현장 UI 기반
    - 상단 탭·우측 레일·하단 독은 폰과 같은 툴바 디자인

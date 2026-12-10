@@ -4769,6 +4769,12 @@
                 } else if (categoryFilter === '내화피복') {
                     ndtItems = ndtItems.filter(item => item.category === '내화피복');
                     displacementGroups = [];
+                } else if (categoryFilter === '강도') {
+                    ndtItems = ndtItems.filter(item => item.category === '강도');
+                    displacementGroups = [];
+                } else if (categoryFilter === '탄산화') {
+                    ndtItems = ndtItems.filter(item => item.category === '탄산화');
+                    displacementGroups = [];
                 } else if (categoryFilter === '일반비파괴') {
                     ndtItems = ndtItems.filter(item => ['강도', '탄산화'].includes(item.category));
                     displacementGroups = [];

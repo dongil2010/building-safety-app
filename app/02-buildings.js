@@ -262,6 +262,7 @@
                 closeDefectModal();
                 return true;
             }
+            if (window.bsaPrevNdt && window.bsaPrevNdt.closeTop()) return true;
             if (window.bsaPrevSummary && window.bsaPrevSummary.closeTop()) return true;
             if (typeof isOverviewPhotosModalOpen === 'function' && isOverviewPhotosModalOpen()
                 && typeof closeOverviewPhotosModal === 'function') {
