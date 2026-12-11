@@ -19984,7 +19984,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         if (btn) btn.focus();
     };
     window.closeNdtFloorSurveyModal = closeNdtFloorSurveyModal;
-// @@app-part 05-ndt-strength.js sha=7e197f3c4b2f — 원본은 app/05-ndt-strength.js (여기 말고 거기서 고칠 것)
+// @@app-part 05-ndt-strength.js sha=d70b998e6b74 — 원본은 app/05-ndt-strength.js (여기 말고 거기서 고칠 것)
     // --- 콘크리트 강도(반발경도) 추정 엔진 ---
     // 회사에서 쓰던 엑셀(반발경도-고강도포함) 자료를 그대로 옮겼다.
     // 각 행: [R, 0도 보정값, +90도 보정값, +45도 보정값, -45도 보정값, -90도 보정값]
@@ -25894,6 +25894,10 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         if (dongNameTakenInSiteRound(siteKey, roundKey, dong, bldg.id)) {
             window.showToast(`이 현장·회차에 "${dong}"이(가) 이미 있습니다.`, 'warning', 4000);
             return false;
+        }
+        // 2026-12-11 층 칸 경로에 동 이름이 들어가므로, 바꾸기 전 칸을 고정해 결함·비파괴가 빈 칸으로 가지 않게
+        if (typeof window.pinFloorScopeBeforeDongRename === 'function') {
+            try { await window.pinFloorScopeBeforeDongRename(bldg); } catch (e) { console.warn('[층 칸] 고정 실패:', e); }
         }
         bldg.siteName = siteKey;
         bldg.dong = dong;
@@ -71267,7 +71271,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         btnDownloadImportTemplate.addEventListener('click', window.downloadImportDefectExcelTemplate);
     }
 
-// @@app-part 15-firebase-sync.js sha=0c9b807f0dc9 — 원본은 app/15-firebase-sync.js (여기 말고 거기서 고칠 것)
+// @@app-part 15-firebase-sync.js sha=8b161e9ffd9c — 원본은 app/15-firebase-sync.js (여기 말고 거기서 고칠 것)
     // ==========================================================================
     // 🌐 FIREBASE REALTIME SYNC ENGINE (구글 파이어베이스 실시간 1초 동기화)
     // ==========================================================================
@@ -77034,6 +77038,9 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         return dong ? siteVaultDocId(dong) : '';
     }
 
+    /** floorScopeDong에 「동 칸 없이 회차 바로 아래」를 적을 때 쓰는 값 */
+    const FLOOR_SCOPE_NO_DONG = '-';
+
     /** 회사 → 현장 → 회차 → (동 있으면) → 층. 단동은 동 칸을 만들지 않는다. */
     function getFloorScopeRef(bldg, floorCode) {
         if (!db || !window.state.companyId || !bldg || !floorCode) return null;
@@ -77043,7 +77050,8 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         let dongKey = getFirestoreDongKey(bldg);
         if (bldg.floorScopeDong) {
             // 2026-12-02 한 번 정한 건물 id 칸은 건물에 적어 두고 그대로 쓴다(아래 설명)
-            dongKey = String(bldg.floorScopeDong);
+            // 2026-12-11 동 이름을 바꿀 때도 원래 칸을 적어 둔다 — 단동(동 칸 없음)이었으면 FLOOR_SCOPE_NO_DONG
+            dongKey = bldg.floorScopeDong === '-' ? '' : String(bldg.floorScopeDong); // '-' = FLOOR_SCOPE_NO_DONG
         } else {
             // 같은 현장·회차에서 동 칸이 겹치는(동 이름 없음·같은 이름) 다른 건물이 있으면, 가장 먼저 만든 건물만
             // 예전 칸을 쓰고 나머지는 건물 id 칸을 쓴다 — 두 동이 한 층 문서를 같이 써서 옆 동 도면이 보였다(2026-10-20)
@@ -77113,6 +77121,50 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         return pinned;
     }
     window.pinDuplicateFloorScopes = pinDuplicateFloorScopes;
+
+    /**
+     * 2026-12-11 동 이름 바꾸기 전에 지금 층 칸을 건물에 고정한다.
+     * 층 칸 경로(…/dongs/{동 이름}/floors)에 동 이름이 들어가서, 이름만 바꾸면 결함·비파괴를 빈 칸에서 찾았다
+     * (도면은 건물 id로 저장돼 보이는데 마킹만 하나도 안 보임 — 이름 바꾸기 전 자료를 받아 둔 기기에서만 보였다).
+     * 서버에서 지금 칸에 층 문서가 하나도 없으면 고정하지 않는다 — 이미 이름을 바꿔 빈 칸을 보고 있던 건물을
+     * 원래 이름으로 되돌릴 때 빈 칸에 묶이지 않게.
+     * 반환: 'kept'(이미 고정) | 'pinned' | 'empty'(서버 칸이 비어 고정 안 함)
+     */
+    async function pinFloorScopeBeforeDongRename(bldg) {
+        if (!bldg || bldg.floorScopeDong) return 'kept';
+        const codes = (typeof collectKnownFloorCodesForBuilding === 'function')
+            ? collectKnownFloorCodesForBuilding(bldg)
+            : (bldg.floorsList || []).map((f) => f && f.floorCode).filter(Boolean);
+        let sampleRef = null;
+        let checked = false;
+        let found = false;
+        for (const fc of codes) {
+            const ref = getFloorScopeRef(bldg, fc);
+            if (!ref) break;
+            sampleRef = ref;
+            try {
+                const snap = await ref.get({ source: 'server' });
+                checked = true;
+                if (snap.exists) { found = true; break; }
+            } catch (_e) {
+                break; // 오프라인 등 — 확인 못 하면 지금 칸을 고정한다(보통은 지금 칸에 자료가 있다)
+            }
+        }
+        if (checked && !found) return 'empty';
+        let key = '';
+        if (sampleRef) {
+            const holder = sampleRef.parent && sampleRef.parent.parent; // 동 문서 또는 회차 문서
+            key = (holder && holder.parent && holder.parent.id === 'dongs') ? holder.id : FLOOR_SCOPE_NO_DONG;
+        } else {
+            const dk = getFirestoreDongKey(bldg);
+            key = dk || FLOOR_SCOPE_NO_DONG;
+        }
+        bldg.floorScopeDong = key;
+        if (typeof markBuildingMetaDirty === 'function') markBuildingMetaDirty(bldg);
+        console.info('[층 칸] 동 이름 바꾸기 전 칸 고정:', bldg.id, key);
+        return 'pinned';
+    }
+    window.pinFloorScopeBeforeDongRename = pinFloorScopeBeforeDongRename;
     window.getFloorScopeRef = getFloorScopeRef;
     window.getFirestoreSiteKey = getFirestoreSiteKey;
     window.getFirestoreRoundKey = getFirestoreRoundKey;

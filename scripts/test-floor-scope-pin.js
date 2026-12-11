@@ -88,4 +88,14 @@ assert.ok(/window\.pinDuplicateFloorScopes\(\)/.test(dash.slice(0, 600)), '목�
 assert.ok(/return members\.map\(\(b0, mi\) => \{/.test(app), '같은 회차 건물 모두');
 assert.ok(/dupCount > 1\s*\n\s*\/\/[^\n]*\n\s*\? `<button[^`]*data-action="dong-delete" data-bldg-id="\$\{safeId\}"/.test(app), '여럿이면 그 건물만 삭제');
 
+// 9) 2026-12-11 동 이름 바꾸기: 원래 칸을 고정('-' = 동 칸 없음)하면 이름이 바뀌어도 같은 경로
+const P1 = { id: 'bldg-p1', siteName: '이름바꿈', round: '2026년_하반기', floorScopeDong: '-' };
+const env4 = makeEnv([P1]);
+assert.strictEqual(env4.getFloorScopeRef(P1, '1F').path, 'safety_app/c1/sites/이름바꿈/rounds/2026년_하반기/floors/1F');
+P1.floorScopeDong = '101동';
+assert.strictEqual(env4.getFloorScopeRef(P1, '1F').path, 'safety_app/c1/sites/이름바꿈/rounds/2026년_하반기/dongs/101동/floors/1F');
+assert.ok(/await window\.pinFloorScopeBeforeDongRename\(bldg\)[\s\S]{0,200}bldg\.dong = dong;/.test(app), '이름 바꾸기 전에 칸 고정');
+const pinFn = extractFunction(app, 'async function pinFloorScopeBeforeDongRename(');
+assert.ok(/if \(checked && !found\) return 'empty';/.test(pinFn), '서버 칸이 비면 고정 안 함(되돌리기 복구)');
+
 console.log('test-floor-scope-pin: ok');

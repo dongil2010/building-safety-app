@@ -5909,6 +5909,10 @@
             window.showToast(`이 현장·회차에 "${dong}"이(가) 이미 있습니다.`, 'warning', 4000);
             return false;
         }
+        // 2026-12-11 층 칸 경로에 동 이름이 들어가므로, 바꾸기 전 칸을 고정해 결함·비파괴가 빈 칸으로 가지 않게
+        if (typeof window.pinFloorScopeBeforeDongRename === 'function') {
+            try { await window.pinFloorScopeBeforeDongRename(bldg); } catch (e) { console.warn('[층 칸] 고정 실패:', e); }
+        }
         bldg.siteName = siteKey;
         bldg.dong = dong;
         bldg.multiDong = true;
