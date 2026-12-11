@@ -1888,8 +1888,7 @@
             baseT: null,
             T: null,
             adj: { ds: 1, dr: 0, dx: 0, dy: 0 },
-            // 터치 기기는 미리보기에서 끌면 마킹이 움직이게(두 손가락은 그대로 확대·이동)
-            dragMarks: isTouchAlignDevice(),
+            padFine: false,
             busy: false
         };
         renderDrawingAlignBar();
@@ -1900,6 +1899,7 @@
         window.drawingAlignState = null;
         const bar = document.getElementById('drawingAlignBar');
         if (bar) bar.remove();
+        syncDrawingAlignPad();
         _drawingAlignLastBadgeKey = null;
         drawCanvas();
     }
@@ -1966,7 +1966,7 @@
         return hit ? { x: hit.x, y: hit.y, snapped: hit.type } : pt;
     }
 
-    function handleDrawingAlignPick(clientX, clientY) {
+    function handleDrawingAlignPick(clientX, clientY, _opts) {
         const st = window.drawingAlignState;
         const total = st ? st.pointCount * 2 : 0;
         if (!st || st.step >= total || !elements.planCanvas) return;
@@ -2004,10 +2004,6 @@
     function drawingAlignPointerDown(clientX, clientY, isTouch) {
         const sx = clientX, sy = clientY;
         const ox = state.view.offsetX, oy = state.view.offsetY;
-        // 2026-12-11 미리보기에서 「끌어 옮기기」가 켜져 있으면 끌면 마킹 전체가 움직인다(모바일에서 화살표 버튼보다 빠름)
-        const stAtDown = window.drawingAlignState;
-        const dragMarks = !!(stAtDown && stAtDown.T && stAtDown.dragMarks);
-        const adx = dragMarks ? stAtDown.adj.dx : 0, ady = dragMarks ? stAtDown.adj.dy : 0;
         let moved = false, aborted = false;
         const onMove = (ev) => {
             if (isTouch && ev.touches && ev.touches.length > 1) { aborted = true; return; }
@@ -2016,19 +2012,6 @@
             const dx = p.clientX - sx, dy = p.clientY - sy;
             if (!moved && Math.hypot(dx, dy) < 6) return;
             moved = true;
-            if (dragMarks && window.drawingAlignState === stAtDown) {
-                const sc = Math.max(state.view.scale || 1, 0.01);
-                const ang = -((state.rotationAngle || 0) * Math.PI) / 180;
-                // 화면 이동량 → 도면 좌표 이동량(도면을 90° 단위로 돌려 보고 있을 수 있다)
-                const ix = (dx * Math.cos(ang) - dy * Math.sin(ang)) / sc;
-                const iy = (dx * Math.sin(ang) + dy * Math.cos(ang)) / sc;
-                stAtDown.adj.dx = adx + ix;
-                stAtDown.adj.dy = ady + iy;
-                recomputeDrawingAlignT();
-                drawCanvas();
-                if (isTouch && ev.cancelable) ev.preventDefault();
-                return;
-            }
             state.view.offsetX = ox + dx;
             state.view.offsetY = oy + dy;
             drawCanvas();
@@ -2039,12 +2022,12 @@
             window.removeEventListener(isTouch ? 'touchend' : 'mouseup', onUp, true);
             if (isTouch) window.removeEventListener('touchcancel', onUp, true);
             if (moved) {
-                if (dragMarks) { renderDrawingAlignBar(); return; }
                 if (typeof scheduleViewportHiPatchSync === 'function') scheduleViewportHiPatchSync();
                 return;
             }
             if (aborted || (ev && ev.type === 'touchcancel')) return;
-            if (dragMarks) return;
+            // 도면 누르기는 화면 이동·확대만 — 점 고르기·마킹 옮기기는 트랙패드(터치). 마우스는 클릭으로 찍어도 된다
+            if (isTouch || (window.drawingAlignState && window.drawingAlignState.T)) return;
             const p = isTouch ? (ev.changedTouches && ev.changedTouches[0]) : ev;
             handleDrawingAlignPick(p ? p.clientX : sx, p ? p.clientY : sy);
         };
@@ -2148,9 +2131,113 @@
         return parts.join(' · ');
     }
 
+    /**
+     * 2026-12-11 마킹 옮기기 트랙패드 — 미리보기 때만 보인다. 패드를 문지르면 마킹 전체가 그만큼(화면 px 그대로) 움직이고,
+     * 도면을 만지면 화면 이동·확대만 된다(손가락이 마킹을 가려 어디로 가는지 안 보이던 문제).
+     * 「정밀」을 켜면 1/4 속도.
+     */
+    function syncDrawingAlignPad() {
+        const st = window.drawingAlignState;
+        let pad = document.getElementById('drawingAlignPad');
+        let cur = document.getElementById('drawingAlignCursor');
+        if (!st) { if (pad) pad.remove(); if (cur) cur.remove(); return; }
+        const picking = !st.T;
+        if (!pad) {
+            pad = document.createElement('div');
+            pad.id = 'drawingAlignPad';
+            pad.className = 'drawing-align-pad';
+            pad.innerHTML = '<div class="dap-head"><span class="dap-title"></span>'
+                + '<label class="dap-fine"><input type="checkbox" id="dapFine"> 정밀</label></div>'
+                + '<div class="dap-surface" id="dapSurface"><span class="dap-hint"></span></div>'
+                + '<button type="button" class="dap-pick" id="dapPick">📍 여기 찍기</button>';
+            document.body.appendChild(pad);
+            ['mousedown', 'touchstart', 'wheel', 'click'].forEach((t) => pad.addEventListener(t, (e) => e.stopPropagation(), { passive: true }));
+            const fine = pad.querySelector('#dapFine');
+            fine.addEventListener('change', () => { const s2 = window.drawingAlignState; if (s2) s2.padFine = !!fine.checked; });
+            pad.querySelector('#dapPick').addEventListener('click', () => {
+                const s2 = window.drawingAlignState;
+                if (!s2 || s2.T || !s2.cursor) return;
+                handleDrawingAlignPick(s2.cursor.x, s2.cursor.y, { fromPad: true });
+            });
+            const surf = pad.querySelector('#dapSurface');
+            let last = null;
+            surf.addEventListener('pointerdown', (e) => {
+                e.preventDefault(); e.stopPropagation();
+                last = { x: e.clientX, y: e.clientY, id: e.pointerId };
+                try { surf.setPointerCapture(e.pointerId); } catch (_e) { /* ignore */ }
+                surf.classList.add('dap-active');
+            });
+            surf.addEventListener('pointermove', (e) => {
+                const s2 = window.drawingAlignState;
+                if (!last || e.pointerId !== last.id || !s2) return;
+                e.preventDefault();
+                const k = s2.padFine ? 0.25 : 1;
+                const dx = (e.clientX - last.x) * k, dy = (e.clientY - last.y) * k;
+                last.x = e.clientX; last.y = e.clientY;
+                if (!s2.T) {
+                    // 찍기: 십자선을 옮긴다(화면 좌표, 도면 영역 안으로)
+                    const r = elements.planCanvas ? elements.planCanvas.getBoundingClientRect() : null;
+                    const c = s2.cursor || { x: 0, y: 0 };
+                    c.x += dx * 1.5; c.y += dy * 1.5;
+                    if (r) { c.x = Math.min(r.right - 1, Math.max(r.left + 1, c.x)); c.y = Math.min(r.bottom - 1, Math.max(r.top + 1, c.y)); }
+                    s2.cursor = c;
+                    placeDrawingAlignCursor();
+                    return;
+                }
+                const sc = Math.max(state.view.scale || 1, 0.01);
+                const ang = -((state.rotationAngle || 0) * Math.PI) / 180;
+                // 화면 이동량 → 도면 좌표 이동량(도면을 90° 단위로 돌려 보고 있을 수 있다)
+                s2.adj.dx += (dx * Math.cos(ang) - dy * Math.sin(ang)) / sc;
+                s2.adj.dy += (dx * Math.sin(ang) + dy * Math.cos(ang)) / sc;
+                recomputeDrawingAlignT();
+                drawCanvas();
+            });
+            const end = (e) => {
+                if (!last || (e && e.pointerId !== last.id)) return;
+                last = null;
+                surf.classList.remove('dap-active');
+                const s2 = window.drawingAlignState;
+                if (s2 && s2.T && document.getElementById('drawingAlignBar')) renderDrawingAlignBar();
+            };
+            surf.addEventListener('pointerup', end);
+            surf.addEventListener('pointercancel', end);
+        }
+        pad.classList.toggle('dap-picking', picking);
+        pad.querySelector('.dap-title').textContent = picking ? '🎯 점 고르기' : '✋ 마킹 옮기기';
+        pad.querySelector('.dap-hint').textContent = picking ? '문질러 십자선 이동' : '문질러 마킹 전체 이동';
+        const fine = pad.querySelector('#dapFine');
+        if (fine) fine.checked = !!st.padFine;
+        if (picking) {
+            if (!cur) {
+                cur = document.createElement('div');
+                cur.id = 'drawingAlignCursor';
+                cur.className = 'drawing-align-cursor';
+                cur.innerHTML = '<span></span>';
+                document.body.appendChild(cur);
+            }
+            if (!st.cursor && elements.planCanvas) {
+                const r = elements.planCanvas.getBoundingClientRect();
+                st.cursor = { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+            }
+            cur.classList.toggle('dap-cursor-new', st.step % 2 === 1);
+            placeDrawingAlignCursor();
+        } else if (cur) {
+            cur.remove();
+        }
+    }
+
+    function placeDrawingAlignCursor() {
+        const st = window.drawingAlignState;
+        const cur = document.getElementById('drawingAlignCursor');
+        if (!st || !cur || !st.cursor) return;
+        cur.style.left = st.cursor.x + 'px';
+        cur.style.top = st.cursor.y + 'px';
+    }
+
     function renderDrawingAlignBar() {
         const st = window.drawingAlignState;
         let bar = document.getElementById('drawingAlignBar');
+        syncDrawingAlignPad();
         if (!st) { if (bar) bar.remove(); return; }
         if (!bar) {
             bar = document.createElement('div');
@@ -2191,9 +2278,7 @@
         } else {
             const okLabel = `✅ 확정 (결함 ${st.defectCount}개${st.moveNdt && st.ndtCount ? ` + 비파괴 ${st.ndtCount}개` : ''}${st.moveStruct && st.structCount ? ` + 구조 부재 ${st.structCount}개` : ''})`;
             body = `<span class="dab-step"><b>미리보기(${st.pointCount}점)</b> ${drawingAlignInfoText(st)} — 마킹이 새 도면 자리에 맞으면 확정</span>`
-                + '<span class="dab-sep"></span>'
-                + `<label class="dab-chk" title="켜면 도면을 끌 때 마킹 전체가 같이 움직입니다(화면 이동은 두 손가락)"><input type="checkbox" id="dabDrag"${st.dragMarks ? ' checked' : ''}> ✋ 끌어 옮기기</label>`
-                + '<span class="dab-note">미세 조정</span>'
+                + '<span class="dab-sep"></span><span class="dab-note">미세 조정</span>'
                 + B('dabL', '⬅', 'dab-sm', '왼쪽으로') + B('dabU', '⬆', 'dab-sm', '위로') + B('dabD', '⬇', 'dab-sm', '아래로') + B('dabR', '➡', 'dab-sm', '오른쪽으로')
                 + B('dabSUp', '➕', 'dab-sm', '조금 크게(0.2%)') + B('dabSDown', '➖', 'dab-sm', '조금 작게(0.2%)')
                 + B('dabRotL', '⟲', 'dab-sm', '반시계로 조금 돌리기(0.1°)') + B('dabRotR', '⟳', 'dab-sm', '시계로 조금 돌리기(0.1°)')
@@ -2201,8 +2286,8 @@
                 + '<span class="dab-sep"></span>'
                 + B('dabConfirm', okLabel, 'dab-ok') + B('dabRestart', '다시 찍기') + B('dabCancel', '취소', 'dab-cancel');
         }
-        const hint = (preview && st.dragMarks)
-            ? '끌면 마킹 전체 이동 · 두 손가락으로 화면 확대·이동'
+        const hint = preview
+            ? '마킹 옮기기는 아래 트랙패드 · 도면은 끌면 화면 이동' + (isTouchAlignDevice() ? ' · 두 손가락 확대' : ' · 휠로 확대')
             : (isTouchAlignDevice() ? '한 손가락으로 끌면 화면 이동 · 두 손가락 확대' : '끌면 화면 이동 · 휠로 확대 · Esc 취소');
         bar.innerHTML = `<span class="dab-title"><i class="fa-solid fa-object-group"></i> 마킹 위치 맞추기</span>${body}`
             + `<span class="dab-hint">${hint}</span>`;
@@ -2214,7 +2299,6 @@
         on('dabGhost', 'change', (e) => { st.showGhost = !!e.target.checked; renderDrawingAlignBar(); drawCanvas(); });
         on('dabGhostAlpha', 'input', (e) => { st.ghostAlpha = Number(e.target.value) || 0.55; drawCanvas(); });
         on('dabSnap', 'change', (e) => { st.snapLines = !!e.target.checked; });
-        on('dabDrag', 'change', (e) => { st.dragMarks = !!e.target.checked; renderDrawingAlignBar(); });
         on('dabNdt', 'change', (e) => { st.moveNdt = !!e.target.checked; renderDrawingAlignBar(); });
         on('dabGrid', 'change', (e) => { st.moveGrid = !!e.target.checked; });
         on('dabStruct', 'change', (e) => { st.moveStruct = !!e.target.checked; renderDrawingAlignBar(); drawCanvas(); });
