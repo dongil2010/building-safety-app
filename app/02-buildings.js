@@ -3610,6 +3610,10 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                 notes: notes
             };
 
+            // 2026-12-11 같은 현장에 동을 더하면 현장이 여러 동이 되어 기존 건물의 층 칸이 바뀐다 — 먼저 지금 칸으로 고정
+            if (typeof window.pinSiteFloorScopesBeforeDongChange === 'function') {
+                try { window.pinSiteFloorScopesBeforeDongChange({ id: '', siteName }); } catch (e) { console.warn('[층 칸] 현장 고정 실패:', e); }
+            }
             window.state.buildings.unshift(newBldg);
             // 여러 동 동시 등록: 나머지 동은 홈 「동 추가」와 같은 구조(같은 회차·도면 없음)로 생성
             const extraDongBldgs = [];
@@ -5058,6 +5062,15 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
 
             // Update building metadata
             const prevSiteName = getBuildingSiteName(bldg);
+            // 2026-12-11 동 이름·여러 동 설정이 바뀌면 층 칸(…/dongs/{동})이 바뀌어 마킹이 사라졌다 — 바꾸기 전 칸 고정
+            if (prevSiteName === siteName && (getBuildingDongLabel(bldg) !== normalizeDongLabel(dong) || bldg.multiDong !== !!multiDong)) {
+                if (typeof window.pinFloorScopeBeforeDongRename === 'function') {
+                    try { await window.pinFloorScopeBeforeDongRename(bldg); } catch (e) { console.warn('[층 칸] 고정 실패:', e); }
+                }
+                if (typeof window.pinSiteFloorScopesBeforeDongChange === 'function') {
+                    try { window.pinSiteFloorScopesBeforeDongChange(bldg); } catch (e) { console.warn('[층 칸] 현장 고정 실패:', e); }
+                }
+            }
             bldg.siteName = siteName;
             bldg.dong = dong;
             bldg.multiDong = !!multiDong;

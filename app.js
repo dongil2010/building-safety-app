@@ -6297,7 +6297,7 @@ document.addEventListener('DOMContentLoaded', () => {
         }
     }
 
-// @@app-part 02-buildings.js sha=4b20676a153f — 원본은 app/02-buildings.js (여기 말고 거기서 고칠 것)
+// @@app-part 02-buildings.js sha=22dc719b8578 — 원본은 app/02-buildings.js (여기 말고 거기서 고칠 것)
     // --- 5. TAB MANAGER (진입 로직은 js/tabs/*.js) ---
     // ---- 마지막 작업 위치 기억·복원 (js/core/last-location.js, 2026-10-28) ----
     // 로그인 직후 복원 시도가 끝나기 전에는 기록·삭제를 하지 않는다(부팅 중 switchTab('tab-home')이 기록을 지우지 않게).
@@ -9909,6 +9909,10 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                 notes: notes
             };
 
+            // 2026-12-11 같은 현장에 동을 더하면 현장이 여러 동이 되어 기존 건물의 층 칸이 바뀐다 — 먼저 지금 칸으로 고정
+            if (typeof window.pinSiteFloorScopesBeforeDongChange === 'function') {
+                try { window.pinSiteFloorScopesBeforeDongChange({ id: '', siteName }); } catch (e) { console.warn('[층 칸] 현장 고정 실패:', e); }
+            }
             window.state.buildings.unshift(newBldg);
             // 여러 동 동시 등록: 나머지 동은 홈 「동 추가」와 같은 구조(같은 회차·도면 없음)로 생성
             const extraDongBldgs = [];
@@ -11357,6 +11361,15 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
 
             // Update building metadata
             const prevSiteName = getBuildingSiteName(bldg);
+            // 2026-12-11 동 이름·여러 동 설정이 바뀌면 층 칸(…/dongs/{동})이 바뀌어 마킹이 사라졌다 — 바꾸기 전 칸 고정
+            if (prevSiteName === siteName && (getBuildingDongLabel(bldg) !== normalizeDongLabel(dong) || bldg.multiDong !== !!multiDong)) {
+                if (typeof window.pinFloorScopeBeforeDongRename === 'function') {
+                    try { await window.pinFloorScopeBeforeDongRename(bldg); } catch (e) { console.warn('[층 칸] 고정 실패:', e); }
+                }
+                if (typeof window.pinSiteFloorScopesBeforeDongChange === 'function') {
+                    try { window.pinSiteFloorScopesBeforeDongChange(bldg); } catch (e) { console.warn('[층 칸] 현장 고정 실패:', e); }
+                }
+            }
             bldg.siteName = siteName;
             bldg.dong = dong;
             bldg.multiDong = !!multiDong;
@@ -19984,7 +19997,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         if (btn) btn.focus();
     };
     window.closeNdtFloorSurveyModal = closeNdtFloorSurveyModal;
-// @@app-part 05-ndt-strength.js sha=d70b998e6b74 — 원본은 app/05-ndt-strength.js (여기 말고 거기서 고칠 것)
+// @@app-part 05-ndt-strength.js sha=cc1dee60bd78 — 원본은 app/05-ndt-strength.js (여기 말고 거기서 고칠 것)
     // --- 콘크리트 강도(반발경도) 추정 엔진 ---
     // 회사에서 쓰던 엑셀(반발경도-고강도포함) 자료를 그대로 옮겼다.
     // 각 행: [R, 0도 보정값, +90도 보정값, +45도 보정값, -45도 보정값, -90도 보정값]
@@ -25899,6 +25912,10 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         if (typeof window.pinFloorScopeBeforeDongRename === 'function') {
             try { await window.pinFloorScopeBeforeDongRename(bldg); } catch (e) { console.warn('[층 칸] 고정 실패:', e); }
         }
+        // 동 하나짜리 현장이 여러 동이 되면 같은 현장 다른 건물(다른 회차 포함)의 칸도 바뀐다 — 지금 칸으로 고정
+        if (typeof window.pinSiteFloorScopesBeforeDongChange === 'function') {
+            try { window.pinSiteFloorScopesBeforeDongChange(bldg); } catch (e) { console.warn('[층 칸] 현장 고정 실패:', e); }
+        }
         bldg.siteName = siteKey;
         bldg.dong = dong;
         bldg.multiDong = true;
@@ -26406,6 +26423,10 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         try {
             if (cloneDrawings) {
                 await archiveBuildingPdfsToSiteVault(sourceBldg);
+            }
+            // 2026-12-11 동을 더하면 현장이 여러 동이 되어 기존 건물의 층 칸이 바뀐다 — 먼저 지금 칸으로 고정
+            if (typeof window.pinSiteFloorScopesBeforeDongChange === 'function') {
+                try { window.pinSiteFloorScopesBeforeDongChange({ id: '', siteName: siteKey }); } catch (e) { console.warn('[층 칸] 현장 고정 실패:', e); }
             }
             const newBuildingId = 'bldg-' + Date.now();
             const newBldg = {
@@ -71271,7 +71292,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         btnDownloadImportTemplate.addEventListener('click', window.downloadImportDefectExcelTemplate);
     }
 
-// @@app-part 15-firebase-sync.js sha=8b161e9ffd9c — 원본은 app/15-firebase-sync.js (여기 말고 거기서 고칠 것)
+// @@app-part 15-firebase-sync.js sha=8e07944308c5 — 원본은 app/15-firebase-sync.js (여기 말고 거기서 고칠 것)
     // ==========================================================================
     // 🌐 FIREBASE REALTIME SYNC ENGINE (구글 파이어베이스 실시간 1초 동기화)
     // ==========================================================================
@@ -77165,6 +77186,85 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         return 'pinned';
     }
     window.pinFloorScopeBeforeDongRename = pinFloorScopeBeforeDongRename;
+
+    /** 지금 계산되는 층 칸(동 키). 동 칸 없음은 FLOOR_SCOPE_NO_DONG */
+    function currentFloorScopeKey(bldg) {
+        if (bldg.floorScopeDong) return String(bldg.floorScopeDong);
+        const ref = getFloorScopeRef(bldg, '_probe');
+        const holder = ref && ref.parent && ref.parent.parent;
+        if (holder && holder.parent && holder.parent.id === 'dongs') return holder.id;
+        return FLOOR_SCOPE_NO_DONG;
+    }
+
+    /**
+     * 2026-12-11 동 하나짜리 현장에서 동 이름을 지정·변경하면 multiDong=true가 되어 isSiteMultiDong이 현장 전체를
+     * 여러 동으로 본다 — 같은 현장 다른 건물(다른 회차 포함)도 층 칸이 「동 칸 없음」→「dongs/{동}」으로 바뀌어 마킹이 사라졌다.
+     * 바꾸기 전에 같은 현장 건물 모두의 지금 칸을 고정한다(이미 고정된 건물·바꿀 건물 자신은 건너뜀). 반환: 고정한 수
+     */
+    function pinSiteFloorScopesBeforeDongChange(bldg) {
+        if (!bldg) return 0;
+        const site = getBuildingSiteName(bldg);
+        // 이미 여러 동 현장이면 다른 건물 칸은 바뀌지 않는다 — 고정하지 않는다
+        // (예전에 바뀐 빈 칸을 고정해 버리면 recoverMovedFloorScope가 예전 칸을 찾아가지 못한다)
+        if (isSiteMultiDong(site)) return 0;
+        let n = 0;
+        filterActiveBuildings(window.state.buildings || [], window.state.deletedBuildingIds).forEach((b) => {
+            if (!b || !b.id || b.id === bldg.id || b.floorScopeDong) return;
+            if (getBuildingSiteName(b) !== site) return;
+            b.floorScopeDong = currentFloorScopeKey(b);
+            if (typeof markBuildingMetaDirty === 'function') markBuildingMetaDirty(b);
+            n++;
+        });
+        if (n) console.info('[층 칸] 동 이름 바꾸기 전 같은 현장 건물 칸 고정:', n);
+        return n;
+    }
+    window.pinSiteFloorScopesBeforeDongChange = pinSiteFloorScopesBeforeDongChange;
+
+    /**
+     * 2026-12-11 지금 칸에 층 문서가 없으면 예전 칸(동 칸 없음 → 건물 id 칸)을 찾아 그 칸으로 고정한다.
+     * 동 이름을 바꿔 칸이 옮겨진(고정 전에 바꾼) 건물의 마킹을 되찾는다. 칸을 고정한 건물은 건드리지 않는다.
+     * 다른 건물이 그 칸을 쓰고 있으면(같은 현장·회차에서 같은 칸으로 계산·고정) 가져오지 않는다.
+     * 반환: 찾아서 고정했으면 true
+     */
+    const _scopeRecoverTried = new Set();
+    async function recoverMovedFloorScope(bldg, floorCode) {
+        if (!db || !bldg || !bldg.id || !floorCode || bldg.floorScopeDong) return false;
+        const tryKey = `${bldg.id}_${floorCode}`;
+        if (_scopeRecoverTried.has(tryKey)) return false;
+        _scopeRecoverTried.add(tryKey);
+        const cur = currentFloorScopeKey(bldg);
+        const site = getFirestoreSiteKey(bldg);
+        const round = getFirestoreRoundKey(bldg);
+        const others = filterActiveBuildings(window.state.buildings || [], window.state.deletedBuildingIds)
+            .filter((b) => b && b.id && b.id !== bldg.id && getFirestoreSiteKey(b) === site && getFirestoreRoundKey(b) === round);
+        const roundRef = db.collection('safety_app').doc(getCompanyDocId())
+            .collection('sites').doc(site).collection('rounds').doc(round);
+        const candidates = [FLOOR_SCOPE_NO_DONG, siteVaultDocId(`b_${bldg.id}`)].filter((k) => k !== cur);
+        for (const key of candidates) {
+            if (others.some((b) => currentFloorScopeKey(b) === key)) continue;
+            const ref = (key === FLOOR_SCOPE_NO_DONG ? roundRef : roundRef.collection('dongs').doc(key))
+                .collection('floors').doc(String(floorCode));
+            try {
+                const snap = await ref.get({ source: 'server' });
+                if (!snap.exists) continue;
+            } catch (_e) {
+                _scopeRecoverTried.delete(tryKey);
+                return false;
+            }
+            bldg.floorScopeDong = key;
+            if (typeof markBuildingMetaDirty === 'function') markBuildingMetaDirty(bldg);
+            if (window.state.currentBuilding && window.state.currentBuilding.id === bldg.id && window.state.currentBuilding !== bldg) {
+                window.state.currentBuilding.floorScopeDong = key;
+            }
+            try { if (typeof saveStateToLocalStorage === 'function') saveStateToLocalStorage(); } catch (_e) { /* ignore */ }
+            try { if (typeof syncStateToFirebase === 'function') syncStateToFirebase(); } catch (_e) { /* ignore */ }
+            console.info('[층 칸] 옮겨진 칸에서 층 자료를 찾아 고정:', bldg.id, floorCode, cur, '→', key);
+            if (typeof window.showToast === 'function') window.showToast('동 이름 변경으로 안 보이던 마킹을 찾아 다시 불러옵니다.', 'success', 4000);
+            return true;
+        }
+        return false;
+    }
+    window.recoverMovedFloorScope = recoverMovedFloorScope;
     window.getFloorScopeRef = getFloorScopeRef;
     window.getFirestoreSiteKey = getFirestoreSiteKey;
     window.getFirestoreRoundKey = getFirestoreRoundKey;
@@ -78349,6 +78449,18 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             if (!isStillCurrent()) return;
             if (doc && doc.metadata && doc.metadata.hasPendingWrites) return;
             if (!doc || !doc.exists) {
+                // 2026-12-11 동 이름 변경으로 칸이 옮겨진 건물 — 예전 칸에 자료가 있으면 고정하고 다시 구독
+                try {
+                    if (await recoverMovedFloorScope(bldg, floorCode)) {
+                        if (!isStillCurrent()) return;
+                        stopFloorRealtimeListeners();
+                        await subscribeCurrentFloorSync();
+                        return;
+                    }
+                } catch (e) {
+                    console.warn('[층 칸] 옮겨진 칸 찾기 실패:', e);
+                }
+                if (!isStillCurrent()) return;
                 if (_floorPackFallbackTried) return;
                 _floorPackFallbackTried = true;
                 try {

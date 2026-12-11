@@ -5913,6 +5913,10 @@
         if (typeof window.pinFloorScopeBeforeDongRename === 'function') {
             try { await window.pinFloorScopeBeforeDongRename(bldg); } catch (e) { console.warn('[층 칸] 고정 실패:', e); }
         }
+        // 동 하나짜리 현장이 여러 동이 되면 같은 현장 다른 건물(다른 회차 포함)의 칸도 바뀐다 — 지금 칸으로 고정
+        if (typeof window.pinSiteFloorScopesBeforeDongChange === 'function') {
+            try { window.pinSiteFloorScopesBeforeDongChange(bldg); } catch (e) { console.warn('[층 칸] 현장 고정 실패:', e); }
+        }
         bldg.siteName = siteKey;
         bldg.dong = dong;
         bldg.multiDong = true;
@@ -6420,6 +6424,10 @@
         try {
             if (cloneDrawings) {
                 await archiveBuildingPdfsToSiteVault(sourceBldg);
+            }
+            // 2026-12-11 동을 더하면 현장이 여러 동이 되어 기존 건물의 층 칸이 바뀐다 — 먼저 지금 칸으로 고정
+            if (typeof window.pinSiteFloorScopesBeforeDongChange === 'function') {
+                try { window.pinSiteFloorScopesBeforeDongChange({ id: '', siteName: siteKey }); } catch (e) { console.warn('[층 칸] 현장 고정 실패:', e); }
             }
             const newBuildingId = 'bldg-' + Date.now();
             const newBldg = {

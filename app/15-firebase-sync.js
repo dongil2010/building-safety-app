@@ -5892,6 +5892,85 @@
         return 'pinned';
     }
     window.pinFloorScopeBeforeDongRename = pinFloorScopeBeforeDongRename;
+
+    /** 지금 계산되는 층 칸(동 키). 동 칸 없음은 FLOOR_SCOPE_NO_DONG */
+    function currentFloorScopeKey(bldg) {
+        if (bldg.floorScopeDong) return String(bldg.floorScopeDong);
+        const ref = getFloorScopeRef(bldg, '_probe');
+        const holder = ref && ref.parent && ref.parent.parent;
+        if (holder && holder.parent && holder.parent.id === 'dongs') return holder.id;
+        return FLOOR_SCOPE_NO_DONG;
+    }
+
+    /**
+     * 2026-12-11 동 하나짜리 현장에서 동 이름을 지정·변경하면 multiDong=true가 되어 isSiteMultiDong이 현장 전체를
+     * 여러 동으로 본다 — 같은 현장 다른 건물(다른 회차 포함)도 층 칸이 「동 칸 없음」→「dongs/{동}」으로 바뀌어 마킹이 사라졌다.
+     * 바꾸기 전에 같은 현장 건물 모두의 지금 칸을 고정한다(이미 고정된 건물·바꿀 건물 자신은 건너뜀). 반환: 고정한 수
+     */
+    function pinSiteFloorScopesBeforeDongChange(bldg) {
+        if (!bldg) return 0;
+        const site = getBuildingSiteName(bldg);
+        // 이미 여러 동 현장이면 다른 건물 칸은 바뀌지 않는다 — 고정하지 않는다
+        // (예전에 바뀐 빈 칸을 고정해 버리면 recoverMovedFloorScope가 예전 칸을 찾아가지 못한다)
+        if (isSiteMultiDong(site)) return 0;
+        let n = 0;
+        filterActiveBuildings(window.state.buildings || [], window.state.deletedBuildingIds).forEach((b) => {
+            if (!b || !b.id || b.id === bldg.id || b.floorScopeDong) return;
+            if (getBuildingSiteName(b) !== site) return;
+            b.floorScopeDong = currentFloorScopeKey(b);
+            if (typeof markBuildingMetaDirty === 'function') markBuildingMetaDirty(b);
+            n++;
+        });
+        if (n) console.info('[층 칸] 동 이름 바꾸기 전 같은 현장 건물 칸 고정:', n);
+        return n;
+    }
+    window.pinSiteFloorScopesBeforeDongChange = pinSiteFloorScopesBeforeDongChange;
+
+    /**
+     * 2026-12-11 지금 칸에 층 문서가 없으면 예전 칸(동 칸 없음 → 건물 id 칸)을 찾아 그 칸으로 고정한다.
+     * 동 이름을 바꿔 칸이 옮겨진(고정 전에 바꾼) 건물의 마킹을 되찾는다. 칸을 고정한 건물은 건드리지 않는다.
+     * 다른 건물이 그 칸을 쓰고 있으면(같은 현장·회차에서 같은 칸으로 계산·고정) 가져오지 않는다.
+     * 반환: 찾아서 고정했으면 true
+     */
+    const _scopeRecoverTried = new Set();
+    async function recoverMovedFloorScope(bldg, floorCode) {
+        if (!db || !bldg || !bldg.id || !floorCode || bldg.floorScopeDong) return false;
+        const tryKey = `${bldg.id}_${floorCode}`;
+        if (_scopeRecoverTried.has(tryKey)) return false;
+        _scopeRecoverTried.add(tryKey);
+        const cur = currentFloorScopeKey(bldg);
+        const site = getFirestoreSiteKey(bldg);
+        const round = getFirestoreRoundKey(bldg);
+        const others = filterActiveBuildings(window.state.buildings || [], window.state.deletedBuildingIds)
+            .filter((b) => b && b.id && b.id !== bldg.id && getFirestoreSiteKey(b) === site && getFirestoreRoundKey(b) === round);
+        const roundRef = db.collection('safety_app').doc(getCompanyDocId())
+            .collection('sites').doc(site).collection('rounds').doc(round);
+        const candidates = [FLOOR_SCOPE_NO_DONG, siteVaultDocId(`b_${bldg.id}`)].filter((k) => k !== cur);
+        for (const key of candidates) {
+            if (others.some((b) => currentFloorScopeKey(b) === key)) continue;
+            const ref = (key === FLOOR_SCOPE_NO_DONG ? roundRef : roundRef.collection('dongs').doc(key))
+                .collection('floors').doc(String(floorCode));
+            try {
+                const snap = await ref.get({ source: 'server' });
+                if (!snap.exists) continue;
+            } catch (_e) {
+                _scopeRecoverTried.delete(tryKey);
+                return false;
+            }
+            bldg.floorScopeDong = key;
+            if (typeof markBuildingMetaDirty === 'function') markBuildingMetaDirty(bldg);
+            if (window.state.currentBuilding && window.state.currentBuilding.id === bldg.id && window.state.currentBuilding !== bldg) {
+                window.state.currentBuilding.floorScopeDong = key;
+            }
+            try { if (typeof saveStateToLocalStorage === 'function') saveStateToLocalStorage(); } catch (_e) { /* ignore */ }
+            try { if (typeof syncStateToFirebase === 'function') syncStateToFirebase(); } catch (_e) { /* ignore */ }
+            console.info('[층 칸] 옮겨진 칸에서 층 자료를 찾아 고정:', bldg.id, floorCode, cur, '→', key);
+            if (typeof window.showToast === 'function') window.showToast('동 이름 변경으로 안 보이던 마킹을 찾아 다시 불러옵니다.', 'success', 4000);
+            return true;
+        }
+        return false;
+    }
+    window.recoverMovedFloorScope = recoverMovedFloorScope;
     window.getFloorScopeRef = getFloorScopeRef;
     window.getFirestoreSiteKey = getFirestoreSiteKey;
     window.getFirestoreRoundKey = getFirestoreRoundKey;
@@ -7076,6 +7155,18 @@
             if (!isStillCurrent()) return;
             if (doc && doc.metadata && doc.metadata.hasPendingWrites) return;
             if (!doc || !doc.exists) {
+                // 2026-12-11 동 이름 변경으로 칸이 옮겨진 건물 — 예전 칸에 자료가 있으면 고정하고 다시 구독
+                try {
+                    if (await recoverMovedFloorScope(bldg, floorCode)) {
+                        if (!isStillCurrent()) return;
+                        stopFloorRealtimeListeners();
+                        await subscribeCurrentFloorSync();
+                        return;
+                    }
+                } catch (e) {
+                    console.warn('[층 칸] 옮겨진 칸 찾기 실패:', e);
+                }
+                if (!isStillCurrent()) return;
                 if (_floorPackFallbackTried) return;
                 _floorPackFallbackTried = true;
                 try {
