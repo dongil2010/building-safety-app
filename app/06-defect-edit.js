@@ -2523,13 +2523,14 @@
             const ha = sm.defectContentHashes(a || {});
             const hb = sm.defectContentHashes(b || {});
             const ks = new Set(Object.keys(ha).concat(Object.keys(hb)));
-            ks.forEach((k) => { if (k !== 'gridLoc' && ha[k] !== hb[k]) content = true; });
+            ks.forEach((k) => { if (k !== 'gridLoc' && k !== 'zoneLoc' && ha[k] !== hb[k]) content = true; });
         } else {
             content = true;
         }
         return {
             content,
-            position: pick(a, posFields) !== pick(b, posFields) || (a && a.gridLoc) !== (b && b.gridLoc),
+            position: pick(a, posFields) !== pick(b, posFields) || (a && a.gridLoc) !== (b && b.gridLoc)
+                || (a && a.zoneLoc) !== (b && b.zoneLoc),
             photos: pick(a, photoFields) !== pick(b, photoFields),
             group: pick(a, groupFields) !== pick(b, groupFields)
         };

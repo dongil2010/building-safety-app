@@ -126,7 +126,7 @@ assert.deepStrictEqual(api.getGridGroupMembers(m1).map((m) => m.id), ['a', 'b'])
     };
     vm.createContext(flow);
     const names = ['gridLib', 'getMemberNameApi', 'memberNameOut', 'getGridFloorKey', 'getGridCtx', 'getCurrentFloorGrid', 'gridHasLines',
-        'currentGridHasLines', 'gridMemberName', 'computeGridAutoLocationForPoints', 'gridNum', 'getDefectGridPoints', 'getGridGroupMembers',
+        'currentGridHasLines', 'gridHasContent', 'computeZoneNameForPoints', 'gridMemberName', 'computeGridAutoLocationForPoints', 'gridNum', 'getDefectGridPoints', 'getGridGroupMembers',
         'getDefectGridPointsForLoc', 'getDefectGridMemberForLoc', 'applyGridAutoLocationToGroup', 'migrateLegacyGridLocation',
         'refreshGridLocHintInModal', 'applyGridAutoLocationToDefect', 'gridLocStampOf', 'scheduleGridLocFreshness',
         'refreshStaleGridLocForCurrentFloor', 'applyGridAutoLocationAfterDrag'];

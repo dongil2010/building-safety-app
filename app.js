@@ -1,5 +1,5 @@
 // @@app-parts 자동 생성 파일 — 여기를 고치지 말고 app/ 조각을 고친 뒤 `node scripts/app-parts.js join` (CLAUDE.md 「app.js 조각」)
-// @@app-part 01-base.js sha=31a27a03effd — 원본은 app/01-base.js (여기 말고 거기서 고칠 것)
+// @@app-part 01-base.js sha=c92092b7caf4 — 원본은 app/01-base.js (여기 말고 거기서 고칠 것)
 /* ==========================================================================
    스마트 건축물 안전점검 현장점검 시스템 — UI 부트스트랩
    전역 상태·IndexedDB·이미지 헬퍼: js/core/state.js
@@ -5606,13 +5606,20 @@ document.addEventListener('DOMContentLoaded', () => {
             if (defect.contentBaseAt == null) defect.contentBaseAt = prevContent;
         }
         defect.fieldAt.gridLoc = bsaStampAfter(Math.max(Number(defect.fieldAt.gridLoc) || 0, prevContent));
+        // 2026-12-11 구역 이름(zoneLoc)도 같은 자동 칸
+        const hasZone = defect.zoneLoc !== undefined || defect.fieldAt.zoneLoc != null;
+        if (hasZone) defect.fieldAt.zoneLoc = bsaStampAfter(Math.max(Number(defect.fieldAt.zoneLoc) || 0, prevContent));
         // 칸 기록이 이 시각까지 맞다(다른 칸은 contentBaseAt/fieldAt 그대로)
         defect.fieldAtThrough = Math.max(Number(defect.fieldAtThrough) || 0, prevContent);
         const sm = window.BSA && window.BSA.syncMerge;
         if (sm && typeof sm.defectContentHashes === 'function' && defect.id) {
             const snap = defectContentSnap().get(defect.id);
-            if (snap) snap.gridLoc = sm.defectContentHashes({ gridLoc: defect.gridLoc }).gridLoc;
-            else defectContentSnap().set(defect.id, sm.defectContentHashes(defect));
+            if (snap) {
+                ['gridLoc'].concat(hasZone ? ['zoneLoc'] : []).forEach((k) => {
+                    if (k in defect) snap[k] = sm.defectContentHashes({ [k]: defect[k] })[k];
+                    else delete snap[k];
+                });
+            } else defectContentSnap().set(defect.id, sm.defectContentHashes(defect));
         }
     }
 
@@ -26575,7 +26582,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         return bestKey;
     }
 
-// @@app-part 06-defect-edit.js sha=f0c88e30d7cf — 원본은 app/06-defect-edit.js (여기 말고 거기서 고칠 것)
+// @@app-part 06-defect-edit.js sha=1b006dd1ca48 — 원본은 app/06-defect-edit.js (여기 말고 거기서 고칠 것)
     // --- 결함 회차 일괄 재지정 모달 ---
     // 건물 전체(또는 현재 층)가 잘못된 회차로 통째로 등록됐을 때, 결함들의 surveyRound를
     // 한번에 올바른 값으로 옮기는 관리자용 복구 기능. 결함 내용은 건드리지 않고 회차 값만 바꾼다.
@@ -29100,13 +29107,14 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             const ha = sm.defectContentHashes(a || {});
             const hb = sm.defectContentHashes(b || {});
             const ks = new Set(Object.keys(ha).concat(Object.keys(hb)));
-            ks.forEach((k) => { if (k !== 'gridLoc' && ha[k] !== hb[k]) content = true; });
+            ks.forEach((k) => { if (k !== 'gridLoc' && k !== 'zoneLoc' && ha[k] !== hb[k]) content = true; });
         } else {
             content = true;
         }
         return {
             content,
-            position: pick(a, posFields) !== pick(b, posFields) || (a && a.gridLoc) !== (b && b.gridLoc),
+            position: pick(a, posFields) !== pick(b, posFields) || (a && a.gridLoc) !== (b && b.gridLoc)
+                || (a && a.zoneLoc) !== (b && b.zoneLoc),
             photos: pick(a, photoFields) !== pick(b, photoFields),
             group: pick(a, groupFields) !== pick(b, groupFields)
         };
@@ -46712,7 +46720,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         });
     }
 
-// @@app-part 10-marking.js sha=620e123ab320 — 원본은 app/10-marking.js (여기 말고 거기서 고칠 것)
+// @@app-part 10-marking.js sha=ff50f2598609 — 원본은 app/10-marking.js (여기 말고 거기서 고칠 것)
     // --- 9. BUTTON CONTROLS & LISTENERS ---
 
     // Main Navigation Tabs Click Listener
@@ -48296,7 +48304,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             : ge.tool === 'zone'
             ? (ge.zoneRedrawId
                 ? '구역의 새 범위를 도면에서 사각형으로 끌어 그리세요.'
-                : '도면에서 사각형을 끌어 구역을 만드세요(예: 한 장에 그린 1층·2층). 구역마다 선 번호가 따로 매겨집니다. 구역 모서리를 끌면 크기, 테두리를 끌면 이동.')
+                : '도면에서 사각형을 끌어 구역을 만들고 이름을 붙이세요. 구역 안 마킹 위치에 그 이름이 들어갑니다. 행·열 선을 그으면 이름 대신 행·열이 들어가고 번호는 구역마다 따로 매겨집니다. 구역 모서리를 끌면 크기, 테두리를 끌면 이동.')
             : ge.bendArmed
             ? '꺾을 자리를 선 위에서 누르세요. 생긴 점을 끌어 모양을 맞춥니다.'
             : (ge.tool === 'select'
@@ -48466,7 +48474,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                         <label title="구역과 구역 안의 선이 같이 돕니다. 도면의 구역 위 동그란 손잡이를 끌어도 됩니다">각도 <input type="number" data-f="zangle" value="${ez.angle || 0}" min="-180" max="180" step="0.5" style="width:60px">°</label>
                         <button type="button" data-act="autoDetect" title="이 구역 안의 캐드 선·축 번호만으로 행·열을 찾습니다(아래 「자동 잡기」 설정 사용). 적용하면 이 구역 그룹이 됩니다">✨ 이 구역 자동 잡기</button>
                     </div>` : ''}
-                    ${zones.length ? '<div class="grid-panel-row grid-panel-muted">구역 안에서는 그 구역 선만 보이고, 구역 밖 선·다른 구역 선은 숨겨집니다(마킹 위치도 그 구역 선으로만 계산).</div>' : ''}`;
+                    ${zones.length ? '<div class="grid-panel-row grid-panel-muted">행·열 선이 없는 구역은 구역 이름이 마킹 위치(화면 조사표·한글 위치 칸)에 들어갑니다.</div><div class="grid-panel-row grid-panel-muted">선을 그은 구역 안에서는 그 구역 선만 보이고, 구역 밖 선·다른 구역 선은 숨겨집니다(마킹 위치도 그 구역 선으로만 계산).</div>' : ''}`;
         const autoBody = `
                     <div class="grid-panel-row">
                         <label>민감도 <select data-f="autoSens" title="짧은 선도 후보에 넣으려면 「짧은 선도」, 벽선이 섞이면 「긴 선만」">
@@ -48495,7 +48503,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                         <button type="button" data-act="autoCancel">취소</button>
                     </div>` : ''}`;
         const locBody = `
-                    <label class="grid-panel-row"><input type="checkbox" data-f="auto" ${grid.autoLocation ? 'checked' : ''}> 마킹에 행·열 위치 자동 입력</label>
+                    <label class="grid-panel-row"><input type="checkbox" data-f="auto" ${grid.autoLocation ? 'checked' : ''}> 마킹에 구역 이름·행·열 위치 자동 입력</label>
                     <div class="grid-panel-row">
                         <button type="button" data-act="fillExisting" title="행·열 위치가 없는 마킹만 채움(상세 위치·실 이름은 그대로)">이 층 마킹에 위치 채우기</button>
                         <button type="button" data-act="recalcGrid" title="이 층 마킹 전부의 행·열 위치를 지금 선 기준으로 다시 계산. 상세 위치·실 이름은 그대로. 되돌리기 한 번으로 취소">실 이름 두고 행·열만 다시 계산</button>
@@ -48526,7 +48534,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                     <button type="button" data-tool="col" class="${ge.tool === 'col' ? 'active' : ''}">│ 열 추가</button>
                     <button type="button" data-tool="row" class="${ge.tool === 'row' ? 'active' : ''}">─ 행 추가</button>
                     <button type="button" data-tool="select" class="${ge.tool === 'select' ? 'active' : ''}">✥ 선택·이동</button>
-                    <button type="button" data-tool="zone" class="${ge.tool === 'zone' ? 'active' : ''}" title="한 도면에 여러 층이 있을 때 — 사각형 구역마다 번호를 따로">▭ 구역</button>
+                    <button type="button" data-tool="zone" class="${ge.tool === 'zone' ? 'active' : ''}" title="구역을 나누고 이름을 붙이면 그 안의 마킹 위치에 구역 이름이 들어갑니다. 구역 안에 행·열 선을 그으면 이름 대신 행·열(번호는 구역마다 따로)">▭ 구역</button>
                 </div>
                 <div class="grid-panel-row grid-copyfloors-row">
                     <button type="button" data-act="copyFloors" title="이 층의 행·열 선·그룹·머리글·시작 번호·이름·폭·자동 입력 설정을 같은 건물의 다른 층에 복사(이미 선이 있으면 덮어쓰기)">다른 층으로 복사</button>
@@ -48535,7 +48543,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                 ${selHtml}
                 ${sec('space', '간격 비율', spaceBody, '선 사이 간격을 전체 비율로')}
                 ${sec('group', '그룹 설정', groupBody, eg ? `${axisKo(eg.axis)} ${eg.lines.length}개` : '')}
-                ${sec('zone', '구역', zoneBody, '한 도면에 여러 층 — 구역마다 번호 따로')}
+                ${sec('zone', '구역', zoneBody, '이름이 마킹 위치로 · 선을 그으면 번호 따로')}
                 ${sec('auto', '자동 잡기', autoBody, '캐드 PDF 번호 풍선·글자로 후보')}
                 ${sec('loc', '마킹 위치', locBody)}
                 ${sec('danger', '지우기', dangerBody)}
@@ -49366,6 +49374,22 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
     // 2026-09-28 구조 변경: 행·열 칸 이름은 결함의 **gridLoc** 칸에 따로 저장(시스템이 계산해 채움).
     // location(= 층 + 상세 위치)은 실 이름 등 사람이 쓰는 칸으로 두고 절대 건드리지 않는다.
     // 예전 실험 데이터(상세 위치 앞에 칸 이름을 붙이고 gridLocAuto로 표시)는 만날 때 gridLoc으로 옮기고 상세 위치에는 실 이름만 남긴다.
+    /**
+     * 2026-12-11 구역 이름 위치: 선을 안 그은 구역 안 마킹이면 그 구역 이름, 아니면 ''. 자동 입력이 꺼져 있으면 null(안 건드림).
+     * 결함의 **zoneLoc** 칸에 따로 저장한다(gridLoc = 행·열, location = 사람이 쓴 글). 묶음 화살표는 pts.parts(마킹마다 점)로 따로 본다.
+     */
+    function computeZoneNameForPoints(pts) {
+        const G = gridLib();
+        const grid = getCurrentFloorGrid(false);
+        if (!G || !grid) return '';
+        if (grid.autoLocation === false) return null;
+        return G.zoneNameForParts(grid, (pts && pts.parts) || [pts || []]);
+    }
+
+    function currentGridHasContent() {
+        return gridHasContent(getCurrentFloorGrid(false));
+    }
+
     function currentGridHasLines() {
         return gridHasLines(getCurrentFloorGrid(false));
     }
@@ -49438,7 +49462,13 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         const ms = getGridGroupMembers(d);
         if (ms.length <= 1) return getDefectGridPoints(d);
         const pts = [];
-        ms.forEach((m) => getDefectGridPoints(m).forEach((p) => pts.push(p)));
+        const parts = [];
+        ms.forEach((m) => {
+            const own = getDefectGridPoints(m);
+            if (own.length) parts.push(own);
+            own.forEach((p) => pts.push(p));
+        });
+        pts.parts = parts; // 구역 이름은 화살표마다 따로 본다
         return pts.length ? pts : getDefectGridPoints(d);
     }
 
@@ -49469,14 +49499,22 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             const g = String((m && m.gridLoc) || '').trim();
             if (g && uniq.indexOf(g) === -1) uniq.push(g);
         });
-        return uniq.length ? { gridLoc: uniq.join(', ') } : {};
+        const out = uniq.length ? { gridLoc: uniq.join(', ') } : {};
+        const zones = [];
+        (members || []).forEach((m) => {
+            const z = String((m && m.zoneLoc) || '').trim();
+            if (z && zones.indexOf(z) === -1) zones.push(z);
+        });
+        if (zones.length) out.zoneLoc = zones.join(', ');
+        return out;
     }
 
-    /** 결함의 행·열 칸 이름(없으면 '') — 화면 표시용 */
+    /** 결함의 구역 이름 + 행·열 칸 이름(없으면 '') — 화면 표시용 */
     function getDefectGridLocText(d) {
         const t = String((d && d.gridLoc) || '').trim();
         const G = gridLib();
-        return (G && G.compactGridLoc) ? G.compactGridLoc(t) : t;
+        const z = String((d && d.zoneLoc) || '').trim();
+        return [z, (G && G.compactGridLoc) ? G.compactGridLoc(t) : t].filter(Boolean).join(' · ');
     }
     window.getDefectGridLocText = getDefectGridLocText;
 
@@ -49487,9 +49525,14 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
     function getDefectGridRoomForReport(d, floorCode, maxUnits, opts) {
         const G = gridLib();
         if (!G || !d) return '';
+        // 3종은 층 이름을 같이 낸다 — 사진표 위치 칸도 구분 칸처럼 「지상1층 A구역 화장실」
+        if (d.zoneLoc && !d.gridLoc && defectLocationUsesFloor()) {
+            return grade3DivisionText(d, { floorCode }, getDefectLocationFloorLabel(floorCode));
+        }
         return G.reportLocationCell({
             gridLoc: d.gridLoc,
             legacyAuto: d.gridLocAuto,
+            zoneLoc: d.zoneLoc,
             detail: extractDefectLocationDetail(d.location || '', floorCode),
             // 한글 칸 폭(em) — 주면 행·열이 넘칠 때만 '/' 뒤에서 줄바꿈
             maxUnits,
@@ -49513,7 +49556,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         return true;
     }
 
-    function refreshGridLocHintInModal(text) {
+    function refreshGridLocHintInModal(text, zoneText) {
         const locEl = document.getElementById('defectLocation');
         if (!locEl) return;
         let hint = document.getElementById('defectGridLocHint');
@@ -49525,8 +49568,9 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         }
         const G = gridLib();
         const t = (G && G.compactGridLoc) ? G.compactGridLoc(String(text || '').trim()) : String(text || '').trim();
-        hint.textContent = t ? `행·열: ${t}` : '';
-        hint.hidden = !t;
+        const z = String(zoneText || '').trim();
+        hint.textContent = [z ? `구역: ${z}` : '', t ? `행·열: ${t}` : ''].filter(Boolean).join(' · ');
+        hint.hidden = !t && !z;
     }
 
     // ---- 오래된 행·열 위치 자동 갱신 ----
@@ -49568,7 +49612,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             if (state.bgImage) scheduleGridLocFreshness();
             return 0;
         }
-        if (gridHasLines(grid) && grid.autoLocation === false) return 0;
+        if (gridHasContent(grid) && grid.autoLocation === false) return 0;
         const list = filterMapPlacedDefects(getCurrentFloorDefects());
         const sig = G.gridSignature(grid);
         const modalOpen = !!(elements.defectModal && elements.defectModal.classList.contains('open'));
@@ -49598,6 +49642,11 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         const locBefore = d.location;
         let changed = migrateLegacyGridLocation(d, fc);
         const next = computeGridAutoLocationForPoints(getDefectGridPointsForLoc(d), getDefectGridMemberForLoc(d));
+        const zone = computeZoneNameForPoints(getDefectGridPointsForLoc(d));
+        if (zone != null && (d.zoneLoc || '') !== zone && !(opts && opts.onlyIfEmpty && d.zoneLoc)) {
+            if (zone) d.zoneLoc = zone; else delete d.zoneLoc;
+            changed = true;
+        }
         if (next == null) {
             // 선을 모두 지웠으면 칸 이름도 지움(자동 입력만 꺼 둔 경우는 그대로)
             if (!currentGridHasLines() && d.gridLoc) {
@@ -49619,7 +49668,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             else touchDefectGridLocAuto(d);
             const openId = document.getElementById('defectPinId')?.value;
             if (openId && openId === d.id && elements.defectModal && elements.defectModal.classList.contains('open')) {
-                refreshGridLocHintInModal(d.gridLoc || '');
+                refreshGridLocHintInModal(d.gridLoc || '', d.zoneLoc || '');
             }
         }
         return changed;
@@ -49661,8 +49710,8 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
 
     /** 「이 층 마킹에 위치 채우기」 — 행·열 칸 이름이 없는 마킹만 채움(상세 위치 그대로) */
     async function fillGridLocationForCurrentFloor() {
-        if (!currentGridHasLines()) {
-            window.showToast?.('먼저 행·열 선을 그어 주세요.', 'info', 2000);
+        if (!currentGridHasContent()) {
+            window.showToast?.('먼저 구역을 만들거나 행·열 선을 그어 주세요.', 'info', 2000);
             return;
         }
         if (getCurrentFloorGrid(false).autoLocation === false) {
@@ -49671,17 +49720,17 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         }
         const { list, n } = countGridBulkChanges({ onlyIfEmpty: true });
         if (!n) {
-            window.showToast?.('채울 마킹이 없습니다. (이미 행·열 위치가 있습니다)', 'info', 2500);
+            window.showToast?.('채울 마킹이 없습니다. (이미 구역·행·열 위치가 있습니다)', 'info', 2500);
             return;
         }
-        if (!await window.appConfirm(`이 층 마킹 ${n}개에 행·열 위치를 채웁니다.\n행·열 위치가 없는 마킹만 채우고, 상세 위치(실 이름)는 그대로 둡니다.\n(되돌리기로 취소할 수 있습니다)`)) return;
+        if (!await window.appConfirm(`이 층 마킹 ${n}개에 구역 이름·행·열 위치를 채웁니다.\n위치가 없는 마킹만 채우고, 상세 위치(실 이름)는 그대로 둡니다.\n(되돌리기로 취소할 수 있습니다)`)) return;
         if (typeof pushDefectHistory === 'function') pushDefectHistory();
         // 2026-10-23 확인창을 기다리는 사이 동기화가 층 결함을 새 객체로 바꿔 끼우면, 확인 전에 잡아 둔 목록을 고쳐도
         // 화면·저장에 안 남아 두세 번 눌러야 됐다 — 확인 뒤 목록을 다시 읽는다.
         const listNow = filterMapPlacedDefects(getCurrentFloorDefects());
         let done = 0;
         listNow.forEach((d) => { if (applyGridAutoLocationToDefect(d, null, { onlyIfEmpty: true })) done += 1; });
-        afterGridBulkChange(`마킹 ${done}개에 행·열 위치를 채웠습니다.`);
+        afterGridBulkChange(`마킹 ${done}개에 위치를 채웠습니다.`);
     }
 
     /**
@@ -49690,8 +49739,8 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
      * 선 밖은 보통 규칙(~X1 / X7~). 되돌리기 한 번으로 전체 취소.
      */
     async function recalcGridLocationForCurrentFloor() {
-        if (!currentGridHasLines()) {
-            window.showToast?.('먼저 행·열 선을 그어 주세요.', 'info', 2000);
+        if (!currentGridHasContent()) {
+            window.showToast?.('먼저 구역을 만들거나 행·열 선을 그어 주세요.', 'info', 2000);
             return;
         }
         const list = filterMapPlacedDefects(getCurrentFloorDefects());
@@ -49699,7 +49748,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             window.showToast?.('이 층에 마킹이 없습니다.', 'info', 2000);
             return;
         }
-        if (!await window.appConfirm(`이 층 마킹 ${list.length}개의 행·열 위치를 지금 선 기준으로 다시 계산합니다.\n`
+        if (!await window.appConfirm(`이 층 마킹 ${list.length}개의 구역 이름·행·열 위치를 지금 선 기준으로 다시 계산합니다.\n`
             + `상세 위치·실 이름은 그대로 둡니다.\n(되돌리기로 한 번에 취소할 수 있습니다)`)) return;
         const grid = getCurrentFloorGrid(false);
         const wasAuto = grid.autoLocation !== false;
@@ -49715,7 +49764,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         } finally {
             grid.autoLocation = wasAuto;
         }
-        afterGridBulkChange(done ? `마킹 ${done}개의 행·열 위치를 다시 계산했습니다.` : '바뀐 행·열 위치가 없습니다.');
+        afterGridBulkChange(done ? `마킹 ${done}개의 위치를 다시 계산했습니다.` : '바뀐 위치가 없습니다.');
     }
 
     /** 결함 창 열 때: 행·열 위치를 입력칸 아래에 보여 줌(상세 위치 입력칸은 실 이름용 — 건드리지 않음) */
@@ -49735,7 +49784,8 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                 }
             }
             const live = computeGridAutoLocationForPoints(window._gridModalPts, gridModalMember() || getDefectGridMemberForLoc(existingPin));
-            refreshGridLocHintInModal(live != null ? live : grid);
+            const zone = computeZoneNameForPoints(window._gridModalPts);
+            refreshGridLocHintInModal(live != null ? live : grid, zone != null ? zone : existingPin.zoneLoc);
             return;
         }
         let pts = [];
@@ -49746,7 +49796,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             pts = getDefectGridPoints(window._pendingPinCoords);
         }
         window._gridModalPts = pts;
-        refreshGridLocHintInModal(computeGridAutoLocationForPoints(pts, gridModalMember()) || '');
+        refreshGridLocHintInModal(computeGridAutoLocationForPoints(pts, gridModalMember()) || '', computeZoneNameForPoints(pts) || '');
     }
 
     function gridModalMember() {
@@ -49762,7 +49812,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         if (!elements.defectModal || !elements.defectModal.classList.contains('open')) return;
         const next = computeGridAutoLocationForPoints(pts, gridModalMember());
         if (next == null) return;
-        refreshGridLocHintInModal(next);
+        refreshGridLocHintInModal(next, computeZoneNameForPoints(pts) || '');
     }
     [['defectComponent', 'change'], ['defectComponentInput', 'change'], ['defectComponentInput', 'input']].forEach(([id, ev]) => {
         const el = document.getElementById(id);
@@ -50659,10 +50709,25 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         grid.zones.push(z);
         ge.polyDraft = null;
         ge.zoneId = z.id;
-        ge.tool = 'col';
+        ge.tool = 'select';
         ge.sel = null;
         gridChanged();
-        window.showToast?.(`「${z.name}」을 만들었습니다. 이름(예: 1F)을 바꾸고 구역 안에 선을 그으세요.`, 'success', 3500);
+        askGridZoneName(z.id);
+    }
+
+    /** 새 구역 이름 묻기 — 취소하면 「구역 N」 그대로. 기다리는 사이 동기화가 선 묶음을 바꿔 끼울 수 있어 id로 다시 찾는다 */
+    async function askGridZoneName(zoneId) {
+        const G = gridLib();
+        const key = getGridFloorKey();
+        const cur = G.findZone(getCurrentFloorGrid(false), zoneId);
+        if (!cur) return;
+        const v = await window.appPrompt('구역 이름을 적어 주세요. (예: A구역, 화장실, 계단실)\n구역 안 마킹의 위치 칸에 이 이름이 들어갑니다.\n구역 안에 행·열 선을 그으면 이름 대신 행·열이 들어갑니다.', cur.name, { title: '구역 이름', okText: '확인' });
+        const name = String(v == null ? '' : v).trim().slice(0, 20);
+        if (!name || getGridFloorKey() !== key) return;
+        const z = G.findZone(getCurrentFloorGrid(false), zoneId);
+        if (!z || z.name === name) return;
+        z.name = name;
+        gridChanged();
     }
 
     /** 끌어 그린 사각형 → 새 구역(또는 「범위 다시 그리기」 중인 구역의 새 범위) */
@@ -50683,6 +50748,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         const grid = getCurrentFloorGrid(true);
         if (!Array.isArray(grid.zones)) grid.zones = [];
         let z = ge.zoneRedrawId ? G.findZone(grid, ge.zoneRedrawId) : null;
+        const isNew = !z;
         if (z) {
             z.rect = rect;
             delete z.angle; // 새로 끌어 그린 범위는 돌리지 않은 사각형
@@ -50691,15 +50757,15 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         } else {
             z = G.createZone({ name: `구역 ${grid.zones.length + 1}`, rect });
             grid.zones.push(z);
-            window.showToast?.(`「${z.name}」을 만들었습니다. 이름(예: 1F)을 바꾸고 구역 안에 선을 그으세요 — 번호는 이 구역에서 새로 시작합니다.`, 'success', 3500);
         }
         ge.zoneRedrawId = null;
         ge.zoneId = z.id;
-        ge.tool = 'col';
+        ge.tool = isNew ? 'zone' : 'select'; // 구역을 이어서 나눠 그릴 수 있게
         ge.sel = null;
         const zg = (grid.groups || []).find((g) => g.zoneId === z.id);
         if (zg) ge.editGroupId = zg.id;
         gridChanged();
+        if (isNew) askGridZoneName(z.id);
     }
 
     /** 구역 삭제 — 안의 선은 같이 지우거나(확인) 구역 밖 선으로 옮김(취소) */
@@ -54875,7 +54941,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             measureUndoLast();
         }
     }, true);
-// @@app-part 12-survey-table.js sha=fbe439908df2 — 원본은 app/12-survey-table.js (여기 말고 거기서 고칠 것)
+// @@app-part 12-survey-table.js sha=d1d9baba2219 — 원본은 app/12-survey-table.js (여기 말고 거기서 고칠 것)
     // --- 10. SURVEY TABLE & ALBUM RENDERING ---
 
     // 상태조사표 컬럼 기본 정의 (화면/PDF/엑셀 공통). size와 crackWidth/crackLength는 상호 배타적으로
@@ -55470,7 +55536,10 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         const label = String(floorLabel || '');
         const ownFc = (d && d._exteriorFloorCode) || (ctx && ctx.floorCode) || state.currentFloor;
         const raw = d ? (d._rawLocation !== undefined ? d._rawLocation : d.location) : '';
-        const detail = grade3LocationDetailOnly(raw, ownFc, label);
+        // 2026-12-11 구역 이름(선 없는 구역)은 상세 위치 앞에 — 「지상1층 A구역 화장실」
+        const detailOnly = grade3LocationDetailOnly(raw, ownFc, label);
+        const G3 = d && d.zoneLoc && typeof gridLib === 'function' ? gridLib() : null;
+        const detail = G3 ? G3.joinZoneRoom(d.zoneLoc, detailOnly) : detailOnly;
         if (isGrade3OutsideDrawing(ownFc) || isGrade3OutsideDrawing(ctx && ctx.floorCode)) {
             if (detail) return detail;
             const own = (d && d._exteriorFloorCode) ? String(getDefectLocationFloorLabel(d._exteriorFloorCode) || '') : '';
@@ -56102,7 +56171,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                 return renderSurveyFlagToggle(id, 'priorityManage', !!d.isPriorityManage, '중점관리', 'survey-toggle-priority');
             case 'location': {
                 const gl = (typeof getDefectGridLocText === 'function') ? getDefectGridLocText(d) : '';
-                return (gl ? `<div class="survey-grid-loc" title="행·열(통심) 위치 — 도면 행·열 선 기준 자동">${escapeSurveyAttr(gl)}</div>` : '') + textInput('location', d.location || '', '위치');
+                return (gl ? `<div class="survey-grid-loc" title="구역 이름·행·열(통심) 위치 — 도면 구역·행·열 선 기준 자동">${escapeSurveyAttr(gl)}</div>` : '') + textInput('location', d.location || '', '위치');
             }
             case 'component':
                 return withMemberGbHint(textInput('component', memberNameOut(d.component) || '', '부재종류', memberGbClass(d.component)), d.component);
@@ -60123,7 +60192,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         }
     }
 
-// @@app-part 13-report-export.js sha=60b1e8ba87b8 — 원본은 app/13-report-export.js (여기 말고 거기서 고칠 것)
+// @@app-part 13-report-export.js sha=94aa9f7fdd5b — 원본은 app/13-report-export.js (여기 말고 거기서 고칠 것)
     // --- REPORT PREVIEW MODAL (Instant Modal Open & Pure White Paper Theme) ---
     window.openReportPreviewModalFunc = async function(opts) {
         const manageLoading = !(opts && opts.skipLoading);
@@ -69191,7 +69260,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                     good: isGoodDefectType(d.defectType),
                     // 위치는 한글에 나가는 글자로(3종은 비면 층·부재를 채운다)
                     location: getSurveyCellText('location', d, { floorCode: fc }),
-                    gridSet,
+                    gridSet: gridSet || !!d.zoneLoc, // 구역 이름이 위치로 나가는 마킹도 빈칸 아님
                     component: d.component || '',
                     defectType: d.defectType || '',
                     cause: d.cause || '',

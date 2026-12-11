@@ -593,7 +593,10 @@
         const label = String(floorLabel || '');
         const ownFc = (d && d._exteriorFloorCode) || (ctx && ctx.floorCode) || state.currentFloor;
         const raw = d ? (d._rawLocation !== undefined ? d._rawLocation : d.location) : '';
-        const detail = grade3LocationDetailOnly(raw, ownFc, label);
+        // 2026-12-11 구역 이름(선 없는 구역)은 상세 위치 앞에 — 「지상1층 A구역 화장실」
+        const detailOnly = grade3LocationDetailOnly(raw, ownFc, label);
+        const G3 = d && d.zoneLoc && typeof gridLib === 'function' ? gridLib() : null;
+        const detail = G3 ? G3.joinZoneRoom(d.zoneLoc, detailOnly) : detailOnly;
         if (isGrade3OutsideDrawing(ownFc) || isGrade3OutsideDrawing(ctx && ctx.floorCode)) {
             if (detail) return detail;
             const own = (d && d._exteriorFloorCode) ? String(getDefectLocationFloorLabel(d._exteriorFloorCode) || '') : '';
@@ -1225,7 +1228,7 @@
                 return renderSurveyFlagToggle(id, 'priorityManage', !!d.isPriorityManage, '중점관리', 'survey-toggle-priority');
             case 'location': {
                 const gl = (typeof getDefectGridLocText === 'function') ? getDefectGridLocText(d) : '';
-                return (gl ? `<div class="survey-grid-loc" title="행·열(통심) 위치 — 도면 행·열 선 기준 자동">${escapeSurveyAttr(gl)}</div>` : '') + textInput('location', d.location || '', '위치');
+                return (gl ? `<div class="survey-grid-loc" title="구역 이름·행·열(통심) 위치 — 도면 구역·행·열 선 기준 자동">${escapeSurveyAttr(gl)}</div>` : '') + textInput('location', d.location || '', '위치');
             }
             case 'component':
                 return withMemberGbHint(textInput('component', memberNameOut(d.component) || '', '부재종류', memberGbClass(d.component)), d.component);

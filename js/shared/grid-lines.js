@@ -456,6 +456,35 @@
         return zoneAt(grid, c);
     }
 
+    // ---- 구역 이름 = 위치 (2026-12-11) ----
+    // 행·열 선을 안 그은 구역은 이름(「화장실」「A구역」)이 그대로 마킹 위치가 된다. 선이 있는 구역은 예전처럼 행·열만.
+    function zoneHasLines(grid, zoneId) {
+        return ((grid && grid.groups) || []).some((g) => g.zoneId === zoneId && (g.lines || []).length);
+    }
+
+    /** parts: 마킹마다 점 배열(묶음 화살표면 여러 개). 든 구역 이름들을 ', '로 — 없으면 '' */
+    function zoneNameForParts(rawGrid, parts) {
+        const grid = normalizeGrid(rawGrid);
+        if (!(grid.zones || []).length) return '';
+        const names = [];
+        (parts || []).forEach((pts) => {
+            const z = zoneForPoints(grid, pts);
+            if (z && !zoneHasLines(grid, z.id) && names.indexOf(z.name) === -1) names.push(z.name);
+        });
+        return names.join(', ');
+    }
+
+    /** 구역 이름 + 상세 위치(실 이름). 상세 위치에 이미 구역 이름이 적혀 있으면 한 번만 */
+    function joinZoneRoom(zone, room, maxUnits, measure) {
+        const z = String(zone == null ? '' : zone).trim();
+        const r = String(room == null ? '' : room).trim();
+        if (!z || !r) return z || r;
+        if (r.indexOf(z) >= 0) return r;
+        const one = `${z} ${r}`;
+        const m = typeof measure === 'function' ? measure : gridLocTextEm;
+        return Number(maxUnits) > 0 && m(one) > Number(maxUnits) ? `${z}\n${r}` : one;
+    }
+
     /** 구역이 있으면: 점들이 든 구역의 그룹만(구역 밖이면 구역 없는 그룹만) 남긴 grid */
     function restrictGridToZone(grid, pointsImg) {
         if (!grid || !(grid.zones || []).length) return grid;
@@ -855,7 +884,7 @@
         const grid = normalizeGrid(rawGrid);
         const parts = [];
         const zones = grid.zones || [];
-        zones.forEach((z) => parts.push(`z|${roundPts([{ x: z.rect.x1, y: z.rect.y1 }, { x: z.rect.x2, y: z.rect.y2 }])}${z.angle ? `|a${z.angle}` : ''}${z.poly ? `|p${roundPts(z.poly)}` : ''}`));
+        zones.forEach((z) => parts.push(`z|${z.name}|${roundPts([{ x: z.rect.x1, y: z.rect.y1 }, { x: z.rect.x2, y: z.rect.y2 }])}${z.angle ? `|a${z.angle}` : ''}${z.poly ? `|p${roundPts(z.poly)}` : ''}`));
         (grid.groups || []).forEach((g) => {
             // 번호 방식은 글자일 때만 붙임(숫자 그룹 지문은 예전과 같아 저장된 위치를 다시 계산하지 않음)
             parts.push(`g${g.axis}|${g.prefix}|${g.start}|${g.band}${g.zoneId ? `|z${zones.findIndex((z) => z.id === g.zoneId)}` : ''}${g.numbering ? `|n${g.numbering}` : ''}${g.reverse ? '|r' : ''}${normalizeSkip(g.skip).length ? `|s${normalizeSkip(g.skip).join('.')}` : ''}`);
@@ -1038,7 +1067,7 @@
 
     /**
      * 한글/PDF 상태조사표 위치 칸. 행·열이 없으면 ''(→ 부르는 쪽이 예전 출력 그대로)
-     * o: { gridLoc, legacyAuto, detail(층을 뺀 상세 위치) }
+     * o: { gridLoc, legacyAuto, zoneLoc(구역 이름), detail(층을 뺀 상세 위치) } — 구역 이름은 상세 위치 앞에 붙는다
      */
     function reportLocationCell(o) {
         const x = o || {};
@@ -1051,7 +1080,10 @@
                 if (!grid) grid = sp.grid;
             }
         }
-        if (!grid) return '';
+        const zone = String(x.zoneLoc == null ? '' : x.zoneLoc).trim();
+        if (!grid && !zone) return '';
+        room = joinZoneRoom(zone, room, x.maxUnits, x.measure);
+        if (!grid) return room;
         grid = compactGridLoc(grid);
         if (Number(x.maxUnits) > 0) grid = splitGridLocLines(grid, x.maxUnits, x.measure).join('\n');
         return formatLocationCell(grid, room, !!x.roomFirst);
@@ -1744,6 +1776,8 @@
         splitLegacyGridLocation,
         formatLocationCell,
         reportLocationCell,
+        zoneNameForParts,
+        joinZoneRoom,
         gridLocTextEm,
         cellTextUnits,
         stripGridTextFromDetail,

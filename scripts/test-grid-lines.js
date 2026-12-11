@@ -442,7 +442,7 @@ if (fs.existsSync(appPath)) {
     };
     vm.createContext(flow);
     const fnNames = ['gridLib', 'getMemberNameApi', 'memberNameOut', 'getGridFloorKey', 'getGridCtx', 'getCurrentFloorGrid', 'gridHasLines',
-        'currentGridHasLines', 'gridMemberName', 'computeGridAutoLocationForPoints', 'gridNum', 'getDefectGridPoints', 'getGridGroupMembers', 'getDefectGridPointsForLoc', 'getDefectGridMemberForLoc',
+        'currentGridHasLines', 'gridHasContent', 'computeZoneNameForPoints', 'gridMemberName', 'computeGridAutoLocationForPoints', 'gridNum', 'getDefectGridPoints', 'getGridGroupMembers', 'getDefectGridPointsForLoc', 'getDefectGridMemberForLoc',
         'migrateLegacyGridLocation', 'refreshGridLocHintInModal', 'applyGridAutoLocationToDefect', 'gridLocStampOf',
         'scheduleGridLocFreshness', 'refreshStaleGridLocForCurrentFloor', 'gridModalMember', 'refreshGridAutoLocationInModal'];
     vm.runInContext(`const gridLocStampMap = new WeakMap();\n${fnNames.map(takeFn).join('\n')}\n`
@@ -504,7 +504,7 @@ if (fs.existsSync(appPath)) {
             afterGridBulkChange: (m) => { rctx._done = m; }
         });
         // 앱은 `await window.appConfirm(` (앱 확인 창) — 여기서는 같은 흐름을 동기 확인 스텁으로 돌림
-        vm.runInContext(`${takeFn('recalcGridLocationForCurrentFloor').replace('await window.appConfirm(', 'confirm(')}\nthis.api.reset = recalcGridLocationForCurrentFloor;`, rctx);
+        vm.runInContext(`${takeFn('currentGridHasContent')}\n${takeFn('recalcGridLocationForCurrentFloor').replace('await window.appConfirm(', 'confirm(')}\nthis.api.reset = recalcGridLocationForCurrentFloor;`, rctx);
         pin.location = '지상1층 거실';
         inBand.location = 'X2, Y3 옛글';
         stale.location = '1F';

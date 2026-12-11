@@ -5605,13 +5605,20 @@ document.addEventListener('DOMContentLoaded', () => {
             if (defect.contentBaseAt == null) defect.contentBaseAt = prevContent;
         }
         defect.fieldAt.gridLoc = bsaStampAfter(Math.max(Number(defect.fieldAt.gridLoc) || 0, prevContent));
+        // 2026-12-11 구역 이름(zoneLoc)도 같은 자동 칸
+        const hasZone = defect.zoneLoc !== undefined || defect.fieldAt.zoneLoc != null;
+        if (hasZone) defect.fieldAt.zoneLoc = bsaStampAfter(Math.max(Number(defect.fieldAt.zoneLoc) || 0, prevContent));
         // 칸 기록이 이 시각까지 맞다(다른 칸은 contentBaseAt/fieldAt 그대로)
         defect.fieldAtThrough = Math.max(Number(defect.fieldAtThrough) || 0, prevContent);
         const sm = window.BSA && window.BSA.syncMerge;
         if (sm && typeof sm.defectContentHashes === 'function' && defect.id) {
             const snap = defectContentSnap().get(defect.id);
-            if (snap) snap.gridLoc = sm.defectContentHashes({ gridLoc: defect.gridLoc }).gridLoc;
-            else defectContentSnap().set(defect.id, sm.defectContentHashes(defect));
+            if (snap) {
+                ['gridLoc'].concat(hasZone ? ['zoneLoc'] : []).forEach((k) => {
+                    if (k in defect) snap[k] = sm.defectContentHashes({ [k]: defect[k] })[k];
+                    else delete snap[k];
+                });
+            } else defectContentSnap().set(defect.id, sm.defectContentHashes(defect));
         }
     }
 

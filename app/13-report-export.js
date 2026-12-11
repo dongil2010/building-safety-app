@@ -9066,7 +9066,7 @@
                     good: isGoodDefectType(d.defectType),
                     // 위치는 한글에 나가는 글자로(3종은 비면 층·부재를 채운다)
                     location: getSurveyCellText('location', d, { floorCode: fc }),
-                    gridSet,
+                    gridSet: gridSet || !!d.zoneLoc, // 구역 이름이 위치로 나가는 마킹도 빈칸 아님
                     component: d.component || '',
                     defectType: d.defectType || '',
                     cause: d.cause || '',
