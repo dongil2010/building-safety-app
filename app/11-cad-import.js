@@ -1389,6 +1389,8 @@
     let _drawingAlignPendingLoaded = false;
     let _drawingAlignLastBadgeKey = null;
     const _drawingAlignToastShown = new Set();
+    // 2026-12-11 이 기기에서 방금 도면을 바꾼 층 — 새 도면이 뜨면 맞추기를 자동으로 열고 테두리로 맞춘 미리보기를 보인다
+    const _drawingAlignAutoStartKeys = new Set();
 
     function openDrawingAlignDb() {
         if (_drawingAlignDbPromise) return _drawingAlignDbPromise;
@@ -1626,6 +1628,7 @@
         });
         _drawingAlignPendingKeys.add(floorKey);
         _drawingAlignToastShown.delete(floorKey);
+        _drawingAlignAutoStartKeys.add(floorKey);
         _drawingAlignLastBadgeKey = null;
         return true;
     }
@@ -1664,6 +1667,14 @@
             quickBtn.hidden = !pending;
             quickBtn.classList.toggle('drawing-align-pending', pending);
         }
+        const mobileBtn = document.getElementById('mobileBtnAlignMarkings');
+        if (mobileBtn) mobileBtn.classList.toggle('drawing-align-pending', pending);
+        if (pending && _drawingAlignAutoStartKeys.has(key) && !window.drawingAlignState) {
+            _drawingAlignAutoStartKeys.delete(key);
+            _drawingAlignToastShown.add(key);
+            scheduleDrawingAlignAutoStart(key);
+            return;
+        }
         if (pending && !_drawingAlignToastShown.has(key) && !window.drawingAlignState) {
             _drawingAlignToastShown.add(key);
             const cnt = countFloorAlignableMarkings(key);
@@ -1671,6 +1682,39 @@
                 window.showToast?.(`이 층 도면이 바뀌었습니다. 마킹 ${cnt.total}개가 옛 도면 위치입니다 — 「📐 마킹 맞추기」로 새 도면에 맞추세요.`, 'info', 7000);
             }
         }
+    }
+
+    /**
+     * 2026-12-11 도면을 새로 넣으면 마킹이 옛 도면 좌표 그대로라 어긋났다(「마킹 맞추기」를 찾아 눌러야 했다).
+     * → 새 도면이 화면에 뜨면 맞추기를 자동으로 열고, 옛 도면 그림이 있으면 바깥 테두리로 맞춘 미리보기까지 만든다.
+     *   확정은 사람이 한다(미리보기가 틀리면 다시 찍기·미세 조정·끌어 옮기기).
+     */
+    function scheduleDrawingAlignAutoStart(floorKey, tries) {
+        const n = tries || 0;
+        setTimeout(async () => {
+            if (drawingAlignFloorKey() !== floorKey || window.drawingAlignState || window.cadCalibrationState) return;
+            const overlay = document.getElementById('globalLoadingOverlay');
+            const loading = overlay && overlay.offsetParent !== null && !overlay.hidden
+                && getComputedStyle(overlay).display !== 'none';
+            if (!state.bgImage || loading) {
+                if (n < 20) scheduleDrawingAlignAutoStart(floorKey, n + 1);
+                return;
+            }
+            try {
+                await startDrawingAlign();
+                const st = window.drawingAlignState;
+                if (st && st.floorKey === floorKey && st.ghost && st.ghost.raw) {
+                    autoAlignByFrame();
+                    if (!window.drawingAlignState || !window.drawingAlignState.T) {
+                        window.showToast?.('도면이 바뀌었습니다 — 옛 도면(빨강)과 새 도면에서 같은 점을 차례로 눌러 마킹을 맞추세요.', 'info', 7000);
+                    }
+                } else if (st) {
+                    window.showToast?.('도면이 바뀌었습니다 — 마킹의 점과 새 도면의 같은 자리를 차례로 눌러 맞추세요.', 'info', 7000);
+                }
+            } catch (e) {
+                console.warn('[마킹 맞추기] 자동 시작 실패', e);
+            }
+        }, 900);
     }
 
     // ---- 맞추기 진행 ----
@@ -1794,6 +1838,13 @@
         return (grid.groups || []).reduce((a, g) => a + ((g.lines || []).length), 0) || (grid.zones || []).length;
     }
 
+    function isTouchAlignDevice() {
+        try {
+            return !!(window.matchMedia && window.matchMedia('(pointer: coarse)').matches)
+                || !document.documentElement.classList.contains('layout-desktop');
+        } catch (_e) { return false; }
+    }
+
     async function startDrawingAlign() {
         const MA = window.BSA && window.BSA.markingAlign;
         if (!MA) { alert('마킹 맞추기 모듈이 로드되지 않았습니다. Ctrl+F5로 새로고침 후 다시 시도하세요.'); return; }
@@ -1837,6 +1888,8 @@
             baseT: null,
             T: null,
             adj: { ds: 1, dr: 0, dx: 0, dy: 0 },
+            // 터치 기기는 미리보기에서 끌면 마킹이 움직이게(두 손가락은 그대로 확대·이동)
+            dragMarks: isTouchAlignDevice(),
             busy: false
         };
         renderDrawingAlignBar();
@@ -1951,6 +2004,10 @@
     function drawingAlignPointerDown(clientX, clientY, isTouch) {
         const sx = clientX, sy = clientY;
         const ox = state.view.offsetX, oy = state.view.offsetY;
+        // 2026-12-11 미리보기에서 「끌어 옮기기」가 켜져 있으면 끌면 마킹 전체가 움직인다(모바일에서 화살표 버튼보다 빠름)
+        const stAtDown = window.drawingAlignState;
+        const dragMarks = !!(stAtDown && stAtDown.T && stAtDown.dragMarks);
+        const adx = dragMarks ? stAtDown.adj.dx : 0, ady = dragMarks ? stAtDown.adj.dy : 0;
         let moved = false, aborted = false;
         const onMove = (ev) => {
             if (isTouch && ev.touches && ev.touches.length > 1) { aborted = true; return; }
@@ -1959,6 +2016,19 @@
             const dx = p.clientX - sx, dy = p.clientY - sy;
             if (!moved && Math.hypot(dx, dy) < 6) return;
             moved = true;
+            if (dragMarks && window.drawingAlignState === stAtDown) {
+                const sc = Math.max(state.view.scale || 1, 0.01);
+                const ang = -((state.rotationAngle || 0) * Math.PI) / 180;
+                // 화면 이동량 → 도면 좌표 이동량(도면을 90° 단위로 돌려 보고 있을 수 있다)
+                const ix = (dx * Math.cos(ang) - dy * Math.sin(ang)) / sc;
+                const iy = (dx * Math.sin(ang) + dy * Math.cos(ang)) / sc;
+                stAtDown.adj.dx = adx + ix;
+                stAtDown.adj.dy = ady + iy;
+                recomputeDrawingAlignT();
+                drawCanvas();
+                if (isTouch && ev.cancelable) ev.preventDefault();
+                return;
+            }
             state.view.offsetX = ox + dx;
             state.view.offsetY = oy + dy;
             drawCanvas();
@@ -1969,10 +2039,12 @@
             window.removeEventListener(isTouch ? 'touchend' : 'mouseup', onUp, true);
             if (isTouch) window.removeEventListener('touchcancel', onUp, true);
             if (moved) {
+                if (dragMarks) { renderDrawingAlignBar(); return; }
                 if (typeof scheduleViewportHiPatchSync === 'function') scheduleViewportHiPatchSync();
                 return;
             }
             if (aborted || (ev && ev.type === 'touchcancel')) return;
+            if (dragMarks) return;
             const p = isTouch ? (ev.changedTouches && ev.changedTouches[0]) : ev;
             handleDrawingAlignPick(p ? p.clientX : sx, p ? p.clientY : sy);
         };
@@ -2119,7 +2191,9 @@
         } else {
             const okLabel = `✅ 확정 (결함 ${st.defectCount}개${st.moveNdt && st.ndtCount ? ` + 비파괴 ${st.ndtCount}개` : ''}${st.moveStruct && st.structCount ? ` + 구조 부재 ${st.structCount}개` : ''})`;
             body = `<span class="dab-step"><b>미리보기(${st.pointCount}점)</b> ${drawingAlignInfoText(st)} — 마킹이 새 도면 자리에 맞으면 확정</span>`
-                + '<span class="dab-sep"></span><span class="dab-note">미세 조정</span>'
+                + '<span class="dab-sep"></span>'
+                + `<label class="dab-chk" title="켜면 도면을 끌 때 마킹 전체가 같이 움직입니다(화면 이동은 두 손가락)"><input type="checkbox" id="dabDrag"${st.dragMarks ? ' checked' : ''}> ✋ 끌어 옮기기</label>`
+                + '<span class="dab-note">미세 조정</span>'
                 + B('dabL', '⬅', 'dab-sm', '왼쪽으로') + B('dabU', '⬆', 'dab-sm', '위로') + B('dabD', '⬇', 'dab-sm', '아래로') + B('dabR', '➡', 'dab-sm', '오른쪽으로')
                 + B('dabSUp', '➕', 'dab-sm', '조금 크게(0.2%)') + B('dabSDown', '➖', 'dab-sm', '조금 작게(0.2%)')
                 + B('dabRotL', '⟲', 'dab-sm', '반시계로 조금 돌리기(0.1°)') + B('dabRotR', '⟳', 'dab-sm', '시계로 조금 돌리기(0.1°)')
@@ -2127,8 +2201,11 @@
                 + '<span class="dab-sep"></span>'
                 + B('dabConfirm', okLabel, 'dab-ok') + B('dabRestart', '다시 찍기') + B('dabCancel', '취소', 'dab-cancel');
         }
+        const hint = (preview && st.dragMarks)
+            ? '끌면 마킹 전체 이동 · 두 손가락으로 화면 확대·이동'
+            : (isTouchAlignDevice() ? '한 손가락으로 끌면 화면 이동 · 두 손가락 확대' : '끌면 화면 이동 · 휠로 확대 · Esc 취소');
         bar.innerHTML = `<span class="dab-title"><i class="fa-solid fa-object-group"></i> 마킹 위치 맞추기</span>${body}`
-            + '<span class="dab-hint">끌면 화면 이동 · 휠로 확대 · Esc 취소</span>';
+            + `<span class="dab-hint">${hint}</span>`;
 
         const on = (id, ev, fn) => { const el = document.getElementById(id); if (el) el.addEventListener(ev, fn); };
         on('dabCancel', 'click', () => endDrawingAlign());
@@ -2137,6 +2214,7 @@
         on('dabGhost', 'change', (e) => { st.showGhost = !!e.target.checked; renderDrawingAlignBar(); drawCanvas(); });
         on('dabGhostAlpha', 'input', (e) => { st.ghostAlpha = Number(e.target.value) || 0.55; drawCanvas(); });
         on('dabSnap', 'change', (e) => { st.snapLines = !!e.target.checked; });
+        on('dabDrag', 'change', (e) => { st.dragMarks = !!e.target.checked; renderDrawingAlignBar(); });
         on('dabNdt', 'change', (e) => { st.moveNdt = !!e.target.checked; renderDrawingAlignBar(); });
         on('dabGrid', 'change', (e) => { st.moveGrid = !!e.target.checked; });
         on('dabStruct', 'change', (e) => { st.moveStruct = !!e.target.checked; renderDrawingAlignBar(); drawCanvas(); });
@@ -2224,6 +2302,14 @@
     if (btnAlignMarkingsToDrawing) {
         btnAlignMarkingsToDrawing.addEventListener('click', () => {
             startDrawingAlign().catch((e) => { console.error('[마킹 맞추기] 시작 실패', e); window.hideLoading?.(); });
+        });
+    }
+    const mobileBtnAlignMarkings = document.getElementById('mobileBtnAlignMarkings');
+    if (mobileBtnAlignMarkings && !mobileBtnAlignMarkings.dataset.alignBound) {
+        mobileBtnAlignMarkings.dataset.alignBound = '1';
+        mobileBtnAlignMarkings.addEventListener('click', () => {
+            if (window.drawingAlignState) { endDrawingAlign(); return; }
+            startDrawingAlign();
         });
     }
     const btnAlignMarkingsPendingQuick = document.getElementById('btnAlignMarkingsPendingQuick');
