@@ -79303,7 +79303,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         }
     };
 
-// @@app-part 16-backup-auth-init.js sha=e0dfc90b3ba4 — 원본은 app/16-backup-auth-init.js (여기 말고 거기서 고칠 것)
+// @@app-part 16-backup-auth-init.js sha=85d924cbca40 — 원본은 app/16-backup-auth-init.js (여기 말고 거기서 고칠 것)
     // ==========================================================================
     // 건물 백업(체크포인트) — 2026-09-27
     // safety_app/{회사}/buildingCheckpoints/{id}          요약 + 이 백업이 쓰는 사진 id(photoIds)
@@ -80131,6 +80131,63 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
      *  / 아니면 층 데이터만(refreshBuildingFloorsFromServer). opts.manual: 버튼 — 이 건물에 안 올린 수정이 있으면 먼저 올린다.
      * 합치기는 동기화와 같은 합치기라 아직 안 올라간 이 기기 수정은 그대로 남는다.
      */
+    /** 이 기기에 결함·비파괴가 들어 있는 이 건물 층 키 */
+    function localFloorKeysWithContent(bldgId) {
+        const prefix = `${bldgId}_`;
+        const keys = new Set();
+        ['defects', 'ndtData', 'ndtDisplacementGroups'].forEach((kind) => {
+            const m = window.state[kind] || {};
+            Object.keys(m).forEach((k) => {
+                if (!k.startsWith(prefix)) return;
+                const v = m[k];
+                if (Array.isArray(v) ? v.length : (v && typeof v === 'object' && Object.keys(v).length)) keys.add(k);
+            });
+        });
+        return Array.from(keys);
+    }
+    function countLocalFloorsWithContent(bldgId) {
+        try { return localFloorKeysWithContent(bldgId).length; } catch (_e) { return 0; }
+    }
+
+    /**
+     * 2026-12-11 「이 기기 자료 전부 올리기」 — 동 이름 변경 등으로 서버 층 칸이 비었는데, 이 기기에는 자료가 있고
+     * 바뀐 것이 없어(올릴 변경 0) 올라가지 않던 문제. 새 기기에서 오프라인 받기를 하면 내용이 비었다.
+     * 층마다: 예전 칸에 서버 자료가 있으면 그 칸으로 먼저 고정(recoverMovedFloorScope) → 수정 표시 → 올리기(서버와 병합).
+     */
+    async function pushAllLocalFloorsToServer(bldg) {
+        if (!bldg || !bldg.id) return;
+        if (navigator.onLine === false) { window.showToast('오프라인입니다. 인터넷이 연결되면 다시 눌러 주세요.', 'warning', 3000); return; }
+        const keys = localFloorKeysWithContent(bldg.id);
+        if (!keys.length) { window.showToast('이 기기에 이 동의 결함·비파괴 자료가 없습니다.', 'info', 3000); return; }
+        const ok = await window.appConfirm(
+            `이 기기에 있는 「${formatDongRowLabel(bldg)}」 자료(${keys.length}개 층)를 서버에 전부 다시 올릴까요?\n\n`
+            + '서버에 있는 자료는 지우지 않고 합칩니다. 다른 기기에서 오프라인 받기를 했는데 내용이 없을 때 쓰세요.',
+            { title: '이 기기 자료 전부 올리기' });
+        if (!ok) return;
+        try {
+            window.showLoading?.('이 기기 자료 올리는 중…');
+            if (typeof window.recoverMovedFloorScope === 'function') {
+                for (const k of keys) {
+                    if (bldg.floorScopeDong) break;
+                    const fc = k.slice(bldg.id.length + 1);
+                    try { await window.recoverMovedFloorScope(bldg, fc); } catch (_e) { /* 못 찾으면 지금 칸에 올린다 */ }
+                }
+            }
+            if (typeof markBuildingMetaDirty === 'function') markBuildingMetaDirty(bldg);
+            keys.forEach((k) => { if (typeof markFloorKeyDirty === 'function') markFloorKeyDirty(k); });
+            saveStateToLocalStorage();
+            await flushBuildingEditsToServer(bldg);
+            window.showToast(`이 기기 자료 ${keys.length}개 층을 서버에 올렸습니다. 다른 기기에서 「최신으로 다시 받기」를 눌러 주세요.`, 'success', 7000);
+        } catch (e) {
+            console.error('[전부 올리기] 실패', e);
+            window.showToast('올리기가 끝나지 않았습니다: ' + ((e && e.message) || e), 'error', 7000);
+        } finally {
+            window.hideLoading?.();
+            scheduleSyncProgressRender();
+        }
+    }
+    window.pushAllLocalFloorsToServer = pushAllLocalFloorsToServer;
+
     async function refreshOfflineBuildingNow(bldg, opts) {
         const o = opts || {};
         if (!bldg || !bldg.id) return { ok: false, skipped: 'nobuilding' };
@@ -80281,6 +80338,12 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         wrap.querySelector('#offlinePrepSync').addEventListener('click', async (e) => {
             const retry = e.target.closest('[data-op-sync-retry]');
             if (retry) { retrySyncProgress(); return; }
+            const pushAll = e.target.closest('[data-op-sync-pushall]');
+            if (pushAll) {
+                const b0 = (window.state.buildings || []).find((x) => x && x.id === pushAll.getAttribute('data-op-sync-pushall'));
+                if (b0) { pushAll.disabled = true; try { await pushAllLocalFloorsToServer(b0); } finally { pushAll.disabled = false; } }
+                return;
+            }
             const again = e.target.closest('[data-op-sync-refresh]');
             if (!again) return;
             const id = again.getAttribute('data-op-sync-refresh');
@@ -80341,6 +80404,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                     <div class="op-sync-body">${syncMissingPhotosHtml(b.id)}${bsum ? sp.renderPanelHtml(bsum, syncProgressFloorLabel) : ''}</div>
                     <div class="op-sync-actions">
                         <button type="button" class="btn btn-outline btn-sm" data-op-sync-retry="${idq}"${(bsum && bsum.pending && online) ? '' : ' disabled'}><i class="fa-solid fa-cloud-arrow-up"></i> 지금 다시 올리기</button>
+                        <button type="button" class="btn btn-outline btn-sm" data-op-sync-pushall="${idq}"${(online && countLocalFloorsWithContent(b.id) > 0) ? '' : ' disabled'} title="이 기기에 있는 이 동의 결함·비파괴를 층마다 전부 서버에 다시 올립니다(다른 기기에서 받았는데 내용이 없을 때)"><i class="fa-solid fa-upload"></i> 이 기기 자료 전부 올리기</button>
                         <button type="button" class="btn btn-primary btn-sm" data-op-sync-refresh="${idq}"${(!running && online) ? '' : ' disabled'}><i class="fa-solid fa-cloud-arrow-down"></i> 최신으로 다시 받기</button>
                     </div>
                 </section>`);
