@@ -6304,7 +6304,7 @@ document.addEventListener('DOMContentLoaded', () => {
         }
     }
 
-// @@app-part 02-buildings.js sha=22dc719b8578 — 원본은 app/02-buildings.js (여기 말고 거기서 고칠 것)
+// @@app-part 02-buildings.js sha=1d81812f9549 — 원본은 app/02-buildings.js (여기 말고 거기서 고칠 것)
     // --- 5. TAB MANAGER (진입 로직은 js/tabs/*.js) ---
     // ---- 마지막 작업 위치 기억·복원 (js/core/last-location.js, 2026-10-28) ----
     // 로그인 직후 복원 시도가 끝나기 전에는 기록·삭제를 하지 않는다(부팅 중 switchTab('tab-home')이 기록을 지우지 않게).
@@ -11136,19 +11136,25 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             && typeof loadFloorDrawing === 'function') {
             loadFloorDrawing(floorCode, { forceClear: true });
         }
-        // 서버 올리기 — 오프라인이면 건너뛰고 「올려야 함」 표시로 연결되면 동기화가 올린다
-        const rasterUploaded = !!(await floorDrawingCloudStep(() => uploadFloorDrawing(bldg.id, floorCode, prepared.rasterDataUrl), 90000));
-        await floorDrawingCloudStep(() => uploadFloorDrawingTiers(bldg.id, floorCode, bldg.floorDrawingTiers[floorCode]), 240000);
-        if (prepared.pdfDataUrl) {
-            const pdfUploaded = await floorDrawingCloudStep(() => uploadFloorDrawingPdf(bldg.id, floorCode, prepared.pdfDataUrl), 90000);
-            if (pdfUploaded) stampFloorDrawingUpdated(bldg, floorCode);
-        } else if (rasterUploaded) {
+        // 서버 올리기 — 오프라인이면 건너뛰고 「올려야 함」 표시로 연결되면 동기화가 올린다.
+        // 티어·PDF를 먼저 올리고 기본 도면을 마지막에 올려야 중간 실패 시에도 「올려야 함」 표시가 남는다.
+        const tiersUploaded = !!(await floorDrawingCloudStep(() => uploadFloorDrawingTiers(bldg.id, floorCode, bldg.floorDrawingTiers[floorCode]), 240000));
+        const pdfUploaded = prepared.pdfDataUrl
+            ? !!(await floorDrawingCloudStep(() => uploadFloorDrawingPdf(bldg.id, floorCode, prepared.pdfDataUrl), 90000))
+            : true;
+        const rasterUploaded = (tiersUploaded && pdfUploaded)
+            ? !!(await floorDrawingCloudStep(() => uploadFloorDrawing(bldg.id, floorCode, prepared.rasterDataUrl), 90000))
+            : false;
+        if (rasterUploaded && tiersUploaded && pdfUploaded) {
+            if (typeof deleteMissingFloorDrawingTiersFromCloud === 'function') {
+                await floorDrawingCloudStep(() => deleteMissingFloorDrawingTiersFromCloud(bldg.id, floorCode, bldg.floorDrawingTiers[floorCode]), 30000);
+            }
             stampFloorDrawingUpdated(bldg, floorCode);
         }
         if (typeof invalidateCloudDrawingFloorCodesCache === 'function') invalidateCloudDrawingFloorCodesCache(bldg);
         saveStateToLocalStorage();
         if (typeof syncStateToFirebase === 'function') syncStateToFirebase();
-        return { uploaded: !!rasterUploaded };
+        return { uploaded: !!(rasterUploaded && tiersUploaded && pdfUploaded) };
     }
     window.BSA = window.BSA || {};
     window.BSA.drawingEditorBridge = {
@@ -71723,7 +71729,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         btnDownloadImportTemplate.addEventListener('click', window.downloadImportDefectExcelTemplate);
     }
 
-// @@app-part 15-firebase-sync.js sha=8e07944308c5 — 원본은 app/15-firebase-sync.js (여기 말고 거기서 고칠 것)
+// @@app-part 15-firebase-sync.js sha=6cfb294f62a5 — 원본은 app/15-firebase-sync.js (여기 말고 거기서 고칠 것)
     // ==========================================================================
     // 🌐 FIREBASE REALTIME SYNC ENGINE (구글 파이어베이스 실시간 1초 동기화)
     // ==========================================================================
@@ -71945,7 +71951,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         _kickPendingAt = now;
         const g = syncGate();
         if (g && !g.autoAllowed()) return;
-        if (_dirtyFloorKeys.size && !_syncRetryTimer && !_syncInFlight && typeof scheduleSyncToFirebase === 'function') {
+        if ((_dirtyFloorKeys.size || pendingDrawingUploadKeys().length > 0) && !_syncRetryTimer && !_syncInFlight && typeof scheduleSyncToFirebase === 'function') {
             scheduleSyncToFirebase({ skipMarkCurrent: true });
         }
         const j = typeof syncJournal === 'function' ? syncJournal() : null;
@@ -71964,7 +71970,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
     let _bgUploadLastSent = -1;
     let _bgUploadLastAt = 0;
     function countPendingUploadsForBackground() {
-        let n = _dirtyFloorKeys.size;
+        let n = _dirtyFloorKeys.size + pendingDrawingUploadKeys().length;
         try {
             const j = typeof syncJournal === 'function' ? syncJournal() : null;
             const t = photoRetryTracker();
@@ -76792,6 +76798,12 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         writePendingDrawingUploads(map);
     }
 
+    /** 아직 서버에 올리지 못한 편집·교체 도면 층 키 목록 */
+    function pendingDrawingUploadKeys() {
+        const map = readPendingDrawingUploads();
+        return Object.keys(map).filter((k) => Number(map[k]) > 0);
+    }
+
     /** 클라우드 도면 문서 상태. 조회 실패는 error:true — 모르면 올리지 않는다. */
     async function readCloudFloorDrawingState(buildingId, floorCode) {
         if (!db || !window.state.companyId || !buildingId || !floorCode) return { error: true };
@@ -76864,10 +76876,19 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
     }
 
     async function deleteFloorDrawingTiersFromCloud(buildingId, floorCode) {
+        return deleteMissingFloorDrawingTiersFromCloud(buildingId, floorCode, null);
+    }
+
+    /** keptTiers에 없는 해상도 티어(또는 keptTiers가 null이면 전체)만 서버에서 삭제 */
+    async function deleteMissingFloorDrawingTiersFromCloud(buildingId, floorCode, keptTiers) {
         const col = getFloorDrawingTiersCollection();
         if (!col || !buildingId || !floorCode) return;
         const dims = window.FLOOR_DRAWING_TIER_DIMS || [4000, 8000, 16000];
         for (const dim of dims) {
+            if (keptTiers) {
+                const keptUrl = keptTiers[String(dim)] || keptTiers[dim];
+                if (isUsableRasterDrawingUrl(keptUrl)) continue;
+            }
             const docId = floorDrawingTierCloudDocId(buildingId, floorCode, dim);
             try {
                 const fallback = storagePathFloorDrawingTier(
@@ -79564,7 +79585,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         }
     };
 
-// @@app-part 16-backup-auth-init.js sha=85d924cbca40 — 원본은 app/16-backup-auth-init.js (여기 말고 거기서 고칠 것)
+// @@app-part 16-backup-auth-init.js sha=dce5d877b49a — 원본은 app/16-backup-auth-init.js (여기 말고 거기서 고칠 것)
     // ==========================================================================
     // 건물 백업(체크포인트) — 2026-09-27
     // safety_app/{회사}/buildingCheckpoints/{id}          요약 + 이 백업이 쓰는 사진 id(photoIds)
@@ -80113,6 +80134,10 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         const problems = [];
         const prefix = `${bldg.id}_`;
         if (Array.from(_dirtyFloorKeys).some((k) => String(k).startsWith(prefix))) problems.push('아직 안 올라간 층 변경');
+        if (typeof pendingDrawingUploadKeys === 'function') {
+            const pendingDrawings = pendingDrawingUploadKeys().filter((k) => String(k).startsWith(prefix));
+            if (pendingDrawings.length) problems.push(`편집·교체한 도면 ${pendingDrawings.length}개 아직 안 올라감`);
+        }
         // 2026-10-19 진행률 일지: 서버 확인이 안 된 이 기기 변경이 남았으면 비우지 않는다
         try {
             const j = typeof syncJournal === 'function' ? syncJournal() : null;
@@ -80202,7 +80227,10 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             try {
                 await runPhotoPhaseWithinBudget([], async () => { await uploadPendingJournalPhotos(); return new Set(); });
             } catch (e) { console.warn('[오프라인 복귀] 남은 사진 올리기 실패', e); }
-            const hadPending = _dirtyFloorKeys.size > 0 || ((window._defectPhotoSaves && window._defectPhotoSaves.size) || 0) > 0;
+            const pendingDrawingsCount = () => (typeof pendingDrawingUploadKeys === 'function' ? pendingDrawingUploadKeys().length : 0);
+            const hadPending = _dirtyFloorKeys.size > 0
+                || pendingDrawingsCount() > 0
+                || ((window._defectPhotoSaves && window._defectPhotoSaves.size) || 0) > 0;
             if (!statuses.length && !hadPending) return;
             if (typeof syncProgressBegin === 'function') syncProgressBegin();
             // ① 올리기
@@ -80210,7 +80238,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                 if (navigator.onLine === false) return;
                 const saves = Array.from(window._defectPhotoSaves || []);
                 if (saves.length) await Promise.all(saves.map((p) => Promise.resolve(p).catch(() => {})));
-                if (!_dirtyFloorKeys.size) break;
+                if (!_dirtyFloorKeys.size && !pendingDrawingsCount()) break;
                 if (_syncInFlight || isRemoteSyncing) { await new Promise((r) => setTimeout(r, 800)); continue; }
                 const before = _dirtyFloorKeys.size;
                 try { await syncStateToFirebase(); } catch (e) { console.warn('[오프라인 복귀] 올리기 실패', e); }
@@ -80218,10 +80246,11 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                 if (_syncRetryTimer || isSyncParked() || _dirtyFloorKeys.size >= before) break;
                 await new Promise((r) => setTimeout(r, 400));
             }
+            const pendingDrawingsLeft = pendingDrawingsCount();
             // 2026-11-04 층은 올라갔어도 회사 문서(건물 목록) 쓰기가 실패해 멈춤·재시도 중이면 「올렸습니다」를 띄우지 않는다
-            if (hadPending && !_dirtyFloorKeys.size && !isSyncParked() && !_syncRetryTimer) window.showToast('오프라인에서 작업한 내용을 서버에 올렸습니다.', 'success', 3500);
+            if (!pendingDrawingsLeft && hadPending && !_dirtyFloorKeys.size && !isSyncParked() && !_syncRetryTimer) window.showToast('오프라인에서 작업한 내용을 서버에 올렸습니다.', 'success', 3500);
             if (!statuses.length) {
-                if (_dirtyFloorKeys.size) window.showToast(`아직 서버에 못 올린 층이 ${_dirtyFloorKeys.size}개 있습니다. 인터넷을 확인해 주세요.`, 'warning', 6000);
+                if (_dirtyFloorKeys.size || pendingDrawingsLeft) window.showToast(`아직 서버에 못 올린 작업이 ${_dirtyFloorKeys.size + pendingDrawingsLeft}건 있습니다. 인터넷을 확인해 주세요.`, 'warning', 6000);
                 // 2026-10-19 다 올렸으면 최근 연 건물의 모든 층을 서버 최신으로(읽기만) — 안 연 층도 다음 오프라인 때 최신에서 시작
                 else if (hadPending) await refreshRecentBuildingsAfterReturn(new Set());
                 return;
@@ -80232,8 +80261,8 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             // 2026-10-20 서버 확인(층마다 서버 읽기)은 실패가 이어지면 백오프·멈춤 — 자동으로 매번 전 층을 다시 읽지 않게
             const vg = offlineVerifyGate();
             if (!manual && vg && !vg.autoAllowed()) return;
-            if (_dirtyFloorKeys.size) {
-                if (vg) vg.fail({ code: 'pending', message: '아직 안 올라간 층' });
+            if (_dirtyFloorKeys.size || pendingDrawingsLeft) {
+                if (vg) vg.fail({ code: 'pending', message: '아직 안 올라간 층 또는 도면' });
                 return;
             }
             _floorBundleMemo = new Map();
@@ -80320,6 +80349,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                     offlineReturnRunning: !!_offlineReturnRunning,
                     syncing: !!_syncInFlight,
                     dirtyCount: _dirtyFloorKeys.size,
+                    pendingDrawingCount: typeof pendingDrawingUploadKeys === 'function' ? pendingDrawingUploadKeys().length : 0,
                     photoSavesPending: (window._defectPhotoSaves && window._defectPhotoSaves.size) || 0
                 });
             } catch (_e) { why = 'unknown'; }
@@ -81832,7 +81862,13 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
     /** 정리 후보마다 지킬 이유 모으기 — 못 읽으면 지키는 쪽으로 */
     async function collectPurgeProtection(ids) {
         const prep = window.BSA && window.BSA.offlinePrep;
-        const out = { dirtyFloorKeys: Array.from(_dirtyFloorKeys), preparedIds: [], unuploadedPhotoBuildingIds: [], pendingJournalBuildingIds: [] };
+        const out = {
+            dirtyFloorKeys: Array.from(_dirtyFloorKeys),
+            pendingDrawingKeys: typeof pendingDrawingUploadKeys === 'function' ? pendingDrawingUploadKeys() : [],
+            preparedIds: [],
+            unuploadedPhotoBuildingIds: [],
+            pendingJournalBuildingIds: []
+        };
         try {
             if (prep) out.preparedIds = (await prep.listStatuses()).filter(Boolean).map((r) => String(r.buildingId));
         } catch (_e) { out.preparedIds = ids.slice(); }
@@ -81864,6 +81900,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                     offlineReturnRunning: !!_offlineReturnRunning,
                     syncing: !!_syncInFlight,
                     dirtyCount: _dirtyFloorKeys.size,
+                    pendingDrawingCount: typeof pendingDrawingUploadKeys === 'function' ? pendingDrawingUploadKeys().length : 0,
                     photoSavesPending: (window._defectPhotoSaves && window._defectPhotoSaves.size) || 0
                 });
             } catch (_e) { why = 'unknown'; }
@@ -82303,7 +82340,50 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                         scheduleSaveCloudSyncedKeys();
                         continue;
                     }
-                    await uploadFloorDrawing(b.id, floorCode, raster, { fromSync: true, pendingAt });
+                    let localTiers = null;
+                    if (typeof uploadFloorDrawingTiers === 'function') {
+                        const memTiers = b.floorDrawingTiers && b.floorDrawingTiers[floorCode];
+                        localTiers = (memTiers && typeof memTiers === 'object') ? { ...memTiers } : {};
+                        const dims = (typeof window !== 'undefined' && window.FLOOR_DRAWING_TIER_DIMS) || [4000, 8000, 16000];
+                        for (const d of dims) {
+                            if (isUsableRasterDrawingUrl(localTiers[String(d)] || localTiers[d])) continue;
+                            let tierUrl = null;
+                            if (typeof idbGetFloorDrawingTier === 'function') {
+                                tierUrl = await idbGetFloorDrawingTier(b.id, floorCode, d);
+                            }
+                            if (isUsableRasterDrawingUrl(tierUrl)) localTiers[String(d)] = tierUrl;
+                        }
+                        if (!Object.keys(localTiers).length && typeof idbGet === 'function') {
+                            const bundled = await idbGet('floorDrawingTiers', docId);
+                            if (bundled && typeof bundled === 'object') localTiers = { ...bundled };
+                        }
+                        if (!isUsableRasterDrawingUrl(localTiers['4000'] || localTiers[4000])) {
+                            localTiers['4000'] = raster;
+                        }
+                        const tiersOk = await uploadFloorDrawingTiers(b.id, floorCode, localTiers);
+                        if (!tiersOk) continue;
+                    }
+                    if (typeof dropRemovedFloorPdf === 'function' && dropRemovedFloorPdf(b, floorCode)) {
+                        if (typeof deleteFloorDrawingPdfFromCloud === 'function'
+                            && (typeof cloudFloorDrawingPdfExists !== 'function' || await cloudFloorDrawingPdfExists(b.id, floorCode))) {
+                            await deleteFloorDrawingPdfFromCloud(b.id, floorCode);
+                        }
+                    } else if (typeof uploadFloorDrawingPdf === 'function') {
+                        let localPdf = b.floorDrawingPdfs && b.floorDrawingPdfs[floorCode];
+                        if (!localPdf && typeof idbGet === 'function') localPdf = await idbGet('floorDrawingPdfs', docId);
+                        if (localPdf) {
+                            const pdfOk = await uploadFloorDrawingPdf(b.id, floorCode, localPdf);
+                            if (!pdfOk) continue;
+                        }
+                    }
+                    const rasterOk = !!(await uploadFloorDrawing(b.id, floorCode, raster, { fromSync: true, pendingAt }));
+                    if (rasterOk) {
+                        if (localTiers && typeof deleteMissingFloorDrawingTiersFromCloud === 'function') {
+                            await deleteMissingFloorDrawingTiersFromCloud(b.id, floorCode, localTiers);
+                        }
+                        if (typeof stampFloorDrawingUpdated === 'function') stampFloorDrawingUpdated(b, floorCode);
+                        if (typeof invalidateCloudDrawingFloorCodesCache === 'function') invalidateCloudDrawingFloorCodesCache(b);
+                    }
                     continue;
                 }
                 if (cloud.exists && cloud.usable && !cloud.needsMove) {
@@ -82321,12 +82401,14 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         if (!db || !window.state.companyId) return;
         if (typeof isNativeAndroidApp === 'function' && isNativeAndroidApp() && !layoutIsPcLike()) return;
         const dims = window.FLOOR_DRAWING_TIER_DIMS || [4000, 8000, 16000];
+        const pending = typeof readPendingDrawingUploads === 'function' ? readPendingDrawingUploads() : {};
         for (const b of (buildings || [])) {
             if (!b || !b.id) continue;
             const floorCodes = collectKnownFloorCodesForBuilding(b);
             for (const floorCode of floorCodes) {
                 if (isDeletedDrawingFloor(b, floorCode)) continue;
                 const docId = `${b.id}_${floorCode}`;
+                if (Number(pending[docId]) > 0) continue;
                 let tiers = (b.floorDrawingTiers && b.floorDrawingTiers[floorCode]) || null;
                 if (!tiers && typeof idbGet === 'function') {
                     tiers = await idbGet('floorDrawingTiers', docId);
@@ -82412,12 +82494,14 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
     async function uploadFloorDrawingPdfsForSync(buildings) {
         if (!db || !window.state.companyId) return;
         if (!window._cloudSyncedPdfKeys) window._cloudSyncedPdfKeys = new Set();
+        const pending = typeof readPendingDrawingUploads === 'function' ? readPendingDrawingUploads() : {};
         for (const b of (buildings || [])) {
             if (!b || !b.id) continue;
             const pdfs = b.floorDrawingPdfs || {};
             const floorCodes = collectKnownFloorCodesForBuilding(b);
             for (const floorCode of floorCodes) {
                 const docId = `${b.id}_${floorCode}`;
+                if (Number(pending[docId]) > 0) continue;
                 if (dropRemovedFloorPdf(b, floorCode)) {
                     // 뺄 때 클라우드 삭제가 실패했으면(오프라인 등) 여기서 다시 지운다 — 절대 다시 올리지 않는다.
                     // 지워진 걸 한 번 확인하면 이 세션에선 다시 묻지 않는다(동기화마다 읽기 1회를 아끼려고).

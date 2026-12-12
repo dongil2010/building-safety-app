@@ -18,6 +18,7 @@
         if (c.offlineReturnRunning) return 'offline-return-running';
         if (c.syncing) return 'syncing';
         if ((Number(c.dirtyCount) || 0) > 0) return 'dirty-floors';
+        if ((Number(c.pendingDrawingCount) || 0) > 0) return 'pending-drawings';
         if ((Number(c.photoSavesPending) || 0) > 0) return 'photo-saving';
         return '';
     }
@@ -37,6 +38,7 @@
     function selectPurgeable(staleIds, ctx) {
         var c = ctx || {};
         var dirty = Array.from(toSet(c.dirtyFloorKeys)).map(String);
+        var pendingDrawings = Array.from(toSet(c.pendingDrawingKeys)).map(String);
         var photos = toSet(c.unuploadedPhotoBuildingIds);
         var prepared = toSet(c.preparedIds);
         var journal = toSet(c.pendingJournalBuildingIds);
@@ -47,6 +49,7 @@
             if (!id) return;
             var prefix = id + '_';
             if (dirty.some(function (k) { return k.indexOf(prefix) === 0; })) { kept.push({ id: id, why: 'dirty-floors' }); return; }
+            if (pendingDrawings.some(function (k) { return k.indexOf(prefix) === 0; })) { kept.push({ id: id, why: 'pending-drawings' }); return; }
             if (journal.has(id)) { kept.push({ id: id, why: 'unconfirmed-changes' }); return; }
             if (photos.has(id)) { kept.push({ id: id, why: 'unuploaded-photos' }); return; }
             if (prepared.has(id)) { kept.push({ id: id, why: 'offline-prepared' }); return; }

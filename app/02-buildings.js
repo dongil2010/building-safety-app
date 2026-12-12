@@ -4830,19 +4830,25 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             && typeof loadFloorDrawing === 'function') {
             loadFloorDrawing(floorCode, { forceClear: true });
         }
-        // 서버 올리기 — 오프라인이면 건너뛰고 「올려야 함」 표시로 연결되면 동기화가 올린다
-        const rasterUploaded = !!(await floorDrawingCloudStep(() => uploadFloorDrawing(bldg.id, floorCode, prepared.rasterDataUrl), 90000));
-        await floorDrawingCloudStep(() => uploadFloorDrawingTiers(bldg.id, floorCode, bldg.floorDrawingTiers[floorCode]), 240000);
-        if (prepared.pdfDataUrl) {
-            const pdfUploaded = await floorDrawingCloudStep(() => uploadFloorDrawingPdf(bldg.id, floorCode, prepared.pdfDataUrl), 90000);
-            if (pdfUploaded) stampFloorDrawingUpdated(bldg, floorCode);
-        } else if (rasterUploaded) {
+        // 서버 올리기 — 오프라인이면 건너뛰고 「올려야 함」 표시로 연결되면 동기화가 올린다.
+        // 티어·PDF를 먼저 올리고 기본 도면을 마지막에 올려야 중간 실패 시에도 「올려야 함」 표시가 남는다.
+        const tiersUploaded = !!(await floorDrawingCloudStep(() => uploadFloorDrawingTiers(bldg.id, floorCode, bldg.floorDrawingTiers[floorCode]), 240000));
+        const pdfUploaded = prepared.pdfDataUrl
+            ? !!(await floorDrawingCloudStep(() => uploadFloorDrawingPdf(bldg.id, floorCode, prepared.pdfDataUrl), 90000))
+            : true;
+        const rasterUploaded = (tiersUploaded && pdfUploaded)
+            ? !!(await floorDrawingCloudStep(() => uploadFloorDrawing(bldg.id, floorCode, prepared.rasterDataUrl), 90000))
+            : false;
+        if (rasterUploaded && tiersUploaded && pdfUploaded) {
+            if (typeof deleteMissingFloorDrawingTiersFromCloud === 'function') {
+                await floorDrawingCloudStep(() => deleteMissingFloorDrawingTiersFromCloud(bldg.id, floorCode, bldg.floorDrawingTiers[floorCode]), 30000);
+            }
             stampFloorDrawingUpdated(bldg, floorCode);
         }
         if (typeof invalidateCloudDrawingFloorCodesCache === 'function') invalidateCloudDrawingFloorCodesCache(bldg);
         saveStateToLocalStorage();
         if (typeof syncStateToFirebase === 'function') syncStateToFirebase();
-        return { uploaded: !!rasterUploaded };
+        return { uploaded: !!(rasterUploaded && tiersUploaded && pdfUploaded) };
     }
     window.BSA = window.BSA || {};
     window.BSA.drawingEditorBridge = {

@@ -220,7 +220,7 @@
         _kickPendingAt = now;
         const g = syncGate();
         if (g && !g.autoAllowed()) return;
-        if (_dirtyFloorKeys.size && !_syncRetryTimer && !_syncInFlight && typeof scheduleSyncToFirebase === 'function') {
+        if ((_dirtyFloorKeys.size || pendingDrawingUploadKeys().length > 0) && !_syncRetryTimer && !_syncInFlight && typeof scheduleSyncToFirebase === 'function') {
             scheduleSyncToFirebase({ skipMarkCurrent: true });
         }
         const j = typeof syncJournal === 'function' ? syncJournal() : null;
@@ -239,7 +239,7 @@
     let _bgUploadLastSent = -1;
     let _bgUploadLastAt = 0;
     function countPendingUploadsForBackground() {
-        let n = _dirtyFloorKeys.size;
+        let n = _dirtyFloorKeys.size + pendingDrawingUploadKeys().length;
         try {
             const j = typeof syncJournal === 'function' ? syncJournal() : null;
             const t = photoRetryTracker();
@@ -5067,6 +5067,12 @@
         writePendingDrawingUploads(map);
     }
 
+    /** 아직 서버에 올리지 못한 편집·교체 도면 층 키 목록 */
+    function pendingDrawingUploadKeys() {
+        const map = readPendingDrawingUploads();
+        return Object.keys(map).filter((k) => Number(map[k]) > 0);
+    }
+
     /** 클라우드 도면 문서 상태. 조회 실패는 error:true — 모르면 올리지 않는다. */
     async function readCloudFloorDrawingState(buildingId, floorCode) {
         if (!db || !window.state.companyId || !buildingId || !floorCode) return { error: true };
@@ -5139,10 +5145,19 @@
     }
 
     async function deleteFloorDrawingTiersFromCloud(buildingId, floorCode) {
+        return deleteMissingFloorDrawingTiersFromCloud(buildingId, floorCode, null);
+    }
+
+    /** keptTiers에 없는 해상도 티어(또는 keptTiers가 null이면 전체)만 서버에서 삭제 */
+    async function deleteMissingFloorDrawingTiersFromCloud(buildingId, floorCode, keptTiers) {
         const col = getFloorDrawingTiersCollection();
         if (!col || !buildingId || !floorCode) return;
         const dims = window.FLOOR_DRAWING_TIER_DIMS || [4000, 8000, 16000];
         for (const dim of dims) {
+            if (keptTiers) {
+                const keptUrl = keptTiers[String(dim)] || keptTiers[dim];
+                if (isUsableRasterDrawingUrl(keptUrl)) continue;
+            }
             const docId = floorDrawingTierCloudDocId(buildingId, floorCode, dim);
             try {
                 const fallback = storagePathFloorDrawingTier(
