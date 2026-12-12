@@ -3877,12 +3877,14 @@
                     <strong>회사 점검 데이터(건물·결함 등)는 삭제되지 않습니다.</strong>
                 </p>
                 <p id="deleteAccountErrorMsg" style="display: none; margin: 0.8rem 0 0; padding: 0.55rem 0.7rem; border-radius: 8px; background: #fef2f2; color: #b91c1c; font-size: 0.82rem;"></p>
-                <div class="form-group" style="margin-top: 1rem;">
+                <!-- 2026-12-12 비밀번호 칸은 꼭 자기 form 안에 둔다. form 밖에 있으면 크롬이 화면의 form 밖 입력칸(비파괴 입력창 등)을
+                     전부 한 로그인 양식으로 묶어, 자동 채운 이 비밀번호 + 비파괴 결과 글(「잔존수명 5년 …」)을 아이디로 「비밀번호 저장」을 띄웠다. -->
+                <form id="formDeleteAccount" class="form-group" style="margin-top: 1rem;" action="#" onsubmit="return false;">
                     <label class="form-label" style="font-size: 0.82rem; font-weight: 700; color: #404040; margin-bottom: 0.4rem; display: block;">
                         비밀번호 확인 *
                     </label>
                     <input type="password" id="deleteAccountPassword" class="form-control" placeholder="현재 비밀번호" autocomplete="current-password" style="border-radius: 8px; padding: 0.65rem 0.8rem; font-size: 0.9rem; width: 100%; box-sizing: border-box;">
-                </div>
+                </form>
             </div>
             <div class="modal-footer" style="background: transparent; padding: 0.8rem 0 0 0; justify-content: space-between;">
                 <button type="button" class="btn btn-outline" id="btnCancelDeleteAccount">취소</button>
