@@ -289,9 +289,9 @@
     // 콘크리트 반발경도 성과표(hwpx 내보내기 전용) — NO. 하나(위치 슬롯 하나)의 반발치 원시값,
     // 평균경도(R)·각도보정·Ro, 재령·α, 압축강도(1식/2식/3식)+최종강도, 막대그래프를 한 장의
     // 캔버스 이미지로 그린다. ±20% 밖이라 제외된 값은 그래프/숫자 모두 다른 색으로 표시한다.
-    // 2026-11-26 사용자 요청: 한 쪽에 12개 들어가게 — 높이 620→250(NO. 사이 24 그대로), 측정값 4행×5열.
+    // 2026-12-12 사용자 요청: 상단 한글 몇 줄 여백을 남기고 한 쪽에 6개 들어가게 — 높이 250→420(NO. 사이 24 그대로), 글자·막대그래프 확대.
     function renderStrengthPerfPointCanvas(seq, item, slot, readings, calc) {
-        const W = 2200, H = 250;
+        const W = 2200, H = 420;
         const FONT = '"Pretendard", "Malgun Gothic", "맑은 고딕", sans-serif';
         const canvas = document.createElement('canvas');
         canvas.width = W;
@@ -303,7 +303,7 @@
         ctx.lineWidth = 3;
         ctx.strokeRect(1.5, 1.5, W - 3, H - 3);
 
-        const colX = [0, 260, 760, 1020, 1220, 1600, W];
+        const colX = [0, 280, 800, 1080, 1300, 1660, W];
         ctx.lineWidth = 1.5;
         for (let i = 1; i < colX.length - 1; i++) {
             ctx.beginPath();
@@ -339,10 +339,10 @@
         ctx.textAlign = 'center';
         ctx.fillStyle = '#111111';
         const c1x = (colX[0] + colX[1]) / 2;
-        const c1MaxW = colX[1] - colX[0] - 20;
+        const c1MaxW = colX[1] - colX[0] - 28;
         // 긴 위치 이름은 글자를 줄이기 전에 띄어쓰기에서 두 줄로 나눈다
         const splitLoc = (text) => {
-            ctx.font = `bold 28px ${FONT}`;
+            ctx.font = `bold 32px ${FONT}`;
             if (!text || ctx.measureText(text).width <= c1MaxW) return [text];
             const words = text.split(/\s+/);
             if (words.length < 2) return [text];
@@ -354,17 +354,17 @@
             return [words.slice(0, best).join(' '), words.slice(best).join(' ')];
         };
         const locLines = [...splitLoc(slot.location || item.location || ''), memberNameOut(item.component) || ''].filter(Boolean);
-        const c1Step = locLines.length > 2 ? 40 : 44;
+        const c1Step = locLines.length > 2 ? 58 : 66;
         const c1y0 = H / 2 - (c1Step * locLines.length) / 2;
-        fitText(`NO.${String(seq).padStart(2, '0')}`, c1x, c1y0, c1MaxW, 32, true);
-        locLines.forEach((line, i) => fitText(line, c1x, c1y0 + (i + 1) * c1Step, c1MaxW, 28, true));
+        fitText(`NO.${String(seq).padStart(2, '0')}`, c1x, c1y0, c1MaxW, 36, true);
+        locLines.forEach((line, i) => fitText(line, c1x, c1y0 + (i + 1) * c1Step, c1MaxW, 32, true));
 
         // 2) 반발치 그리드 (4행 × 5열, ±20% 초과 제외값은 주황색)
         // 2026-11-26 사용자 요청: 4줄로, 밑의 「(총 20개 · ±20% 제외 0개)」 문구는 뺀다(제외값은 주황색으로만 표시)
-        const gridX0 = colX[1] + 20, gridX1 = colX[2] - 20;
-        const gridCols = 5, gridRows = 4, cellH = 55, gridY0 = (H - gridRows * cellH) / 2;
+        const gridX0 = colX[1] + 24, gridX1 = colX[2] - 24;
+        const gridCols = 5, gridRows = 4, cellH = 88, gridY0 = (H - gridRows * cellH) / 2;
         const cellW = (gridX1 - gridX0) / gridCols;
-        ctx.font = `38px ${FONT}`;
+        ctx.font = `44px ${FONT}`;
         readings.forEach((v, idx) => {
             if (idx >= gridCols * gridRows) return;
             const r = Math.floor(idx / gridCols), c = idx % gridCols;
@@ -375,50 +375,57 @@
         // 3) 평균경도(R) · 각도보정 · Ro — 칸 위아래 가운데(2026-11-26 사용자 요청)
         ctx.textAlign = 'center';
         const c3Lines = [
-            { text: '평균경도(R)', font: `28px ${FONT}`, color: '#555555' },
-            { text: fmtExcel(calc.finalAvg, 1), font: `bold 38px ${FONT}`, color: '#111111' },
-            { text: `각도보정 ${calc.correction >= 0 ? '+' : ''}${calc.correction.toFixed(2)}`, font: `28px ${FONT}`, color: '#555555' },
+            { text: '평균경도(R)', font: `32px ${FONT}`, color: '#555555' },
+            { text: fmtExcel(calc.finalAvg, 1), font: `bold 44px ${FONT}`, color: '#111111' },
+            { text: `각도보정 ${calc.correction >= 0 ? '+' : ''}${calc.correction.toFixed(2)}`, font: `32px ${FONT}`, color: '#555555' },
             // Ro는 엑셀처럼 소수 1자리로 반올림된 값이다(2026-09-22)
-            { text: `Ro = ${calc.ro.toFixed(1)}`, font: `bold 30px ${FONT}`, color: '#0369a1' }
+            { text: `Ro = ${calc.ro.toFixed(1)}`, font: `bold 36px ${FONT}`, color: '#0369a1' }
         ];
         if (calc.anvilFactor && calc.anvilFactor !== 1) {
             // 앤빌 보정(엑셀 "Anvil기준 82 / 장비평균 = 보정" 칸)은 1.00이 아닐 때만 적는다
-            c3Lines.push({ text: `앤빌 82/${calc.anvilAvg} = ${calc.anvilFactor.toFixed(3)}`, font: `24px ${FONT}`, color: '#555555' });
+            c3Lines.push({ text: `앤빌 82/${calc.anvilAvg} = ${calc.anvilFactor.toFixed(3)}`, font: `26px ${FONT}`, color: '#555555' });
         }
-        drawCentered((colX[2] + colX[3]) / 2, c3Lines, c3Lines.length > 4 ? 40 : 46);
+        drawCentered((colX[2] + colX[3]) / 2, c3Lines, c3Lines.length > 4 ? 68 : 78);
 
         // 4) 재령 · α(재령보정계수)
         drawCentered((colX[3] + colX[4]) / 2, [
-            { text: '재령(일)', font: `28px ${FONT}`, color: '#555555' },
-            { text: calc.ageDays != null ? String(calc.ageDays) : '-', font: `bold 30px ${FONT}`, color: '#111111' },
-            { text: 'α(재령보정)', font: `28px ${FONT}`, color: '#555555' },
-            { text: calc.alpha != null ? calc.alpha.toFixed(2) : '-', font: `bold 30px ${FONT}`, color: '#111111' }
-        ], 46);
+            { text: '재령(일)', font: `32px ${FONT}`, color: '#555555' },
+            { text: calc.ageDays != null ? String(calc.ageDays) : '-', font: `bold 36px ${FONT}`, color: '#111111' },
+            { text: 'α(재령보정)', font: `32px ${FONT}`, color: '#555555' },
+            { text: calc.alpha != null ? calc.alpha.toFixed(2) : '-', font: `bold 36px ${FONT}`, color: '#111111' }
+        ], 78);
 
-        // 5) 압축강도(Fc): 활성화된 추정식만 1식/2식/3식 순서로, 맨 아래 최종 강도(굵게)
-        const c5x0 = colX[4] + 20, c5x1 = colX[5] - 20;
-        ctx.textAlign = 'left'; ctx.font = `bold 28px ${FONT}`; ctx.fillStyle = '#555555';
-        ctx.fillText('압축강도(Fc, MPa)', c5x0, 34);
-        let fy = 76;
+        // 5) 압축강도(Fc): 활성화된 추정식만 1식/2식/3식 순서로, 맨 아래 최종 강도(굵게) — 세로 중앙 정렬
+        const c5x0 = colX[4] + 24, c5x1 = colX[5] - 24;
+        const enabledResults = [];
         calc.results.forEach((r, i) => {
-            if (!r.enabled) return;
-            ctx.font = `28px ${FONT}`; ctx.fillStyle = '#333333'; ctx.textAlign = 'left';
-            ctx.fillText(`${i + 1}식`, c5x0, fy);
-            ctx.font = `bold 28px ${FONT}`; ctx.fillStyle = '#111111'; ctx.textAlign = 'right';
+            if (r.enabled) enabledResults.push({ label: `${i + 1}식`, value: r.value });
+        });
+        const fStep = 58;
+        const lastRowOffset = enabledResults.length > 0 ? 64 + (enabledResults.length - 1) * fStep : 24;
+        const dividerOffset = lastRowOffset + 38;
+        const finalOffset = dividerOffset + 42;
+        const yHead = Math.round((H - finalOffset) / 2);
+        ctx.textAlign = 'left'; ctx.font = `bold 30px ${FONT}`; ctx.fillStyle = '#555555';
+        ctx.fillText('압축강도(Fc, MPa)', c5x0, yHead);
+        enabledResults.forEach((r, idx) => {
+            const fy = yHead + 64 + idx * fStep;
+            ctx.font = `32px ${FONT}`; ctx.fillStyle = '#333333'; ctx.textAlign = 'left';
+            ctx.fillText(r.label, c5x0, fy);
+            ctx.font = `bold 34px ${FONT}`; ctx.fillStyle = '#111111'; ctx.textAlign = 'right';
             ctx.fillText(fmtExcel(r.value, 1), c5x1, fy);
-            fy += 38;
         });
         ctx.strokeStyle = '#94a3b8'; ctx.lineWidth = 1.5;
-        ctx.beginPath(); ctx.moveTo(c5x0, fy - 16); ctx.lineTo(c5x1, fy - 16); ctx.stroke();
-        ctx.font = `bold 28px ${FONT}`; ctx.fillStyle = '#333333'; ctx.textAlign = 'left';
-        ctx.fillText('강도', c5x0, fy + 18);
-        ctx.font = `bold 36px ${FONT}`; ctx.fillStyle = '#b91c1c'; ctx.textAlign = 'right';
-        ctx.fillText(calc.finalStrength.toFixed(1), c5x1, fy + 18);
+        ctx.beginPath(); ctx.moveTo(c5x0, yHead + dividerOffset); ctx.lineTo(c5x1, yHead + dividerOffset); ctx.stroke();
+        ctx.font = `bold 34px ${FONT}`; ctx.fillStyle = '#333333'; ctx.textAlign = 'left';
+        ctx.fillText('강도', c5x0, yHead + finalOffset);
+        ctx.font = `bold 42px ${FONT}`; ctx.fillStyle = '#b91c1c'; ctx.textAlign = 'right';
+        ctx.fillText(calc.finalStrength.toFixed(1), c5x1, yHead + finalOffset);
 
         // 6) 막대그래프(2026-11-26 막대 색을 진한 파랑 #378ADD로) — ±20% 제외값은 옅은 빨강, 점선은 평균경도(R) 위치
-        const chX0 = colX[5] + 20, chX1 = colX[6] - 20, chY0 = 18, chY1 = H - 18;
+        const chX0 = colX[5] + 24, chX1 = colX[6] - 24, chY0 = 30, chY1 = H - 30;
         const maxV = Math.max(...readings) * 1.15;
-        const barGap = 4;
+        const barGap = 5;
         const barW = (chX1 - chX0 - barGap * (readings.length - 1)) / readings.length;
         ctx.strokeStyle = '#cbd5e1'; ctx.lineWidth = 1.5;
         ctx.beginPath(); ctx.moveTo(chX0, chY1); ctx.lineTo(chX1, chY1); ctx.stroke();
@@ -429,7 +436,7 @@
             ctx.fillRect(bx, chY1 - bh, barW, bh);
         });
         const avgY = chY1 - (calc.finalAvg / maxV) * (chY1 - chY0);
-        ctx.strokeStyle = '#ef4444'; ctx.lineWidth = 2; ctx.setLineDash([8, 5]);
+        ctx.strokeStyle = '#ef4444'; ctx.lineWidth = 2.5; ctx.setLineDash([10, 6]);
         ctx.beginPath(); ctx.moveTo(chX0, avgY); ctx.lineTo(chX1, avgY); ctx.stroke();
         ctx.setLineDash([]);
 
@@ -485,14 +492,14 @@
 
     /**
      * 반발경도 성과표 — 한 쪽에 들어가는 NO. 개수. bodyH·imgW는 한글 단위(HWPUNIT), 그림은 폭 imgW로 넣는다.
-     * 제목 한 줄·문단 여백 몫으로 1500을 남긴다. 최소 1개.
+     * 상단 제목·안내 한글 몇 줄·문단 여백 몫으로 11000(약 39mm)을 남긴다. 최소 1개.
      */
     function getStrengthPerfPerPage(bodyH, imgW, pxW, pxH, gapPx) {
         if (!(bodyH > 0) || !(imgW > 0) || !(pxW > 0) || !(pxH > 0)) return 1;
         const unit = imgW / pxW;
         const noH = pxH * unit;
         const gapH = (gapPx || 0) * unit;
-        return Math.max(1, Math.floor((bodyH - 1500 + gapH) / (noH + gapH)));
+        return Math.max(1, Math.floor((bodyH - 11000 + gapH) / (noH + gapH)));
     }
 
     /** 캔버스 여러 장을 폭 그대로 위아래로 이어 붙인 새 캔버스(사이 흰 여백 gapPx) */
