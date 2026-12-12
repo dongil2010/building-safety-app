@@ -829,11 +829,6 @@
         });
     }
 
-    const btnResetCurrentOptionManager = document.getElementById('btnOptionManagerResetCurrent');
-    if (btnResetCurrentOptionManager) {
-        btnResetCurrentOptionManager.addEventListener('click', () => resetOptionManagerCurrent());
-    }
-
     const btnResetAllOptionManager = document.getElementById('btnOptionManagerResetAll');
     if (btnResetAllOptionManager) {
         btnResetAllOptionManager.addEventListener('click', () => resetOptionManagerAll());

@@ -248,6 +248,8 @@
             generationConfig: { temperature: 0, maxOutputTokens: 32768, responseMimeType: 'application/json' }
         }, { fetch: o.fetch });
         if (!res.ok) {
+            // 2026-12-12 한글 원인 + 다시 시도·다시 로그인 안내(js/shared/gemini-proxy.js)
+            if (typeof G.errorFromResponse === 'function') throw await G.errorFromResponse(res);
             var errText = '';
             try { errText = await res.text(); } catch (_e) { /* ignore */ }
             throw new Error('AI 오류 (' + res.status + ')' + (res.status === 429 ? ' — 잠시(1~2분) 뒤 다시 눌러 주세요' : '') + ': ' + errText.slice(0, 200));

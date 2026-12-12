@@ -1440,6 +1440,12 @@ html:not(.layout-desktop) .map-sel-popup-photo-add {
     line-height: 1.5;
 }
 
+/* 2026-12-12 빈 층 「이 층 도면 바로 올리기」 — 덮개는 클릭을 통과시키므로 버튼만 받는다 */
+.map-drawing-empty-upload {
+    pointer-events: auto;
+    margin-top: 0.85rem;
+}
+
 #ndtCanvasContainer {
     background: #d0d0d0;
     border-color: var(--border-highlight);
@@ -1718,6 +1724,21 @@ html:not(.layout-desktop) .map-sel-popup-photo-add {
 
 .icon-pill-btn.icon-pill-danger i {
     color: #b91c1c;
+}
+
+/* 2026-12-12 「전체 초기화」는 되돌리기·다시 실행 옆에서 떼어 놓는다(잘못 누름 방지) — 왼쪽에 간격·구분선 */
+.canvas-bottom-toolbar #btnClearPins {
+    margin-left: 1.4rem;
+    position: relative;
+}
+.canvas-bottom-toolbar #btnClearPins::before {
+    content: '';
+    position: absolute;
+    left: -0.95rem;
+    top: 18%;
+    bottom: 18%;
+    width: 1px;
+    background: var(--border-highlight, #d4d4d4);
 }
 
 .icon-pill-btn.icon-pill-danger:hover:not(:disabled) {
@@ -7279,7 +7300,6 @@ html:not(.layout-desktop) .survey-inline-select {
     border-color: rgba(254, 215, 170, 0.55);
 }
 
-html.layout-mobile .area-polygon-redraw-banner,
 html.layout-tablet .area-polygon-redraw-banner {
     top: auto;
     bottom: 5.8rem;
@@ -7289,7 +7309,6 @@ html.layout-tablet .area-polygon-redraw-banner {
     border-radius: 16px;
     padding: 0.45rem 0.55rem;
 }
-html.layout-mobile .area-polygon-redraw-text,
 html.layout-tablet .area-polygon-redraw-text {
     white-space: normal;
     text-align: center;
@@ -11601,6 +11620,23 @@ body.bsa-tab-stats .app-content {
 
 @keyframes loading-spin {
     to { transform: rotate(360deg); }
+}
+
+/* 2026-12-12 로딩창 진행률 바(문구의 「3/12」를 읽어 채움 — app/01-base.js) */
+.loading-progress {
+    width: min(260px, 70vw);
+    height: 6px;
+    border-radius: 999px;
+    background: var(--border-color, #e5e5e5);
+    overflow: hidden;
+}
+.loading-progress[hidden] { display: none; }
+.loading-progress-fill {
+    height: 100%;
+    width: 0;
+    border-radius: inherit;
+    background: var(--accent-blue, #2563eb);
+    transition: width 0.25s ease;
 }
 
 @media (max-width: 480px) {
@@ -17928,7 +17964,6 @@ html #tab-map .defect-list-section-scroll > .defect-list-item.is-important {
     cursor: pointer;
 }
 .mark-shape-btn.active { background: #ea580c; color: #fff; border-color: #fb923c; }
-html.layout-mobile .mark-shape-btn,
 html.layout-tablet .mark-shape-btn { min-height: 38px; padding: 0.3rem 0.85rem; }
 
 /* 오프라인 준비 (2026-10-07) */
@@ -17999,11 +18034,9 @@ html.layout-tablet .mark-shape-btn { min-height: 38px; padding: 0.3rem 0.85rem; 
 }
 .drawing-memo-bar[hidden] { display: none !important; }
 .drawing-memo-opt { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
-html.layout-mobile .drawing-memo-bar,
 html.layout-tablet .drawing-memo-bar { top: auto; bottom: 5.8rem; border-radius: 16px; max-width: calc(100% - 4.5rem); }
 /* 2026-10-16 「모바일 버전은 디자인이 개떡같음」: 폰·태블릿 주석 바 = 어두운 카드 2줄(안내 / 옵션·끝내기), 줄바꿈·잘림 없이 */
 .drawing-memo-bar-text-short { display: none; }
-html.layout-mobile .drawing-memo-bar,
 html.layout-tablet .drawing-memo-bar {
     display: grid;
     grid-template-columns: auto auto 1fr;
@@ -18018,9 +18051,7 @@ html.layout-tablet .drawing-memo-bar {
     font-size: 0.9rem;
     box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35);
 }
-html.layout-mobile .drawing-memo-bar .drawing-memo-bar-text,
 html.layout-tablet .drawing-memo-bar .drawing-memo-bar-text { display: none; }
-html.layout-mobile .drawing-memo-bar .drawing-memo-bar-text-short,
 html.layout-tablet .drawing-memo-bar .drawing-memo-bar-text-short {
     display: block;
     grid-column: 1 / -1;
@@ -18028,11 +18059,8 @@ html.layout-tablet .drawing-memo-bar .drawing-memo-bar-text-short {
     white-space: normal;
     word-break: keep-all;
 }
-html.layout-mobile .drawing-memo-bar .drawing-memo-opt,
 html.layout-tablet .drawing-memo-bar .drawing-memo-opt { min-height: 36px; gap: 6px; }
-html.layout-mobile .drawing-memo-bar .drawing-memo-opt input,
 html.layout-tablet .drawing-memo-bar .drawing-memo-opt input { width: 20px; height: 20px; margin: 0; }
-html.layout-mobile .drawing-memo-bar #btnMemoBarDone,
 html.layout-tablet .drawing-memo-bar #btnMemoBarDone {
     justify-self: end;
     min-height: 38px;
@@ -18041,9 +18069,7 @@ html.layout-tablet .drawing-memo-bar #btnMemoBarDone {
     font-weight: 700;
 }
 /* 주석 입력·보기 창(공통 .dm-card): 폰·태블릿은 큰 버튼, 화면 폭에 맞는 가운데 카드 */
-html.layout-mobile .drawing-memo-view-overlay .dm-card,
 html.layout-tablet .drawing-memo-view-overlay .dm-card { width: min(560px, 100%) !important; border-radius: 16px !important; }
-html.layout-mobile .drawing-memo-view-overlay .dm-foot .btn,
 html.layout-tablet .drawing-memo-view-overlay .dm-foot .btn {
     flex: 1 1 0;
     min-height: 48px;
@@ -18054,12 +18080,7 @@ html.layout-tablet .drawing-memo-view-overlay .dm-foot .btn {
     justify-content: center !important;
     text-align: center;
 }
-html.layout-mobile .drawing-memo-view-overlay .dm-foot [data-mv-delmsg]:empty { display: none; }
-html.layout-mobile .drawing-memo-view-overlay textarea,
 html.layout-tablet .drawing-memo-view-overlay textarea { font-size: 16px; min-height: 6.5em !important; } /* 16px 이상 = iOS 확대 방지 */
-html.layout-mobile .drawing-memo-view-overlay [data-mv="del"],
-html.layout-mobile .drawing-memo-view-overlay [data-mv="close"],
-html.layout-mobile .drawing-memo-view-overlay [data-mn="cancel"] { min-height: 40px; min-width: 40px; }
 .btn-memo-mode.active { background: #ca8a04; color: #fff; border-color: #ca8a04; }
 .mobile-fab-memo.active { background: #ca8a04 !important; color: #fff !important; }
 @media print {
@@ -18096,8 +18117,6 @@ html.layout-mobile .drawing-memo-view-overlay [data-mn="cancel"] { min-height: 4
     border: 2px solid #fff;
 }
 .app-update-dot[hidden] { display: none; }
-html.layout-mobile .home-update-label { display: none; }
-html.layout-mobile .home-update-btn { width: 2.5rem; padding: 0; justify-content: center; }
 
 /* 부동침하 측기 이동 보정(2026-10-12): 밝은 창에서도 잘 보이게, 칸·「적용」이 창 밖으로 넘치지 않게 */
 .ndt-disp-xfer-box {

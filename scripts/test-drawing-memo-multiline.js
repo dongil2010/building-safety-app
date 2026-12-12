@@ -53,8 +53,8 @@ assert.ok(/class="[^"]*\bdm-card\b[^"]*"/.test(view) && /class="dm-foot"/.test(v
 assert.ok(!/<div [^>]*class="[^"]*"[^>]*\sclass="/.test(view), '한 태그에 class 두 번 쓰면 뒤 것(dm-card)이 무시됨');
 assert.ok(/bindMemoDialogToVisualViewport\(ov\)/.test(prompt) && /bindMemoDialogToVisualViewport\(ov\)/.test(view), '두 창 모두 키보드 대응');
 assert.ok(/vv\.addEventListener\('resize', fit\)/.test(app) && /unbindVv\(\)/.test(prompt), 'visualViewport 따라가고 닫으면 해제');
-assert.ok(/html\.layout-mobile \.drawing-memo-view-overlay \.dm-foot \.btn[\s\S]{0,120}min-height: 48px/.test(css), '터치 큰 버튼');
-assert.ok(/html\.layout-mobile \.drawing-memo-bar \.drawing-memo-bar-text-short/.test(css), '모바일 바 짧은 안내');
+assert.ok(/html\.layout-tablet \.drawing-memo-view-overlay \.dm-foot \.btn[\s\S]{0,120}min-height: 48px/.test(css), '터치 큰 버튼');
+assert.ok(/html\.layout-tablet \.drawing-memo-bar \.drawing-memo-bar-text-short/.test(css), '모바일 바 짧은 안내');
 const idx = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
 assert.ok(/class="drawing-memo-bar-text-short"/.test(idx));
 console.log('test-drawing-memo-multiline OK');

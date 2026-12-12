@@ -1,5 +1,5 @@
 // @@app-parts 자동 생성 파일 — 여기를 고치지 말고 app/ 조각을 고친 뒤 `node scripts/app-parts.js join` (CLAUDE.md 「app.js 조각」)
-// @@app-part 01-base.js sha=07e4ba66c2f4 — 원본은 app/01-base.js (여기 말고 거기서 고칠 것)
+// @@app-part 01-base.js sha=5ac022afa340 — 원본은 app/01-base.js (여기 말고 거기서 고칠 것)
 /* ==========================================================================
    스마트 건축물 안전점검 현장점검 시스템 — UI 부트스트랩
    전역 상태·IndexedDB·이미지 헬퍼: js/core/state.js
@@ -353,20 +353,49 @@ document.addEventListener('DOMContentLoaded', () => {
     };
 
     let _loadingDepth = 0;
+    /**
+     * 2026-12-12 로딩창 진행률 바 — 문구에 「(3/12 층)」「2/5」 같은 진행 숫자가 있으면 바를 채운다.
+     * 문구를 바꾸는 곳이 여럿이라(updateLoadingText, .loading-text 직접 수정) 문구 변화를 지켜본다.
+     */
+    function bsaLoadingProgressOf(text) {
+        const m = /(\d+)\s*\/\s*(\d+)/.exec(String(text || ''));
+        if (!m) return null;
+        const cur = Number(m[1]);
+        const total = Number(m[2]);
+        if (!(total > 1) || cur < 0 || cur > total) return null;
+        return cur / total;
+    }
+    window.bsaLoadingProgressOf = bsaLoadingProgressOf;
+    function syncLoadingProgressBar(overlay) {
+        const bar = overlay && overlay.querySelector('.loading-progress');
+        const textEl = overlay && overlay.querySelector('.loading-text');
+        if (!bar || !textEl) return;
+        const p = bsaLoadingProgressOf(textEl.textContent);
+        bar.hidden = p == null;
+        const fill = bar.querySelector('.loading-progress-fill');
+        if (fill && p != null) fill.style.width = Math.round(p * 100) + '%';
+    }
     window.showLoading = function(text = '처리 중입니다...') {
         let overlay = document.getElementById('globalLoadingOverlay');
         if (!overlay) {
             overlay = document.createElement('div');
             overlay.id = 'globalLoadingOverlay';
             overlay.className = 'loading-overlay';
-            overlay.innerHTML = '<div class="loading-box"><div class="loading-spinner"></div><div class="loading-text"></div></div>';
+            overlay.innerHTML = '<div class="loading-box"><div class="loading-spinner"></div><div class="loading-text"></div>'
+                + '<div class="loading-progress" hidden><div class="loading-progress-fill"></div></div></div>';
             document.body.appendChild(overlay);
+            if (typeof MutationObserver === 'function') {
+                const textEl = overlay.querySelector('.loading-text');
+                new MutationObserver(() => syncLoadingProgressBar(overlay))
+                    .observe(textEl, { childList: true, characterData: true, subtree: true });
+            }
         }
         // showLoading 한 번 = hideLoading 한 번. 예전엔 이미 보이면 깊이를 안 올려서, 바깥 작업 도중
         // 안쪽 작업이 show→hide 하면 바깥 작업이 아직 도는데 로딩창이 닫혔다.
         // 진행 문구만 바꿀 때는 updateLoadingText를 쓴다(showLoading을 반복하면 깊이가 쌓여 안 닫힌다).
         _loadingDepth++;
         overlay.querySelector('.loading-text').textContent = text;
+        syncLoadingProgressBar(overlay);
         overlay.style.display = 'flex';
     };
     window.hideLoading = function() {
@@ -6303,7 +6332,7 @@ document.addEventListener('DOMContentLoaded', () => {
         }
     }
 
-// @@app-part 02-buildings.js sha=c1ec5f138aa6 — 원본은 app/02-buildings.js (여기 말고 거기서 고칠 것)
+// @@app-part 02-buildings.js sha=e621f2af6303 — 원본은 app/02-buildings.js (여기 말고 거기서 고칠 것)
     // --- 5. TAB MANAGER (진입 로직은 js/tabs/*.js) ---
     // ---- 마지막 작업 위치 기억·복원 (js/core/last-location.js, 2026-10-28) ----
     // 로그인 직후 복원 시도가 끝나기 전에는 기록·삭제를 하지 않는다(부팅 중 switchTab('tab-home')이 기록을 지우지 않게).
@@ -9832,7 +9861,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             const notes = document.getElementById('inputBuildingNotes')?.value || '';
 
             const newBuildingId = 'bldg-' + Date.now();
-            const safeUploadedDrawings = Array.isArray(window.selectedUploadedDrawings) ? window.selectedUploadedDrawings : [];
+            const safeUploadedDrawings = Array.isArray(window.selectedUploadedDrawings) ? window.selectedUploadedDrawings.slice() : [];
 
             // 같은 층으로 지정된 파일이 여러 개면 저장 시 마지막 파일만 남고 나머지는 사라지므로 사전 확인
             const dupCounts = {};
@@ -10050,6 +10079,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         const mode = focusSection === 'drawing' ? 'drawing' : 'info';
         window.currentEditingBuilding = bldg;
         window.selectedEditUploadedDrawings = [];
+        window._editDrawingTargetFloor = null;
         window.editDrawingPreviewManualOrder = false;
         window._editBuildingMode = mode;
         // 수정창 층 목록도 점검 층 목록과 같은 기준 — 도면 없는 층은 열 때 정리하고 다시 그린다
@@ -10896,6 +10926,15 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         usedFloorCodesFromItems(window.selectedEditUploadedDrawings).forEach((c) => used.push(c));
 
         const parsedItems = assignDrawingUploadItems(files, used);
+        // 2026-12-12 빈 층 화면의 「이 층 도면 바로 올리기」로 고른 파일 1개 = 그 층(파일 이름과 상관없이)
+        const targetFloor = window._editDrawingTargetFloor;
+        window._editDrawingTargetFloor = null;
+        if (targetFloor && parsedItems.length === 1 && bldg) {
+            const fl = (bldg.floorsList || []).find((f) => f && f.floorCode === targetFloor);
+            parsedItems[0].floorCode = targetFloor;
+            parsedItems[0].floorLabel = (fl && fl.floorLabel) || window.getFloorLabelFromCode(targetFloor, bldg) || targetFloor;
+            parsedItems[0].matched = true;
+        }
 
         window.selectedEditUploadedDrawings = (window.selectedEditUploadedDrawings || []).concat(parsedItems);
         const hasUnmatched = parsedItems.some((it) => it.matched === false);
@@ -10911,6 +10950,30 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         if (unmatchedCount > 0) {
             window.showToast(`${unmatchedCount}개 파일은 층을 파일명에서 못 찾았습니다. 목록에서 층을 고르기 전에는 저장되지 않습니다.`, 'warning', 5500);
         }
+    }
+
+    // 2026-12-12 도면 없는 층 빈 화면 → 도면 수정 창을 열고 파일 고르기를 바로 띄운다(고른 1개는 이 층으로)
+    const btnUploadDrawingForThisFloor = document.getElementById('btnUploadDrawingForThisFloor');
+    if (btnUploadDrawingForThisFloor) {
+        btnUploadDrawingForThisFloor.addEventListener('click', () => {
+            const bldgId = window.state.currentBuildingId;
+            const floorCode = window.state.currentFloor;
+            if (!bldgId || !floorCode) { window.showToast('건물과 층을 먼저 고르세요.', 'warning'); return; }
+            window.openEditBuildingModalFunc(bldgId, 'drawing');
+            if (!window.currentEditingBuilding || window.currentEditingBuilding.id !== bldgId) return;
+            window._editDrawingTargetFloor = floorCode;
+            // 같은 클릭 안에서 열어야 브라우저가 파일 창을 막지 않는다
+            const pick = document.getElementById('inputEditBuildingDrawingsPdf');
+            if (pick) {
+                pick.setAttribute('accept', 'application/pdf,.pdf,.dxf,image/*');
+                const restore = () => pick.setAttribute('accept', 'application/pdf,.pdf,.dxf');
+                pick.addEventListener('change', restore, { once: true });
+                // 파일 창을 그냥 닫으면 이 층 지정도 푼다(나중에 직접 고른 파일이 이 층으로 가지 않게)
+                pick.addEventListener('cancel', () => { restore(); window._editDrawingTargetFloor = null; }, { once: true });
+                try { pick.click(); } catch (_e) { restore(); }
+            }
+            window.showToast('고른 도면 파일 1개는 이 층(' + floorCode + ')으로 들어갑니다. 확인 후 「저장」을 누르세요.', 'info', 5000);
+        });
     }
 
     const inputEditDrawings = document.getElementById('inputEditBuildingDrawings');
@@ -11236,7 +11299,8 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             if (!bldg.floorDrawings) bldg.floorDrawings = {};
             if (!bldg.floorsList) bldg.floorsList = [];
 
-            const newFiles = Array.isArray(window.selectedEditUploadedDrawings) ? window.selectedEditUploadedDrawings : [];
+            // 2026-12-12 시작 시점 목록을 복사해 고정 — 변환 도중 창 목록이 바뀌어도(다른 건물 편집 등) 섞이지 않게
+            const newFiles = Array.isArray(window.selectedEditUploadedDrawings) ? window.selectedEditUploadedDrawings.slice() : [];
 
             // 신규추가 파일 중 같은 층으로 지정된 것이 있으면 저장 전 확인 (마지막 파일만 남고 나머지는 사라짐)
             if (newFiles.length > 0) {
@@ -11518,14 +11582,14 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                 }
             });
             // 다시 넣은 층의 묘비 해제·다시 넣은 시각을 목록 쪽 객체에도(저장·동기화는 목록 쪽을 쓴다)
-            (window.selectedEditUploadedDrawings || []).forEach((it) => {
+            newFiles.forEach((it) => {
                 if (it && it.floorCode) mirrorFloorTombstoneToLiveBuildings(bldg, it.floorCode);
             });
             const floorsForKeep = (bldg.floorsList && bldg.floorsList.length)
                 ? bldg.floorsList
                 : (bldg.drawingFloorCodes || []).map((c) => ({ floorCode: c }));
             if (floorsForKeep.length) {
-                const preferNew = (window.selectedEditUploadedDrawings || [])
+                const preferNew = newFiles
                     .map((it) => it && it.floorCode)
                     .filter(Boolean)
                     .pop();
@@ -20049,7 +20113,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         if (btn) btn.focus();
     };
     window.closeNdtFloorSurveyModal = closeNdtFloorSurveyModal;
-// @@app-part 05-ndt-strength.js sha=3f55638f194a — 원본은 app/05-ndt-strength.js (여기 말고 거기서 고칠 것)
+// @@app-part 05-ndt-strength.js sha=447e782884e2 — 원본은 app/05-ndt-strength.js (여기 말고 거기서 고칠 것)
     // --- 콘크리트 강도(반발경도) 추정 엔진 ---
     // 회사에서 쓰던 엑셀(반발경도-고강도포함) 자료를 그대로 옮겼다.
     // 각 행: [R, 0도 보정값, +90도 보정값, +45도 보정값, -45도 보정값, -90도 보정값]
@@ -22275,6 +22339,8 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             generationConfig: { temperature: 0, maxOutputTokens: 1024 },
         }, { noPrompt: true });
         if (!res.ok) {
+            // 2026-12-12 한글 원인 + 다시 시도·다시 로그인 안내(js/shared/gemini-proxy.js)
+            if (typeof window.BSA.gemini.errorFromResponse === 'function') throw await window.BSA.gemini.errorFromResponse(res);
             const errText = await res.text();
             throw new Error(`Gemini API 오류 (${res.status}): ${errText.slice(0, 300)}`);
         }
@@ -23805,11 +23871,22 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         });
 
         // --- 부재 실측: 설계치수/실측치수 입력 시 단면적비율(c%)/등급 자동 재계산 ---
+        let _ndtSectionCalcTimer = null;
         ['ndtDesignWidth', 'ndtDesignDepth', 'ndtMeasuredWidth', 'ndtMeasuredDepth',
             'ndtDesignWeb', 'ndtDesignFlange', 'ndtDesignWebWidth', 'ndtDesignFlangeWidth',
             'ndtMeasuredWeb', 'ndtMeasuredFlange', 'ndtMeasuredWebWidth', 'ndtMeasuredFlangeWidth'].forEach(id => {
             const el = document.getElementById(id);
-            if (el) el.addEventListener('input', calcSectionAuto);
+            if (!el) return;
+            // 2026-12-12 「396」을 치는 동안 3 → 39 에서 비율이 확 떨어져 등급이 e로 깜빡이던 것 —
+            // 치는 중에는 잠깐 멈춘 뒤에만 다시 계산하고, 칸을 벗어나면(change) 바로 계산한다(저장 전에 맞춰짐)
+            el.addEventListener('input', () => {
+                clearTimeout(_ndtSectionCalcTimer);
+                _ndtSectionCalcTimer = setTimeout(calcSectionAuto, 450);
+            });
+            el.addEventListener('change', () => {
+                clearTimeout(_ndtSectionCalcTimer);
+                calcSectionAuto();
+            });
         });
 
         // --- 내화피복: 실측값·측정불가 변경 시 부재 평균 자동 재계산 ---
@@ -24265,14 +24342,8 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         return !!(api && api.clearTransfer(group, idx));
     }
 
-    function removeNdtDispStationTransferPanel() {
-        const panel = document.getElementById('ndtDispStationTransferPanel');
-        if (panel) panel.remove();
-    }
-
     /** 목록 아래: 보정이 들어간 지점 요약(지우기는 각 지점 「이동 보정」에서) */
     function ensureNdtDispStationTransferUi(group) {
-        removeNdtDispStationTransferPanel();
         const host = document.getElementById('ndtDispEditPointList');
         if (!host || !host.parentElement) return;
         let bar = document.getElementById('ndtDispStationTransferUndoBar');
@@ -24635,8 +24706,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         const container = document.getElementById('ndtDispEditPointList');
         if (!container) return;
         const isMemberDisp = group.category === '부재변위';
-        // 이전 복잡한 패널·인라인 폼 정리
-        removeNdtDispStationTransferPanel();
+        // 이전 인라인 폼 정리
         document.querySelectorAll('#ndtDispEditPointList .ndt-disp-row-transfer-form').forEach((el) => el.remove());
         if (!group.points || group.points.length === 0) {
             container.innerHTML = '<div style="color:#a3a3a3; font-size:0.85rem; padding:0.5rem;">측정 지점이 없습니다. MARK 모드로 도면을 클릭해 지점을 추가하세요.</div>';
@@ -26627,7 +26697,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         return bestKey;
     }
 
-// @@app-part 06-defect-edit.js sha=1b006dd1ca48 — 원본은 app/06-defect-edit.js (여기 말고 거기서 고칠 것)
+// @@app-part 06-defect-edit.js sha=bb4be94ce1e7 — 원본은 app/06-defect-edit.js (여기 말고 거기서 고칠 것)
     // --- 결함 회차 일괄 재지정 모달 ---
     // 건물 전체(또는 현재 층)가 잘못된 회차로 통째로 등록됐을 때, 결함들의 surveyRound를
     // 한번에 올바른 값으로 옮기는 관리자용 복구 기능. 결함 내용은 건드리지 않고 회차 값만 바꾼다.
@@ -29209,6 +29279,18 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         if (photosNotRestored > 0) {
             window.showToast(`결함은 되살렸지만 이미 지워진 사진 ${photosNotRestored}장은 복원하지 못했습니다.`, 'warning', 6000);
         }
+    }
+
+    /** 2026-12-12 미리 떠 둔 스냅샷(snapshotDefectHistoryEntry)을 되돌리기에 넣는다 — 실제로 바뀐 때만 넣는 곳(조사표 칸 수정)용 */
+    function pushDefectHistorySnapshot(snap) {
+        if (!state.currentBuildingId || snap == null) return;
+        const key = getDefectHistoryKey();
+        if (!defectHistory[key]) defectHistory[key] = { undo: [], redo: [] };
+        const h = defectHistory[key];
+        h.undo.push(snap);
+        if (h.undo.length > 30) h.undo.shift();
+        h.redo = [];
+        updateUndoRedoButtons();
     }
 
     function undoDefectChange() {
@@ -34739,7 +34821,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         refreshDefectQuickPickBar();
     }
 
-// @@app-part 08-defect-presets.js sha=177bca2d05f7 — 원본은 app/08-defect-presets.js (여기 말고 거기서 고칠 것)
+// @@app-part 08-defect-presets.js sha=d03dcca43bb6 — 원본은 app/08-defect-presets.js (여기 말고 거기서 고칠 것)
     // --- Dynamic Defect Type Presets & Custom Adding ---
     const STEEL_MEMBER_DEFECTS = [
         '상태양호',
@@ -35684,12 +35766,10 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         const kinds = getSelectedCrackKindsFromUi();
         const isCrack = isCrackKindLabel(dType) || kinds.length > 0 || /균열/.test(String(dType));
         const isGood = isGoodDefectType(dType);
-        const crackGroup = document.getElementById('defectCrackSizeGroup');
         const measureGroup = document.getElementById('quickMeasureGroup');
         const freeLabel = document.getElementById('defectSizeFreeLabel');
         const sizeGroup = document.getElementById('defectSizeFreeGroup');
         const causeGroup = document.getElementById('defectCauseGroup');
-        if (crackGroup) crackGroup.style.display = (isCrack && !isGood) ? '' : 'none';
         if (measureGroup) measureGroup.style.display = isGood ? 'none' : '';
         if (freeLabel) {
             freeLabel.textContent = isCrack
@@ -39693,7 +39773,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         }
     }
 
-// @@app-part 09-settings-input-camera.js sha=68eb124846f3 — 원본은 app/09-settings-input-camera.js (여기 말고 거기서 고칠 것)
+// @@app-part 09-settings-input-camera.js sha=039c1a23dece — 원본은 app/09-settings-input-camera.js (여기 말고 거기서 고칠 것)
     // --- 카테고리별 핀/박스 색상 설정 모달 ---
     // 결함 색상은 getDefectColor()가 쓰는 등급·상태 키와 맞춰야 도면에 바로 반영됨
     const STYLE_COLOR_FIELDS = [
@@ -40522,11 +40602,6 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             renderOptionManagerList();
             ctx.refresh();
         });
-    }
-
-    const btnResetCurrentOptionManager = document.getElementById('btnOptionManagerResetCurrent');
-    if (btnResetCurrentOptionManager) {
-        btnResetCurrentOptionManager.addEventListener('click', () => resetOptionManagerCurrent());
     }
 
     const btnResetAllOptionManager = document.getElementById('btnOptionManagerResetAll');
@@ -46765,7 +46840,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         });
     }
 
-// @@app-part 10-marking.js sha=fee4157505c3 — 원본은 app/10-marking.js (여기 말고 거기서 고칠 것)
+// @@app-part 10-marking.js sha=5f770fcef187 — 원본은 app/10-marking.js (여기 말고 거기서 고칠 것)
     // --- 9. BUTTON CONTROLS & LISTENERS ---
 
     // Main Navigation Tabs Click Listener
@@ -46777,10 +46852,6 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             }
         });
     });
-
-    // Open Add Building Modal CTA
-    const btnOpenAddBuildingModal = document.getElementById('btnOpenAddBuildingModal');
-    if (btnOpenAddBuildingModal) btnOpenAddBuildingModal.addEventListener('click', () => window.openAddBuildingModalFunc());
 
     const btnCloseAddBuildingModal = document.getElementById('btnCloseAddBuildingModal');
     if (btnCloseAddBuildingModal) btnCloseAddBuildingModal.addEventListener('click', () => window.closeAddBuildingModalFunc());
@@ -52018,7 +52089,20 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                 window.showToast('현재 층에 등록된 결함이 없습니다.', 'info');
                 return;
             }
-        if (!await window.confirmDelete(`현재 층의 결함 ${defects.length}건을 모두 삭제할까요? (되돌리기로 복원 가능)`)) return;
+            // 2026-12-12 몇 건이 지워지는지 층 이름·사진 수까지 보여 주고, 10건 이상이면 건수를 직접 적어야 지운다
+            const floorName = (typeof window.getFloorLabelFromCode === 'function'
+                ? window.getFloorLabelFromCode(state.currentFloor, state.currentBuilding) : '') || state.currentFloor || '현재 층';
+            const photoCount = defects.reduce((n, d) => n + ((d && ((d.photos && d.photos.length) || (d.photoIds && d.photoIds.length))) || 0), 0);
+            const msg = `「${floorName}」 결함 ${defects.length}건${photoCount ? `(사진 ${photoCount}장 포함)` : ''}을 모두 삭제할까요?\n(되돌리기로 복원 가능 · 비파괴 마킹은 그대로)`;
+            if (defects.length >= 10 && typeof window.appPrompt === 'function') {
+                const typed = await window.appPrompt(msg + `\n\n잘못 누르지 않게, 지울 건수 ${defects.length} 을(를) 적어 주세요.`, '',
+                    { title: '전체 초기화', okText: '모두 삭제' });
+                if (typed === null) return;
+                if (String(typed).replace(/[^0-9]/g, '') !== String(defects.length)) {
+                    window.showToast('건수가 맞지 않아 지우지 않았습니다.', 'info');
+                    return;
+                }
+            } else if (!await window.confirmDelete(msg)) return;
 
             closeDefectModal({ discardPending: true });
             pushDefectHistory();
@@ -52077,7 +52161,9 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
     window.addEventListener('keydown', (e) => {
         const tag = (e.target && e.target.tagName || '').toUpperCase();
         if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || (e.target && e.target.isContentEditable)) return;
-        if (!document.getElementById('tab-map')?.classList.contains('active')) return;
+        // 2026-12-12 상태조사표 탭에서도(조사표 칸 수정 되돌리기)
+        if (!document.getElementById('tab-map')?.classList.contains('active')
+            && !document.getElementById('tab-survey')?.classList.contains('active')) return;
         if (e.ctrlKey && !e.shiftKey && e.key.toLowerCase() === 'z') {
             e.preventDefault();
             undoDefectChange();
@@ -52159,7 +52245,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         });
     }
 
-// @@app-part 11-cad-import.js sha=c911b975e6d5 — 원본은 app/11-cad-import.js (여기 말고 거기서 고칠 것)
+// @@app-part 11-cad-import.js sha=eafdeee07601 — 원본은 app/11-cad-import.js (여기 말고 거기서 고칠 것)
     // --- 9-1. CAD Defect Pins 2-Point Calibration Engine (v2.0) ---
     window.cadCalibrationState = null;
 
@@ -52274,7 +52360,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         });
 
         if (validDefects.length === 0) {
-            alert('가져올 유효한 결함 데이터가 없습니다.');
+            window.appAlert('가져올 유효한 결함 데이터가 없습니다.');
             cancelCadCalibration();
             return;
         }
@@ -52877,12 +52963,12 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         if (!state.defects) state.defects = {};
         if (!state.defects[floorKey]) state.defects[floorKey] = [];
         const parsed = window.BSA.cadDesktopImport.parseCadJson(text);
-        if (!parsed.ok) { alert(parsed.error); return false; }
+        if (!parsed.ok) { window.appAlert(parsed.error); return false; }
         try {
             startCad2PointCalibration(parsed.data, floorKey, bldg);
         } catch (err) {
             console.error('[importCadPinsJson Error]', err);
-            alert('캐드 JSON 파일을 불러오는 중 오류가 발생했습니다:\n' + err.message);
+            window.appAlert('캐드 JSON 파일을 불러오는 중 오류가 발생했습니다:\n' + err.message);
             return false;
         }
         return true;
@@ -52921,7 +53007,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
     /** 읽은 파일을 바로 불러오고, 저장 시각·개수는 작은 알림으로만(2026-10-20 「더 번거로워졌어」 → 확인창 없앰) */
     function cadLoadDesktopText(text, mtime, where) {
         const parsed = window.BSA.cadDesktopImport.parseCadJson(text);
-        if (!parsed.ok) { alert(parsed.error); return; }
+        if (!parsed.ok) { window.appAlert(parsed.error); return; }
         const when = mtime ? new Date(mtime).toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '';
         window.showToast?.(`📐 ${where} cad_defects_import.json${when ? ` (${when})` : ''} · 결함 ${parsed.count}개`, 'info', 3500);
         processCadJsonText(text);
@@ -54170,7 +54256,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         opts = opts || {};
         const wantAuto = opts.autoMatch !== false;
         const MA = window.BSA && window.BSA.markingAlign;
-        if (!MA) { alert('마킹 맞추기 모듈이 로드되지 않았습니다. Ctrl+F5로 새로고침 후 다시 시도하세요.'); return; }
+        if (!MA) { window.appAlert('마킹 맞추기 모듈이 로드되지 않았습니다. Ctrl+F5로 새로고침 후 다시 시도하세요.'); return; }
         const floorKey = drawingAlignFloorKey();
         if (!floorKey || !state.bgImage) { window.showToast?.('도면이 열린 층에서 사용하세요.', 'warning'); return; }
         const cnt = countFloorAlignableMarkings(floorKey);
@@ -55218,7 +55304,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             measureUndoLast();
         }
     }, true);
-// @@app-part 12-survey-table.js sha=c85bed16fd14 — 원본은 app/12-survey-table.js (여기 말고 거기서 고칠 것)
+// @@app-part 12-survey-table.js sha=7e3d59a67bf9 — 원본은 app/12-survey-table.js (여기 말고 거기서 고칠 것)
     // --- 10. SURVEY TABLE & ALBUM RENDERING ---
 
     // 상태조사표 컬럼 기본 정의 (화면/PDF/엑셀 공통). size와 crackWidth/crackLength는 상호 배타적으로
@@ -56599,6 +56685,10 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             d.defectType, d.cause, d.size, d.crackWidth, d.crackLength, d.itemCount, d.crackMeasures
         ]);
         let changedAny = false;
+        // 2026-12-12 조사표에서 고친 칸도 Ctrl+Z(되돌리기)로 돌린다 — 바뀌기 전 모습을 떠 두고, 실제로 바뀌었을 때만 넣는다
+        const histKey = `${state.currentBuildingId}_${state.currentFloor}`;
+        const histSnap = (state.currentBuildingId && typeof snapshotDefectHistoryEntry === 'function')
+            ? snapshotDefectHistoryEntry(histKey, key !== histKey ? [key] : null) : null;
         targetIds.forEach(id => {
             const defect = list.find(d => d.id === id);
             if (!defect) return;
@@ -56706,6 +56796,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         // 2026-11-24 전체층 조사표에서 다른 층 행을 고치면 그 층을 올릴 목록에 넣는다.
         // 저장은 지금 보는 층만 올릴 목록에 넣어서, 다른 층 수정이 서버에 안 올라갔다(능주고 73건).
         if (changedAny && key && typeof markFloorKeyDirty === 'function') markFloorKeyDirty(key);
+        if (changedAny && histSnap != null && typeof pushDefectHistorySnapshot === 'function') pushDefectHistorySnapshot(histSnap);
         saveStateToLocalStorage();
         if (typeof drawCanvas === 'function') drawCanvas();
         if (typeof renderDefectListPanel === 'function') renderDefectListPanel();
@@ -60477,7 +60568,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         }
     }
 
-// @@app-part 13-report-export.js sha=94aa9f7fdd5b — 원본은 app/13-report-export.js (여기 말고 거기서 고칠 것)
+// @@app-part 13-report-export.js sha=bb08675ff135 — 원본은 app/13-report-export.js (여기 말고 거기서 고칠 것)
     // --- REPORT PREVIEW MODAL (Instant Modal Open & Pure White Paper Theme) ---
     window.openReportPreviewModalFunc = async function(opts) {
         const manageLoading = !(opts && opts.skipLoading);
@@ -61368,6 +61459,32 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             window.hideLoading();
         }
     };
+
+    /**
+     * 2026-12-12 내보내기 중복 실행 잠금 — 만드는 중에 버튼을 또 누르면(또는 onclick+addEventListener 로
+     * 한 번 눌러 두 번 불리면) 같은 파일을 두 번 만들던 것을 막는다. 이미 도는 중이면 안내만 하고 돌아간다.
+     */
+    window.bsaSingleFlightExport = function (name, label) {
+        const fn = window[name];
+        if (typeof fn !== 'function' || fn.__bsaSingleFlight) return;
+        let busy = false;
+        let startedAt = 0;
+        const wrapped = async function (...args) {
+            if (busy) {
+                // 같은 클릭으로 두 번 불린 것(onclick + addEventListener)은 조용히 넘긴다
+                if (Date.now() - startedAt < 800) return;
+                if (typeof window.showToast === 'function') window.showToast(label + ' 만드는 중입니다. 끝난 뒤 다시 눌러 주세요.', 'info', 2500);
+                return;
+            }
+            busy = true;
+            startedAt = Date.now();
+            try { return await fn.apply(this, args); } finally { busy = false; }
+        };
+        wrapped.__bsaSingleFlight = true;
+        wrapped.__bsaInner = fn;
+        window[name] = wrapped;
+    };
+    window.bsaSingleFlightExport('exportPDF', 'PDF 보고서를');
 
     // --- HWPX 균열 게이지·팁 측정결과 (templates/hwpx_crack_monitor.hwpx) ---
     const HWPX_HP_NS = 'http://www.hancom.co.kr/hwpml/2011/paragraph';
@@ -70004,10 +70121,21 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         }
     });
 
-// @@app-part 14-extras.js sha=12022f33d680 — 원본은 app/14-extras.js (여기 말고 거기서 고칠 것)
+// @@app-part 14-extras.js sha=fd6ba0146c72 — 원본은 app/14-extras.js (여기 말고 거기서 고칠 것)
     // ==========================================================================
     // 🛠️ 6대 추천 개선 및 신규 기능 모듈 (100% 한글 주석 & 독립 보조엔진)
     // ==========================================================================
+
+    // 2026-12-12 내보내기 중복 실행 잠금(app/13-report-export.js bsaSingleFlightExport) — 한글·도면 출력
+    if (typeof window.bsaSingleFlightExport === 'function') {
+        [['exportHwpxSurveyTable', '한글(HWPX) 파일을'],
+            ['exportVectorPdfWithScopeChoice', '벡터 PDF를'],
+            ['exportFloorDrawingWithScopeChoice', 'DXF·PDF 출력 파일을'],
+            ['exportMarkingDxfWithScopeChoice', '마킹 DXF를'],
+            ['exportMarkingEmfWithScopeChoice', 'EMF 파일을'],
+            ['exportMarkingSvgWithScopeChoice', 'SVG 파일을']]
+            .forEach(([n, label]) => window.bsaSingleFlightExport(n, label));
+    }
 
     // --- 2. 도면 손상 유형별 필터링 선택 이벤트 ---
     const filterDamageTypeSel = document.getElementById('filterDamageType');
@@ -70576,11 +70704,6 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
     const btnSpeechLocation = document.getElementById('btnSpeechLocation');
     if (btnSpeechLocation) {
         btnSpeechLocation.addEventListener('click', () => window.startSpeechRecognition('defectLocation', btnSpeechLocation));
-    }
-
-    const btnSpeechSize = document.getElementById('btnSpeechSize');
-    if (btnSpeechSize) {
-        btnSpeechSize.addEventListener('click', () => window.startSpeechRecognition('defectSize', btnSpeechSize));
     }
 
     // --- 6. Excel 상태조사표 다운로드 엔진 ---

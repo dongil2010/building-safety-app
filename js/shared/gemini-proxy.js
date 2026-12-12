@@ -12,6 +12,8 @@
  * BSA.gemini.generate(model, request) → fetch Response 와 같은 모양(ok·status·text()·json())
  *   request = Gemini generateContent 본문({ contents, generationConfig })
  * BSA.gemini.ensureSignedIn() → 로그인 안 돼 있으면 작은 로그인 창(이 탭에서만 유지)
+ * BSA.gemini.errorFromResponse(res) → 한글 원인 Error(err.bsaGemini.kind = relogin|retry|none) — 2026-12-12
+ * BSA.gemini.showError(err, { onRetry }) → 원인 + 「다시 시도」·「다시 로그인」 단추 창
  */
 (function () {
     'use strict';
@@ -197,7 +199,115 @@
         }
     }
 
-    var api = { ENDPOINT: ENDPOINT, generate: generate, ensureSignedIn: ensureSignedIn, _toEmail: toEmail };
+    /**
+     * 2026-12-12 AI 오류를 한글 원인 + 할 일로 — { kind: 'relogin'|'retry'|'none', message }
+     * status 0 = 연결 실패(errorResponse). 서버 함수(functions/gemini-proxy.js)가 준 한글 문구는 그대로 쓰고,
+     * Gemini 원본 오류(영어)는 상태 번호로 풀어 쓴다.
+     */
+    function describeError(status, bodyText) {
+        var serverMsg = '';
+        try {
+            var j = JSON.parse(String(bodyText || ''));
+            serverMsg = String((j && j.error && j.error.message) || '');
+        } catch (_e) { /* 글이 JSON이 아님 */ }
+        var korean = /[가-힣]/.test(serverMsg) ? serverMsg : '';
+        var st = Number(status) || 0;
+        if (st === 0) return { kind: 'retry', message: '서버에 연결하지 못했습니다. 인터넷(와이파이·데이터) 연결을 확인한 뒤 다시 시도해 주세요.' };
+        if (st === 401) return { kind: 'relogin', message: korean || '로그인이 풀렸거나 오래되었습니다. 다시 로그인한 뒤 시도해 주세요.' };
+        if (st === 403) return { kind: 'none', message: korean || 'AI를 쓸 권한이 없습니다(회사 가입 승인 전이거나 허용되지 않은 주소). 관리자에게 확인해 주세요.' };
+        if (st === 413) return { kind: 'none', message: korean || '보내는 내용이 너무 큽니다. 사진을 줄이거나 범위를 나눠 다시 해 주세요.' };
+        if (st === 429) return { kind: 'retry', message: korean || 'AI 호출이 잠깐 많았습니다(1인 분당 20회·하루 600회). 1~2분 뒤 다시 시도해 주세요.' };
+        if (st === 400) return { kind: 'none', message: korean || 'AI가 요청을 받지 못했습니다(요청 형식 오류). 오류 기록을 관리자에게 알려 주세요.' };
+        if (st === 504) return { kind: 'retry', message: korean || 'AI 응답이 늦어 중단했습니다. 잠시 뒤 다시 시도해 주세요.' };
+        if (st >= 500) return { kind: 'retry', message: korean || 'AI 서버가 잠깐 응답하지 않습니다(' + st + '). 잠시 뒤 다시 시도해 주세요.' };
+        return { kind: 'none', message: korean || ('AI 오류(' + st + ')') };
+    }
+
+    /** 실패한 응답 → Error(한글 문구). err.bsaGemini = { status, kind, detail } */
+    async function errorFromResponse(res) {
+        var text = '';
+        try { text = await res.text(); } catch (_e) { /* ignore */ }
+        var d = describeError(res && res.status, text);
+        var err = new Error(d.message);
+        err.bsaGemini = { status: (res && res.status) || 0, kind: d.kind, detail: String(text || '').slice(0, 300) };
+        return err;
+    }
+
+    /** 다시 로그인: 본 앱 로그인이면 토큰만 새로 받고, AI 전용 로그인이면 로그아웃 후 로그인 창 */
+    async function relogin() {
+        var auth = authOrNull();
+        if (auth && usable(auth.currentUser)) {
+            try { await auth.currentUser.getIdToken(true); return auth.currentUser; } catch (_e) { /* 아래 로그인 창 */ }
+        }
+        var side = geminiAuthOrNull();
+        if (!side) return null;
+        try { if (side.currentUser) await side.signOut(); } catch (_e) { /* ignore */ }
+        return promptLogin(side);
+    }
+
+    /**
+     * 오류 안내 창(DOM만·inline 스타일 — 앱 CSS가 없는 보고서 요약·구조도 화면에서도 같게).
+     * opts.onRetry: 「다시 시도」 누르면 부를 함수. 돌려주는 값: 'retry' | 'relogin' | 'close'
+     */
+    function showError(err, opts) {
+        var o = opts || {};
+        var info = (err && err.bsaGemini) || { kind: 'none' };
+        var message = (err && err.message) || String(err || 'AI 오류');
+        if (typeof document === 'undefined' || !document.body) return Promise.resolve('close');
+        return new Promise(function (resolve) {
+            var wrap = document.createElement('div');
+            wrap.setAttribute('role', 'alertdialog');
+            wrap.style.cssText = 'position:fixed;inset:0;background:rgba(15,23,42,.45);display:flex;align-items:center;justify-content:center;z-index:99999;';
+            var box = document.createElement('div');
+            box.style.cssText = 'background:#fff;color:#0f172a;padding:20px;border-radius:10px;width:min(380px,92vw);box-shadow:0 10px 30px rgba(0,0,0,.25);font-family:inherit;display:flex;flex-direction:column;gap:10px;';
+            var h = document.createElement('div');
+            h.textContent = o.title || 'AI를 부르지 못했습니다';
+            h.style.cssText = 'font-weight:700;font-size:15px;';
+            var p = document.createElement('div');
+            p.textContent = message;
+            p.style.cssText = 'font-size:13px;color:#334155;line-height:1.55;white-space:pre-line;';
+            var row = document.createElement('div');
+            row.style.cssText = 'display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap;';
+            function button(label, primary, value) {
+                var b = document.createElement('button');
+                b.type = 'button';
+                b.textContent = label;
+                b.style.cssText = 'padding:8px 14px;border-radius:6px;border:1px solid #cbd5e1;background:#fff;cursor:pointer;font-size:14px;';
+                if (primary) { b.style.background = '#2563eb'; b.style.color = '#fff'; b.style.borderColor = '#2563eb'; }
+                b.onclick = function () { close(value); };
+                row.appendChild(b);
+                return b;
+            }
+            var first = null;
+            if (info.kind === 'relogin') first = button('다시 로그인', true, 'relogin');
+            if (typeof o.onRetry === 'function' && info.kind !== 'none') {
+                var r = button('다시 시도', !first, 'retry');
+                first = first || r;
+            }
+            var c = button('닫기', !first, 'close');
+            first = first || c;
+            [h, p, row].forEach(function (el) { box.appendChild(el); });
+            wrap.appendChild(box);
+            document.body.appendChild(wrap);
+            setTimeout(function () { try { first.focus(); } catch (_e) { /* ignore */ } }, 0);
+            function close(v) {
+                try { wrap.remove(); } catch (_e) { /* ignore */ }
+                resolve(v);
+                if (v === 'relogin') {
+                    relogin().then(function (u) {
+                        if (u && typeof o.onRetry === 'function') o.onRetry();
+                    });
+                } else if (v === 'retry' && typeof o.onRetry === 'function') {
+                    o.onRetry();
+                }
+            }
+        });
+    }
+
+    var api = {
+        ENDPOINT: ENDPOINT, generate: generate, ensureSignedIn: ensureSignedIn, _toEmail: toEmail,
+        describeError: describeError, errorFromResponse: errorFromResponse, showError: showError, relogin: relogin
+    };
     if (typeof window !== 'undefined') {
         window.BSA = window.BSA || {};
         window.BSA.gemini = api;

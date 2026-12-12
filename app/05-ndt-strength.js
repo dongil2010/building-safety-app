@@ -2224,6 +2224,8 @@
             generationConfig: { temperature: 0, maxOutputTokens: 1024 },
         }, { noPrompt: true });
         if (!res.ok) {
+            // 2026-12-12 한글 원인 + 다시 시도·다시 로그인 안내(js/shared/gemini-proxy.js)
+            if (typeof window.BSA.gemini.errorFromResponse === 'function') throw await window.BSA.gemini.errorFromResponse(res);
             const errText = await res.text();
             throw new Error(`Gemini API 오류 (${res.status}): ${errText.slice(0, 300)}`);
         }
@@ -3754,11 +3756,22 @@
         });
 
         // --- 부재 실측: 설계치수/실측치수 입력 시 단면적비율(c%)/등급 자동 재계산 ---
+        let _ndtSectionCalcTimer = null;
         ['ndtDesignWidth', 'ndtDesignDepth', 'ndtMeasuredWidth', 'ndtMeasuredDepth',
             'ndtDesignWeb', 'ndtDesignFlange', 'ndtDesignWebWidth', 'ndtDesignFlangeWidth',
             'ndtMeasuredWeb', 'ndtMeasuredFlange', 'ndtMeasuredWebWidth', 'ndtMeasuredFlangeWidth'].forEach(id => {
             const el = document.getElementById(id);
-            if (el) el.addEventListener('input', calcSectionAuto);
+            if (!el) return;
+            // 2026-12-12 「396」을 치는 동안 3 → 39 에서 비율이 확 떨어져 등급이 e로 깜빡이던 것 —
+            // 치는 중에는 잠깐 멈춘 뒤에만 다시 계산하고, 칸을 벗어나면(change) 바로 계산한다(저장 전에 맞춰짐)
+            el.addEventListener('input', () => {
+                clearTimeout(_ndtSectionCalcTimer);
+                _ndtSectionCalcTimer = setTimeout(calcSectionAuto, 450);
+            });
+            el.addEventListener('change', () => {
+                clearTimeout(_ndtSectionCalcTimer);
+                calcSectionAuto();
+            });
         });
 
         // --- 내화피복: 실측값·측정불가 변경 시 부재 평균 자동 재계산 ---
@@ -4214,14 +4227,8 @@
         return !!(api && api.clearTransfer(group, idx));
     }
 
-    function removeNdtDispStationTransferPanel() {
-        const panel = document.getElementById('ndtDispStationTransferPanel');
-        if (panel) panel.remove();
-    }
-
     /** 목록 아래: 보정이 들어간 지점 요약(지우기는 각 지점 「이동 보정」에서) */
     function ensureNdtDispStationTransferUi(group) {
-        removeNdtDispStationTransferPanel();
         const host = document.getElementById('ndtDispEditPointList');
         if (!host || !host.parentElement) return;
         let bar = document.getElementById('ndtDispStationTransferUndoBar');
@@ -4584,8 +4591,7 @@
         const container = document.getElementById('ndtDispEditPointList');
         if (!container) return;
         const isMemberDisp = group.category === '부재변위';
-        // 이전 복잡한 패널·인라인 폼 정리
-        removeNdtDispStationTransferPanel();
+        // 이전 인라인 폼 정리
         document.querySelectorAll('#ndtDispEditPointList .ndt-disp-row-transfer-form').forEach((el) => el.remove());
         if (!group.points || group.points.length === 0) {
             container.innerHTML = '<div style="color:#a3a3a3; font-size:0.85rem; padding:0.5rem;">측정 지점이 없습니다. MARK 모드로 도면을 클릭해 지점을 추가하세요.</div>';

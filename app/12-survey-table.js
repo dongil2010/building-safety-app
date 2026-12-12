@@ -1379,6 +1379,10 @@
             d.defectType, d.cause, d.size, d.crackWidth, d.crackLength, d.itemCount, d.crackMeasures
         ]);
         let changedAny = false;
+        // 2026-12-12 조사표에서 고친 칸도 Ctrl+Z(되돌리기)로 돌린다 — 바뀌기 전 모습을 떠 두고, 실제로 바뀌었을 때만 넣는다
+        const histKey = `${state.currentBuildingId}_${state.currentFloor}`;
+        const histSnap = (state.currentBuildingId && typeof snapshotDefectHistoryEntry === 'function')
+            ? snapshotDefectHistoryEntry(histKey, key !== histKey ? [key] : null) : null;
         targetIds.forEach(id => {
             const defect = list.find(d => d.id === id);
             if (!defect) return;
@@ -1486,6 +1490,7 @@
         // 2026-11-24 전체층 조사표에서 다른 층 행을 고치면 그 층을 올릴 목록에 넣는다.
         // 저장은 지금 보는 층만 올릴 목록에 넣어서, 다른 층 수정이 서버에 안 올라갔다(능주고 73건).
         if (changedAny && key && typeof markFloorKeyDirty === 'function') markFloorKeyDirty(key);
+        if (changedAny && histSnap != null && typeof pushDefectHistorySnapshot === 'function') pushDefectHistorySnapshot(histSnap);
         saveStateToLocalStorage();
         if (typeof drawCanvas === 'function') drawCanvas();
         if (typeof renderDefectListPanel === 'function') renderDefectListPanel();

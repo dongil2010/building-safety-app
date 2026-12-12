@@ -890,6 +890,32 @@
         }
     };
 
+    /**
+     * 2026-12-12 내보내기 중복 실행 잠금 — 만드는 중에 버튼을 또 누르면(또는 onclick+addEventListener 로
+     * 한 번 눌러 두 번 불리면) 같은 파일을 두 번 만들던 것을 막는다. 이미 도는 중이면 안내만 하고 돌아간다.
+     */
+    window.bsaSingleFlightExport = function (name, label) {
+        const fn = window[name];
+        if (typeof fn !== 'function' || fn.__bsaSingleFlight) return;
+        let busy = false;
+        let startedAt = 0;
+        const wrapped = async function (...args) {
+            if (busy) {
+                // 같은 클릭으로 두 번 불린 것(onclick + addEventListener)은 조용히 넘긴다
+                if (Date.now() - startedAt < 800) return;
+                if (typeof window.showToast === 'function') window.showToast(label + ' 만드는 중입니다. 끝난 뒤 다시 눌러 주세요.', 'info', 2500);
+                return;
+            }
+            busy = true;
+            startedAt = Date.now();
+            try { return await fn.apply(this, args); } finally { busy = false; }
+        };
+        wrapped.__bsaSingleFlight = true;
+        wrapped.__bsaInner = fn;
+        window[name] = wrapped;
+    };
+    window.bsaSingleFlightExport('exportPDF', 'PDF 보고서를');
+
     // --- HWPX 균열 게이지·팁 측정결과 (templates/hwpx_crack_monitor.hwpx) ---
     const HWPX_HP_NS = 'http://www.hancom.co.kr/hwpml/2011/paragraph';
     const HWPX_HC_NS = 'http://www.hancom.co.kr/hwpml/2011/core';

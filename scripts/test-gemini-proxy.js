@@ -153,5 +153,16 @@ const tokens = { good: { uid: 'u1', firebase: { sign_in_provider: 'password' } }
     assert.strictEqual(r2.status, 401);
     assert.strictEqual(called, false);
 
+    // 2026-12-12 오류 → 한글 원인 + 할 일(다시 로그인·다시 시도)
+    assert.strictEqual(G.describeError(401, '{}').kind, 'relogin');
+    assert.strictEqual(G.describeError(0, '').kind, 'retry');
+    assert.strictEqual(G.describeError(429, '{"error":{"message":"Resource exhausted"}}').kind, 'retry');
+    assert.ok(/1~2분/.test(G.describeError(429, '{"error":{"message":"Resource exhausted"}}').message), '영어 원문 대신 한글');
+    assert.strictEqual(G.describeError(403, '{"error":{"code":403,"message":"회사 승인 전입니다."}}').message, '회사 승인 전입니다.', '서버 한글 문구는 그대로');
+    assert.strictEqual(G.describeError(403, '').kind, 'none');
+    assert.strictEqual(G.describeError(503, 'oops').kind, 'retry');
+    const e401 = await G.errorFromResponse({ status: 401, text: async () => '{"error":{"message":"토큰이 만료되었습니다."}}' });
+    assert.ok(e401 instanceof Error && e401.message === '토큰이 만료되었습니다.' && e401.bsaGemini.kind === 'relogin');
+
     console.log('test-gemini-proxy: ok');
 })().catch((e) => { console.error(e); process.exit(1); });

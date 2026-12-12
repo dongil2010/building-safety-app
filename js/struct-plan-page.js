@@ -342,6 +342,13 @@
         redraw();
         runColumnMatch();
     }
+    /** 2026-12-12 AI 연결 오류(로그인 풀림·호출 한도·인터넷)는 원인 + 「다시 시도」·「다시 로그인」 창으로 */
+    function showGeminiError(err, retry) {
+        var G = window.BSA && window.BSA.gemini;
+        if (!err || !err.bsaGemini || !G || typeof G.showError !== 'function') return;
+        G.showError(err, { onRetry: function () { if (!st.aiBusy) retry(); } });
+    }
+
     async function runAiStep(step) {
         if (!st.base || !AI) return;
         var sel = $('readMode');
@@ -372,6 +379,7 @@
         } catch (err) {
             console.error(err);
             setStatus('AI로 읽지 못했습니다: ' + (err && err.message ? err.message : err), 'warn');
+            showGeminiError(err, function () { runAiStep(step); });
         } finally {
             st.aiBusy = false; syncAiButtons();
         }
@@ -434,6 +442,7 @@
         } catch (err) {
             console.error(err);
             setStatus('AI로 읽지 못했습니다: ' + (err && err.message ? err.message : err), 'warn');
+            showGeminiError(err, function () { runAiColumnsTiled(r, keep); });
         } finally {
             st.aiBusy = false; syncAiButtons();
         }

@@ -2582,6 +2582,18 @@
         }
     }
 
+    /** 2026-12-12 미리 떠 둔 스냅샷(snapshotDefectHistoryEntry)을 되돌리기에 넣는다 — 실제로 바뀐 때만 넣는 곳(조사표 칸 수정)용 */
+    function pushDefectHistorySnapshot(snap) {
+        if (!state.currentBuildingId || snap == null) return;
+        const key = getDefectHistoryKey();
+        if (!defectHistory[key]) defectHistory[key] = { undo: [], redo: [] };
+        const h = defectHistory[key];
+        h.undo.push(snap);
+        if (h.undo.length > 30) h.undo.shift();
+        h.redo = [];
+        updateUndoRedoButtons();
+    }
+
     function undoDefectChange() {
         const key = getDefectHistoryKey();
         const h = defectHistory[key];

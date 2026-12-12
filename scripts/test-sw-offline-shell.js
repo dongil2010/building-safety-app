@@ -370,17 +370,30 @@ function testCacheNameStillRewritable() {
 /* 9. 별도 페이지는 오프라인 셸을 덮어쓰지 않는다                          */
 /* ------------------------------------------------------------------ */
 
-function testOtherPagesNotShell() {
-    // photo-capture.html / report-summary.html 을 SW가 가로채면 그 HTML이 셸(./index.html) 자리에
-    // 저장돼, 오프라인으로 앱을 열 때 엉뚱한 페이지가 뜬다.
-    const sw = loadServiceWorker(onlineServer('V1'));
-    ['photo-capture.html?s=abc', 'report-summary.html'].forEach((page) => {
-        const hit = fireFetch(sw, request(SCOPE + page, { mode: 'navigate', destination: 'document' }));
-        assert.ok(!hit.called, page + ' 요청을 SW가 가로챘다 — 오프라인 셸이 이 페이지로 덮어써진다');
-    });
+async function testOtherPagesNotShell() {
+    // photo-capture.html / report-summary.html 을 SW가 셸 자리에 저장하면, 오프라인으로 앱을 열 때
+    // 엉뚱한 페이지가 뜬다. photo-capture 는 가로채지 않고, report-summary·struct-plan 은 (2026-12-12)
+    // 자기 주소로 따로 보관해 오프라인에서도 열리게 한다.
+    let online = true;
+    const sw = loadServiceWorker((url, init) => (online ? onlineServer('V1')(url, init) : OFFLINE()));
+    const cap = fireFetch(sw, request(SCOPE + 'photo-capture.html?s=abc', { mode: 'navigate', destination: 'document' }));
+    assert.ok(!cap.called, 'photo-capture.html 요청을 SW가 가로챘다');
+    for (const page of ['report-summary.html', 'struct-plan.html']) {
+        const hit = fireFetch(sw, request(SCOPE + page + '?from=app', { mode: 'navigate', destination: 'document' }));
+        assert.ok(hit.called, page + ' 는 따로 보관해야 한다');
+        await hit.settled();
+        const shell = sw.caches.caches.get('building-safety-shell');
+        assert.ok(!(shell && shell.map && Array.from(shell.map.keys()).some((k) => /index\.html/.test(k))),
+            page + ' 가 셸(index.html) 자리에 저장됐다');
+        online = false;
+        const off = fireFetch(sw, request(SCOPE + page, { mode: 'navigate', destination: 'document' }));
+        const res = await off.settled();
+        assert.ok(res && res.status !== 503 && (await res.text()).indexOf(page) >= 0, page + ' 를 오프라인에서 못 연다');
+        online = true;
+    }
     const app = fireFetch(sw, request(SCOPE + 'index.html', { mode: 'navigate', destination: 'document' }));
     assert.ok(app.called, 'index.html 요청은 SW가 처리해야 한다');
-    console.log('  별도 페이지: 가로채지 않음 (셸 보호)');
+    console.log('  별도 페이지: 셸 자리 안 덮음, 보고서 요약·구조도는 오프라인 보관');
 }
 
 /* 2026-12-02 D-2: 새 셸을 받다가 한 파일이라도 실패하면 옛 셸(HTML·스크립트 짝)을 그대로 둔다 */
@@ -424,7 +437,7 @@ async function testPartialWarmKeepsOldShell() {
     testForeignRequestsUntouched();
     await testShellSurvivesActivate();
     testCacheNameStillRewritable();
-    testOtherPagesNotShell();
+    await testOtherPagesNotShell();
     console.log('test-sw-offline-shell: ok');
 })().catch((err) => {
     console.error(err && err.message ? err.message : err);

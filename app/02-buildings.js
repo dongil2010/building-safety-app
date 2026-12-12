@@ -3527,7 +3527,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             const notes = document.getElementById('inputBuildingNotes')?.value || '';
 
             const newBuildingId = 'bldg-' + Date.now();
-            const safeUploadedDrawings = Array.isArray(window.selectedUploadedDrawings) ? window.selectedUploadedDrawings : [];
+            const safeUploadedDrawings = Array.isArray(window.selectedUploadedDrawings) ? window.selectedUploadedDrawings.slice() : [];
 
             // 같은 층으로 지정된 파일이 여러 개면 저장 시 마지막 파일만 남고 나머지는 사라지므로 사전 확인
             const dupCounts = {};
@@ -3745,6 +3745,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         const mode = focusSection === 'drawing' ? 'drawing' : 'info';
         window.currentEditingBuilding = bldg;
         window.selectedEditUploadedDrawings = [];
+        window._editDrawingTargetFloor = null;
         window.editDrawingPreviewManualOrder = false;
         window._editBuildingMode = mode;
         // 수정창 층 목록도 점검 층 목록과 같은 기준 — 도면 없는 층은 열 때 정리하고 다시 그린다
@@ -4591,6 +4592,15 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         usedFloorCodesFromItems(window.selectedEditUploadedDrawings).forEach((c) => used.push(c));
 
         const parsedItems = assignDrawingUploadItems(files, used);
+        // 2026-12-12 빈 층 화면의 「이 층 도면 바로 올리기」로 고른 파일 1개 = 그 층(파일 이름과 상관없이)
+        const targetFloor = window._editDrawingTargetFloor;
+        window._editDrawingTargetFloor = null;
+        if (targetFloor && parsedItems.length === 1 && bldg) {
+            const fl = (bldg.floorsList || []).find((f) => f && f.floorCode === targetFloor);
+            parsedItems[0].floorCode = targetFloor;
+            parsedItems[0].floorLabel = (fl && fl.floorLabel) || window.getFloorLabelFromCode(targetFloor, bldg) || targetFloor;
+            parsedItems[0].matched = true;
+        }
 
         window.selectedEditUploadedDrawings = (window.selectedEditUploadedDrawings || []).concat(parsedItems);
         const hasUnmatched = parsedItems.some((it) => it.matched === false);
@@ -4606,6 +4616,30 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         if (unmatchedCount > 0) {
             window.showToast(`${unmatchedCount}개 파일은 층을 파일명에서 못 찾았습니다. 목록에서 층을 고르기 전에는 저장되지 않습니다.`, 'warning', 5500);
         }
+    }
+
+    // 2026-12-12 도면 없는 층 빈 화면 → 도면 수정 창을 열고 파일 고르기를 바로 띄운다(고른 1개는 이 층으로)
+    const btnUploadDrawingForThisFloor = document.getElementById('btnUploadDrawingForThisFloor');
+    if (btnUploadDrawingForThisFloor) {
+        btnUploadDrawingForThisFloor.addEventListener('click', () => {
+            const bldgId = window.state.currentBuildingId;
+            const floorCode = window.state.currentFloor;
+            if (!bldgId || !floorCode) { window.showToast('건물과 층을 먼저 고르세요.', 'warning'); return; }
+            window.openEditBuildingModalFunc(bldgId, 'drawing');
+            if (!window.currentEditingBuilding || window.currentEditingBuilding.id !== bldgId) return;
+            window._editDrawingTargetFloor = floorCode;
+            // 같은 클릭 안에서 열어야 브라우저가 파일 창을 막지 않는다
+            const pick = document.getElementById('inputEditBuildingDrawingsPdf');
+            if (pick) {
+                pick.setAttribute('accept', 'application/pdf,.pdf,.dxf,image/*');
+                const restore = () => pick.setAttribute('accept', 'application/pdf,.pdf,.dxf');
+                pick.addEventListener('change', restore, { once: true });
+                // 파일 창을 그냥 닫으면 이 층 지정도 푼다(나중에 직접 고른 파일이 이 층으로 가지 않게)
+                pick.addEventListener('cancel', () => { restore(); window._editDrawingTargetFloor = null; }, { once: true });
+                try { pick.click(); } catch (_e) { restore(); }
+            }
+            window.showToast('고른 도면 파일 1개는 이 층(' + floorCode + ')으로 들어갑니다. 확인 후 「저장」을 누르세요.', 'info', 5000);
+        });
     }
 
     const inputEditDrawings = document.getElementById('inputEditBuildingDrawings');
@@ -4931,7 +4965,8 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             if (!bldg.floorDrawings) bldg.floorDrawings = {};
             if (!bldg.floorsList) bldg.floorsList = [];
 
-            const newFiles = Array.isArray(window.selectedEditUploadedDrawings) ? window.selectedEditUploadedDrawings : [];
+            // 2026-12-12 시작 시점 목록을 복사해 고정 — 변환 도중 창 목록이 바뀌어도(다른 건물 편집 등) 섞이지 않게
+            const newFiles = Array.isArray(window.selectedEditUploadedDrawings) ? window.selectedEditUploadedDrawings.slice() : [];
 
             // 신규추가 파일 중 같은 층으로 지정된 것이 있으면 저장 전 확인 (마지막 파일만 남고 나머지는 사라짐)
             if (newFiles.length > 0) {
@@ -5213,14 +5248,14 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                 }
             });
             // 다시 넣은 층의 묘비 해제·다시 넣은 시각을 목록 쪽 객체에도(저장·동기화는 목록 쪽을 쓴다)
-            (window.selectedEditUploadedDrawings || []).forEach((it) => {
+            newFiles.forEach((it) => {
                 if (it && it.floorCode) mirrorFloorTombstoneToLiveBuildings(bldg, it.floorCode);
             });
             const floorsForKeep = (bldg.floorsList && bldg.floorsList.length)
                 ? bldg.floorsList
                 : (bldg.drawingFloorCodes || []).map((c) => ({ floorCode: c }));
             if (floorsForKeep.length) {
-                const preferNew = (window.selectedEditUploadedDrawings || [])
+                const preferNew = newFiles
                     .map((it) => it && it.floorCode)
                     .filter(Boolean)
                     .pop();

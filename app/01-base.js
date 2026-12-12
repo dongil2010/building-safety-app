@@ -352,20 +352,49 @@ document.addEventListener('DOMContentLoaded', () => {
     };
 
     let _loadingDepth = 0;
+    /**
+     * 2026-12-12 로딩창 진행률 바 — 문구에 「(3/12 층)」「2/5」 같은 진행 숫자가 있으면 바를 채운다.
+     * 문구를 바꾸는 곳이 여럿이라(updateLoadingText, .loading-text 직접 수정) 문구 변화를 지켜본다.
+     */
+    function bsaLoadingProgressOf(text) {
+        const m = /(\d+)\s*\/\s*(\d+)/.exec(String(text || ''));
+        if (!m) return null;
+        const cur = Number(m[1]);
+        const total = Number(m[2]);
+        if (!(total > 1) || cur < 0 || cur > total) return null;
+        return cur / total;
+    }
+    window.bsaLoadingProgressOf = bsaLoadingProgressOf;
+    function syncLoadingProgressBar(overlay) {
+        const bar = overlay && overlay.querySelector('.loading-progress');
+        const textEl = overlay && overlay.querySelector('.loading-text');
+        if (!bar || !textEl) return;
+        const p = bsaLoadingProgressOf(textEl.textContent);
+        bar.hidden = p == null;
+        const fill = bar.querySelector('.loading-progress-fill');
+        if (fill && p != null) fill.style.width = Math.round(p * 100) + '%';
+    }
     window.showLoading = function(text = '처리 중입니다...') {
         let overlay = document.getElementById('globalLoadingOverlay');
         if (!overlay) {
             overlay = document.createElement('div');
             overlay.id = 'globalLoadingOverlay';
             overlay.className = 'loading-overlay';
-            overlay.innerHTML = '<div class="loading-box"><div class="loading-spinner"></div><div class="loading-text"></div></div>';
+            overlay.innerHTML = '<div class="loading-box"><div class="loading-spinner"></div><div class="loading-text"></div>'
+                + '<div class="loading-progress" hidden><div class="loading-progress-fill"></div></div></div>';
             document.body.appendChild(overlay);
+            if (typeof MutationObserver === 'function') {
+                const textEl = overlay.querySelector('.loading-text');
+                new MutationObserver(() => syncLoadingProgressBar(overlay))
+                    .observe(textEl, { childList: true, characterData: true, subtree: true });
+            }
         }
         // showLoading 한 번 = hideLoading 한 번. 예전엔 이미 보이면 깊이를 안 올려서, 바깥 작업 도중
         // 안쪽 작업이 show→hide 하면 바깥 작업이 아직 도는데 로딩창이 닫혔다.
         // 진행 문구만 바꿀 때는 updateLoadingText를 쓴다(showLoading을 반복하면 깊이가 쌓여 안 닫힌다).
         _loadingDepth++;
         overlay.querySelector('.loading-text').textContent = text;
+        syncLoadingProgressBar(overlay);
         overlay.style.display = 'flex';
     };
     window.hideLoading = function() {

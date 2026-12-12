@@ -60,6 +60,24 @@
     })();
     (function () {
         var ua = navigator.userAgent || '';
+        // 2026-12-12 설정 「화면 모드」로 직접 고른 값(js/core/layout-mode.js와 같은 키·규칙)
+        var pref = 'auto';
+        try { pref = localStorage.getItem('bsa_layout_mode_pref') || 'auto'; } catch (_) {}
+        if (pref === 'tablet') {
+            document.documentElement.classList.add('layout-tablet');
+            document.documentElement.classList.remove('layout-desktop');
+            return;
+        }
+        if (pref === 'pc') {
+            var pcFine = false;
+            try { pcFine = !!(window.matchMedia && window.matchMedia('(pointer: fine)').matches); } catch (_) {}
+            if (/Android|iPhone|iPad|Mobile/i.test(ua) || (navigator.maxTouchPoints > 0 && !(/Windows/i.test(ua) && pcFine))) {
+                document.documentElement.classList.add('layout-desktop');
+                var pcVp = document.getElementById('viewportMeta');
+                if (pcVp) pcVp.setAttribute('content', 'width=1280, initial-scale=1.0, minimum-scale=0.25, maximum-scale=5.0, user-scalable=yes');
+            }
+            return;
+        }
         var tablet = /iPad|Tablet|PlayBook|Silk/i.test(ua)
             || (/Android/i.test(ua) && !/Mobile/i.test(ua))
             || (/Macintosh/i.test(ua) && navigator.maxTouchPoints > 1);
@@ -297,6 +315,9 @@
                             </button>
                             <button type="button" class="btn btn-outline hero-btn-perf-mode" id="btnTogglePerfMode" title="성능 모드 — 클릭 시 자동 → 저사양 ON → 고성능 순환">
                                 <i class="fa-solid fa-gauge-simple"></i> <span class="perf-mode-label">자동</span>
+                            </button>
+                            <button type="button" class="btn btn-outline hero-btn-layout-mode" id="btnToggleLayoutMode" title="화면 모드 — 클릭 시 자동 → PC → 태블릿 순환 (이 기기에 기억, 바꾸면 새로 불러옴)">
+                                <i class="fa-solid fa-display"></i> 화면 <span class="layout-mode-label">자동</span>
                             </button>
                             <button type="button" class="btn btn-outline hero-btn-clear-pdf-cache" id="btnClearImageCache" title="이 기기에 받아 둔 도면 그림(확대용 포함) 캐시를 지우고 서버에서 다시 받습니다 (서버에 올라간 층만 · 업로드 대기 도면은 보존)">
                                 <i class="fa-solid fa-image"></i> 도면 이미지 캐시 지우기
@@ -567,6 +588,9 @@
                                 <i class="fa-regular fa-image" aria-hidden="true"></i>
                                 <p class="map-drawing-empty-msg">이 층에 등록된 도면이 없습니다.</p>
                                 <p class="map-drawing-empty-hint">홈 탭에서 건물 등록·수정 시 층별 도면(PDF·이미지)을 업로드해 주세요.</p>
+                                <button type="button" class="btn btn-primary btn-sm map-drawing-empty-upload" id="btnUploadDrawingForThisFloor" title="이 층 도면 파일(PDF·DXF·이미지)을 골라 바로 이 층에 넣습니다">
+                                    <i class="fa-solid fa-file-arrow-up"></i> 이 층 도면 바로 올리기
+                                </button>
                             </div>
                         </div>
                         <canvas id="planCanvas"></canvas>

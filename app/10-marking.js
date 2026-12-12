@@ -11,10 +11,6 @@
         });
     });
 
-    // Open Add Building Modal CTA
-    const btnOpenAddBuildingModal = document.getElementById('btnOpenAddBuildingModal');
-    if (btnOpenAddBuildingModal) btnOpenAddBuildingModal.addEventListener('click', () => window.openAddBuildingModalFunc());
-
     const btnCloseAddBuildingModal = document.getElementById('btnCloseAddBuildingModal');
     if (btnCloseAddBuildingModal) btnCloseAddBuildingModal.addEventListener('click', () => window.closeAddBuildingModalFunc());
 
@@ -5251,7 +5247,20 @@
                 window.showToast('현재 층에 등록된 결함이 없습니다.', 'info');
                 return;
             }
-        if (!await window.confirmDelete(`현재 층의 결함 ${defects.length}건을 모두 삭제할까요? (되돌리기로 복원 가능)`)) return;
+            // 2026-12-12 몇 건이 지워지는지 층 이름·사진 수까지 보여 주고, 10건 이상이면 건수를 직접 적어야 지운다
+            const floorName = (typeof window.getFloorLabelFromCode === 'function'
+                ? window.getFloorLabelFromCode(state.currentFloor, state.currentBuilding) : '') || state.currentFloor || '현재 층';
+            const photoCount = defects.reduce((n, d) => n + ((d && ((d.photos && d.photos.length) || (d.photoIds && d.photoIds.length))) || 0), 0);
+            const msg = `「${floorName}」 결함 ${defects.length}건${photoCount ? `(사진 ${photoCount}장 포함)` : ''}을 모두 삭제할까요?\n(되돌리기로 복원 가능 · 비파괴 마킹은 그대로)`;
+            if (defects.length >= 10 && typeof window.appPrompt === 'function') {
+                const typed = await window.appPrompt(msg + `\n\n잘못 누르지 않게, 지울 건수 ${defects.length} 을(를) 적어 주세요.`, '',
+                    { title: '전체 초기화', okText: '모두 삭제' });
+                if (typed === null) return;
+                if (String(typed).replace(/[^0-9]/g, '') !== String(defects.length)) {
+                    window.showToast('건수가 맞지 않아 지우지 않았습니다.', 'info');
+                    return;
+                }
+            } else if (!await window.confirmDelete(msg)) return;
 
             closeDefectModal({ discardPending: true });
             pushDefectHistory();
@@ -5310,7 +5319,9 @@
     window.addEventListener('keydown', (e) => {
         const tag = (e.target && e.target.tagName || '').toUpperCase();
         if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || (e.target && e.target.isContentEditable)) return;
-        if (!document.getElementById('tab-map')?.classList.contains('active')) return;
+        // 2026-12-12 상태조사표 탭에서도(조사표 칸 수정 되돌리기)
+        if (!document.getElementById('tab-map')?.classList.contains('active')
+            && !document.getElementById('tab-survey')?.classList.contains('active')) return;
         if (e.ctrlKey && !e.shiftKey && e.key.toLowerCase() === 'z') {
             e.preventDefault();
             undoDefectChange();

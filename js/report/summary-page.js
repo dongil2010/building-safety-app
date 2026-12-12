@@ -1132,6 +1132,13 @@
     }
 
     /** 최종안 의견 AI로 쓰기: 최종안에 담은 항목마다 AI 의견 한 줄과 ②⑥ 보수방안을 받는다(비교표 AI안 칸에 나온다) */
+    /** 2026-12-12 AI 연결 오류(로그인 풀림·호출 한도·인터넷)는 원인 + 「다시 시도」·「다시 로그인」 창으로 */
+    function showGeminiError(err, retry) {
+        const G = window.BSA && window.BSA.gemini;
+        if (!err || !err.bsaGemini || !G || typeof G.showError !== 'function') return;
+        G.showError(err, { onRetry: () => retry() });
+    }
+
     async function runAiFinal() {
         // 2026-12-02: 키는 서버에만(js/shared/gemini-proxy.js). 회사 계정으로 로그인해야 쓴다
         const key = '';
@@ -1177,6 +1184,7 @@
                 + (miss ? ' (' + miss + '개 분류는 줄 수가 맞지 않아 빠졌습니다. 다시 누르면 다시 받습니다.)' : ''), 'ok');
         } catch (e) {
             setAiNote(e.message || String(e), 'err');
+            showGeminiError(e, runAiFinal);
         } finally {
             btn.disabled = false;
         }
@@ -1211,7 +1219,9 @@
             try {
                 got = await ai.requestOpinions(key, input);
             } catch (e) {
-                throw new Error('주요 점검결과는 골랐지만 의견을 받지 못했습니다. 다시 눌러 주세요. (' + (e.message || e) + ')');
+                const wrapped = new Error('주요 점검결과는 골랐지만 의견을 받지 못했습니다. 다시 눌러 주세요. (' + (e.message || e) + ')');
+                if (e && e.bsaGemini) wrapped.bsaGemini = e.bsaGemini;
+                throw wrapped;
             }
             const odd = {};
             input.cats.forEach((c) => {
@@ -1232,6 +1242,7 @@
             else setAiNote('AI안을 받았습니다. 비교표에서 읽어 보고 쓸 항목과 의견을 고르세요.', 'ok');
         } catch (e) {
             setAiNote(e.message || String(e), 'err');
+            showGeminiError(e, runAi);
         } finally {
             btn.disabled = false;
         }

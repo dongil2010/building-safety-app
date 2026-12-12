@@ -943,12 +943,10 @@
         const kinds = getSelectedCrackKindsFromUi();
         const isCrack = isCrackKindLabel(dType) || kinds.length > 0 || /균열/.test(String(dType));
         const isGood = isGoodDefectType(dType);
-        const crackGroup = document.getElementById('defectCrackSizeGroup');
         const measureGroup = document.getElementById('quickMeasureGroup');
         const freeLabel = document.getElementById('defectSizeFreeLabel');
         const sizeGroup = document.getElementById('defectSizeFreeGroup');
         const causeGroup = document.getElementById('defectCauseGroup');
-        if (crackGroup) crackGroup.style.display = (isCrack && !isGood) ? '' : 'none';
         if (measureGroup) measureGroup.style.display = isGood ? 'none' : '';
         if (freeLabel) {
             freeLabel.textContent = isCrack

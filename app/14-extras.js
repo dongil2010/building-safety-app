@@ -3,6 +3,17 @@
     // 🛠️ 6대 추천 개선 및 신규 기능 모듈 (100% 한글 주석 & 독립 보조엔진)
     // ==========================================================================
 
+    // 2026-12-12 내보내기 중복 실행 잠금(app/13-report-export.js bsaSingleFlightExport) — 한글·도면 출력
+    if (typeof window.bsaSingleFlightExport === 'function') {
+        [['exportHwpxSurveyTable', '한글(HWPX) 파일을'],
+            ['exportVectorPdfWithScopeChoice', '벡터 PDF를'],
+            ['exportFloorDrawingWithScopeChoice', 'DXF·PDF 출력 파일을'],
+            ['exportMarkingDxfWithScopeChoice', '마킹 DXF를'],
+            ['exportMarkingEmfWithScopeChoice', 'EMF 파일을'],
+            ['exportMarkingSvgWithScopeChoice', 'SVG 파일을']]
+            .forEach(([n, label]) => window.bsaSingleFlightExport(n, label));
+    }
+
     // --- 2. 도면 손상 유형별 필터링 선택 이벤트 ---
     const filterDamageTypeSel = document.getElementById('filterDamageType');
     if (filterDamageTypeSel) {
@@ -570,11 +581,6 @@
     const btnSpeechLocation = document.getElementById('btnSpeechLocation');
     if (btnSpeechLocation) {
         btnSpeechLocation.addEventListener('click', () => window.startSpeechRecognition('defectLocation', btnSpeechLocation));
-    }
-
-    const btnSpeechSize = document.getElementById('btnSpeechSize');
-    if (btnSpeechSize) {
-        btnSpeechSize.addEventListener('click', () => window.startSpeechRecognition('defectSize', btnSpeechSize));
     }
 
     // --- 6. Excel 상태조사표 다운로드 엔진 ---

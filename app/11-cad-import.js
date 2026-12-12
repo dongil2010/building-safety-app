@@ -113,7 +113,7 @@
         });
 
         if (validDefects.length === 0) {
-            alert('가져올 유효한 결함 데이터가 없습니다.');
+            window.appAlert('가져올 유효한 결함 데이터가 없습니다.');
             cancelCadCalibration();
             return;
         }
@@ -716,12 +716,12 @@
         if (!state.defects) state.defects = {};
         if (!state.defects[floorKey]) state.defects[floorKey] = [];
         const parsed = window.BSA.cadDesktopImport.parseCadJson(text);
-        if (!parsed.ok) { alert(parsed.error); return false; }
+        if (!parsed.ok) { window.appAlert(parsed.error); return false; }
         try {
             startCad2PointCalibration(parsed.data, floorKey, bldg);
         } catch (err) {
             console.error('[importCadPinsJson Error]', err);
-            alert('캐드 JSON 파일을 불러오는 중 오류가 발생했습니다:\n' + err.message);
+            window.appAlert('캐드 JSON 파일을 불러오는 중 오류가 발생했습니다:\n' + err.message);
             return false;
         }
         return true;
@@ -760,7 +760,7 @@
     /** 읽은 파일을 바로 불러오고, 저장 시각·개수는 작은 알림으로만(2026-10-20 「더 번거로워졌어」 → 확인창 없앰) */
     function cadLoadDesktopText(text, mtime, where) {
         const parsed = window.BSA.cadDesktopImport.parseCadJson(text);
-        if (!parsed.ok) { alert(parsed.error); return; }
+        if (!parsed.ok) { window.appAlert(parsed.error); return; }
         const when = mtime ? new Date(mtime).toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '';
         window.showToast?.(`📐 ${where} cad_defects_import.json${when ? ` (${when})` : ''} · 결함 ${parsed.count}개`, 'info', 3500);
         processCadJsonText(text);
@@ -2009,7 +2009,7 @@
         opts = opts || {};
         const wantAuto = opts.autoMatch !== false;
         const MA = window.BSA && window.BSA.markingAlign;
-        if (!MA) { alert('마킹 맞추기 모듈이 로드되지 않았습니다. Ctrl+F5로 새로고침 후 다시 시도하세요.'); return; }
+        if (!MA) { window.appAlert('마킹 맞추기 모듈이 로드되지 않았습니다. Ctrl+F5로 새로고침 후 다시 시도하세요.'); return; }
         const floorKey = drawingAlignFloorKey();
         if (!floorKey || !state.bgImage) { window.showToast?.('도면이 열린 층에서 사용하세요.', 'warning'); return; }
         const cnt = countFloorAlignableMarkings(floorKey);

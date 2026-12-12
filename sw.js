@@ -298,6 +298,37 @@ async function shellNetworkFirst(request, isHtml, event) {
     }
 }
 
+/**
+ * 2026-12-12 별도 화면(보고서 요약·구조도): 셸(index.html)과 따로, 화면 주소(? 뺀 것)로 보관.
+ * photo-capture.html 은 넣지 않는다 — 주소의 ?s= 세션이 매번 다르고, 온라인이어야만 쓸 수 있다.
+ */
+const SIDE_PAGES = ['report-summary.html', 'struct-plan.html'];
+function isSidePage(url) {
+    try {
+        const name = new URL(url).pathname.split('/').pop();
+        return SIDE_PAGES.indexOf(name) >= 0;
+    } catch (e) {
+        return false;
+    }
+}
+
+async function sidePageNetworkFirst(request, event) {
+    const u = new URL(request.url);
+    const key = u.origin + u.pathname;
+    try {
+        const res = await fetch(request, { cache: 'no-store' });
+        if (res && res.ok && res.type === 'basic') {
+            const clone = res.clone();
+            keepAlive(event, caches.open(SHELL_CACHE).then((c) => c.put(key, clone)).catch(() => {}));
+        }
+        return res;
+    } catch (e) {
+        const cached = await caches.match(key);
+        if (cached) return cached;
+        return offlineResponse('오프라인 — 이 화면을 온라인에서 한 번 연 뒤에 오프라인에서도 열립니다.');
+    }
+}
+
 self.addEventListener('fetch', (event) => {
     if (event.request.method !== 'GET') return;
 
@@ -329,7 +360,11 @@ self.addEventListener('fetch', (event) => {
     // 2026-10-08: 앱 화면(index.html)이 아닌 별도 페이지(photo-capture.html, report-summary.html)는
     // 가로채지 않는다. 가로채면 shellNetworkFirst가 그 HTML을 오프라인 셸(./index.html) 자리에
     // 덮어써서, 오프라인으로 앱을 열 때 엉뚱한 페이지가 뜬다.
-    if (isHtml && !isAppShellPage(url)) return;
+    // 2026-12-12: 단, 보고서 요약·구조도 화면은 자기 주소로 따로 보관해(셸 자리와 안 섞임) 오프라인에서도 연다.
+    if (isHtml && !isAppShellPage(url)) {
+        if (isSidePage(url)) event.respondWith(sidePageNetworkFirst(event.request, event));
+        return;
+    }
 
     if (isHtml || isMutableAppAsset(url)) {
         event.respondWith(shellNetworkFirst(event.request, isHtml, event));
