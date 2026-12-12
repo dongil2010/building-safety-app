@@ -1701,12 +1701,37 @@
                 return;
             }
             try {
-                await startDrawingAlign();
+                await startDrawingAlign({ autoMatch: false });
                 const st = window.drawingAlignState;
                 if (st && st.floorKey === floorKey && st.ghost && st.ghost.raw) {
-                    autoAlignByFrame();
-                    if (!window.drawingAlignState || !window.drawingAlignState.T) {
-                        window.showToast?.('도면이 바뀌었습니다 — 옛 도면(빨강)과 새 도면에서 같은 점을 차례로 눌러 마킹을 맞추세요.', 'info', 7000);
+                    let matched = false;
+                    try {
+                        window.showLoading?.('도면 자동 맞추기 계산 중...');
+                        await new Promise((resolve) => {
+                            const t = setTimeout(resolve, 50);
+                            requestAnimationFrame(() => { clearTimeout(t); resolve(); });
+                        });
+                        if (window.drawingAlignState === st && drawingAlignFloorKey() === floorKey) {
+                            matched = runAutoAlignDrawing();
+                        }
+                    } finally {
+                        window.hideLoading?.();
+                    }
+                    if (window.drawingAlignState !== st || drawingAlignFloorKey() !== floorKey) return;
+                    if (matched && st.autoResult) {
+                        const pct = Math.round(st.autoResult.score * 100);
+                        window.showToast?.(
+                            st.autoResult.confidence === 'high'
+                                ? `자동으로 맞췄습니다(일치도 ${pct}%). 확인 후 「✅ 확정」을 누르세요.`
+                                : `자동으로 맞췄습니다(일치도 ${pct}%). 어긋난 곳이 있으면 미세 조정하거나 「직접 점 찍기」를 누르세요.`,
+                            st.autoResult.confidence === 'high' ? 'success' : 'info',
+                            6500
+                        );
+                    } else {
+                        autoAlignByFrame();
+                        if (!window.drawingAlignState || !window.drawingAlignState.T) {
+                            window.showToast?.('도면이 바뀌었습니다 — 옛 도면(빨강)과 새 도면에서 같은 점을 차례로 눌러 마킹을 맞추세요.', 'info', 7000);
+                        }
                     }
                 } else if (st) {
                     window.showToast?.('도면이 바뀌었습니다 — 마킹의 점과 새 도면의 같은 자리를 차례로 눌러 맞추세요.', 'info', 7000);
@@ -1788,6 +1813,108 @@
         return { x0: b.x0 * sx, y0: b.y0 * sy, x1: (b.x1 + 1) * sx, y1: (b.y1 + 1) * sy };
     }
 
+    /** 도면 이미지에서 2x2 min-pooling으로 얇은 CAD 선을 보존한 밝기 배열을 뽑는다 */
+    function extractAlignLum(img, maxDim = 640) {
+        const nw = img && (img.naturalWidth || img.width);
+        const nh = img && (img.naturalHeight || img.height);
+        if (!(nw > 8 && nh > 8)) return null;
+        const kOut = Math.min(1, maxDim / Math.max(nw, nh));
+        const w = Math.max(16, Math.round(nw * kOut));
+        const h = Math.max(16, Math.round(nh * kOut));
+        // 얇은 선이 줄어들 때 사라지지 않도록 2배 크기에서 2x2 min-pooling(어두운 선 유지)
+        const canPool = Math.max(nw, nh) > Math.max(w, h) * 1.3;
+        const sw = canPool ? w * 2 : w;
+        const sh = canPool ? h * 2 : h;
+        const cv = document.createElement('canvas');
+        cv.width = sw;
+        cv.height = sh;
+        const cx = cv.getContext('2d', { willReadFrequently: true });
+        cx.fillStyle = '#ffffff';
+        cx.fillRect(0, 0, sw, sh);
+        cx.drawImage(img, 0, 0, sw, sh);
+        const px = cx.getImageData(0, 0, sw, sh).data;
+        if (!canPool) {
+            const lum = new Uint8Array(w * h);
+            for (let i = 0, j = 0; i < px.length; i += 4, j++) {
+                lum[j] = 0.299 * px[i] + 0.587 * px[i + 1] + 0.114 * px[i + 2];
+            }
+            return { lum, w, h };
+        }
+        const lum = new Uint8Array(w * h);
+        for (let y = 0; y < h; y++) {
+            const y0 = y * 2, y1 = y0 + 1;
+            for (let x = 0; x < w; x++) {
+                const x0 = x * 2, x1 = x0 + 1;
+                let minL = 255;
+                const p00 = (y0 * sw + x0) * 4;
+                const p10 = (y0 * sw + x1) * 4;
+                const p01 = (y1 * sw + x0) * 4;
+                const p11 = (y1 * sw + x1) * 4;
+                const l00 = 0.299 * px[p00] + 0.587 * px[p00 + 1] + 0.114 * px[p00 + 2];
+                if (l00 < minL) minL = l00;
+                const l10 = 0.299 * px[p10] + 0.587 * px[p10 + 1] + 0.114 * px[p10 + 2];
+                if (l10 < minL) minL = l10;
+                const l01 = 0.299 * px[p01] + 0.587 * px[p01 + 1] + 0.114 * px[p01 + 2];
+                if (l01 < minL) minL = l01;
+                const l11 = 0.299 * px[p11] + 0.587 * px[p11 + 1] + 0.114 * px[p11 + 2];
+                if (l11 < minL) minL = l11;
+                lum[y * w + x] = minL;
+            }
+        }
+        return { lum, w, h };
+    }
+
+    /** 옛 도면과 새 도면의 선 구조(벽·기둥)를 자동으로 맞춰 미리보기 상태에 넣는다 */
+    function runAutoAlignDrawing(opts) {
+        const st = window.drawingAlignState;
+        const MA = window.BSA && window.BSA.markingAlign;
+        if (!st || !MA || typeof MA.autoAlignDrawings !== 'function' || !st.ghost || !st.ghost.raw || !state.bgImage) {
+            return false;
+        }
+        const dims = (typeof getFloorPlanDisplayDims === 'function') ? getFloorPlanDisplayDims() : null;
+        const nw = state.bgImage.naturalWidth || state.bgImage.width || 0;
+        const nh = state.bgImage.naturalHeight || state.bgImage.height || 0;
+        const newW = (dims && dims.w) || nw, newH = (dims && dims.h) || nh;
+        if (!(newW > 0 && newH > 0)) return false;
+
+        let oldData = null, newData = null;
+        try {
+            oldData = extractAlignLum(st.ghost.raw, 640);
+            newData = extractAlignLum(state.bgImage, 640);
+        } catch (e) {
+            console.warn('[마킹 맞추기] 자동 정합 이미지 읽기 실패', e);
+            return false;
+        }
+        if (!oldData || !newData) return false;
+        oldData.refW = st.ghost.refW;
+        oldData.refH = st.ghost.refH;
+        newData.refW = newW;
+        newData.refH = newH;
+
+        let res = null;
+        try {
+            res = MA.autoAlignDrawings(oldData, newData, opts || {});
+        } catch (e) {
+            console.warn('[마킹 맞추기] 자동 정합 계산 실패', e);
+            return false;
+        }
+        if (!res || !res.T || res.confidence === 'low') {
+            st.autoResult = null;
+            return false;
+        }
+        st.oldPts = res.oldPts || [];
+        st.newPts = res.newPts || [];
+        st.pointCount = 2;
+        st.step = 4;
+        st.baseT = res.T;
+        st.adj = { ds: 1, dr: 0, dx: 0, dy: 0 };
+        st.autoResult = res;
+        recomputeDrawingAlignT();
+        renderDrawingAlignBar();
+        drawCanvas();
+        return true;
+    }
+
     /** 바깥 테두리 모서리(왼쪽 위·오른쪽 아래)를 기준점으로 자동 지정 → 마킹을 테두리 비율대로 옮기는 미리보기 */
     function autoAlignByFrame() {
         const st = window.drawingAlignState;
@@ -1819,6 +1946,7 @@
         st.step = 4;
         st.baseT = T;
         st.adj = { ds: 1, dr: 0, dx: 0, dy: 0 };
+        st.autoResult = null;
         recomputeDrawingAlignT();
         renderDrawingAlignBar();
         drawCanvas();
@@ -1845,7 +1973,9 @@
         } catch (_e) { return false; }
     }
 
-    async function startDrawingAlign() {
+    async function startDrawingAlign(opts) {
+        opts = opts || {};
+        const wantAuto = opts.autoMatch !== false;
         const MA = window.BSA && window.BSA.markingAlign;
         if (!MA) { alert('마킹 맞추기 모듈이 로드되지 않았습니다. Ctrl+F5로 새로고침 후 다시 시도하세요.'); return; }
         const floorKey = drawingAlignFloorKey();
@@ -1889,10 +2019,38 @@
             T: null,
             adj: { ds: 1, dr: 0, dx: 0, dy: 0 },
             padFine: false,
+            autoResult: null,
             busy: false
         };
+        const st = window.drawingAlignState;
         renderDrawingAlignBar();
         drawCanvas();
+
+        if (wantAuto && ghost && ghost.raw && state.bgImage) {
+            let matched = false;
+            try {
+                window.showLoading?.('도면 자동 맞추기 계산 중...');
+                await new Promise((resolve) => {
+                    const t = setTimeout(resolve, 50);
+                    requestAnimationFrame(() => { clearTimeout(t); resolve(); });
+                });
+                if (window.drawingAlignState !== st || drawingAlignFloorKey() !== floorKey) return;
+                matched = runAutoAlignDrawing();
+            } finally {
+                window.hideLoading?.();
+            }
+            if (window.drawingAlignState !== st || drawingAlignFloorKey() !== floorKey) return;
+            if (matched && st.autoResult) {
+                const pct = Math.round(st.autoResult.score * 100);
+                if (st.autoResult.confidence === 'high') {
+                    window.showToast?.(`자동으로 맞췄습니다(일치도 ${pct}%). 확인 후 「✅ 확정」을 누르세요.`, 'success', 6000);
+                } else {
+                    window.showToast?.(`자동으로 맞췄습니다(일치도 ${pct}%). 어긋난 곳이 있으면 미세 조정하거나 「직접 점 찍기」를 누르세요.`, 'info', 7000);
+                }
+            } else {
+                window.showToast?.('도면 모양 차이가 커서 자동으로 맞추지 못했습니다. 기준점 2곳을 직접 찍어 주세요.', 'warning', 6000);
+            }
+        }
     }
 
     function endDrawingAlign() {
@@ -1907,7 +2065,7 @@
     function resetDrawingAlignPoints() {
         const st = window.drawingAlignState;
         if (!st) return;
-        st.step = 0; st.oldPts = []; st.newPts = []; st.baseT = null; st.T = null;
+        st.step = 0; st.oldPts = []; st.newPts = []; st.baseT = null; st.T = null; st.autoResult = null;
         st.adj = { ds: 1, dr: 0, dx: 0, dy: 0 };
         renderDrawingAlignBar();
         drawCanvas();
@@ -2079,6 +2237,7 @@
     function drawDrawingAlignMarks(ctx) {
         const st = window.drawingAlignState;
         if (!st || st.floorKey !== drawingAlignFloorKey()) return;
+        if (st.autoResult && st.T) return;
         const sc = Math.max(state.view.scale || 1, 0.01);
         const r = 11 / sc;
         const mark = (p, color, label) => {
@@ -2272,19 +2431,31 @@
         let body;
         if (!preview) {
             body = modeCtl + `<span class="dab-step">${drawingAlignPickText(st, !!(st.ghost && st.showGhost))}</span>`
-                + (st.ghost && st.ghost.raw ? B('dabFrame', '▣ 테두리로 자동 맞추기', 'dab-ok', '옛 도면·새 도면의 바깥 테두리 모서리를 기준점으로 자동 지정해 마킹을 비율대로 옮깁니다') : '')
+                + (st.ghost && st.ghost.raw
+                    ? B('dabAuto', '✨ 자동 맞추기', 'dab-ok', '옛 도면과 새 도면의 선(벽·기둥) 모양을 비교해 자동으로 맞춥니다')
+                      + B('dabFrame', '▣ 테두리로 맞추기', '', '옛 도면·새 도면의 바깥 테두리 모서리를 기준점으로 지정해 맞춥니다')
+                    : '')
                 + `<span class="dab-sep"></span>${ghostCtl}${snapCtl}`
                 + `<span class="dab-sep"></span>${st.step > 0 ? B('dabRestart', '다시 찍기') : ''}${B('dabCancel', '취소', 'dab-cancel')}`;
         } else {
             const okLabel = `✅ 확정 (결함 ${st.defectCount}개${st.moveNdt && st.ndtCount ? ` + 비파괴 ${st.ndtCount}개` : ''}${st.moveStruct && st.structCount ? ` + 구조 부재 ${st.structCount}개` : ''})`;
-            body = `<span class="dab-step"><b>미리보기(${st.pointCount}점)</b> ${drawingAlignInfoText(st)} — 마킹이 새 도면 자리에 맞으면 확정</span>`
+            let stepHtml;
+            if (st.autoResult) {
+                const pct = Math.round(st.autoResult.score * 100);
+                const cls = st.autoResult.confidence === 'high' ? 'dab-score-high' : 'dab-score-mid';
+                stepHtml = `<span class="dab-step"><b>자동 맞춤 미리보기</b> <span class="dab-score ${cls}">일치도 ${pct}%</span> ${drawingAlignInfoText(st)} — 맞으면 확정</span>`;
+            } else {
+                stepHtml = `<span class="dab-step"><b>미리보기(${st.pointCount}점)</b> ${drawingAlignInfoText(st)} — 마킹이 새 도면 자리에 맞으면 확정</span>`;
+            }
+            const restartLabel = st.autoResult ? '직접 점 찍기' : '다시 찍기';
+            body = stepHtml
                 + '<span class="dab-sep"></span><span class="dab-note">미세 조정</span>'
                 + B('dabL', '⬅', 'dab-sm', '왼쪽으로') + B('dabU', '⬆', 'dab-sm', '위로') + B('dabD', '⬇', 'dab-sm', '아래로') + B('dabR', '➡', 'dab-sm', '오른쪽으로')
                 + B('dabSUp', '➕', 'dab-sm', '조금 크게(0.2%)') + B('dabSDown', '➖', 'dab-sm', '조금 작게(0.2%)')
                 + B('dabRotL', '⟲', 'dab-sm', '반시계로 조금 돌리기(0.1°)') + B('dabRotR', '⟳', 'dab-sm', '시계로 조금 돌리기(0.1°)')
                 + `<span class="dab-sep"></span>${ghostCtl}${ndtCtl}${structCtl}${gridCtl}`
                 + '<span class="dab-sep"></span>'
-                + B('dabConfirm', okLabel, 'dab-ok') + B('dabRestart', '다시 찍기') + B('dabCancel', '취소', 'dab-cancel');
+                + B('dabConfirm', okLabel, 'dab-ok') + B('dabRestart', restartLabel) + B('dabCancel', '취소', 'dab-cancel');
         }
         const hint = preview
             ? '마킹 옮기기는 아래 트랙패드 · 도면은 끌면 화면 이동' + (isTouchAlignDevice() ? ' · 두 손가락 확대' : ' · 휠로 확대')
@@ -2294,6 +2465,25 @@
 
         const on = (id, ev, fn) => { const el = document.getElementById(id); if (el) el.addEventListener(ev, fn); };
         on('dabCancel', 'click', () => endDrawingAlign());
+        on('dabAuto', 'click', async () => {
+            let matched = false;
+            try {
+                window.showLoading?.('도면 자동 맞추기 계산 중...');
+                await new Promise((resolve) => {
+                    const t = setTimeout(resolve, 50);
+                    requestAnimationFrame(() => { clearTimeout(t); resolve(); });
+                });
+                matched = runAutoAlignDrawing();
+            } finally {
+                window.hideLoading?.();
+            }
+            if (matched && st.autoResult) {
+                const pct = Math.round(st.autoResult.score * 100);
+                window.showToast?.(`자동으로 맞췄습니다(일치도 ${pct}%). 확인 후 「✅ 확정」을 누르세요.`, st.autoResult.confidence === 'high' ? 'success' : 'info', 6000);
+            } else {
+                window.showToast?.('도면 모양 차이가 커서 자동으로 맞추지 못했습니다. 기준점 2곳을 직접 찍어 주세요.', 'warning', 6000);
+            }
+        });
         on('dabFrame', 'click', () => autoAlignByFrame());
         on('dabRestart', 'click', () => resetDrawingAlignPoints());
         on('dabGhost', 'change', (e) => { st.showGhost = !!e.target.checked; renderDrawingAlignBar(); drawCanvas(); });
@@ -2381,6 +2571,7 @@
 
     window.startDrawingAlign = startDrawingAlign;
     window.countFloorAlignableMarkings = countFloorAlignableMarkings;
+    window.hasPendingDrawingAlign = (floorKey) => !!(floorKey && (_drawingAlignPendingKeys.has(floorKey) || _drawingAlignAutoStartKeys.has(floorKey)));
 
     const btnAlignMarkingsToDrawing = document.getElementById('btnAlignMarkingsToDrawing');
     if (btnAlignMarkingsToDrawing) {

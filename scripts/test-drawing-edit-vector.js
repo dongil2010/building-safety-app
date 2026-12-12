@@ -125,5 +125,163 @@ const near = (a, b, eps, msg) => assert(Math.abs(a - b) <= (eps || 1e-6), (msg |
     assert.strictEqual(m2.n, 3);
     near(m2.coords[0], 0, 0.01); near(m2.coords[2], 90, 0.01);
     console.log('편집 → 펼친 DXF(옛 좌표계): ok');
+
+    // ---- CAD 선택 · 박스 선택 · 개체 추출 · OSNAP · 삭제/복사 저장(2026-12-12) ----
+    const cadContent = [
+        'q', '0 G 0 g',
+        '0.5 g', '150 10 m 170 10 l 170 25 l 150 25 l h f*',
+        '0 g 0.15 w',
+        '10 50 m 90 50 l S',
+        '50 20 m 50 80 l S',
+        '110 60 m 140 60 l 140 80 l 110 80 l h S',
+        '10 10 m 30 10 l 30 30 l S',
+        'Q'
+    ].join('\n');
+    const cadModel = DV.parsePaths(Buffer.from(cadContent, 'latin1'));
+    cadModel.pageW = 200; cadModel.pageH = 100; cadModel.lw = 0.15;
+    cadModel.texts = [[125, 70, 4, 0, 1, 2, 'ROOM']];
+
+    // 1. hitTestDxfModel (선·채움·글자 및 hidden 제외)
+    const hLine = V.hitTestDxfModel(cadModel, 400, 200, { x: 40, y: 100 }, 8);
+    assert.deepStrictEqual({ kind: hLine.kind, index: hLine.index }, { kind: 'line', index: 1 });
+    const hRectEdge = V.hitTestDxfModel(cadModel, 400, 200, { x: 220, y: 60 }, 8);
+    assert.deepStrictEqual({ kind: hRectEdge.kind, index: hRectEdge.index }, { kind: 'line', index: 3 });
+    const hFill = V.hitTestDxfModel(cadModel, 400, 200, { x: 320, y: 165 }, 8);
+    assert.deepStrictEqual({ kind: hFill.kind, index: hFill.index }, { kind: 'line', index: 0 });
+    const hText = V.hitTestDxfModel(cadModel, 400, 200, { x: 250, y: 60 }, 8);
+    assert.deepStrictEqual({ kind: hText.kind, index: hText.index }, { kind: 'text', index: 0 });
+    assert.strictEqual(V.hitTestDxfModel(cadModel, 400, 200, { x: 40, y: 100 }, 8, new Set([1]), null), null);
+    assert.strictEqual(V.hitTestDxfModel(cadModel, 400, 200, { x: 250, y: 60 }, 8, null, new Set([0])), null);
+    console.log('hitTestDxfModel: ok');
+
+    // 2. boxSelectDxfModel (Window vs Crossing)
+    const winSel = V.boxSelectDxfModel(cadModel, 400, 200, { x0: 215, y0: 35, x1: 285, y1: 85 }, 'window');
+    assert.deepStrictEqual(winSel.lines, [3]);
+    assert.deepStrictEqual(winSel.texts, [0]);
+    const crossSel = V.boxSelectDxfModel(cadModel, 400, 200, { x0: 90, y0: 90, x1: 110, y1: 110 }, 'crossing');
+    assert.deepStrictEqual(crossSel.lines, [1, 2], '끝점 없는 교차 구간도 crossing 선택');
+    const emptyWin = V.boxSelectDxfModel(cadModel, 400, 200, { x0: 90, y0: 90, x1: 110, y1: 110 }, 'window');
+    assert.deepStrictEqual(emptyWin, { lines: [], texts: [] });
+    console.log('boxSelectDxfModel: ok');
+
+    // 3. extractDxfEntityAsObj (line, rect, poly, fill, text)
+    const exLine = V.extractDxfEntityAsObj(cadModel, 400, 200, 'line', 1, 1);
+    assert.strictEqual(exLine.t, 'line');
+    near(exLine.x1, 20); near(exLine.y1, 100); near(exLine.x2, 180); near(exLine.y2, 100);
+    const exRect = V.extractDxfEntityAsObj(cadModel, 400, 200, 'line', 3, 1);
+    assert.strictEqual(exRect.t, 'rect');
+    near(exRect.x, 250); near(exRect.y, 60); near(exRect.w, 60); near(exRect.h, 40);
+    const exPoly = V.extractDxfEntityAsObj(cadModel, 400, 200, 'line', 4, 1);
+    assert.strictEqual(exPoly.t, 'poly');
+    assert.strictEqual(exPoly.closed, false);
+    assert.strictEqual(exPoly.pts.length, 3);
+    const exFill = V.extractDxfEntityAsObj(cadModel, 400, 200, 'line', 0, 1);
+    assert.strictEqual(exFill.t, 'fill');
+    const exText = V.extractDxfEntityAsObj(cadModel, 400, 200, 'text', 0, 1);
+    assert.strictEqual(exText.t, 'text');
+    assert.strictEqual(exText.text, 'ROOM');
+    console.log('extractDxfEntityAsObj: ok');
+
+    // 4. findDxfSnap (끝점, 교차점, 중간점, hidden 제외)
+    const snEnd = V.findDxfSnap(cadModel, 400, 200, { x: 22, y: 101 }, 10);
+    assert.strictEqual(snEnd && snEnd.kind, 'end');
+    near(snEnd.x, 20); near(snEnd.y, 100);
+    const snCross = V.findDxfSnap(cadModel, 400, 200, { x: 101, y: 99 }, 10);
+    assert.strictEqual(snCross && snCross.kind, 'cross');
+    near(snCross.x, 100); near(snCross.y, 100);
+    const snMid = V.findDxfSnap(cadModel, 400, 200, { x: 41, y: 179 }, 10);
+    assert.strictEqual(snMid && snMid.kind, 'mid');
+    near(snMid.x, 40); near(snMid.y, 180);
+    assert.strictEqual(V.findDxfSnap(cadModel, 400, 200, { x: 101, y: 99 }, 10, new Set([1, 2])), null);
+    console.log('findDxfSnap: ok');
+
+    // 5. buildEditedFlat + hiddenLines/hiddenTexts + 복사된 rect 저장 round-trip
+    const R3 = V.createRecorder(V.pxToPtMatrix(400, 200, meta.pageW, meta.pageH));
+    R3.ctx.save();
+    R3.ctx.translate(exRect.x + 20, exRect.y + 10);
+    R3.ctx.lineWidth = 1;
+    R3.ctx.strokeRect(-exRect.w / 2, -exRect.h / 2, exRect.w, exRect.h);
+    R3.ctx.restore();
+    const res3 = V.buildEditedFlat(cadModel, meta, R3.events, {
+        baseLwPt: 0.5,
+        hiddenLines: new Set([1]),
+        hiddenTexts: new Set([0])
+    });
+    assert.strictEqual(res3.stats.removedLines, 1);
+    assert.strictEqual(res3.stats.removedTexts, 1);
+    assert.strictEqual(res3.stats.addedLines, 1);
+    assert.strictEqual(res3.flat.texts.length, 0);
+    const res3Lines = res3.flat.polylines.filter((p) => !p.fill);
+    assert.strictEqual(res3Lines.length, 4, '원래 4개 선 중 1개 삭제 + 복사된 rect 1개 = 4개');
+    const copiedRectWorld = res3Lines[3];
+    assert.strictEqual(copiedRectWorld.closed, true);
+    // 원래 rect PDF pt (110..140, 60..80) + 이동 (+10, -5) => (120..150, 55..75) => world (/0.5 + 1000, /0.5 + 2000)
+    near(copiedRectWorld.pts[0], 120 / 0.5 + 1000, 1e-6);
+    near(copiedRectWorld.pts[1], 75 / 0.5 + 2000, 1e-6);
+    console.log('hiddenLines/hiddenTexts + 복사 round-trip: ok');
+
+    // 6. 업그레이드된 기호 전체 벡터 렌더링 + 비율 고정 + 실거리 축척 계산 확인
+    const prevWin = global.window;
+    const prevDoc = global.document;
+    global.window = global;
+    global.document = { readyState: 'complete', getElementById: () => null, addEventListener: () => {} };
+    let editorApi;
+    try {
+        require('../js/shared/drawing-editor.js');
+        editorApi = global.window.BSA && global.window.BSA.drawingEditor;
+    } finally {
+        if (prevWin === undefined) delete global.window; else global.window = prevWin;
+        if (prevDoc === undefined) delete global.document; else global.document = prevDoc;
+    }
+    const symMap = editorApi && editorApi.symbols;
+    assert(symMap && symMap.door1 && symMap.door2 && symMap.door1Both && symMap.door2Both, '문 4종 등록 확인');
+    ['door1', 'door2', 'door1Both', 'door2Both'].forEach((k) => {
+        assert.strictEqual(symMap[k].lockAspect, true, k + ' lockAspect');
+        assert.strictEqual(symMap[k].cut, true, k + ' cut');
+    });
+    assert.strictEqual(symMap.door1Both.cutAt, 'center');
+    assert.strictEqual(symMap.door2Both.cutAt, 'center');
+
+    // 모든 기호(wipe 제외)가 unsupported Canvas2D API 없이 벡터로 렌더링되는지 + mmSize 보유 검증
+    const Rall = V.createRecorder(V.pxToPtMatrix(400, 200, meta.pageW, meta.pageH));
+    Object.keys(symMap).forEach((k) => {
+        if (k === 'wipe') return;
+        const sym = symMap[k];
+        assert(Array.isArray(sym.mmSize) && sym.mmSize[0] > 0 && sym.mmSize[1] > 0, k + ' mmSize 확인');
+        const Rs = V.createRecorder(V.pxToPtMatrix(400, 200, meta.pageW, meta.pageH));
+        Rs.ctx.save();
+        Rs.ctx.translate(100, 100);
+        sym.draw(Rs.ctx, { k: k, cut: sym.cut ? 8 : 0, leaf: sym.leaf ? 2 : 0 }, sym.size[0] * 10, sym.size[1] * 10, 1);
+        Rs.ctx.restore();
+        const hasVector = Rs.events.some((ev) => ev.type === 'line' || ev.type === 'fill');
+        assert(hasVector, k + ' 벡터 선/채움 생성 확인');
+        Rall.ctx.save();
+        Rall.ctx.translate(100, 100);
+        sym.draw(Rall.ctx, { k: k, cut: sym.cut ? 8 : 0, leaf: sym.leaf ? 2 : 0 }, sym.size[0] * 10, sym.size[1] * 10, 1);
+        Rall.ctx.restore();
+    });
+
+    const R4 = V.createRecorder(V.pxToPtMatrix(400, 200, meta.pageW, meta.pageH));
+    R4.ctx.save();
+    R4.ctx.translate(100, 100);
+    symMap.door1Both.draw(R4.ctx, { k: 'door1Both', cut: 10, leaf: 2 }, 36, 72, 1);
+    R4.ctx.translate(120, 0);
+    symMap.door2Both.draw(R4.ctx, { k: 'door2Both', cut: 10, leaf: 2 }, 60, 60, 1);
+    R4.ctx.restore();
+    const doorErases = R4.events.filter((e) => e.type === 'erase');
+    assert(doorErases.length >= 2, '양방향 문 벽 뚫기 erase 생성');
+    const doorLines = R4.events.filter((e) => e.type === 'line');
+    assert(doorLines.length >= 6, '양방향 문 원호 + 문짝 벡터 선 생성: ' + doorLines.length);
+    assert(doorLines.some((e) => !e.closed && e.pts.length >= 40), '180도 원호 24+ 세그먼트 생성');
+    const res4 = V.buildEditedFlat(cadModel, meta, R4.events, { baseLwPt: 0.5 });
+    assert(res4.stats.addedLines >= 6 && res4.stats.cutLines >= 1, '문 추가선(' + res4.stats.addedLines + ') 및 벽선 자르기(' + res4.stats.cutLines + ') 확인');
+
+    // DXF 실거리(mm/px) 축척 계산 검증
+    const mmScaleMm = editorApi._computeDxfMmPerPx({ meta: { s: 0.5, pageW: 200, pageH: 100, unit: 4 } }, 400, 200);
+    near(mmScaleMm, 1, 1e-9, 'unit:4(mm) 실거리 축척');
+    const mmScaleMeter = editorApi._computeDxfMmPerPx({ meta: { s: 0.5, pageW: 200, pageH: 100, unit: 6 } }, 400, 200);
+    near(mmScaleMeter, 1000, 1e-6, 'unit:6(m) 실거리 축척');
+    console.log('전체 기호 벡터·실거리 축척: ok');
+
     console.log('test-drawing-edit-vector: ok');
 })().catch((e) => { console.error(e); process.exit(1); });
