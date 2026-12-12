@@ -261,4 +261,196 @@ t('구조도 그림 맞춤(fit)에 변환을 이어 붙이면 그림 위 점이 
     assert.strictEqual(M.composeOverlayFit(null, T), null);
 });
 
+// ---- 도면 내용 기반 자동 정합 (2026-12-12) ----
+function mkLumCanvas(w, h) {
+    const lum = new Uint8Array(w * h).fill(255);
+    const px = (x, y, val = 20) => {
+        const ix = Math.round(x), iy = Math.round(y);
+        if (ix >= 0 && ix < w && iy >= 0 && iy < h && lum[iy * w + ix] > val) lum[iy * w + ix] = val;
+    };
+    const line = (x0, y0, x1, y1, thick = 1, val = 20) => {
+        const steps = Math.max(1, Math.ceil(Math.hypot(x1 - x0, y1 - y0) * 1.5));
+        const r = Math.floor((thick - 1) / 2);
+        for (let i = 0; i <= steps; i++) {
+            const x = x0 + (x1 - x0) * (i / steps);
+            const y = y0 + (y1 - y0) * (i / steps);
+            for (let dy = -r; dy <= r; dy++) {
+                for (let dx = -r; dx <= r; dx++) px(x + dx, y + dy, val);
+            }
+        }
+    };
+    const rect = (x0, y0, x1, y1, thick = 1, val = 20) => {
+        line(x0, y0, x1, y0, thick, val);
+        line(x1, y0, x1, y1, thick, val);
+        line(x1, y1, x0, y1, thick, val);
+        line(x0, y1, x0, y0, thick, val);
+    };
+    const fillRect = (x0, y0, x1, y1, val = 30) => {
+        for (let y = Math.max(0, Math.round(y0)); y <= Math.min(h - 1, Math.round(y1)); y++) {
+            for (let x = Math.max(0, Math.round(x0)); x <= Math.min(w - 1, Math.round(x1)); x++) {
+                lum[y * w + x] = val;
+            }
+        }
+    };
+    return { lum, w, h, line, rect, fillRect };
+}
+
+/** 비대칭 건축 평면도(외벽·내벽·코어·기둥·계단실)를 임의 변환으로 그린다 */
+function drawFloorPlan(cv, mapPt, thick = 1) {
+    const L = (x0, y0, x1, y1) => {
+        const a = mapPt(x0, y0), b = mapPt(x1, y1);
+        cv.line(a.x, a.y, b.x, b.y, thick, 25);
+    };
+    // 외곽선(좌상단에 꺾인 테라스·노치 포함 — 회전 대칭성 제거)
+    L(0, 0, 220, 0); L(220, 0, 220, 140); L(220, 140, 140, 140);
+    L(140, 140, 140, 180); L(140, 180, 0, 180); L(0, 180, 0, 0);
+    // 내부 구획벽·복도
+    L(0, 65, 220, 65);
+    L(0, 105, 165, 105);
+    L(70, 0, 70, 180);
+    L(145, 0, 145, 140);
+    L(185, 65, 185, 140);
+    // 코어(X표시 샤프트)
+    L(70, 105, 110, 105); L(110, 105, 110, 155); L(110, 155, 70, 155);
+    L(70, 105, 110, 155); L(110, 105, 70, 155);
+    // 기둥 격자
+    [[25, 30], [105, 30], [185, 30], [25, 145], [185, 100]].forEach(([cx, cy]) => {
+        L(cx - 5, cy - 5, cx + 5, cy - 5);
+        L(cx + 5, cy - 5, cx + 5, cy + 5);
+        L(cx + 5, cy + 5, cx - 5, cy + 5);
+        L(cx - 5, cy + 5, cx - 5, cy - 5);
+    });
+}
+
+function assertAlignedPts(T, expectedFn, pts, maxErrPx) {
+    pts.forEach((p) => {
+        const got = M.applyPoint(T, p.x, p.y);
+        const exp = expectedFn(p.x, p.y);
+        const err = Math.hypot(got.x - exp.x, got.y - exp.y);
+        assert.ok(err <= maxErrPx, `point (${p.x},${p.y}) err=${err.toFixed(2)} > ${maxErrPx} (got=${got.x.toFixed(1)},${got.y.toFixed(1)} exp=${exp.x.toFixed(1)},${exp.y.toFixed(1)})`);
+    });
+}
+
+t('자동 정합: 이동 + 배율(0.78×, 1.32×) 정밀 복원', () => {
+    const oldMap = (x, y) => ({ x: 60 + x * 1.1, y: 45 + y * 1.1 });
+    const oldCv = mkLumCanvas(400, 300);
+    drawFloorPlan(oldCv, oldMap, 2);
+
+    // 0.78× 축소 + 이동
+    const newCv1 = mkLumCanvas(400, 300);
+    const s1 = 0.78, dx1 = 92, dy1 = 68;
+    const true1 = (x, y) => ({ x: x * s1 + dx1, y: y * s1 + dy1 });
+    drawFloorPlan(newCv1, (x, y) => { const p = oldMap(x, y); return true1(p.x, p.y); }, 1);
+    const r1 = M.autoAlignDrawings({ lum: oldCv.lum, w: 400, h: 300 }, { lum: newCv1.lum, w: 400, h: 300 });
+    assert.ok(r1 && r1.confidence === 'high', `r1 confidence=${r1 && r1.confidence} score=${r1 && r1.score}`);
+    assertAlignedPts(r1.T, true1, [{ x: 60, y: 45 }, { x: 250, y: 180 }, { x: 180, y: 240 }], 3.0);
+
+    // 1.32× 확대 + 이동
+    const newCv2 = mkLumCanvas(440, 340);
+    const s2 = 1.32, dx2 = -28, dy2 = -15;
+    const true2 = (x, y) => ({ x: x * s2 + dx2, y: y * s2 + dy2 });
+    drawFloorPlan(newCv2, (x, y) => { const p = oldMap(x, y); return true2(p.x, p.y); }, 2);
+    const r2 = M.autoAlignDrawings({ lum: oldCv.lum, w: 400, h: 300 }, { lum: newCv2.lum, w: 440, h: 340 });
+    assert.ok(r2 && r2.confidence === 'high', `r2 confidence=${r2 && r2.confidence} score=${r2 && r2.score}`);
+    assertAlignedPts(r2.T, true2, [{ x: 60, y: 45 }, { x: 250, y: 180 }, { x: 180, y: 240 }], 3.0);
+});
+
+t('자동 정합: PDF(외곽 도곽 + 표제란, 굵은 선) → DXF(도곽 없음, 타이트 크롭, 얇은 선)', () => {
+    const oldCv = mkLumCanvas(460, 320);
+    const oldMap = (x, y) => ({ x: 40 + x * 1.15, y: 42 + y * 1.15 });
+    // PDF 도곽 + 우측 표제란
+    oldCv.rect(8, 8, 450, 310, 2);
+    oldCv.rect(340, 210, 450, 310, 2);
+    oldCv.line(340, 245, 450, 245, 2);
+    oldCv.line(340, 278, 450, 278, 2);
+    oldCv.fillRect(352, 222, 385, 236, 20);
+    oldCv.fillRect(395, 255, 440, 268, 20);
+    drawFloorPlan(oldCv, oldMap, 3);
+
+    // DXF: 도곽·표제란 없이 평면만 타이트하게 확대
+    const newCv = mkLumCanvas(420, 340);
+    const s = 1.42, dx = -34, dy = -26;
+    const trueFn = (x, y) => ({ x: x * s + dx, y: y * s + dy });
+    drawFloorPlan(newCv, (x, y) => { const p = oldMap(x, y); return trueFn(p.x, p.y); }, 1);
+
+    const res = M.autoAlignDrawings({ lum: oldCv.lum, w: 460, h: 320 }, { lum: newCv.lum, w: 420, h: 340 });
+    assert.ok(res && res.confidence !== 'low', `pdf->dxf confidence=${res && res.confidence} score=${res && res.score}`);
+    assertAlignedPts(res.T, trueFn, [{ x: 40, y: 42 }, { x: 200, y: 150 }, { x: 160, y: 220 }], 3.5);
+});
+
+t('자동 정합: 90° 회전된 새 도면 자동 감지', () => {
+    const oldCv = mkLumCanvas(400, 300);
+    const oldMap = (x, y) => ({ x: 70 + x * 1.0, y: 50 + y * 1.0 });
+    drawFloorPlan(oldCv, oldMap, 2);
+
+    const newCv = mkLumCanvas(320, 420);
+    // 90° 시계 방향 회전: x' = -s*y + tx, y' = s*x + ty
+    const s = 1.12, tx = 310, ty = -25;
+    const trueFn = (x, y) => ({ x: -s * y + tx, y: s * x + ty });
+    drawFloorPlan(newCv, (x, y) => { const p = oldMap(x, y); return trueFn(p.x, p.y); }, 2);
+
+    const res = M.autoAlignDrawings({ lum: oldCv.lum, w: 400, h: 300 }, { lum: newCv.lum, w: 320, h: 420 });
+    assert.ok(res && res.confidence === 'high', `rot90 confidence=${res && res.confidence} score=${res && res.score}`);
+    assert.ok(Math.abs(res.T.angleDeg - 90) < 1.0, `angle=${res.T.angleDeg}`);
+    assertAlignedPts(res.T, trueFn, [{ x: 70, y: 50 }, { x: 215, y: 115 }, { x: 180, y: 210 }], 3.0);
+});
+
+t('자동 정합: 미세 기울기(2.5° 회전 + 이동 + 배율)', () => {
+    const oldCv = mkLumCanvas(400, 300);
+    const oldMap = (x, y) => ({ x: 80 + x * 1.0, y: 55 + y * 1.0 });
+    drawFloorPlan(oldCv, oldMap, 2);
+
+    const newCv = mkLumCanvas(420, 320);
+    const rad = 2.5 * Math.PI / 180, s = 0.92, tx = 45, ty = 12;
+    const trueFn = (x, y) => ({
+        x: s * (Math.cos(rad) * x - Math.sin(rad) * y) + tx,
+        y: s * (Math.sin(rad) * x + Math.cos(rad) * y) + ty
+    });
+    drawFloorPlan(newCv, (x, y) => { const p = oldMap(x, y); return trueFn(p.x, p.y); }, 2);
+
+    const res = M.autoAlignDrawings({ lum: oldCv.lum, w: 400, h: 300 }, { lum: newCv.lum, w: 420, h: 320 });
+    assert.ok(res && res.confidence === 'high', `tilt confidence=${res && res.confidence} score=${res && res.score}`);
+    near(res.T.angleDeg, 2.5, 0.8);
+    assertAlignedPts(res.T, trueFn, [{ x: 80, y: 55 }, { x: 225, y: 150 }, { x: 160, y: 210 }], 3.0);
+});
+
+t('자동 정합: 전혀 다른 도면·빈 도면은 null 또는 low 신뢰도', () => {
+    const empty = mkLumCanvas(300, 200);
+    const plan = mkLumCanvas(400, 300);
+    drawFloorPlan(plan, (x, y) => ({ x: 60 + x, y: 40 + y }), 2);
+    assert.strictEqual(M.autoAlignDrawings({ lum: empty.lum, w: 300, h: 200 }, { lum: plan.lum, w: 400, h: 300 }), null);
+
+    // 전혀 다른 패턴 (다수의 원·대각격자 — 직교 평면과 비매칭)
+    const other = mkLumCanvas(400, 300);
+    for (let k = 0; k < 10; k++) {
+        other.line(20 + k * 35, 10, 380 - k * 25, 290, 2);
+        other.line(10, 20 + k * 24, 390, 280 - k * 20, 2);
+    }
+    const res = M.autoAlignDrawings({ lum: plan.lum, w: 400, h: 300 }, { lum: other.lum, w: 400, h: 300 });
+    assert.ok(!res || res.confidence === 'low', `unrelated should be low/null, got ${res && res.confidence} (${res && res.score})`);
+});
+
+t('자동 정합: working 크기(w×h)와 refW×refH가 다를 때 ref 좌표계 환산 정확도', () => {
+    const oldCv = mkLumCanvas(400, 300);
+    const oldMap = (x, y) => ({ x: 50 + x, y: 40 + y });
+    drawFloorPlan(oldCv, oldMap, 2);
+
+    const newCv = mkLumCanvas(400, 300);
+    const sW = 0.85, txW = 70, tyW = 55;
+    drawFloorPlan(newCv, (x, y) => {
+        const p = oldMap(x, y);
+        return { x: p.x * sW + txW, y: p.y * sW + tyW };
+    }, 2);
+
+    // oldRef = 4000×3000 (×10), newRef = 2000×1500 (×5)
+    const res = M.autoAlignDrawings(
+        { lum: oldCv.lum, w: 400, h: 300, refW: 4000, refH: 3000 },
+        { lum: newCv.lum, w: 400, h: 300, refW: 2000, refH: 1500 }
+    );
+    assert.ok(res && res.confidence === 'high');
+    // oldRef -> oldW(/10) -> newW(*0.85 + (70,55)) -> newRef(*5)
+    const expRef = (rx, ry) => ({ x: (rx * 0.1 * sW + txW) * 5, y: (ry * 0.1 * sW + tyW) * 5 });
+    assertAlignedPts(res.T, expRef, [{ x: 500, y: 400 }, { x: 2400, y: 1800 }, { x: 1600, y: 2200 }], 12.0);
+});
+
 console.log(`marking-align: ${n}개 통과`);

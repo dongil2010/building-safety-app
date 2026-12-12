@@ -4114,6 +4114,7 @@
         const cnt = typeof window.countFloorAlignableMarkings === 'function' ? window.countFloorAlignableMarkings(key) : null;
         const total = cnt ? cnt.total : ((state.defects && state.defects[key]) || []).length;
         if (!total) return;
+        if (typeof window.hasPendingDrawingAlign === 'function' && window.hasPendingDrawingAlign(key)) return;
         if (typeof window.startDrawingAlign !== 'function') return;
         const what = cnt
             ? [cnt.defects ? `마킹 ${cnt.defects}개` : '', cnt.ndt ? `비파괴 ${cnt.ndt}개` : '', cnt.struct ? `구조 부재 ${cnt.struct}개` : ''].filter(Boolean).join(' · ')

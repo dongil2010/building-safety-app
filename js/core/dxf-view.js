@@ -298,11 +298,13 @@
         var p, s, cnt, q, x, y, X, Y, LX, LY, last;
 
         // 1) 채움(회색 — 묶음마다 밝기, 솔리드 해치는 연한 회색) — 같은 묶음끼리 짝홀 규칙
+        var hidden = model.hiddenMask;
         var shades = model.shade;
         ctx.fillStyle = FILL_COLOR;
         var curGroup = -1, groupOpen = false, curShade = -1;
         for (p = 0; p < n; p++) {
             if (!(flags[p] & 2)) continue;
+            if (hidden && hidden[p]) continue;
             if (groups[p] !== curGroup) {
                 if (groupOpen) { ctx.fill('evenodd'); groupOpen = false; }
                 curGroup = groups[p];
@@ -356,6 +358,7 @@
         ctx.beginPath();
         for (p = 0; p < n; p++) {
             if (flags[p] & 2) continue;
+            if (hidden && hidden[p]) continue;
             if (count[p] < 2) continue;
             if (bbox[p * 4 + 2] < vx0 || bbox[p * 4] > vx1 || bbox[p * 4 + 3] < vy0 || bbox[p * 4 + 1] > vy1) continue;
             // 화면에서 점처럼 작은 것은 선으로 긋지 않고 모아서 1픽셀 점으로 찍는다(전체 보기에서 훨씬 빠르다)
@@ -462,6 +465,7 @@
         var a = M[0], b = M[1], c = M[2], d = M[3], e = M[4], f = M[5];
         var k = Math.sqrt(Math.abs(a * d - b * c)) || 1;
         var texts = model.texts || [];
+        var hiddenT = model.hiddenTexts;
         var drawn = 0;
         if (!texts.length) return 0;
         ctx.save();
@@ -470,6 +474,7 @@
             ctx.textBaseline = 'alphabetic';
             var lastFont = '';
             for (var ti = 0; ti < texts.length; ti++) {
+                if (hiddenT && hiddenT[ti]) continue;
                 var t = texts[ti];
                 var hPx = t[2] * k;
                 var hb = HANGUL_RE.test(t[6]) ? getHangulBox(ctx) : null;
@@ -594,6 +599,7 @@
         var n = model.n, coords = model.coords, start = model.start, count = model.count, flags = model.flags;
         var widths = model.width, groups = model.group, bbox = model.bbox, baseLw = model.lw;
         var lwts = model.lwt, shades = model.shade;
+        var hidden = model.hiddenMask;
         var p, cnt, s, q;
         // 굵게 그릴 선: 캐드 선 가중치(픽셀 굵기 → 음수로 표시) 또는 폴리선 폭(점)
         function wideOf(pp) {
@@ -604,6 +610,7 @@
         // 1) 크기 세기
         var nLineV = 0, nWideSeg = 0, nPts = 0, nFillV = 0;
         for (p = 0; p < n; p++) {
+            if (hidden && hidden[p]) continue;
             cnt = count[p];
             if (flags[p] & 2) { if (cnt >= 3) nFillV += (cnt - 2) * 3; continue; }
             if (cnt < 1) continue;
@@ -622,6 +629,7 @@
         var fillTmp = [];
         // 2) 선·점
         for (p = 0; p < n; p++) {
+            if (hidden && hidden[p]) continue;
             cnt = count[p];
             if (flags[p] & 2) continue;
             if (cnt < 1) continue;
@@ -645,10 +653,15 @@
         p = 0;
         while (p < n) {
             if (!(flags[p] & 2)) { p++; continue; }
-            var g = groups[p], p0 = p;
-            while (p < n && (flags[p] & 2) && groups[p] === g) p++;
-            var single = (p - p0 === 1) && count[p0] >= 3 && isConvexRing(coords, start[p0] * 2, count[p0]);
-            fillTmp.push({ from: p0, to: p, convex: single, shade: shades ? shades[p0] : 128 });
+            var g = groups[p];
+            var vis = [];
+            while (p < n && (flags[p] & 2) && groups[p] === g) {
+                if (!(hidden && hidden[p])) vis.push(p);
+                p++;
+            }
+            if (!vis.length) continue;
+            var single = (vis.length === 1) && count[vis[0]] >= 3 && isConvexRing(coords, start[vis[0]] * 2, count[vis[0]]);
+            fillTmp.push({ list: vis, convex: single, shade: shades ? shades[vis[0]] : 128 });
         }
         var emitFan = function (pp) {
             var c0 = count[pp], s0 = start[pp] * 2;
@@ -665,13 +678,16 @@
         var fillParts = [];
         shadeList.forEach(function (shv) {
             var part = { shade: shv, convexFrom: fi / 2, convexCount: 0, stencil: [] };
-            for (var a1 = 0; a1 < fillTmp.length; a1++) if (fillTmp[a1].convex && fillTmp[a1].shade === shv) emitFan(fillTmp[a1].from);
+            for (var a1 = 0; a1 < fillTmp.length; a1++) if (fillTmp[a1].convex && fillTmp[a1].shade === shv) emitFan(fillTmp[a1].list[0]);
             part.convexCount = fi / 2 - part.convexFrom;
             for (var a2 = 0; a2 < fillTmp.length; a2++) {
                 var r = fillTmp[a2];
                 if (r.convex || r.shade !== shv) continue;
                 var first = fi / 2;
-                for (var pp2 = r.from; pp2 < r.to; pp2++) if (count[pp2] >= 3) emitFan(pp2);
+                for (var li2 = 0; li2 < r.list.length; li2++) {
+                    var pp2 = r.list[li2];
+                    if (count[pp2] >= 3) emitFan(pp2);
+                }
                 if (fi / 2 > first) part.stencil.push(first, fi / 2 - first);
             }
             fillParts.push(part);
@@ -686,6 +702,7 @@
         };
         return {
             model: model,
+            rev: model._rev || 0,
             lines: mk(lines), nLines: li / 2,
             pts: mk(pts), nPts: pi / 3,
             wide: mk(wide), nWide: wi / 7,
@@ -718,7 +735,7 @@
         if (!gl) return null;
         try {
             var t0 = (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
-            if (!GL.data || GL.data.model !== model) {
+            if (!GL.data || GL.data.model !== model || GL.data.rev !== (model._rev || 0)) {
                 if (GL.data) {
                     ['lines', 'pts', 'wide', 'fill'].forEach(function (key) { if (GL.data[key]) gl.deleteBuffer(GL.data[key]); });
                 }
@@ -999,7 +1016,7 @@
         octx.clearRect(0, 0, ow, oh);
         var M0 = [kk, 0, 0, -kk, 0, ph * kk];
         var res = render(octx, model, M0, ow, oh, { minLinePx: 1 });
-        ov.model = model; ov.M0 = M0; ov.kReq = k; ov.W = W; ov.H = H; ov.ms = res.ms;
+        ov.model = model; ov.rev = model._rev || 0; ov.M0 = M0; ov.kReq = k; ov.W = W; ov.H = H; ov.ms = res.ms;
         return true;
     }
 
@@ -1050,8 +1067,9 @@
             }
         }
 
-        var fresh = cache.canvas && cache.model === model && cache.W === W && cache.H === H && sameMatrix(cache.M, M);
-        var stale = !fresh && cache.canvas && cache.model === model && cache.M;
+        var rev = model._rev || 0;
+        var fresh = cache.canvas && cache.model === model && cache.rev === rev && cache.W === W && cache.H === H && sameMatrix(cache.M, M);
+        var stale = !fresh && cache.canvas && cache.model === model && cache.rev === rev && cache.M;
 
         // 2026-11-20 전체가 보이는 배율(화면맞춤 근처)은 쪽 전체를 한 장으로 그려 두고(ov) 옮겨 붙이기만 한다.
         // 예전엔 화면맞춤에서 움직이다 멈출 때마다 선 전부를 다시 그려(큰 도면은 수백 ms) 화면이 툭툭 멈췄고,
@@ -1059,7 +1077,7 @@
         var k = Math.sqrt(Math.abs(M[0] * M[3] - M[1] * M[2]));
         var kFit = Math.min(W / model.pageW, H / model.pageH);
         var nearFit = k <= kFit * OV_NEAR_FIT;
-        var ovModel = !!(ov.canvas && ov.model === model);
+        var ovModel = !!(ov.canvas && ov.model === model && ov.rev === rev);
         var ovExact = ovModel && ov.W === W && ov.H === H && Math.abs(k / ov.kReq - 1) <= 0.03;
         if (!fresh && !ovExact && nearFit && (!ovModel || forceNext || ov.ms <= FAST_MS)) {
             if (buildOverview(model, k, W, H)) { ovModel = true; ovExact = true; forceNext = false; }
@@ -1084,7 +1102,7 @@
             cctx.setTransform(1, 0, 0, 1, 0, 0);
             cctx.clearRect(0, 0, W, H);
             var res = render(cctx, model, M, W, H, { minLinePx: 1 });
-            cache.model = model; cache.M = M; cache.W = W; cache.H = H; cache.ms = res.ms;
+            cache.model = model; cache.rev = rev; cache.M = M; cache.W = W; cache.H = H; cache.ms = res.ms;
             forceNext = false;
             fresh = true;
         }

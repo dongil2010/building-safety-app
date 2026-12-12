@@ -160,6 +160,22 @@
         return s === '#fff' || s === '#ffffff' || s === 'white' || s === 'rgb(255,255,255)';
     }
 
+    function parseShade01(style) {
+        var s = String(style || '').replace(/\s+/g, '').toLowerCase();
+        var m = /^#([0-9a-f]{3}|[0-9a-f]{6})$/.exec(s);
+        var r = 128, g = 128, b = 128;
+        if (m) {
+            var h = m[1];
+            if (h.length === 3) { r = parseInt(h[0] + h[0], 16); g = parseInt(h[1] + h[1], 16); b = parseInt(h[2] + h[2], 16); }
+            else { r = parseInt(h.slice(0, 2), 16); g = parseInt(h.slice(2, 4), 16); b = parseInt(h.slice(4, 6), 16); }
+        } else {
+            var m2 = /^rgba?\((\d+),(\d+),(\d+)/.exec(s);
+            if (!m2) return undefined;
+            r = +m2[1]; g = +m2[2]; b = +m2[3];
+        }
+        return Math.round(((0.299 * r + 0.587 * g + 0.114 * b) / 255) * 100) / 100;
+    }
+
     /**
      * 캔버스 2D 흉내(편집기 drawObj가 쓰는 만큼). 처음 변환 base = [a,b,c,d,e,f](그림 픽셀 → PDF 점).
      * events: { type:'line', pts, closed, w } | { type:'fill', pts } | { type:'erase', polys } | { type:'text', x, y, size, rot, text }
@@ -277,7 +293,10 @@
                         var cv = makeConvex(sp.pts);
                         if (cv) events.push({ type: 'erase', polys: [cv] });
                     } else {
-                        events.push({ type: 'fill', pts: flatOf(sp.pts) });
+                        var sh01 = parseShade01(st.fillStyle);
+                        var fev = { type: 'fill', pts: flatOf(sp.pts) };
+                        if (sh01 != null) fev.shade = sh01;
+                        events.push(fev);
                     }
                 });
             },
@@ -302,6 +321,356 @@
         });
         ['imageSmoothingEnabled', 'imageSmoothingQuality', 'globalAlpha'].forEach(function (k) { ctx[k] = null; });
         return { ctx: ctx, events: events };
+    }
+
+    /** 그림 픽셀 ↔ PDF 점 변환 */
+    function modelToDocPt(xPt, yPt, refW, refH, pageW, pageH) {
+        return [(xPt * refW) / pageW, refH - (yPt * refH) / pageH];
+    }
+    function docToModelPt(xDoc, yDoc, refW, refH, pageW, pageH) {
+        return [(xDoc * pageW) / refW, ((refH - yDoc) * pageH) / refH];
+    }
+
+    function segDistPt(px, py, x1, y1, x2, y2) {
+        var dx = x2 - x1, dy = y2 - y1;
+        var L = dx * dx + dy * dy;
+        var t = L > 1e-18 ? Math.max(0, Math.min(1, ((px - x1) * dx + (py - y1) * dy) / L)) : 0;
+        return Math.hypot(px - (x1 + t * dx), py - (y1 + t * dy));
+    }
+
+    /** Liang-Barsky 선분-사각형 교차 판정(경계 포함) */
+    function segIntersectsRect(x1, y1, x2, y2, rx0, ry0, rx1, ry1) {
+        var dx = x2 - x1, dy = y2 - y1;
+        var t0 = 0, t1 = 1;
+        var p = [-dx, dx, -dy, dy];
+        var q = [x1 - rx0, rx1 - x1, y1 - ry0, ry1 - y1];
+        for (var i = 0; i < 4; i++) {
+            if (Math.abs(p[i]) < 1e-15) {
+                if (q[i] < 0) return false;
+            } else {
+                var r = q[i] / p[i];
+                if (p[i] < 0) {
+                    if (r > t1) return false;
+                    if (r > t0) t0 = r;
+                } else {
+                    if (r < t0) return false;
+                    if (r < t1) t1 = r;
+                }
+            }
+        }
+        return t0 <= t1;
+    }
+
+    /** 두 유한 선분 교점 [x, y] | null */
+    function segCrossPt(x1, y1, x2, y2, x3, y3, x4, y4) {
+        var d1x = x2 - x1, d1y = y2 - y1, d2x = x4 - x3, d2y = y4 - y3;
+        var den = d1x * d2y - d1y * d2x;
+        var sc = Math.hypot(d1x, d1y) * Math.hypot(d2x, d2y);
+        if (!(sc > 1e-12) || Math.abs(den) <= 1e-9 * sc) return null;
+        var t = ((x3 - x1) * d2y - (y3 - y1) * d2x) / den;
+        var u = ((x3 - x1) * d1y - (y3 - y1) * d1x) / den;
+        if (t < -1e-6 || t > 1 + 1e-6 || u < -1e-6 || u > 1 + 1e-6) return null;
+        return [x1 + t * d1x, y1 + t * d1y];
+    }
+
+    function pointInRing(coords, s, cnt, px, py) {
+        var inside = false;
+        for (var i = 0, j = cnt - 1; i < cnt; j = i++) {
+            var xi = coords[s + i * 2], yi = coords[s + i * 2 + 1];
+            var xj = coords[s + j * 2], yj = coords[s + j * 2 + 1];
+            if (((yi > py) !== (yj > py)) && (px < ((xj - xi) * (py - yi)) / ((yj - yi) || 1e-15) + xi)) {
+                inside = !inside;
+            }
+        }
+        return inside;
+    }
+
+    function toHiddenChecker(h) {
+        if (!h) return null;
+        if (typeof h.has === 'function') return function (i) { return h.has(i); };
+        if (Array.isArray(h)) {
+            var set = new Set(h);
+            return function (i) { return set.has(i); };
+        }
+        return function (i) { return !!h[i]; };
+    }
+
+    function textLocalBoundsPt(t) {
+        var h = t[2], ha = t[4] | 0, va = t[5] | 0, str = String(t[6] || '');
+        var w = 0;
+        for (var i = 0; i < str.length; i++) w += str.charCodeAt(i) > 255 ? h * 1.35 : h * 0.8;
+        w = Math.max(w, h * 0.6);
+        var lx0 = ha === 1 ? -w / 2 : (ha === 2 ? -w : 0);
+        var ly0 = va === 2 ? -h / 2 : (va === 3 ? -h : 0);
+        return { lx0: lx0, lx1: lx0 + w, ly0: ly0, ly1: ly0 + h };
+    }
+
+    function hitTestDxfModel(model, refW, refH, docPt, tolDoc, hiddenLines, hiddenTexts) {
+        if (!model || !(model.pageW > 0) || !(model.pageH > 0) || !(refW > 0) || !(refH > 0) || !docPt) return null;
+        var pt = docToModelPt(docPt.x, docPt.y, refW, refH, model.pageW, model.pageH);
+        var px = pt[0], py = pt[1];
+        var kx = model.pageW / refW, ky = model.pageH / refH;
+        var tolPt = Math.max(1e-6, (tolDoc || 6) * Math.max(kx, ky));
+        var hidL = toHiddenChecker(hiddenLines);
+        var hidT = toHiddenChecker(hiddenTexts);
+        var coords = model.coords, start = model.start, count = model.count, flags = model.flags, bbox = model.bbox;
+
+        var bestLine = null, bestLineD = tolPt;
+        var bestFill = null;
+        for (var p = 0; p < model.n; p++) {
+            if (hidL && hidL(p)) continue;
+            var cnt = count[p];
+            if (cnt < 2) continue;
+            var bi = p * 4;
+            if (px < bbox[bi] - tolPt || px > bbox[bi + 2] + tolPt || py < bbox[bi + 1] - tolPt || py > bbox[bi + 3] + tolPt) continue;
+            var s = start[p] * 2;
+            if (flags[p] & 2) {
+                if (cnt >= 3 && !bestFill && pointInRing(coords, s, cnt, px, py)) {
+                    bestFill = { kind: 'line', index: p, dist: 0 };
+                }
+                continue;
+            }
+            var closed = !!(flags[p] & 1);
+            var segN = closed ? cnt : cnt - 1;
+            var minD = Infinity;
+            for (var q = 0; q < segN; q++) {
+                var q1 = (q + 1) % cnt;
+                var d = segDistPt(px, py, coords[s + q * 2], coords[s + q * 2 + 1], coords[s + q1 * 2], coords[s + q1 * 2 + 1]);
+                if (d < minD) minD = d;
+            }
+            if (minD <= bestLineD) {
+                bestLineD = minD;
+                bestLine = { kind: 'line', index: p, dist: minD / Math.max(kx, ky) };
+            }
+        }
+        if (bestLine) return bestLine;
+
+        var texts = model.texts || [];
+        var bestText = null, bestTextD = Infinity;
+        for (var ti = 0; ti < texts.length; ti++) {
+            if (hidT && hidT(ti)) continue;
+            var t = texts[ti];
+            var tb = textLocalBoundsPt(t);
+            var rot = -((t[3] || 0) * Math.PI) / 180;
+            var c = Math.cos(rot), sn = Math.sin(rot);
+            var dx = px - t[0], dy = py - t[1];
+            var lx = dx * c - dy * sn, ly = dx * sn + dy * c;
+            if (lx >= tb.lx0 - tolPt && lx <= tb.lx1 + tolPt && ly >= tb.ly0 - tolPt && ly <= tb.ly1 + tolPt) {
+                var tc = textCenter(t);
+                var td = Math.hypot(px - tc[0], py - tc[1]);
+                if (td < bestTextD) {
+                    bestTextD = td;
+                    bestText = { kind: 'text', index: ti, dist: td / Math.max(kx, ky) };
+                }
+            }
+        }
+        if (bestText) return bestText;
+        return bestFill;
+    }
+
+    function boxSelectDxfModel(model, refW, refH, boxDoc, mode, hiddenLines, hiddenTexts) {
+        var out = { lines: [], texts: [] };
+        if (!model || !(model.pageW > 0) || !(model.pageH > 0) || !(refW > 0) || !(refH > 0) || !boxDoc) return out;
+        var dx0 = Math.min(boxDoc.x0, boxDoc.x1), dx1 = Math.max(boxDoc.x0, boxDoc.x1);
+        var dy0 = Math.min(boxDoc.y0, boxDoc.y1), dy1 = Math.max(boxDoc.y0, boxDoc.y1);
+        var pMin = docToModelPt(dx0, dy1, refW, refH, model.pageW, model.pageH);
+        var pMax = docToModelPt(dx1, dy0, refW, refH, model.pageW, model.pageH);
+        var rx0 = pMin[0], ry0 = pMin[1], rx1 = pMax[0], ry1 = pMax[1];
+        var win = mode === 'window';
+        var hidL = toHiddenChecker(hiddenLines);
+        var hidT = toHiddenChecker(hiddenTexts);
+        var coords = model.coords, start = model.start, count = model.count, flags = model.flags, bbox = model.bbox;
+
+        for (var p = 0; p < model.n; p++) {
+            if (hidL && hidL(p)) continue;
+            var cnt = count[p];
+            if (cnt < 2) continue;
+            var bi = p * 4;
+            var bx0 = bbox[bi], by0 = bbox[bi + 1], bx1 = bbox[bi + 2], by1 = bbox[bi + 3];
+            if (win) {
+                if (bx0 >= rx0 && bx1 <= rx1 && by0 >= ry0 && by1 <= ry1) out.lines.push(p);
+                continue;
+            }
+            if (bx1 < rx0 || bx0 > rx1 || by1 < ry0 || by0 > ry1) continue;
+            if (bx0 >= rx0 && bx1 <= rx1 && by0 >= ry0 && by1 <= ry1) { out.lines.push(p); continue; }
+            var s = start[p] * 2;
+            var isFill = !!(flags[p] & 2);
+            var segN = (isFill || (flags[p] & 1)) ? cnt : cnt - 1;
+            var hit = false;
+            for (var q = 0; q < segN; q++) {
+                var q1 = (q + 1) % cnt;
+                if (segIntersectsRect(coords[s + q * 2], coords[s + q * 2 + 1], coords[s + q1 * 2], coords[s + q1 * 2 + 1], rx0, ry0, rx1, ry1)) {
+                    hit = true;
+                    break;
+                }
+            }
+            if (!hit && isFill && cnt >= 3) {
+                hit = pointInRing(coords, s, cnt, (rx0 + rx1) / 2, (ry0 + ry1) / 2);
+            }
+            if (hit) out.lines.push(p);
+        }
+
+        var texts = model.texts || [];
+        for (var ti = 0; ti < texts.length; ti++) {
+            if (hidT && hidT(ti)) continue;
+            var t = texts[ti];
+            var tb = textLocalBoundsPt(t);
+            var rot = ((t[3] || 0) * Math.PI) / 180;
+            var cs = Math.cos(rot), sn = Math.sin(rot);
+            var corners = [
+                [tb.lx0, tb.ly0], [tb.lx1, tb.ly0], [tb.lx1, tb.ly1], [tb.lx0, tb.ly1]
+            ].map(function (c) { return [t[0] + c[0] * cs - c[1] * sn, t[1] + c[0] * sn + c[1] * cs]; });
+            if (win) {
+                if (corners.every(function (pt) { return pt[0] >= rx0 && pt[0] <= rx1 && pt[1] >= ry0 && pt[1] <= ry1; })) {
+                    out.texts.push(ti);
+                }
+            } else {
+                var tc = textCenter(t);
+                var hitT = (tc[0] >= rx0 && tc[0] <= rx1 && tc[1] >= ry0 && tc[1] <= ry1);
+                if (!hitT) {
+                    for (var k = 0; k < 4; k++) {
+                        var c0 = corners[k], c1 = corners[(k + 1) % 4];
+                        if (segIntersectsRect(c0[0], c0[1], c1[0], c1[1], rx0, ry0, rx1, ry1)) { hitT = true; break; }
+                    }
+                }
+                if (hitT) out.texts.push(ti);
+            }
+        }
+        return out;
+    }
+
+    function extractDxfEntityAsObj(model, refW, refH, kind, idx, baseLwDoc) {
+        if (!model || !(model.pageW > 0) || !(model.pageH > 0) || !(refW > 0) || !(refH > 0)) return null;
+        var pw = model.pageW, ph = model.pageH;
+        var kScale = Math.sqrt((refW / pw) * (refH / ph));
+        if (kind === 'text') {
+            var t = model.texts && model.texts[idx];
+            if (!t) return null;
+            var tc = textCenter(t);
+            var dc = modelToDocPt(tc[0], tc[1], refW, refH, pw, ph);
+            return {
+                t: 'text',
+                x: dc[0],
+                y: dc[1],
+                text: String(t[6] || ''),
+                size: Math.max(2, (t[2] / CAP_RATIO) * kScale),
+                rot: ((-(t[3] || 0)) % 360 + 360) % 360
+            };
+        }
+        if (kind !== 'line' || idx < 0 || idx >= model.n) return null;
+        var cnt = model.count[idx], s = model.start[idx] * 2;
+        if (cnt < 2) return null;
+        var pts = [];
+        for (var q = 0; q < cnt; q++) {
+            pts.push(modelToDocPt(model.coords[s + q * 2], model.coords[s + q * 2 + 1], refW, refH, pw, ph));
+        }
+        var isFill = !!(model.flags[idx] & 2);
+        if (isFill) {
+            return { t: 'fill', pts: pts, shade: model.shade ? model.shade[idx] : 128 };
+        }
+        var baseLw = baseLwDoc > 0 ? baseLwDoc : Math.max(0.5, Math.max(refW, refH) / 4000);
+        var wPt = model.width[idx];
+        var lwt = model.lwt ? model.lwt[idx] : 0;
+        var lw = (wPt > (model.lw || 0.15) * 1.05) ? (wPt * kScale) : (lwt > 25 ? (baseLw * lwt / 25) : baseLw);
+        var closed = !!(model.flags[idx] & 1);
+        if (cnt === 2) {
+            return { t: 'line', x1: pts[0][0], y1: pts[0][1], x2: pts[1][0], y2: pts[1][1], lw: lw };
+        }
+        // 닫힌 4점(또는 시작=끝 5점) 축정렬 사각형이면 rect 개체로 복원
+        var rectPts = null;
+        if (closed && cnt === 4) rectPts = pts;
+        else if (cnt === 5 && Math.hypot(pts[4][0] - pts[0][0], pts[4][1] - pts[0][1]) < 1e-2) rectPts = pts.slice(0, 4);
+        if (rectPts) {
+            var eps = Math.max(1e-2, Math.max(refW, refH) * 1e-5);
+            var axisOk = true;
+            for (var i = 0; i < 4; i++) {
+                var a = rectPts[i], b = rectPts[(i + 1) % 4], c = rectPts[(i + 2) % 4];
+                var abx = Math.abs(b[0] - a[0]) < eps, aby = Math.abs(b[1] - a[1]) < eps;
+                var bcx = Math.abs(c[0] - b[0]) < eps, bcy = Math.abs(c[1] - b[1]) < eps;
+                if (!((abx && bcy) || (aby && bcx))) { axisOk = false; break; }
+            }
+            if (axisOk) {
+                var rx0 = Math.min(rectPts[0][0], rectPts[1][0], rectPts[2][0], rectPts[3][0]);
+                var rx1 = Math.max(rectPts[0][0], rectPts[1][0], rectPts[2][0], rectPts[3][0]);
+                var ry0 = Math.min(rectPts[0][1], rectPts[1][1], rectPts[2][1], rectPts[3][1]);
+                var ry1 = Math.max(rectPts[0][1], rectPts[1][1], rectPts[2][1], rectPts[3][1]);
+                if (rx1 - rx0 > eps && ry1 - ry0 > eps) {
+                    return { t: 'rect', x: (rx0 + rx1) / 2, y: (ry0 + ry1) / 2, w: rx1 - rx0, h: ry1 - ry0, rot: 0, lw: lw };
+                }
+            }
+        }
+        return { t: 'poly', pts: pts, closed: closed, lw: lw };
+    }
+
+    function findDxfSnap(model, refW, refH, docPt, tolDoc, hiddenLines) {
+        if (!model || !(model.pageW > 0) || !(model.pageH > 0) || !(refW > 0) || !(refH > 0) || !docPt) return null;
+        var pt = docToModelPt(docPt.x, docPt.y, refW, refH, model.pageW, model.pageH);
+        var px = pt[0], py = pt[1];
+        var kx = model.pageW / refW, ky = model.pageH / refH;
+        var tolPt = Math.max(1e-6, (tolDoc || 12) * Math.max(kx, ky));
+        var hidL = toHiddenChecker(hiddenLines);
+        var coords = model.coords, start = model.start, count = model.count, flags = model.flags, bbox = model.bbox;
+
+        var nearby = [];
+        var MAX_SEGS = 64;
+        var boxTol = tolPt * 2.5;
+        for (var p = 0; p < model.n && nearby.length < MAX_SEGS; p++) {
+            if (hidL && hidL(p)) continue;
+            if (flags[p] & 2) continue;
+            var cnt = count[p];
+            if (cnt < 2) continue;
+            var bi = p * 4;
+            if (px < bbox[bi] - boxTol || px > bbox[bi + 2] + boxTol || py < bbox[bi + 1] - boxTol || py > bbox[bi + 3] + boxTol) continue;
+            var s = start[p] * 2;
+            var segN = (flags[p] & 1) ? cnt : cnt - 1;
+            for (var q = 0; q < segN && nearby.length < MAX_SEGS; q++) {
+                var q1 = (q + 1) % cnt;
+                var x1 = coords[s + q * 2], y1 = coords[s + q * 2 + 1];
+                var x2 = coords[s + q1 * 2], y2 = coords[s + q1 * 2 + 1];
+                if (segDistPt(px, py, x1, y1, x2, y2) <= boxTol) {
+                    nearby.push({ x1: x1, y1: y1, x2: x2, y2: y2, poly: p });
+                }
+            }
+        }
+        if (!nearby.length) return null;
+
+        var bestEnd = null, bestEndD = tolPt;
+        var bestCross = null, bestCrossD = tolPt;
+        var bestMid = null, bestMidD = tolPt;
+        for (var i = 0; i < nearby.length; i++) {
+            var sg = nearby[i];
+            var d1 = Math.hypot(px - sg.x1, py - sg.y1);
+            if (d1 < bestEndD) { bestEndD = d1; bestEnd = [sg.x1, sg.y1]; }
+            var d2 = Math.hypot(px - sg.x2, py - sg.y2);
+            if (d2 < bestEndD) { bestEndD = d2; bestEnd = [sg.x2, sg.y2]; }
+            var mx = (sg.x1 + sg.x2) / 2, my = (sg.y1 + sg.y2) / 2;
+            var dm = Math.hypot(px - mx, py - my);
+            if (dm < bestMidD) { bestMidD = dm; bestMid = [mx, my]; }
+        }
+        if (bestEnd) {
+            var de = modelToDocPt(bestEnd[0], bestEnd[1], refW, refH, model.pageW, model.pageH);
+            return { x: de[0], y: de[1], kind: 'end' };
+        }
+        for (var i2 = 0; i2 < nearby.length; i2++) {
+            var a = nearby[i2];
+            for (var j = i2 + 1; j < nearby.length; j++) {
+                var b = nearby[j];
+                if (a.poly === b.poly) continue;
+                var cp = segCrossPt(a.x1, a.y1, a.x2, a.y2, b.x1, b.y1, b.x2, b.y2);
+                if (!cp) continue;
+                var dc = Math.hypot(px - cp[0], py - cp[1]);
+                if (dc < bestCrossD) { bestCrossD = dc; bestCross = cp; }
+            }
+        }
+        if (bestCross) {
+            var dcr = modelToDocPt(bestCross[0], bestCross[1], refW, refH, model.pageW, model.pageH);
+            return { x: dcr[0], y: dcr[1], kind: 'cross' };
+        }
+        if (bestMid) {
+            var dmd = modelToDocPt(bestMid[0], bestMid[1], refW, refH, model.pageW, model.pageH);
+            return { x: dmd[0], y: dmd[1], kind: 'mid' };
+        }
+        return null;
     }
 
     /** 그림 픽셀 → PDF 점 변환(캔버스 행렬) */
@@ -339,18 +708,26 @@
         var lw = model.lw > 0 ? model.lw : 0.15;
         var baseLwPt = opts.baseLwPt > 0 ? opts.baseLwPt : lw;
         var s = meta.s, ox = meta.ox, oy = meta.oy;
-        var stats = { cutLines: 0, removedFills: 0, removedTexts: 0, addedLines: 0, addedFills: 0, addedTexts: 0 };
+        var stats = { cutLines: 0, removedLines: 0, removedFills: 0, removedTexts: 0, addedLines: 0, addedFills: 0, addedTexts: 0 };
+        var hidL = toHiddenChecker(opts.hiddenLines);
+        var hidT = toHiddenChecker(opts.hiddenTexts);
 
         // 선: 원래 캐드 선은 번호로만 들고 있다가 잘릴 때만 배열로 꺼낸다
         var lines = [];
         var fills = [];
         var p;
         for (p = 0; p < model.n; p++) {
+            if (hidL && hidL(p)) {
+                if (model.flags[p] & 2) stats.removedFills++;
+                else if (model.count[p] >= 2) stats.removedLines++;
+                continue;
+            }
             if (model.flags[p] & 2) fills.push({ i: p, group: model.group[p] });
             else if (model.count[p] >= 2) lines.push({ i: p });
         }
         // 2026-12-02 채움 밝기(솔리드 해치 연한 회색)·캐드 선 가중치를 다시 저장할 때도 그대로
         function fillGrayOf(F) {
+            if (F.shade != null) return F.shade;
             if (F.i == null || !model.shade) return undefined;
             return model.shade[F.i] / 255;
         }
@@ -374,7 +751,11 @@
         }
         function lineClosed(L) { return L.pts ? !!L.closed : !!(model.flags[L.i] & 1); }
         function lineWidthPt(L) { return L.pts ? L.w : model.width[L.i]; }
-        var texts = (model.texts || []).map(function (t) { return { t: t }; });
+        var texts = [];
+        (model.texts || []).forEach(function (t, ti) {
+            if (hidT && hidT(ti)) { stats.removedTexts++; return; }
+            texts.push({ t: t });
+        });
         var groupSeq = 1e7;
 
         events.forEach(function (ev) {
@@ -415,7 +796,7 @@
                 lines.push({ pts: ev.pts.slice(), closed: !!ev.closed, w: wPt > lw * 1.3 ? wPt : lw });
                 stats.addedLines++;
             } else if (ev.type === 'fill') {
-                fills.push({ pts: ev.pts.slice(), group: ++groupSeq });
+                fills.push({ pts: ev.pts.slice(), group: ++groupSeq, shade: ev.shade });
                 stats.addedFills++;
             } else if (ev.type === 'text') {
                 texts.push({ x: ev.x, y: ev.y, size: ev.size, rot: ev.rot, text: ev.text });
@@ -473,6 +854,15 @@
         cutPolyline: cutPolyline,
         createRecorder: createRecorder,
         pxToPtMatrix: pxToPtMatrix,
+        modelToDocPt: modelToDocPt,
+        docToModelPt: docToModelPt,
+        segDistPt: segDistPt,
+        segIntersectsRect: segIntersectsRect,
+        segCrossPt: segCrossPt,
+        hitTestDxfModel: hitTestDxfModel,
+        boxSelectDxfModel: boxSelectDxfModel,
+        extractDxfEntityAsObj: extractDxfEntityAsObj,
+        findDxfSnap: findDxfSnap,
         buildEditedFlat: buildEditedFlat
     };
     if (typeof module !== 'undefined' && module.exports) module.exports = api;

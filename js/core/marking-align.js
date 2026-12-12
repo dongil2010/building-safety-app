@@ -341,9 +341,810 @@
         };
     }
 
+    // ---- 도면 선 구조 자동 정합 (2026-12-12) ----
+
+    /** 밝기 배열에서 잉크 마스크(1=선, 0=바탕)와 전체·분위수(2~98%) 바운딩 박스를 추출한다 */
+    function extractInkMask(lum, w, h) {
+        var n = w * h;
+        var mask = new Uint8Array(n);
+        var thr = 210;
+        var count = 0;
+        var minCount = Math.max(20, Math.floor(n * 0.004));
+        var i, x, y;
+        for (i = 0; i < n; i++) {
+            if (lum[i] < thr) { mask[i] = 1; count++; }
+        }
+        if (count < minCount) {
+            thr = 235;
+            count = 0;
+            mask.fill(0);
+            for (i = 0; i < n; i++) {
+                if (lum[i] < thr) { mask[i] = 1; count++; }
+            }
+        }
+        if (count < 20) return null;
+
+        var rowCounts = new Int32Array(h);
+        var colCounts = new Int32Array(w);
+        var x0 = w, y0 = h, x1 = -1, y1 = -1;
+        for (y = 0; y < h; y++) {
+            var rowOff = y * w;
+            var rc = 0;
+            for (x = 0; x < w; x++) {
+                if (mask[rowOff + x]) {
+                    rc++;
+                    colCounts[x]++;
+                    if (x < x0) x0 = x;
+                    if (x > x1) x1 = x;
+                    if (y < y0) y0 = y;
+                    if (y > y1) y1 = y;
+                }
+            }
+            rowCounts[y] = rc;
+        }
+        var loCut = Math.max(1, Math.floor(count * 0.02));
+        var hiCut = Math.max(loCut, Math.ceil(count * 0.98));
+        var qx0 = x0, qx1 = x1, qy0 = y0, qy1 = y1;
+        var acc = 0;
+        for (x = x0; x <= x1; x++) {
+            acc += colCounts[x];
+            if (acc >= loCut) { qx0 = x; break; }
+        }
+        acc = 0;
+        for (x = x0; x <= x1; x++) {
+            acc += colCounts[x];
+            if (acc >= hiCut) { qx1 = x; break; }
+        }
+        acc = 0;
+        for (y = y0; y <= y1; y++) {
+            acc += rowCounts[y];
+            if (acc >= loCut) { qy0 = y; break; }
+        }
+        acc = 0;
+        for (y = y0; y <= y1; y++) {
+            acc += rowCounts[y];
+            if (acc >= hiCut) { qy1 = y; break; }
+        }
+        if (qx1 <= qx0) { qx0 = x0; qx1 = x1; }
+        if (qy1 <= qy0) { qy0 = y0; qy1 = y1; }
+        return {
+            mask: mask,
+            count: count,
+            inkBox: { x0: x0, y0: y0, x1: x1, y1: y1 },
+            qBox: { x0: qx0, y0: qy0, x1: qx1, y1: qy1 }
+        };
+    }
+
+    /** 2x2 max-pooling으로 마스크를 절반으로 줄인다 — 얇은 CAD 선이 끊기지 않게 유지 */
+    function downsampleMask2x(mask, w, h) {
+        var nw = Math.max(1, Math.ceil(w / 2));
+        var nh = Math.max(1, Math.ceil(h / 2));
+        var out = new Uint8Array(nw * nh);
+        for (var ny = 0; ny < nh; ny++) {
+            var y0 = ny * 2;
+            var y1 = y0 + 1 < h ? y0 + 1 : y0;
+            var r0 = y0 * w, r1 = y1 * w, ro = ny * nw;
+            for (var nx = 0; nx < nw; nx++) {
+                var x0 = nx * 2;
+                var x1 = x0 + 1 < w ? x0 + 1 : x0;
+                if (mask[r0 + x0] || mask[r0 + x1] || mask[r1 + x0] || mask[r1 + x1]) {
+                    out[ro + nx] = 1;
+                }
+            }
+        }
+        return { mask: out, w: nw, h: nh };
+    }
+
+    /** 2-pass Chamfer 거리변환 (1, sqrt(2)), maxDist=16 */
+    function computeDistanceField(mask, w, h) {
+        var n = w * h;
+        var dt = new Float32Array(n);
+        var MAX_D = 16;
+        var SQ2 = 1.41421356;
+        var i, x, y, off, d;
+        for (i = 0; i < n; i++) dt[i] = mask[i] ? 0 : MAX_D;
+        for (y = 0; y < h; y++) {
+            off = y * w;
+            for (x = 0; x < w; x++) {
+                d = dt[off + x];
+                if (d === 0) continue;
+                if (x > 0) {
+                    var dl = dt[off + x - 1] + 1;
+                    if (dl < d) d = dl;
+                }
+                if (y > 0) {
+                    var du = dt[off - w + x] + 1;
+                    if (du < d) d = du;
+                    if (x > 0) {
+                        var dul = dt[off - w + x - 1] + SQ2;
+                        if (dul < d) d = dul;
+                    }
+                    if (x + 1 < w) {
+                        var dur = dt[off - w + x + 1] + SQ2;
+                        if (dur < d) d = dur;
+                    }
+                }
+                dt[off + x] = d;
+            }
+        }
+        for (y = h - 1; y >= 0; y--) {
+            off = y * w;
+            for (x = w - 1; x >= 0; x--) {
+                d = dt[off + x];
+                if (d === 0) continue;
+                if (x + 1 < w) {
+                    var dr = dt[off + x + 1] + 1;
+                    if (dr < d) d = dr;
+                }
+                if (y + 1 < h) {
+                    var dd = dt[off + w + x] + 1;
+                    if (dd < d) d = dd;
+                    if (x + 1 < w) {
+                        var ddr = dt[off + w + x + 1] + SQ2;
+                        if (ddr < d) d = ddr;
+                    }
+                    if (x > 0) {
+                        var ddl = dt[off + w + x - 1] + SQ2;
+                        if (ddl < d) d = ddl;
+                    }
+                }
+                dt[off + x] = d;
+            }
+        }
+        return dt;
+    }
+
+    /** 잉크 영역을 격자 셀로 나누어 셀당 최대 2개씩 균등 샘플링(표제란·해칭 쏠림 방지) */
+    function sampleStratifiedInkPoints(mask, w, h, targetMax) {
+        var x0 = w, y0 = h, x1 = -1, y1 = -1, x, y;
+        for (y = 0; y < h; y++) {
+            var r = y * w;
+            for (x = 0; x < w; x++) {
+                if (mask[r + x]) {
+                    if (x < x0) x0 = x;
+                    if (x > x1) x1 = x;
+                    if (y < y0) y0 = y;
+                    if (y > y1) y1 = y;
+                }
+            }
+        }
+        if (x1 < x0 || y1 < y0) return new Float32Array(0);
+        var iw = Math.max(1, x1 - x0 + 1);
+        var ih = Math.max(1, y1 - y0 + 1);
+        var cellsTarget = Math.max(16, Math.round(targetMax * 0.7));
+        var gx = Math.max(4, Math.min(iw, Math.round(Math.sqrt(cellsTarget * iw / ih))));
+        var gy = Math.max(4, Math.min(ih, Math.round(Math.sqrt(cellsTarget * ih / iw))));
+        var cellCnt = new Uint8Array(gx * gy);
+        var pts = [];
+        for (y = y0; y <= y1; y++) {
+            var cy = Math.min(gy - 1, Math.floor(((y - y0) * gy) / ih));
+            var rowOff = y * w;
+            for (x = x0; x <= x1; x++) {
+                if (!mask[rowOff + x]) continue;
+                var cx = Math.min(gx - 1, Math.floor(((x - x0) * gx) / iw));
+                var ci = cy * gx + cx;
+                if (cellCnt[ci] < 2) {
+                    cellCnt[ci]++;
+                    pts.push(x, y);
+                }
+            }
+        }
+        var total = pts.length / 2;
+        if (total <= targetMax) return new Float32Array(pts);
+        var out = new Float32Array(targetMax * 2);
+        var stride = total / targetMax;
+        for (var i = 0; i < targetMax; i++) {
+            var idx = Math.min(total - 1, Math.floor(i * stride)) * 2;
+            out[i * 2] = pts[idx];
+            out[i * 2 + 1] = pts[idx + 1];
+        }
+        return out;
+    }
+
+    function buildAlignPyramid(lum, w, h) {
+        var info = extractInkMask(lum, w, h);
+        if (!info) return null;
+        var levels = [{
+            mask: info.mask,
+            w: w,
+            h: h,
+            down: 1,
+            inkBox: info.inkBox,
+            qBox: info.qBox
+        }];
+        var cur = levels[0];
+        while (levels.length < 3 && Math.max(cur.w, cur.h) >= 160 && Math.min(cur.w, cur.h) >= 90) {
+            var ds = downsampleMask2x(cur.mask, cur.w, cur.h);
+            cur = { mask: ds.mask, w: ds.w, h: ds.h, down: cur.down * 2 };
+            levels.push(cur);
+        }
+        var targets = [1600, 1000, 500];
+        for (var k = 0; k < levels.length; k++) {
+            var lv = levels[k];
+            lv.dt = computeDistanceField(lv.mask, lv.w, lv.h);
+            var tIdx = k + (3 - levels.length);
+            lv.pts = sampleStratifiedInkPoints(lv.mask, lv.w, lv.h, targets[Math.max(0, Math.min(2, tIdx))]);
+        }
+        return levels;
+    }
+
+    /** 한쪽 점배열을 아핀/닮음 변환해 상대 거리맵에서 평균 적합도 계산 */
+    function evalOneWayDT(pts, a, c, tx, b, d, ty, dt, w, h, radius, bilinear) {
+        var n = pts.length / 2;
+        if (n === 0) return 0;
+        var wm1 = w - 1, hm1 = h - 1;
+        var invR = 1 / radius;
+        var sum = 0;
+        for (var i = 0; i < pts.length; i += 2) {
+            var px = pts[i], py = pts[i + 1];
+            var qx = a * px + c * py + tx;
+            var qy = b * px + d * py + ty;
+            var ox = 0, oy = 0, cx = qx, cy = qy;
+            if (qx < 0) { ox = -qx; cx = 0; }
+            else if (qx > wm1) { ox = qx - wm1; cx = wm1; }
+            if (qy < 0) { oy = -qy; cy = 0; }
+            else if (qy > hm1) { oy = qy - hm1; cy = hm1; }
+            var outD = (ox || oy) ? Math.hypot(ox, oy) : 0;
+            if (outD >= radius) continue;
+            var dist;
+            if (bilinear && outD === 0 && cx < wm1 && cy < hm1) {
+                var x0 = Math.floor(cx), y0 = Math.floor(cy);
+                var fx = cx - x0, fy = cy - y0;
+                var idx = y0 * w + x0;
+                var d00 = dt[idx], d10 = dt[idx + 1];
+                var d01 = dt[idx + w], d11 = dt[idx + w + 1];
+                dist = (d00 * (1 - fx) + d10 * fx) * (1 - fy) + (d01 * (1 - fx) + d11 * fx) * fy;
+            } else {
+                dist = dt[Math.round(cy) * w + Math.round(cx)] + outD;
+            }
+            if (dist < radius) {
+                var u = 1 - dist * invR;
+                sum += u * u;
+            }
+        }
+        return sum / n;
+    }
+
+    /** 양방향 조화평균 F1 점수 — 한쪽 뭉침·도곽/표제란 쏠림 방지 */
+    function scoreBidirectional(oldLv, newLv, s, rad, tx, ty, radius, bilinear) {
+        var s0 = s * (newLv.down / oldLv.down);
+        if (!(s0 >= 0.2 && s0 <= 5.0)) return { score: 0, fwd: 0, bwd: 0 };
+        var cs = Math.cos(rad), sn = Math.sin(rad);
+        var a = s * cs, c = -s * sn, b = s * sn, d = s * cs;
+        var fwd = evalOneWayDT(oldLv.pts, a, c, tx, b, d, ty, newLv.dt, newLv.w, newLv.h, radius, bilinear);
+        if (fwd <= 1e-6) return { score: 0, fwd: 0, bwd: 0 };
+        var invS = 1 / s;
+        var ia = invS * cs, ic = invS * sn, ib = -invS * sn, id = invS * cs;
+        var itx = -(ia * tx + ic * ty);
+        var ity = -(ib * tx + id * ty);
+        var bwd = evalOneWayDT(newLv.pts, ia, ic, itx, ib, id, ity, oldLv.dt, oldLv.w, oldLv.h, radius, bilinear);
+        var score = (fwd + bwd > 0) ? (2 * fwd * bwd) / (fwd + bwd) : 0;
+        return { score: score, fwd: fwd, bwd: bwd };
+    }
+
+    /** 1D 마스크 투영(가로/세로 잉크 합) + 가벼운 3점 평활 */
+    function compute1DProjections(mask, w, h) {
+        var rows = new Float32Array(h);
+        var cols = new Float32Array(w);
+        for (var y = 0; y < h; y++) {
+            var off = y * w, rs = 0;
+            for (var x = 0; x < w; x++) {
+                if (mask[off + x]) { rs++; cols[x]++; }
+            }
+            rows[y] = rs;
+        }
+        return { rows: rows, cols: cols };
+    }
+
+    function reverseArray(arr) {
+        var n = arr.length;
+        var out = new Float32Array(n);
+        for (var i = 0; i < n; i++) out[i] = arr[n - 1 - i];
+        return out;
+    }
+
+    /** 질량 보존형 1D 배율 리샘플링 + [0.25, 0.5, 0.25] 평활 */
+    function resample1D(src, scale) {
+        var lo = src.length;
+        var lp = Math.max(4, Math.round(lo * scale));
+        var dst = new Float32Array(lp);
+        for (var i = 0; i < lo; i++) {
+            var v = src[i];
+            if (!v) continue;
+            var p0 = i * scale, p1 = (i + 1) * scale;
+            var k0 = Math.floor(p0), k1 = Math.floor(p1);
+            if (k0 === k1) {
+                if (k0 >= 0 && k0 < lp) dst[k0] += v;
+            } else {
+                var span = p1 - p0;
+                for (var k = Math.max(0, k0); k <= Math.min(lp - 1, k1); k++) {
+                    var a = Math.max(p0, k), b = Math.min(p1, k + 1);
+                    if (b > a) dst[k] += v * ((b - a) / span);
+                }
+            }
+        }
+        var sm = new Float32Array(lp);
+        for (var j = 0; j < lp; j++) {
+            var l = j > 0 ? dst[j - 1] : dst[0];
+            var r = j + 1 < lp ? dst[j + 1] : dst[lp - 1];
+            sm[j] = 0.25 * l + 0.5 * dst[j] + 0.25 * r;
+        }
+        return sm;
+    }
+
+    function smooth1D(src) {
+        var n = src.length;
+        var sm = new Float32Array(n);
+        for (var j = 0; j < n; j++) {
+            var l = j > 0 ? src[j - 1] : src[0];
+            var r = j + 1 < n ? src[j + 1] : src[n - 1];
+            sm[j] = 0.25 * l + 0.5 * src[j] + 0.25 * r;
+        }
+        return sm;
+    }
+
+    /** 1D zero-mean 교차상관에서 서로 떨어진 상위 2개 shift를 구한다 */
+    function top2Shifts1D(pRaw, qSm) {
+        var lp = pRaw.length, lq = qSm.length;
+        var meanP = 0, meanQ = 0, i;
+        for (i = 0; i < lp; i++) meanP += pRaw[i];
+        meanP /= lp;
+        for (i = 0; i < lq; i++) meanQ += qSm[i];
+        meanQ /= lq;
+        var P = new Float32Array(lp), Q = new Float32Array(lq);
+        for (i = 0; i < lp; i++) P[i] = pRaw[i] - meanP;
+        for (i = 0; i < lq; i++) Q[i] = qSm[i] - meanQ;
+
+        var minOv = Math.max(6, Math.floor(Math.min(lp, lq) * 0.35));
+        var dMin = -(lp - minOv), dMax = lq - minOv;
+        var best1 = { d: 0, v: -1 }, best2 = { d: 0, v: -1 };
+        var normRef = Math.min(lp, lq);
+        for (var d = dMin; d <= dMax; d++) {
+            var kStart = Math.max(0, -d);
+            var kEnd = Math.min(lp, lq - d);
+            var ov = kEnd - kStart;
+            if (ov < minOv) continue;
+            var dot = 0, sp = 0, sq = 0;
+            for (var k = kStart; k < kEnd; k++) {
+                var pv = P[k], qv = Q[k + d];
+                dot += pv * qv;
+                sp += pv * pv;
+                sq += qv * qv;
+            }
+            if (sp <= 1e-9 || sq <= 1e-9) continue;
+            var covWeight = Math.min(1, ov / (normRef * 0.8));
+            var v = (dot / Math.sqrt(sp * sq)) * covWeight;
+            if (v > best1.v) {
+                if (Math.abs(d - best1.d) >= 6) best2 = { d: best1.d, v: best1.v };
+                best1 = { d: d, v: v };
+            } else if (v > best2.v && Math.abs(d - best1.d) >= 6) {
+                best2 = { d: d, v: v };
+            }
+        }
+        var res = [best1.d];
+        if (best2.v > 0.05 && Math.abs(best2.d - best1.d) >= 6) res.push(best2.d);
+        return res;
+    }
+
+    /** Level 0 변환과 임의 레벨 변환 사이 환산 */
+    function lvlToL0(oldLv, newLv, cand) {
+        var do_ = oldLv.down, dn_ = newLv.down;
+        var oOff = 0.5 * (do_ - 1), nOff = 0.5 * (dn_ - 1);
+        var s0 = cand.s * (dn_ / do_);
+        var cs = Math.cos(cand.rad), sn = Math.sin(cand.rad);
+        var rx = s0 * (cs * oOff - sn * oOff);
+        var ry = s0 * (sn * oOff + cs * oOff);
+        return {
+            s: s0,
+            rad: cand.rad,
+            tx: dn_ * cand.tx + nOff - rx,
+            ty: dn_ * cand.ty + nOff - ry,
+            score: cand.score || 0
+        };
+    }
+
+    function l0ToLvl(oldLv, newLv, cand0) {
+        var do_ = oldLv.down, dn_ = newLv.down;
+        var oOff = 0.5 * (do_ - 1), nOff = 0.5 * (dn_ - 1);
+        var s = cand0.s * (do_ / dn_);
+        var cs = Math.cos(cand0.rad), sn = Math.sin(cand0.rad);
+        var rx = cand0.s * (cs * oOff - sn * oOff);
+        var ry = cand0.s * (sn * oOff + cs * oOff);
+        return {
+            s: s,
+            rad: cand0.rad,
+            tx: (rx + cand0.tx - nOff) / dn_,
+            ty: (ry + cand0.ty - nOff) / dn_,
+            score: cand0.score || 0
+        };
+    }
+
+    /** 회전·배율 시 도면 중심(pivot)이 튀지 않게 묶어서 패턴 탐색 */
+    function refineCandidate(oldLv, newLv, init, pivot, radius, bilinear, stepCfg) {
+        var cur = {
+            s: init.s,
+            rad: init.rad,
+            tx: init.tx,
+            ty: init.ty
+        };
+        var evalC = function (c) {
+            return scoreBidirectional(oldLv, newLv, c.s, c.rad, c.tx, c.ty, radius, bilinear);
+        };
+        var bestRes = evalC(cur);
+        cur.score = bestRes.score;
+        cur.fwd = bestRes.fwd;
+        cur.bwd = bestRes.bwd;
+
+        var ocx = pivot.x, ocy = pivot.y;
+        var dxyList = stepCfg.dxy || [];
+        var dsList = stepCfg.ds || [];
+        var ddegList = stepCfg.ddeg || [];
+        var maxPasses = Math.max(dxyList.length, dsList.length, ddegList.length);
+
+        for (var pass = 0; pass < maxPasses; pass++) {
+            var dxy = dxyList[Math.min(pass, dxyList.length - 1)] || 0;
+            var ds = dsList[Math.min(pass, dsList.length - 1)] || 0;
+            var drad = (ddegList.length && pass < ddegList.length) ? (ddegList[pass] * Math.PI / 180) : 0;
+
+            for (var iter = 0; iter < 4; iter++) {
+                var improved = false;
+                if (dxy > 0) {
+                    var xyDirs = [dxy, -dxy];
+                    for (var xi = 0; xi < 2; xi++) {
+                        var candX = { s: cur.s, rad: cur.rad, tx: cur.tx + xyDirs[xi], ty: cur.ty };
+                        var rx = evalC(candX);
+                        if (rx.score > cur.score + 1e-6) {
+                            cur = Object.assign(candX, rx);
+                            improved = true;
+                            break;
+                        }
+                    }
+                    for (var yi = 0; yi < 2; yi++) {
+                        var candY = { s: cur.s, rad: cur.rad, tx: cur.tx, ty: cur.ty + xyDirs[yi] };
+                        var ry = evalC(candY);
+                        if (ry.score > cur.score + 1e-6) {
+                            cur = Object.assign(candY, ry);
+                            improved = true;
+                            break;
+                        }
+                    }
+                }
+                if (ds > 0) {
+                    var cs = Math.cos(cur.rad), sn = Math.sin(cur.rad);
+                    var qx = cur.s * (cs * ocx - sn * ocy) + cur.tx;
+                    var qy = cur.s * (sn * ocx + cs * ocy) + cur.ty;
+                    var sMul = [1 + ds, 1 / (1 + ds)];
+                    for (var si = 0; si < 2; si++) {
+                        var ns = cur.s * sMul[si];
+                        var candS = {
+                            s: ns,
+                            rad: cur.rad,
+                            tx: qx - ns * (cs * ocx - sn * ocy),
+                            ty: qy - ns * (sn * ocx + cs * ocy)
+                        };
+                        var rs = evalC(candS);
+                        if (rs.score > cur.score + 1e-6) {
+                            cur = Object.assign(candS, rs);
+                            improved = true;
+                            break;
+                        }
+                    }
+                }
+                if (drad > 0) {
+                    var cs0 = Math.cos(cur.rad), sn0 = Math.sin(cur.rad);
+                    var qx0 = cur.s * (cs0 * ocx - sn0 * ocy) + cur.tx;
+                    var qy0 = cur.s * (sn0 * ocx + cs0 * ocy) + cur.ty;
+                    var rDirs = [drad, -drad];
+                    for (var ri = 0; ri < 2; ri++) {
+                        var nr = cur.rad + rDirs[ri];
+                        var ncs = Math.cos(nr), nsn = Math.sin(nr);
+                        var candR = {
+                            s: cur.s,
+                            rad: nr,
+                            tx: qx0 - cur.s * (ncs * ocx - nsn * ocy),
+                            ty: qy0 - cur.s * (nsn * ocx + ncs * ocy)
+                        };
+                        var rr = evalC(candR);
+                        if (rr.score > cur.score + 1e-6) {
+                            cur = Object.assign(candR, rr);
+                            improved = true;
+                            break;
+                        }
+                    }
+                }
+                if (!improved) break;
+            }
+        }
+        return cur;
+    }
+
+    function pickDiverseTop(list, maxN, wRef) {
+        var sorted = list.slice().sort(function (a, b) { return b.score - a.score; });
+        var picked = [];
+        for (var i = 0; i < sorted.length && picked.length < maxN; i++) {
+            var c = sorted[i];
+            if (!(c.score > 0)) break;
+            var dup = false;
+            for (var j = 0; j < picked.length; j++) {
+                var p = picked[j];
+                var angDiff = Math.abs(c.rad - p.rad) * 180 / Math.PI;
+                while (angDiff > 180) angDiff = 360 - angDiff;
+                var dPos = Math.hypot(c.tx - p.tx, c.ty - p.ty);
+                var dScale = Math.abs(Math.log(Math.max(1e-6, c.s) / Math.max(1e-6, p.s)));
+                if (angDiff < 20 && dPos < wRef * 0.08 && dScale < 0.12) { dup = true; break; }
+            }
+            if (!dup) picked.push(c);
+        }
+        return picked;
+    }
+
+    /**
+     * 옛 도면과 새 도면의 선 구조(벽·기둥·그리드)를 자동으로 맞춘다(2026-12-12).
+     * oldImg / newImg: { lum: Uint8Array, w, h, refW?, refH? }
+     * opts: { try90?: boolean, allowSmallRotation?: boolean }
+     * 반환: { T, score, forwardScore, backwardScore, confidence, method, oldPts, newPts } 또는 null.
+     */
+    function autoAlignDrawings(oldImg, newImg, opts) {
+        opts = opts || {};
+        if (!oldImg || !newImg || !oldImg.lum || !newImg.lum) return null;
+        if (!(oldImg.w > 8 && oldImg.h > 8 && newImg.w > 8 && newImg.h > 8)) return null;
+        var try90 = opts.try90 !== false;
+        var allowSmallRot = opts.allowSmallRotation !== false;
+
+        var oldPyr = buildAlignPyramid(oldImg.lum, oldImg.w, oldImg.h);
+        var newPyr = buildAlignPyramid(newImg.lum, newImg.w, newImg.h);
+        if (!oldPyr || !newPyr) return null;
+
+        var oldL0 = oldPyr[0], newL0 = newPyr[0];
+        var oldTop = oldPyr[oldPyr.length - 1], newTop = newPyr[newPyr.length - 1];
+        var rots = try90 ? [0, 90, 180, 270] : [0];
+
+        // 1. 초기 후보 생성 (가장 낮은 해상도 레벨)
+        var cands = [];
+        var oProj = compute1DProjections(oldTop.mask, oldTop.w, oldTop.h);
+        var nProj = compute1DProjections(newTop.mask, newTop.w, newTop.h);
+        var oRowsRev = reverseArray(oProj.rows);
+        var oColsRev = reverseArray(oProj.cols);
+        var nRowsSm = smooth1D(nProj.rows);
+        var nColsSm = smooth1D(nProj.cols);
+
+        var oInkTop = {
+            x0: oldL0.inkBox.x0 / oldTop.down,
+            y0: oldL0.inkBox.y0 / oldTop.down,
+            x1: oldL0.inkBox.x1 / oldTop.down,
+            y1: oldL0.inkBox.y1 / oldTop.down
+        };
+        var nInkTop = {
+            x0: newL0.inkBox.x0 / newTop.down,
+            y0: newL0.inkBox.y0 / newTop.down,
+            x1: newL0.inkBox.x1 / newTop.down,
+            y1: newL0.inkBox.y1 / newTop.down
+        };
+        var oQTop = {
+            x0: oldL0.qBox.x0 / oldTop.down,
+            y0: oldL0.qBox.y0 / oldTop.down,
+            x1: oldL0.qBox.x1 / oldTop.down,
+            y1: oldL0.qBox.y1 / oldTop.down
+        };
+        var nQTop = {
+            x0: newL0.qBox.x0 / newTop.down,
+            y0: newL0.qBox.y0 / newTop.down,
+            x1: newL0.qBox.x1 / newTop.down,
+            y1: newL0.qBox.y1 / newTop.down
+        };
+        var oSpanW = Math.max(1, oInkTop.x1 - oInkTop.x0), oSpanH = Math.max(1, oInkTop.y1 - oInkTop.y0);
+        var nSpanW = Math.max(1, nInkTop.x1 - nInkTop.x0), nSpanH = Math.max(1, nInkTop.y1 - nInkTop.y0);
+
+        for (var ri = 0; ri < rots.length; ri++) {
+            var deg = rots[ri];
+            var rad = deg * Math.PI / 180;
+            var swapped = (deg === 90 || deg === 270);
+            var effOW = swapped ? oSpanH : oSpanW;
+            var effOH = swapped ? oSpanW : oSpanH;
+            var sBase = Math.sqrt((nSpanW / effOW) * (nSpanH / effOH));
+            if (!(sBase > 0)) sBase = 1;
+
+            // (a) 1D 투영 교차상관: 로그 등간격 15개 배율 × 상위2 X × 상위2 Y
+            var pForX = deg === 0 ? oProj.cols : (deg === 90 ? oRowsRev : (deg === 180 ? oColsRev : oProj.rows));
+            var pForY = deg === 0 ? oProj.rows : (deg === 90 ? oProj.cols : (deg === 180 ? oRowsRev : oColsRev));
+            var nSteps = 15;
+            for (var si = 0; si < nSteps; si++) {
+                var frac = -1 + (2 * si) / (nSteps - 1);
+                var sTry = sBase * Math.pow(2.0, frac);
+                var s0Try = sTry * (newTop.down / oldTop.down);
+                if (s0Try < 0.2 || s0Try > 5.0) continue;
+
+                var xs = top2Shifts1D(resample1D(pForX, sTry), nColsSm);
+                var ys = top2Shifts1D(resample1D(pForY, sTry), nRowsSm);
+                for (var xi = 0; xi < xs.length; xi++) {
+                    var tx = xs[xi];
+                    if (deg === 90) tx += sTry * (oldTop.h - 1);
+                    else if (deg === 180) tx += sTry * (oldTop.w - 1);
+                    for (var yi = 0; yi < ys.length; yi++) {
+                        var ty = ys[yi];
+                        if (deg === 180) ty += sTry * (oldTop.h - 1);
+                        else if (deg === 270) ty += sTry * (oldTop.w - 1);
+                        cands.push({ s: sTry, rad: rad, tx: tx, ty: ty });
+                    }
+                }
+            }
+
+            // (b) 바운딩 박스 & 분위수 박스 후보
+            var boxes = [[oInkTop, nInkTop], [oQTop, nQTop]];
+            for (var bi = 0; bi < boxes.length; bi++) {
+                var ob = boxes[bi][0], nb = boxes[bi][1];
+                var bw = Math.max(1, ob.x1 - ob.x0), bh = Math.max(1, ob.y1 - ob.y0);
+                var nw = Math.max(1, nb.x1 - nb.x0), nh = Math.max(1, nb.y1 - nb.y0);
+                var r1 = nw / (swapped ? bh : bw), r2 = nh / (swapped ? bw : bh);
+                var scales = [Math.min(r1, r2), Math.max(r1, r2), Math.sqrt(r1 * r2)];
+                var ocx = (ob.x0 + ob.x1) / 2, ocy = (ob.y0 + ob.y1) / 2;
+                var ncx = (nb.x0 + nb.x1) / 2, ncy = (nb.y0 + nb.y1) / 2;
+                var cs = Math.cos(rad), sn = Math.sin(rad);
+                for (var k = 0; k < scales.length; k++) {
+                    var sc = scales[k];
+                    cands.push({
+                        s: sc,
+                        rad: rad,
+                        tx: ncx - sc * (cs * ocx - sn * ocy),
+                        ty: ncy - sc * (sn * ocx + cs * ocy)
+                    });
+                }
+            }
+        }
+
+        // (c) 바깥 테두리 후보(0° 및 180°)
+        var oldFrame = findFrameBox(oldImg.lum, oldImg.w, oldImg.h);
+        var newFrame = findFrameBox(newImg.lum, newImg.w, newImg.h);
+        if (oldFrame && newFrame) {
+            var pr0 = frameCornerPairs(oldFrame, newFrame);
+            var fT0 = pr0 && solveSimilarity(pr0.oldPts, pr0.newPts, { allowRotation: false });
+            if (fT0) cands.push(l0ToLvl(oldTop, newTop, { s: fT0.scale, rad: 0, tx: fT0.e, ty: fT0.f }));
+            if (try90) {
+                var fT180 = solveSimilarity(pr0.oldPts, [pr0.newPts[1], pr0.newPts[0]], { allowRotation: true, snapAngleDeg: 0 });
+                if (fT180) cands.push(l0ToLvl(oldTop, newTop, { s: fT180.scale, rad: fT180.angleDeg * Math.PI / 180, tx: fT180.e, ty: fT180.f }));
+            }
+        }
+
+        // (d) 항등/화면맞춤 기본 후보
+        cands.push(l0ToLvl(oldTop, newTop, { s: 1, rad: 0, tx: 0, ty: 0 }));
+        cands.push(l0ToLvl(oldTop, newTop, {
+            s: Math.sqrt((newImg.w / oldImg.w) * (newImg.h / oldImg.h)),
+            rad: 0,
+            tx: 0,
+            ty: 0
+        }));
+
+        // 2. Coarse 평가 + 상위 4개 다양한 후보 탐색
+        for (var ci = 0; ci < cands.length; ci++) {
+            var c = cands[ci];
+            c.score = scoreBidirectional(oldTop, newTop, c.s, c.rad, c.tx, c.ty, 7.0, false).score;
+        }
+        var topCoarse = pickDiverseTop(cands, 4, newTop.w);
+        if (!topCoarse.length) return null;
+
+        var topPivot = { x: (oInkTop.x0 + oInkTop.x1) / 2, y: (oInkTop.y0 + oInkTop.y1) / 2 };
+        var refinedTop = topCoarse.map(function (c) {
+            return refineCandidate(oldTop, newTop, c, topPivot, 7.0, false, {
+                dxy: [8, 4, 2, 1],
+                ds: [0.05, 0.025, 0.012],
+                ddeg: allowSmallRot ? [3.0, 1.5] : []
+            });
+        });
+
+        // Level 0 좌표로 통일
+        var l0Cands = refinedTop.map(function (c) { return lvlToL0(oldTop, newTop, c); });
+
+        // 3. Mid 단계 (피라미드가 3단일 때 Level 1)
+        var maxLvIdx = Math.min(oldPyr.length, newPyr.length) - 1;
+        if (maxLvIdx >= 2) {
+            var oldMid = oldPyr[1], newMid = newPyr[1];
+            var midPicked = pickDiverseTop(l0Cands, 2, newL0.w);
+            var midPivot = { x: (oldL0.inkBox.x0 + oldL0.inkBox.x1) / (2 * oldMid.down), y: (oldL0.inkBox.y0 + oldL0.inkBox.y1) / (2 * oldMid.down) };
+            l0Cands = midPicked.map(function (c0) {
+                var cm = refineCandidate(oldMid, newMid, l0ToLvl(oldMid, newMid, c0), midPivot, 4.5, false, {
+                    dxy: [4, 2, 1, 0.5],
+                    ds: [0.015, 0.007, 0.003],
+                    ddeg: allowSmallRot ? [1.0, 0.4, 0.15] : []
+                });
+                return lvlToL0(oldMid, newMid, cm);
+            });
+        } else if (maxLvIdx === 1) {
+            var midPivot1 = { x: (oldL0.inkBox.x0 + oldL0.inkBox.x1) / (2 * oldTop.down), y: (oldL0.inkBox.y0 + oldL0.inkBox.y1) / (2 * oldTop.down) };
+            var midPicked1 = pickDiverseTop(l0Cands, 2, newL0.w);
+            l0Cands = midPicked1.map(function (c0) {
+                var cm = refineCandidate(oldTop, newTop, l0ToLvl(oldTop, newTop, c0), midPivot1, 4.5, false, {
+                    dxy: [4, 2, 1, 0.5],
+                    ds: [0.015, 0.007, 0.003],
+                    ddeg: allowSmallRot ? [1.0, 0.4, 0.15] : []
+                });
+                return lvlToL0(oldTop, newTop, cm);
+            });
+        }
+
+        // 4. Fine 단계 (Level 0, bilinear DT)
+        l0Cands.sort(function (a, b) { return b.score - a.score; });
+        var fineInputs = [l0Cands[0]];
+        if (l0Cands.length > 1 && l0Cands[1].score >= l0Cands[0].score - 0.1) fineInputs.push(l0Cands[1]);
+        var l0Pivot = { x: (oldL0.inkBox.x0 + oldL0.inkBox.x1) / 2, y: (oldL0.inkBox.y0 + oldL0.inkBox.y1) / 2 };
+        var fineResults = fineInputs.map(function (c0) {
+            return refineCandidate(oldL0, newL0, c0, l0Pivot, 2.8, true, {
+                dxy: [2, 1, 0.5, 0.25],
+                ds: [0.006, 0.0025, 0.001],
+                ddeg: allowSmallRot ? [0.25, 0.1] : []
+            });
+        });
+        fineResults.sort(function (a, b) { return b.score - a.score; });
+        var best = fineResults[0];
+        if (!best || !(best.score > 0)) return null;
+
+        // 5. 직각(0°/90°/180°/270°) 스냅: 0.45° 이내이고 점수 하락 < 0.015면 깔끔하게 직각 고정
+        var degFinal = (best.rad * 180 / Math.PI) % 360;
+        if (degFinal > 180) degFinal -= 360;
+        if (degFinal < -180) degFinal += 360;
+        var snapDeg = Math.round(degFinal / 90) * 90;
+        var diffSnap = Math.abs(degFinal - snapDeg);
+        if (diffSnap > 1e-6 && diffSnap <= 0.45) {
+            var snapRad = snapDeg * Math.PI / 180;
+            var csB = Math.cos(best.rad), snB = Math.sin(best.rad);
+            var qpx = best.s * (csB * l0Pivot.x - snB * l0Pivot.y) + best.tx;
+            var qpy = best.s * (snB * l0Pivot.x + csB * l0Pivot.y) + best.ty;
+            var csS = Math.cos(snapRad), snS = Math.sin(snapRad);
+            var snappedInit = {
+                s: best.s,
+                rad: snapRad,
+                tx: qpx - best.s * (csS * l0Pivot.x - snS * l0Pivot.y),
+                ty: qpy - best.s * (snS * l0Pivot.x + csS * l0Pivot.y)
+            };
+            var snapped = refineCandidate(oldL0, newL0, snappedInit, l0Pivot, 2.8, true, {
+                dxy: [0.5, 0.25],
+                ds: [0.0025, 0.001],
+                ddeg: []
+            });
+            if (snapped.score >= best.score - 0.015) best = snapped;
+        }
+
+        // 6. working 픽셀 좌표 -> refW x refH 좌표계 변환
+        var oRefW = (isNum(oldImg.refW) && oldImg.refW > 0) ? oldImg.refW : oldImg.w;
+        var oRefH = (isNum(oldImg.refH) && oldImg.refH > 0) ? oldImg.refH : oldImg.h;
+        var nRefW = (isNum(newImg.refW) && newImg.refW > 0) ? newImg.refW : newImg.w;
+        var nRefH = (isNum(newImg.refH) && newImg.refH > 0) ? newImg.refH : newImg.h;
+        var kxOld = oldImg.w / oRefW, kyOld = oldImg.h / oRefH;
+        var kxNew = nRefW / newImg.w, kyNew = nRefH / newImg.h;
+        var csF = Math.cos(best.rad), snF = Math.sin(best.rad);
+        var wa = best.s * csF, wb = best.s * snF, wc = -best.s * snF, wd = best.s * csF;
+        var T = withInfo({
+            a: kxNew * wa * kxOld,
+            b: kyNew * wb * kxOld,
+            c: kxNew * wc * kyOld,
+            d: kyNew * wd * kyOld,
+            e: kxNew * best.tx,
+            f: kyNew * best.ty,
+            mode: 2
+        });
+
+        var ib = oldL0.inkBox;
+        var oldPts = [
+            { x: (ib.x0 + (ib.x1 - ib.x0) * 0.25) / kxOld, y: (ib.y0 + (ib.y1 - ib.y0) * 0.25) / kyOld },
+            { x: (ib.x0 + (ib.x1 - ib.x0) * 0.75) / kxOld, y: (ib.y0 + (ib.y1 - ib.y0) * 0.75) / kyOld }
+        ];
+        var newPts = [applyPoint(T, oldPts[0].x, oldPts[0].y), applyPoint(T, oldPts[1].x, oldPts[1].y)];
+        var confidence = best.score >= 0.58 ? 'high' : (best.score >= 0.35 ? 'medium' : 'low');
+        return {
+            T: T,
+            score: best.score,
+            forwardScore: best.fwd,
+            backwardScore: best.bwd,
+            confidence: confidence,
+            method: 'auto-content',
+            oldPts: oldPts,
+            newPts: newPts
+        };
+    }
+
     var api = {
         findFrameBox: findFrameBox,
         frameCornerPairs: frameCornerPairs,
+        autoAlignDrawings: autoAlignDrawings,
         DEFAULT_SNAP_ANGLE_DEG: DEFAULT_SNAP_ANGLE_DEG,
         solveSimilarity: solveSimilarity,
         solveAffine3: solveAffine3,
