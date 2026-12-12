@@ -6,7 +6,7 @@
  * 실행: npm run electron
  * 설치 파일: npm run electron:dist
  */
-const { app, BrowserWindow, dialog, shell, net, session, ipcMain } = require('electron');
+const { app, BrowserWindow, dialog, shell, net, ipcMain } = require('electron');
 
 const REMOTE_URL = 'https://dongil2010.github.io/building-safety-app/';
 // 2026-12-02 A-6: 내장 서버 포트를 고정 — 브라우저 저장소(localStorage·IndexedDB)는 주소+포트 단위라, 예전처럼
@@ -88,7 +88,25 @@ const MIME_TYPES = {
 };
 
 let localServer = null;
+let localServerPromise = null;
 let quitConfirmed = false;
+
+/**
+ * 내장 서버는 한 번만 띄운다. did-fail-load가 여러 번 나도 이미 떠 있는(또는 뜨는 중인) 서버를 다시 쓴다 —
+ * 예전엔 매번 새로 띄워 고정 포트(37645)가 겹쳐 임의 포트로 밀렸고, 출처가 바뀌어 저장 데이터(localStorage)가 따로 놀았다.
+ */
+function ensureLocalServer(rootDir) {
+    if (!localServerPromise) {
+        localServerPromise = startLocalServer(rootDir).then(function (res) {
+            localServer = res.server;
+            return res;
+        }).catch(function (err) {
+            localServerPromise = null;
+            throw err;
+        });
+    }
+    return localServerPromise;
+}
 
 function startLocalServer(rootDir) {
     return new Promise((resolve, reject) => {
@@ -205,13 +223,13 @@ function createWindow(startUrl) {
 
     win.webContents.on('did-fail-load', function (e, code, desc, url, isMainFrame) {
         if (!isMainFrame || startUrl !== REMOTE_URL || code === -3) return;
-        startLocalServer(path.resolve(__dirname, '..')).then(function (res) {
-            localServer = res.server;
+        ensureLocalServer(path.resolve(__dirname, '..')).then(function (res) {
             appStartUrl = res.url;
             win.loadURL(res.url);
         }).catch(function () {});
     });
-    win.loadURL(startUrl);
+    // 첫 화면(index.html)만 캐시를 다시 확인한다 — 나머지 파일은 ?v= 토큰으로 바뀌므로 HTTP 캐시를 그대로 쓴다
+    win.loadURL(startUrl, startUrl === REMOTE_URL ? { extraHeaders: 'pragma: no-cache\n' } : undefined);
     win.webContents.setWindowOpenHandler(function (details) {
         // 같은 앱 화면(보고서 요약·구조도 페이지 등)은 앱 안 새 창으로, 웹 주소는 바깥 브라우저로, 그 밖(file: 등)은 막는다
         if (isTrustedAppUrl(details.url, appStartUrl)) return { action: 'allow' };
@@ -285,14 +303,14 @@ app.whenReady().then(async function () {
     let startUrl = process.env.BSA_START_URL;
     if (!startUrl && process.env.BSA_OFFLINE !== '1') {
         // 설치본 내장 파일은 설치 시점에 고정되므로, 온라인이면 배포된 최신 웹을 연다.
-        try { await session.defaultSession.clearCache(); } catch (_) {}
+        // 예전엔 매 실행 clearCache()로 HTTP 캐시 전체(도면 티어·라이브러리 등 대용량)를 지워 매번 다시 받았다 —
+        // 최신 화면은 첫 문서만 no-cache로 다시 확인하는 것(createWindow)으로 충분하다.
         if (await remoteReachable(5000)) startUrl = REMOTE_URL;
     }
     if (!startUrl) {
         try {
             const rootDir = path.resolve(__dirname, '..');
-            const res = await startLocalServer(rootDir);
-            localServer = res.server;
+            const res = await ensureLocalServer(rootDir);
             startUrl = res.url;
         } catch (err) {
             console.error('Failed to start local server, fallback to GitHub Pages:', err);

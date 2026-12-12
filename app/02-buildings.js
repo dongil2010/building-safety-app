@@ -2604,10 +2604,25 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                 throw new Error('원본 회차가 이 기기에서 내려 둔(보관된) 회차인데 서버에서 받지 못했습니다. 인터넷 연결 후 다시 해 주세요.');
             }
         }
+        // 이 기기에서 안 열어 본 층은 결함·비파괴가 비어 있거나 옛 값일 수 있다 — 복사 전에 원본 전 층을 서버에서 받는다
+        if ((options.defects || options.ndt) && typeof refreshBuildingFloorsFromServer === 'function'
+            && !(typeof navigator !== 'undefined' && navigator.onLine === false)) {
+            onProgress?.('원본 전 층 최신 데이터 받는 중…');
+            try {
+                const fresh = await refreshBuildingFloorsFromServer(sourceBldg, { force: true });
+                if (fresh && fresh.failed && fresh.failed.length) {
+                    window.showToast?.(`원본 ${fresh.failed.length}개 층을 서버에서 받지 못해 이 기기에 있는 내용으로 복사합니다.`, 'warning', 5500);
+                }
+            } catch (e) {
+                console.warn('[복사] 원본 전 층 받기 실패:', e);
+            }
+        }
         const srcPrefix = `${sourceBldg.id}_`;
         const newId = targetBldg.id;
         const merge = !!options.merge;
         const roundMode = options.defectRoundMode || 'keep';
+        // 복사해 넣은 층 — 끝에서 동기화 대상(dirty)으로 표시해 다른 기기에도 올라가게 한다
+        const touchedKeys = new Set();
 
         if (options.floorsDrawings) {
             onProgress?.('도면 복사 중…');
@@ -2667,6 +2682,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                     clonedList.push(copy);
                 }
                 if (clonedList.length > 0) {
+                    touchedKeys.add(newKey);
                     if (merge && window.state.defects[newKey]?.length) {
                         window.state.defects[newKey] = window.state.defects[newKey].concat(clonedList);
                     } else {
@@ -2691,6 +2707,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                 const floorCode = k.slice(srcPrefix.length);
                 const destKey = `${newId}_${floorCode}`;
                 const cloned = JSON.parse(JSON.stringify(window.state.ndtData[k]));
+                touchedKeys.add(destKey);
                 if (merge && window.state.ndtData[destKey]) {
                     // 객체 스프레드를 쓰면 배열이 {0:…,1:…} 객체로 바뀌고 같은 인덱스가 덮어써진다
                     window.state.ndtData[destKey] =
@@ -2705,6 +2722,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                 const floorCode = k.slice(srcPrefix.length);
                 const destKey = `${newId}_${floorCode}`;
                 const cloned = JSON.parse(JSON.stringify(window.state.ndtDisplacementGroups[k]));
+                touchedKeys.add(destKey);
                 if (merge && window.state.ndtDisplacementGroups[destKey]) {
                     window.state.ndtDisplacementGroups[destKey] =
                         (window.state.ndtDisplacementGroups[destKey] || []).concat(cloned);
@@ -2726,6 +2744,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                 window.state.floorMapStyleSettings[destKey] = {
                     styleSizes: cloneStyleSizesMap(saved.styleSizes)
                 };
+                touchedKeys.add(destKey);
             });
         }
 
@@ -2739,8 +2758,10 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                 const angle = window.state.floorDrawingRotations[k];
                 if (angle === undefined || angle === null) return;
                 window.state.floorDrawingRotations[destKey] = angle;
+                touchedKeys.add(destKey);
             });
         }
+        if (typeof markFloorKeyDirty === 'function') touchedKeys.forEach((k) => markFloorKeyDirty(k));
     }
 
     async function runBuildingImport(sourceBldg, targetBldg, importOpts, label) {

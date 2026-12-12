@@ -447,7 +447,7 @@
     try {
       for (let i = 0; i < floorCodes.length; i++) {
         const fc = floorCodes[i];
-        if (typeof window.showLoading === 'function') window.showLoading(`전층 SVG (${i + 1}/${floorCodes.length}) ${floorFileName(bldg, fc)}...`);
+        if (typeof window.updateLoadingText === 'function') window.updateLoadingText(`전층 SVG (${i + 1}/${floorCodes.length}) ${floorFileName(bldg, fc)}...`);
         try {
           const info = await window.buildFloorMarkingSvgInfo(bldg, fc, id);
           if (!info.count && info.background === 'none') { skipped.push(fc); continue; }
@@ -466,7 +466,7 @@
         toast('SVG로 만들 층이 없습니다(도면·마킹 없음).', 'warning', 6000);
         return;
       }
-      if (typeof window.showLoading === 'function') window.showLoading('zip 묶는 중...');
+      if (typeof window.updateLoadingText === 'function') window.updateLoadingText('zip 묶는 중...');
       const blob = await zip.generateAsync({ type: 'blob' });
       const bldgName = safeName((bldg && (bldg.name || bldg.buildingName)) || id || 'building');
       window.downloadBlobFile(blob, `결함위치도_SVG_전층_${bldgName}_${Date.now()}.zip`);
@@ -659,7 +659,7 @@
     try {
       for (let i = 0; i < floorCodes.length; i++) {
         const fc = floorCodes[i];
-        if (typeof window.showLoading === 'function') window.showLoading(`전층 EMF (${i + 1}/${floorCodes.length}) ${floorFileName(bldg, fc)}...`);
+        if (typeof window.updateLoadingText === 'function') window.updateLoadingText(`전층 EMF (${i + 1}/${floorCodes.length}) ${floorFileName(bldg, fc)}...`);
         try {
           const info = await window.buildFloorMarkingEmfInfo(bldg, fc, id);
           if (!info.count && info.background === 'none') { skipped.push(fc); continue; }
@@ -678,7 +678,7 @@
         toast('EMF로 만들 층이 없습니다(도면·마킹 없음).', 'warning', 6000);
         return;
       }
-      if (typeof window.showLoading === 'function') window.showLoading('zip 묶는 중...');
+      if (typeof window.updateLoadingText === 'function') window.updateLoadingText('zip 묶는 중...');
       const blob = await zip.generateAsync({ type: 'blob' });
       const bldgName = safeName((bldg && (bldg.name || bldg.buildingName)) || id || 'building');
       window.downloadBlobFile(blob, `결함위치도_EMF_전층_${bldgName}_${Date.now()}.zip`);
@@ -867,7 +867,7 @@
         const { b, fc } = jobs[i];
         const dongLabel = window.ndtDxfDongLabel(b);
         const floorName = floorFileName(b, fc);
-        if (typeof window.showLoading === 'function') window.showLoading(`비파괴 DXF 만드는 중 (${i + 1}/${jobs.length}) ${dongLabel} ${floorName}...`);
+        if (typeof window.updateLoadingText === 'function') window.updateLoadingText(`비파괴 DXF 만드는 중 (${i + 1}/${jobs.length}) ${dongLabel} ${floorName}...`);
         // 층 이름이 이미 동 이름으로 시작하면 한 번만(「지하주차장」 동의 「지하주차장」 층)
         const place = floorName.indexOf(dongLabel) === 0 ? floorName : `${dongLabel} ${floorName}`;
         try {
@@ -956,7 +956,7 @@
     const systems = new Set();
     for (let i = 0; i < floorCodes.length; i++) {
       const floorCode = floorCodes[i];
-      if (typeof window.showLoading === 'function') window.showLoading(`${loadingLabel} (${i + 1}/${floorCodes.length}) ${floorCode}...`);
+      if (typeof window.updateLoadingText === 'function') window.updateLoadingText(`${loadingLabel} (${i + 1}/${floorCodes.length}) ${floorCode}...`);
       try {
         const info = await window.buildFloorMarkingDxfInfo(bldg, floorCode, buildingId);
         if (!info.count) { skipped.push(floorCode); continue; }
@@ -1118,7 +1118,12 @@
     }
     const stamp = Date.now();
     const bldgName = safeName((bldg && (bldg.name || bldg.buildingName)) || id || 'building');
-    const show = (msg) => { if (typeof window.showLoading === 'function') window.showLoading(msg); };
+    // 처음 한 번만 로딩창을 열고(깊이 +1), 나머지는 문구만 바꾼다 — hideLoading 한 번과 짝이 맞게
+    let loadingShown = false;
+    const show = (msg) => {
+      if (!loadingShown) { loadingShown = true; if (typeof window.showLoading === 'function') window.showLoading(msg); }
+      else if (typeof window.updateLoadingText === 'function') window.updateLoadingText(msg);
+    };
     show(`도면 종류 확인 중 (0/${floorCodes.length})...`);
     try {
       const kinds = [];
@@ -1200,7 +1205,12 @@
    */
   async function exportDongsDrawing(dongs) {
     const stamp = Date.now();
-    const show = (msg) => { if (typeof window.showLoading === 'function') window.showLoading(msg); };
+    // 처음 한 번만 로딩창을 열고(깊이 +1), 나머지는 문구만 바꾼다 — hideLoading 한 번과 짝이 맞게
+    let loadingShown = false;
+    const show = (msg) => {
+      if (!loadingShown) { loadingShown = true; if (typeof window.showLoading === 'function') window.showLoading(msg); }
+      else if (typeof window.updateLoadingText === 'function') window.updateLoadingText(msg);
+    };
     const dongLabel = (b) => (typeof window.ndtDxfDongLabel === 'function' ? window.ndtDxfDongLabel(b) : String(b.name || b.id));
     const withBldg = (b, fn) => (typeof window.withNdtRenderBuilding === 'function' ? window.withNdtRenderBuilding(b, fn) : fn());
     const siteName = safeName(dongs.map(dongLabel).join('_')) || 'building';

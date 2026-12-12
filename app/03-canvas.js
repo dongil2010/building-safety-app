@@ -1949,7 +1949,7 @@
     function syncNdtDispUndoButton() {
         const show = (currentNdtCategory === '변위' || currentNdtCategory === '부재변위')
             && ndtDispMarkUndoStack.length > 0;
-        ['btnNdtUndoDispMark', 'mobileNdtBtnUndoDisp'].forEach((id) => {
+        ['btnNdtUndoDispMark', 'mobileNdtBtnUndoDisp', 'mobileNdtFabBtnUndoDisp'].forEach((id) => {
             const el = document.getElementById(id);
             if (!el) return;
             el.hidden = !show;
@@ -2086,7 +2086,7 @@
 
     function syncNdtTiltRotateButtons() {
         // 90° 버튼 대신 선택 박스 위 회전 핸들(드래그) 사용
-        ['btnRotateSelectedNdtTilt', 'mobileNdtBtnRotateTilt'].forEach((id) => {
+        ['btnRotateSelectedNdtTilt', 'mobileNdtBtnRotateTilt', 'mobileNdtFabBtnRotateTilt'].forEach((id) => {
             const el = document.getElementById(id);
             if (el) el.hidden = true;
         });

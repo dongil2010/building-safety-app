@@ -20420,7 +20420,6 @@ button#mobileNdtBtnAddSelect#mobileNdtBtnAddSelect.is-select-remove i {
     }
 
     /* 다크 모드 대응 */
-    body.theme-dark html:not(.layout-tablet) #tab-map .canvas-top-toolbar,
     html:not(.layout-tablet) body.theme-dark #tab-map .canvas-top-toolbar {
         background: rgba(24, 24, 27, 0.94) !important;
         border-color: #3f3f46 !important;

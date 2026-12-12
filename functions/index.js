@@ -29,12 +29,10 @@ admin.initializeApp();
 const CLAIM_COMPANY = 'companyId';
 const CLAIM_ROLE = 'role';
 
-// GitHub Pages(현장 Android WebView가 여는 주소)와 로컬 개발 서버만 허용
-const ALLOWED_ORIGINS = [
-    'https://dongil2010.github.io',
-    'http://localhost:8000',
-    'http://127.0.0.1:8000'
-];
+// GitHub Pages(현장 Android WebView가 여는 주소)·Android 오프라인 www·Electron 내장 서버·로컬 개발.
+// gemini-proxy.js(corsOrigin)와 같은 규칙 — 예전엔 localhost:8000만 허용해 Electron(127.0.0.1:37645)·
+// Android 오프라인(https://localhost)·다른 로컬 포트에서 CORS로 막혔다.
+const { corsOrigin } = require('./gemini-proxy');
 
 /**
  * 실제로 바뀔 때만 setCustomUserClaims를 호출한다.
@@ -106,11 +104,9 @@ exports.onCompanyMemberWrite = functions.firestore
  * POST, Authorization: Bearer <idToken>
  */
 exports.syncCompanyClaims = functions.https.onRequest(async (req, res) => {
-    const origin = req.headers.origin;
-    if (origin && ALLOWED_ORIGINS.indexOf(origin) !== -1) {
-        res.set('Access-Control-Allow-Origin', origin);
-        res.set('Vary', 'Origin');
-    }
+    const origin = corsOrigin(req.headers.origin || '');
+    if (origin) res.set('Access-Control-Allow-Origin', origin);
+    res.set('Vary', 'Origin');
     res.set('Access-Control-Allow-Headers', 'Authorization, Content-Type');
     res.set('Access-Control-Allow-Methods', 'POST, OPTIONS');
 

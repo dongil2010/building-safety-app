@@ -2,6 +2,63 @@
     // --- 9-1. CAD Defect Pins 2-Point Calibration Engine (v2.0) ---
     window.cadCalibrationState = null;
 
+    /**
+     * 캐드 보정 안내 바. 예전엔 `#canvasHintText`에 썼는데 그 요소가 index.html에서 빠져
+     * 안내문·「자동 인식」·「취소」가 전혀 안 보였다 — 다각형 배너와 같은 자리에 전용 바를 만든다.
+     */
+    function getCadCalibBanner() {
+        let bar = document.getElementById('cadCalibBanner');
+        if (bar) return bar;
+        const anchor = document.getElementById('areaPolygonRedrawBanner');
+        const host = (anchor && anchor.parentNode)
+            || (elements.planCanvas && elements.planCanvas.parentNode);
+        if (!host) return null;
+        bar = document.createElement('div');
+        bar.id = 'cadCalibBanner';
+        bar.className = 'area-polygon-redraw-banner cad-calib-banner';
+        bar.setAttribute('role', 'status');
+        bar.hidden = true;
+        bar.style.borderColor = 'rgba(56, 189, 248, 0.7)';
+        host.insertBefore(bar, anchor || host.firstChild);
+        return bar;
+    }
+
+    const CAD_CALIB_CANCEL_BTN = '<button type="button" class="area-polygon-redraw-btn area-polygon-redraw-btn-cancel" id="btnCancelCadCalib">취소</button>';
+
+    function showCadCalibBanner(html) {
+        const bar = getCadCalibBanner();
+        if (!bar) return null;
+        bar.innerHTML = html;
+        bar.hidden = false;
+        const btnCancel = document.getElementById('btnCancelCadCalib');
+        if (btnCancel) {
+            btnCancel.onclick = (e) => {
+                e.stopPropagation();
+                cancelCadCalibration();
+            };
+        }
+        return bar;
+    }
+
+    function hideCadCalibBanner() {
+        const bar = document.getElementById('cadCalibBanner');
+        if (bar) {
+            bar.hidden = true;
+            bar.innerHTML = '';
+        }
+    }
+
+    // Esc로 캐드 보정 취소 (입력칸에서 누른 Esc는 건드리지 않음)
+    document.addEventListener('keydown', (e) => {
+        if (e.key !== 'Escape' || !window.cadCalibrationState) return;
+        const t = e.target;
+        if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName || ''))) return;
+        if (document.querySelector('.modal-overlay.open, .modal-drawer-overlay.open, dialog[open]')) return;
+        e.preventDefault();
+        cancelCadCalibration();
+        window.showToast?.('캐드 보정을 취소했습니다.', 'info', 2000);
+    });
+
     function handleCadCalibrationClick(clientX, clientY) {
         if (!window.cadCalibrationState || !elements.planCanvas) return;
         const rect = elements.planCanvas.getBoundingClientRect();
@@ -13,17 +70,7 @@
             window.cadCalibrationState.pt1 = imgPt;
             window.cadCalibrationState.step = 2;
 
-            const hintEl = document.getElementById('canvasHintText');
-            if (hintEl) {
-                hintEl.innerHTML = `<i class="fa-solid fa-crosshairs"></i> <strong>[캐드 보정 2/2단계]</strong> 캐드에서 찍으셨던 <strong>두 번째 기준점(기둥 중심)</strong>을 도면에서 클릭하세요. <button id="btnCancelCadCalib" style="margin-left:8px;padding:2px 8px;border-radius:4px;border:none;background:#ef4444;color:#fff;cursor:pointer;font-weight:700;">취소</button>`;
-                const btnCancel = document.getElementById('btnCancelCadCalib');
-                if (btnCancel) {
-                    btnCancel.onclick = (e) => {
-                        e.stopPropagation();
-                        cancelCadCalibration();
-                    };
-                }
-            }
+            showCadCalibBanner(`<span class="area-polygon-redraw-text"><i class="fa-solid fa-crosshairs"></i> <strong>[캐드 보정 2/2단계]</strong> 캐드에서 찍으셨던 <strong>두 번째 기준점(기둥 중심)</strong>을 도면에서 클릭하세요.</span> ${CAD_CALIB_CANCEL_BTN}`);
             window.showToast?.('📍 [1/2] 1번 기준점 등록 완료! 이어서 2번 기준점을 클릭해 주세요.', 'info', 3500);
             drawCanvas();
             return;
@@ -37,12 +84,7 @@
 
     function cancelCadCalibration() {
         window.cadCalibrationState = null;
-        const hintEl = document.getElementById('canvasHintText');
-        if (hintEl) {
-            hintEl.style.background = '';
-            hintEl.style.color = '';
-            hintEl.innerHTML = `<i class="fa-solid fa-hand-pointer"></i> <span>[✋ 화면 이동 모드] 도면 이동 및 확대 | 핀을 찍으려면 <strong>📍[결함 위치 마킹]</strong> 버튼 클릭</span>`;
-        }
+        hideCadCalibBanner();
         drawCanvas();
     }
 
@@ -571,11 +613,8 @@
             pt2: null
         };
 
-        const hintEl = document.getElementById('canvasHintText');
+        const hintEl = showCadCalibBanner(`<span class="area-polygon-redraw-text"><i class="fa-solid fa-crosshairs"></i> <strong>[캐드 보정 1/2단계]</strong> 캐드에서 찍으셨던 <strong>첫 번째 기준점(예: 도면 좌상단 기둥)</strong>을 클릭하세요.</span> <label id="lblCadAutoDetect" title="도면 가장 바깥 테두리 모서리를 찾아 기준점으로 제안" style="cursor:pointer;font-size:0.75rem;font-weight:700;white-space:nowrap;"><input type="checkbox" id="chkCadAutoDetect" style="vertical-align:middle;margin-right:3px;cursor:pointer;"${isCadAutoDetectOn() ? ' checked' : ''}>자동 인식</label> ${CAD_CALIB_CANCEL_BTN}`);
         if (hintEl) {
-            hintEl.style.background = 'rgba(2, 132, 199, 0.95)';
-            hintEl.style.color = '#ffffff';
-            hintEl.innerHTML = `<i class="fa-solid fa-crosshairs"></i> <strong>[캐드 보정 1/2단계]</strong> 캐드에서 찍으셨던 <strong>첫 번째 기준점(예: 도면 좌상단 기둥)</strong>을 클릭하세요. <button id="btnCancelCadCalib" style="margin-left:8px;padding:2px 8px;border-radius:4px;border:none;background:#ef4444;color:#fff;cursor:pointer;font-weight:700;">취소</button> <label id="lblCadAutoDetect" title="도면 가장 바깥 테두리 모서리를 찾아 기준점으로 제안" style="margin-left:8px;cursor:pointer;font-weight:700;white-space:nowrap;"><input type="checkbox" id="chkCadAutoDetect" style="vertical-align:middle;margin-right:3px;cursor:pointer;"${isCadAutoDetectOn() ? ' checked' : ''}>자동 인식</label>`;
             const chkAuto = document.getElementById('chkCadAutoDetect');
             if (chkAuto) {
                 chkAuto.onclick = (e) => { e.stopPropagation(); };
@@ -590,13 +629,6 @@
             }
             const lblAuto = document.getElementById('lblCadAutoDetect');
             if (lblAuto) lblAuto.onclick = (e) => { e.stopPropagation(); };
-            const btnCancel = document.getElementById('btnCancelCadCalib');
-            if (btnCancel) {
-                btnCancel.onclick = (e) => {
-                    e.stopPropagation();
-                    cancelCadCalibration();
-                };
-            }
         }
         window.showToast?.('📍 [1/2] 캐드에서 찍은 첫 번째 기준점(예: 좌상단 기둥)을 도면에서 클릭해 주세요.', 'info', 5000);
         // 2026-10-31 기준점은 늘 도면 테두리(가장 바깥 사각형) 모서리 — 그림에서 찾아 제안(확인 후에만 적용)
@@ -1032,7 +1064,7 @@
         scheduleCompactGapsRecheck(`${state.currentBuildingId}_${state.currentFloor}`);
         const shown = done.slice(0, 6).join(', ') + (done.length > 6 ? ` 외 ${done.length - 6}개 층` : '');
         window.showToast?.(moved
-            ? `전체 층 빈칸 땡기기: ${done.length}개 층 · 번호 ${moved}개 이동 (${shown})`
+            ? `전체 층 빈 번호 당기기: ${done.length}개 층 · 번호 ${moved}개 이동 (${shown})`
             : `도면 번호 ${healed}개를 표 번호에 맞췄습니다.`, 'success', 5500);
     }
 
@@ -1103,7 +1135,7 @@
                 `「${describeBuildingForClear(bId)}」\n마킹번호 빈 칸을 뒤에서부터 앞으로 땡길 범위를 고르세요.\n` +
                 '층마다 번호를 따로 당깁니다(외부 입면은 외부 전체를 한 번호로).\n되돌리기(Ctrl+Z) 한 번으로 모두 되돌릴 수 있습니다.',
                 choices.map((c) => ({ label: c.label, detail: c.detail })),
-                { title: '빈칸 땡기기', okText: '땡기기', defaultIndex: 0 }
+                { title: '빈 번호 당기기', okText: '당기기', defaultIndex: 0 }
             );
             if (idx == null || !choices[idx]) return;
             if (choices[idx].key === 'all') await compactGapsAllFloors(bId);

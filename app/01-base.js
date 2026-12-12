@@ -361,11 +361,10 @@ document.addEventListener('DOMContentLoaded', () => {
             overlay.innerHTML = '<div class="loading-box"><div class="loading-spinner"></div><div class="loading-text"></div></div>';
             document.body.appendChild(overlay);
         }
-        const alreadyVisible = overlay.style.display === 'flex';
-        // 진행 문구마다 showLoading을 다시 부르면 depth가 쌓여 hideLoading 한 번으로는
-        // 오버레이가 영영 안 닫힌다(도면 추가 저장 버그). 이미 보이면 텍스트만 갱신.
-        if (!alreadyVisible) _loadingDepth++;
-        if (_loadingDepth < 1) _loadingDepth = 1;
+        // showLoading 한 번 = hideLoading 한 번. 예전엔 이미 보이면 깊이를 안 올려서, 바깥 작업 도중
+        // 안쪽 작업이 show→hide 하면 바깥 작업이 아직 도는데 로딩창이 닫혔다.
+        // 진행 문구만 바꿀 때는 updateLoadingText를 쓴다(showLoading을 반복하면 깊이가 쌓여 안 닫힌다).
+        _loadingDepth++;
         overlay.querySelector('.loading-text').textContent = text;
         overlay.style.display = 'flex';
     };

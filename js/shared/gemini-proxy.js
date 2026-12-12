@@ -43,6 +43,24 @@
         }
     }
 
+    /**
+     * AI 미니 로그인 전용 Firebase 앱('geminiAuth'). 기본([DEFAULT]) 앱에 SESSION 유지를 걸면
+     * 같은 출처의 본 앱(index.html) 자동 로그인 기록까지 옮겨 지워질 수 있어 따로 둔다.
+     */
+    var GEMINI_AUTH_APP = 'geminiAuth';
+    function geminiAuthOrNull() {
+        var f = fb();
+        if (!f || typeof f.auth !== 'function' || typeof f.initializeApp !== 'function') return null;
+        try {
+            var app = null;
+            try { app = typeof f.app === 'function' ? f.app(GEMINI_AUTH_APP) : null; } catch (_e) { app = null; }
+            if (!app) app = f.initializeApp(FIREBASE_CONFIG, GEMINI_AUTH_APP);
+            return typeof app.auth === 'function' ? app.auth() : f.auth(app);
+        } catch (_e) {
+            return null;
+        }
+    }
+
     /** 첫 로그인 상태 확인이 끝날 때까지(최대 ms) 기다린다 */
     function waitForAuthReady(auth, ms) {
         return new Promise(function (resolve) {
@@ -83,7 +101,7 @@
             h.textContent = 'AI를 쓰려면 로그인해 주세요';
             h.style.cssText = 'font-weight:700;font-size:15px;';
             var p = document.createElement('div');
-            p.textContent = '본 앱과 같은 아이디·비밀번호입니다. 이 창(탭)에서만 로그인이 유지됩니다.';
+            p.textContent = '본 앱과 같은 아이디·비밀번호입니다. 이 창(탭)에서만 로그인이 유지되고, 본 앱 로그인에는 영향을 주지 않습니다.';
             p.style.cssText = 'font-size:12px;color:#475569;';
             var id = document.createElement('input');
             id.type = 'text'; id.autocomplete = 'username'; id.placeholder = '아이디 또는 이메일';
@@ -137,10 +155,17 @@
         if (!auth) return Promise.resolve(null);
         if (usable(auth.currentUser)) return Promise.resolve(auth.currentUser);
         if (_signInPromise) return _signInPromise;
+        // 1) 본 앱 로그인(기본 앱)을 그대로 쓰고, 2) 없으면 AI 전용 앱의 이 탭 로그인, 3) 그래도 없으면 AI 전용 앱으로 로그인 창
         _signInPromise = waitForAuthReady(auth, 4000).then(function (u) {
             if (usable(u)) return u;
-            if (opts && opts.noPrompt) return null;
-            return promptLogin(auth);
+            var side = geminiAuthOrNull();
+            if (!side) return null;
+            var sideReady = usable(side.currentUser) ? Promise.resolve(side.currentUser) : waitForAuthReady(side, 1500);
+            return sideReady.then(function (su) {
+                if (usable(su)) return su;
+                if (opts && opts.noPrompt) return null;
+                return promptLogin(side);
+            });
         }).finally(function () { _signInPromise = null; });
         return _signInPromise;
     }

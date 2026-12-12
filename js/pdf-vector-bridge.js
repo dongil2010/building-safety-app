@@ -1185,8 +1185,8 @@
     const skipped = [];
     for (let i = 0; i < floorCodes.length; i++) {
       const floorCode = floorCodes[i];
-      if (typeof window.showLoading === 'function') {
-        window.showLoading(`${label} (${i + 1}/${floorCodes.length}) ${floorCode}...`);
+      if (typeof window.updateLoadingText === 'function') {
+        window.updateLoadingText(`${label} (${i + 1}/${floorCodes.length}) ${floorCode}...`);
       }
       try {
         const blob = await window.buildFloorDefectVectorPdfBlob(bldg, floorCode, buildingId);

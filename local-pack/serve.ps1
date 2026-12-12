@@ -7,6 +7,9 @@ param(
 $OutputEncoding = [System.Text.Encoding]::UTF8
 
 $appDir = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
+# never serve files outside the app folder or dot-paths (.git, .env, .claude) - same check as server.ps1 (audit A-4)
+$sepChar = [System.IO.Path]::DirectorySeparatorChar
+$rootFull = [System.IO.Path]::GetFullPath($appDir).TrimEnd($sepChar) + $sepChar
 
 $mimeTypes = @{
     '.html' = 'text/html; charset=utf-8'
@@ -91,13 +94,13 @@ while ($listener.IsListening) {
         if ([string]::IsNullOrWhiteSpace($rawPath)) { $rawPath = 'index.html' }
         $rawPath = $rawPath -replace '/', [System.IO.Path]::DirectorySeparatorChar
 
-        $candidate = Join-Path $appDir $rawPath
         $resolved = $null
-        if (Test-Path -LiteralPath $candidate -PathType Leaf) {
-            $resolved = (Resolve-Path -LiteralPath $candidate).Path
-        }
+        try { $resolved = [System.IO.Path]::GetFullPath((Join-Path $appDir $rawPath)) } catch { $resolved = $null }
+        $hiddenSeg = @(($rawPath -replace [regex]::Escape([string]$sepChar), '/') -split '/' | Where-Object { $_.StartsWith('.') }).Count -gt 0
+        # root ends with a separator, so a sibling folder like "app-old" no longer passes the prefix check
+        $blocked = (-not $resolved) -or $hiddenSeg -or (-not $resolved.StartsWith($rootFull, [System.StringComparison]::OrdinalIgnoreCase))
 
-        if ($resolved -and $resolved.StartsWith($appDir, [System.StringComparison]::OrdinalIgnoreCase)) {
+        if (-not $blocked -and (Test-Path -LiteralPath $resolved -PathType Leaf)) {
             Send-StaticFile $response $resolved
         } else {
             $response.StatusCode = 404

@@ -1853,6 +1853,8 @@
             if (typeof window.refreshSurveyBulkRestoreButton === 'function') {
                 window.refreshSurveyBulkRestoreButton();
             }
+            // 결함을 다 지운 뒤에도 사진첩에 지운 사진 카드가 남지 않게 사진첩도 다시 그린다
+            if (typeof renderPhotoAlbum === 'function') renderPhotoAlbum();
             return;
         }
 
@@ -1927,7 +1929,7 @@
             const rowClass = blankFields.length ? 'survey-row survey-row-blank' : 'survey-row';
 
             return `
-                <tr class="${rowClass}" title="${rowTitle}">
+                <tr class="${rowClass}" title="${escapeSurveyAttr(rowTitle)}">
                     ${columns.map(c => `<td data-col="${c.key}"${missingCols.has(c.key) ? ' class="survey-cell-missing"' : ''}>${renderInlineSurveyCellHtml(c.key, d, ctx, colMetrics)}</td>`).join('')}
                     <td data-col="actions" class="survey-row-actions">
                         <button type="button" class="btn btn-sm btn-outline" onclick="event.stopPropagation(); window.openSurveyRowEditModal(${jsArgAttr(d.id)})" title="상세 모달">상세</button>
@@ -2422,7 +2424,9 @@
     function renderPhotoAlbum() {
         if (!elements.photoAlbumGrid) return;
         const defects = getCurrentFloorDefects();
-        if (elements.albumFloorTitle) elements.albumFloorTitle.textContent = state.currentFloor;
+        if (elements.albumFloorTitle) {
+            elements.albumFloorTitle.textContent = isExteriorFloorCode(state.currentFloor) ? '외부 전체' : state.currentFloor;
+        }
 
         renderSurveyPriorityCompareSection(defects);
         scheduleSurveyPriorityCompareHydrate(defects);
@@ -2431,7 +2435,11 @@
         const photoItems = [];
         let pCounter = 0;
 
-        defects.forEach(d => {
+        // 사진번호는 상태조사표(renderSurveyTable)와 같은 목록(외부 면은 외부 전체)·같은 정렬(마킹 번호순)로 매긴다
+        const photoSourceDefects = (typeof getSurveyTableSourceDefects === 'function')
+            ? getSurveyTableSourceDefects()
+            : defects;
+        sortDefectsByMarkNoForPhotos(photoSourceDefects).forEach(d => {
             getDefectOutputPhotos(d).forEach(photoSrc => {
                 pCounter++;
                 const pNumStr = pCounter < 10 ? `0${pCounter}` : `${pCounter}`;
@@ -2459,7 +2467,7 @@
                 onclick="window.openSurveyAlbumPhoto(this)"
                 onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();window.openSurveyAlbumPhoto(this);}">
                 <div class="photo-card-img-wrap survey-album-photo-wrap">
-                    <img src="${p.src}" alt="${escapeSurveyAttr(p.label)}" loading="lazy">
+                    <img src="${escapeSurveyAttr(p.src)}" alt="${escapeSurveyAttr(p.label)}" loading="lazy">
                     <button type="button" class="survey-album-map-btn"
                         title="결함위치도에서 마킹 위치 보기"
                         onclick="event.stopPropagation(); window.viewDefectOnMapFromSurvey(${jsArgAttr(p.defectId)})">
@@ -2468,7 +2476,7 @@
                 </div>
                 <div class="survey-album-photo-caption">
                     <div class="survey-album-photo-label">
-                        ${p.label}. ${p.title}
+                        ${escapeSurveyAttr(p.label)}. ${escapeSurveyAttr(p.title)}
                     </div>
                 </div>
             </div>
@@ -4616,7 +4624,7 @@
         }
         // 우측 레일(PC·태블릿·폰 공통)에 하나, 하단 독에 하나 — 레일 버튼 모양에 맞춰 넣는다
         [['#mobileNdtSideRail #mobileNdtBtnZoomFit', 'ndtRailBtnPrintCrop', 'mobile-rail-btn'],
-            ['#mobileNdtFabBar #mobileNdtBtnZoomFit', 'mobileNdtBtnPrintCrop', 'mobile-fab-btn']].forEach(([sel, id, cls]) => {
+            ['#mobileNdtFabBar #mobileNdtFabBtnZoomFit', 'mobileNdtBtnPrintCrop', 'mobile-fab-btn']].forEach(([sel, id, cls]) => {
             const fit = document.querySelector(sel);
             if (!fit || document.getElementById(id)) return;
             const b = document.createElement('button');

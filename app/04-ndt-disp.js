@@ -709,6 +709,8 @@
     // 철골은 H형 단면적으로 동일 표 기준을 적용한다.
     function calcSectionGrade(designW, designD, measuredW, measuredD) {
         if (!(designW > 0) || !(measuredW > 0)) return null;
+        // 한쪽만 춤을 적으면 면적(mm²)과 길이(mm)를 나누게 된다(0.16%·59,000% 같은 값) — 둘의 차원이 같을 때만 계산
+        if ((designD > 0) !== (measuredD > 0)) return null;
         const designArea = designD > 0 ? designW * designD : designW;
         const measuredArea = measuredD > 0 ? measuredW * measuredD : measuredW;
         return gradeFromSectionRatio((measuredArea / designArea) * 100);
@@ -1322,13 +1324,26 @@
      * 탭 복귀에 쓰던 확대·위치를 맞춤으로 되돌리지 않는다.
      */
     let _ndtFitDrawingSig = '';
+    // 도면 회전은 층(도면 키)마다 따로 — 세로 도면에서 자동으로 돌린 90°가 다른 층·건물로 따라가지 않게
+    const _ndtRotationByKey = new Map();
+    let _ndtRotationKey = '';
     function applyNdtBackgroundImage(img, key) {
         ndtBgImage = img;
         let autoRotated = false;
-        if (img.naturalHeight > img.naturalWidth * 1.15 && (ndtRotationAngle === undefined || ndtRotationAngle === 0)) {
+        const isPortrait = img.naturalHeight > img.naturalWidth * 1.15;
+        // 같은 층이라도 비파괴 전용 도면과 층 도면의 방향이 다를 수 있어 방향까지 키에 넣는다(화질 티어가 바뀌어도 방향은 같음)
+        const rotKey = key ? `${key}|${isPortrait ? 'P' : 'L'}` : '';
+        if (rotKey && rotKey !== _ndtRotationKey) {
+            _ndtRotationKey = rotKey;
+            ndtRotationAngle = _ndtRotationByKey.has(rotKey) ? _ndtRotationByKey.get(rotKey) : 0;
+        }
+        // 이 층에서 아직 회전을 정한 적이 없을 때만 세로 도면을 자동으로 눕힌다(사용자가 0°로 되돌린 층은 그대로)
+        if (!(rotKey && _ndtRotationByKey.has(rotKey))
+            && isPortrait && (ndtRotationAngle === undefined || ndtRotationAngle === 0)) {
             ndtRotationAngle = 90;
             autoRotated = true;
         }
+        if (rotKey) _ndtRotationByKey.set(rotKey, ndtRotationAngle || 0);
         const dims = getNdtDrawingDims();
         const sig = `${key}|${dims.w}x${dims.h}`;
         if (autoRotated || sig !== _ndtFitDrawingSig) {
@@ -1484,6 +1499,7 @@
 
     window.rotateNdtDrawing = function() {
         ndtRotationAngle = (ndtRotationAngle + 90) % 360;
+        if (_ndtRotationKey) _ndtRotationByKey.set(_ndtRotationKey, ndtRotationAngle);
         fitNdtCanvas();
         drawNdtCanvas();
     };
@@ -3399,15 +3415,17 @@
                 window.rotateSelectedNdtTiltBoxes();
             });
         }
-        const btnRotateNdtMobile = document.getElementById('mobileNdtBtnRotateTilt');
-        if (btnRotateNdtMobile && !btnRotateNdtMobile.dataset.ndtSelBound) {
+        // 우측 레일과 하단 바에 같은 버튼이 하나씩 있다(id가 서로 다름) — 둘 다 연결
+        ['mobileNdtBtnRotateTilt', 'mobileNdtFabBtnRotateTilt'].forEach((id) => {
+            const btnRotateNdtMobile = document.getElementById(id);
+            if (!btnRotateNdtMobile || btnRotateNdtMobile.dataset.ndtSelBound) return;
             btnRotateNdtMobile.dataset.ndtSelBound = '1';
             btnRotateNdtMobile.addEventListener('click', (e) => {
                 e.preventDefault();
                 e.stopPropagation();
                 window.rotateSelectedNdtTiltBoxes();
             });
-        }
+        });
         syncNdtTiltRotateButtons();
         syncNdtDispUndoButton();
 
@@ -3420,15 +3438,16 @@
                 undoLastNdtDisplacementMark();
             });
         }
-        const btnUndoDispMobile = document.getElementById('mobileNdtBtnUndoDisp');
-        if (btnUndoDispMobile && !btnUndoDispMobile.dataset.ndtUndoBound) {
+        ['mobileNdtBtnUndoDisp', 'mobileNdtFabBtnUndoDisp'].forEach((id) => {
+            const btnUndoDispMobile = document.getElementById(id);
+            if (!btnUndoDispMobile || btnUndoDispMobile.dataset.ndtUndoBound) return;
             btnUndoDispMobile.dataset.ndtUndoBound = '1';
             btnUndoDispMobile.addEventListener('click', (e) => {
                 e.preventDefault();
                 e.stopPropagation();
                 undoLastNdtDisplacementMark();
             });
-        }
+        });
         [['.ndt-guide-draw-btn', () => window.toggleNdtGuideDrawMode()],
             ['.ndt-guide-snap-btn', () => window.toggleNdtGuideSnap()],
             ['.ndt-guide-clear-btn', () => window.clearNdtGuides()]].forEach(([sel, fn]) => {

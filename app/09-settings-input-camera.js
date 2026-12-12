@@ -6741,7 +6741,7 @@
             + `· NO.${baseLabel} 번호칸 하나에서 화살표가 각 결함 자리를 가리킵니다.\n`
             + `· 조사표·한글·PDF·엑셀: ${baseLabel}-1, ${newRows.join(', ')}\n`
             + `· 내용·사진은 각 결함에 그대로 남습니다.\n`
-            + `· 비는 번호(${plan.others.map((u) => mergeNoLabel(u.main)).join(', ')})는 당기지 않습니다(필요하면 「빈 칸 땡기기」).\n`
+            + `· 비는 번호(${plan.others.map((u) => mergeNoLabel(u.main)).join(', ')})는 당기지 않습니다(필요하면 「빈 번호 당기기」).\n`
             + `· 되돌리기 또는 「통합 해제」로 되돌릴 수 있습니다.`;
         if (!await window.appConfirm(msg, { title: '결함 통합', okText: '통합', danger: false })) return;
         pushDefectHistory();

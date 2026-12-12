@@ -1289,6 +1289,18 @@
      * 보고서(한글·PDF)를 만들기 전에 모든 층을 최신으로. 못 받으면 이 기기 데이터로 만들지 묻는다.
      * 반환: true = 계속, false = 사용자가 취소
      */
+    /**
+     * 앞말 받침에 맞춰 「을/를」. 끝의 괄호 덧말(「한글 보고서(101동)」)은 빼고 본다.
+     * 끝이 숫자면 읽는 소리(일·삼·육·칠·팔·영/십 받침 있음), 영문 등은 「를」.
+     */
+    function josaEulReul(word) {
+        const base = String(word || '').replace(/(\s*\([^()]*\))+\s*$/, '').trim();
+        const last = base.slice(-1);
+        if (/[가-힣]/.test(last)) return (last.charCodeAt(0) - 0xac00) % 28 !== 0 ? '을' : '를';
+        if (/[0-9]/.test(last)) return '013678'.indexOf(last) >= 0 ? '을' : '를';
+        return '를';
+    }
+
     async function ensureBuildingFloorsFreshForReport(bldg, reportLabel) {
         if (typeof window.updateLoadingText === 'function') window.updateLoadingText('모든 층 최신 데이터 받는 중…');
         let res;
@@ -1304,7 +1316,7 @@
         const why = res.skipped === 'offline'
             ? '인터넷이 연결되지 않아 다른 기기가 올린 최신 데이터를 받지 못했습니다.'
             : `다음 층을 서버에서 받지 못했습니다: ${res.failed.map(label).join(', ')}`;
-        return await window.appConfirm(`${why}\n\n이 기기에 있는 데이터로 ${reportLabel}를 만들까요?\n(안 열어 본 층은 빠지거나 예전 값일 수 있습니다)`);
+        return await window.appConfirm(`${why}\n\n이 기기에 있는 데이터로 ${reportLabel}${josaEulReul(reportLabel)} 만들까요?\n(안 열어 본 층은 빠지거나 예전 값일 수 있습니다)`);
     }
 
     async function listBuildingBackups(bldgId) {
@@ -7269,7 +7281,7 @@
                     const isSelf = docSnap.id === myUid;
                     const canRemove = !isSelf && (d.role !== 'admin' || membersSnap.docs.filter(x => x.data().role === 'admin').length > 1);
                     const removeBtn = canRemove
-                        ? `<button type="button" class="btn btn-sm btn-outline" style="border-color:#ef4444; color:#ef4444;" data-uid="${escapeHtml(docSnap.id)}" onclick="window.removeMember(this.dataset.uid)"><i class="fa-solid fa-user-minus"></i>보내기</button>`
+                        ? `<button type="button" class="btn btn-sm btn-outline" style="border-color:#ef4444; color:#ef4444;" data-uid="${escapeHtml(docSnap.id)}" onclick="window.removeMember(this.dataset.uid)"><i class="fa-solid fa-user-minus"></i> 내보내기</button>`
                         : '';
                     const adminCount = membersSnap.docs.filter(x => x.data().role === 'admin').length;
                     const roleBtn = d.role === 'admin'
@@ -7358,7 +7370,7 @@
             await window.leaveCompany();
             return;
         }
-        if (!await window.appConfirm('이 팀원을 회사에서 보내시겠습니까?')) return;
+        if (!await window.appConfirm('이 팀원을 회사에서 내보내시겠습니까?')) return;
         try {
             const companyRef = db.collection('companies').doc(window.state.companyId);
             const memberDoc = await companyRef.collection('members').doc(uid).get();
@@ -7376,7 +7388,7 @@
             }
             await clearUserCompanyLinks(uid, window.state.companyId, { removeMember: true });
             await renderMemberApprovalLists();
-            window.showToast('팀원을 회사에서 보냈습니다.', 'info');
+            window.showToast('팀원을 회사에서 내보냈습니다.', 'info');
         } catch (e) {
             console.error('팀원보내기 오류:', e);
             window.showToast('처리 중 오류가 발생했습니다.', 'error');

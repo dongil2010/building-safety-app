@@ -543,22 +543,24 @@
                 }
             };
 
+            const resetSpeechBtn = () => {
+                if (!btnElement) return;
+                btnElement.style.background = '';
+                btnElement.style.color = '#6b6b6b';
+                btnElement.innerHTML = '<i class="fa-solid fa-microphone"></i> 🎤 음성입력';
+            };
+
             recognition.onspeechend = function() {
                 recognition.stop();
-                if (btnElement) {
-                    btnElement.style.background = '';
-                    btnElement.style.color = '#6b6b6b';
-                    btnElement.innerHTML = '<i class="fa-solid fa-microphone"></i> 🎤 음성입력';
-                }
+                resetSpeechBtn();
             };
+
+            // 말없이 끝나도(no-speech·시간 초과) 버튼이 「듣는 중...」에 멈추지 않게
+            recognition.onend = resetSpeechBtn;
 
             recognition.onerror = function(event) {
                 window.showToast('음성 인식 감지 오류: ' + event.error, 'error');
-                if (btnElement) {
-                    btnElement.style.background = '';
-                    btnElement.style.color = '#6b6b6b';
-                    btnElement.innerHTML = '<i class="fa-solid fa-microphone"></i> 🎤 음성입력';
-                }
+                resetSpeechBtn();
             };
         } catch (e) {
             window.showToast('음성 인식 시작 실패: ' + e.message, 'error');
@@ -596,9 +598,11 @@
             const activeColumns = getActiveSurveyColumns();
 
             // 화면 표와 동일한 사진 라벨(비고) 계산 — raw(합치기 전) 결함 기준
+            // 사진번호 순서도 화면 표·사진첩과 같게(마킹 번호순)
             const defectPhotoLabels = {};
             let pCounter = 0;
-            rawDefects.forEach((d, dIdx) => {
+            sortDefectsByMarkNoForPhotos(rawDefects).forEach((d) => {
+                const dIdx = rawDefects.indexOf(d);
                 const defectKey = d.id || `idx_${dIdx}`;
                 defectPhotoLabels[defectKey] = [];
                 getDefectOutputPhotos(d).forEach(() => {
@@ -608,12 +612,14 @@
                 });
             });
 
+            // 시트 이름: 엑셀 금지 문자([]:*?/\) 빼고 31자까지. 건물명·층명은 이스케이프(& < 가 있으면 파일이 깨졌다)
+            const xlsSheetName = (String(window.state.currentFloor || '상태조사표').replace(/[\[\]:*?\/\\]/g, '_').slice(0, 31)) || '상태조사표';
             let tableHtml = `
                 <html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:x="urn:schemas-microsoft-com:office:excel" xmlns="http://www.w3.org/TR/REC-html40">
                 <head>
                     <meta charset="utf-8">
                     <!--[if gte mso 9]><xml><x:ExcelWorkbook><x:ExcelWorksheets><x:ExcelWorksheet>
-                    <x:Name>${window.state.currentFloor || '상태조사표'}</x:Name>
+                    <x:Name>${escapeHtml(xlsSheetName)}</x:Name>
                     <x:WorksheetOptions><x:DisplayGridlines/></x:WorksheetOptions>
                     </x:ExcelWorksheet></x:ExcelWorksheets></x:ExcelWorkbook></xml><![endif]-->
                     <style>
@@ -622,11 +628,11 @@
                     </style>
                 </head>
                 <body>
-                    <h2>[스마트 건축물 안전점검] ${bldg.name} (${window.state.currentFloor}) 상태조사표</h2>
+                    <h2>[스마트 건축물 안전점검] ${escapeHtml(bldg.name || '')} (${escapeHtml(window.state.currentFloor || '')}) 상태조사표</h2>
                     <table>
                         <thead>
                             <tr>
-                                ${activeColumns.map(c => `<th>${c.label}</th>`).join('')}
+                                ${activeColumns.map(c => `<th>${escapeHtml(c.label)}</th>`).join('')}
                             </tr>
                         </thead>
                         <tbody>
@@ -665,14 +671,16 @@
             const blob = new Blob(['\ufeff' + tableHtml], { type: 'application/vnd.ms-excel;charset=utf-8;' });
             const url = URL.createObjectURL(blob);
             const link = document.createElement('a');
-            const filename = `${bldg.name}_${window.state.currentFloor}_상태조사표.xls`;
+            const fileSafe = (v) => String(v == null ? '' : v).replace(/[\\/:*?"<>|]/g, '_').trim();
+            const filename = `${fileSafe(bldg.name) || '건물'}_${fileSafe(window.state.currentFloor) || '층'}_상태조사표.xls`;
 
             link.href = url;
             link.download = filename;
             document.body.appendChild(link);
             link.click();
             document.body.removeChild(link);
-            URL.revokeObjectURL(url);
+            // 바로 해제하면 모바일 WebView에서 다운로드가 시작되기 전에 주소가 사라진다
+            setTimeout(() => URL.revokeObjectURL(url), 4000);
         } catch (e) {
             window.showToast('엑셀 내보내기 중 오류가 발생했습니다: ' + e.message, 'error', 5000);
         }
@@ -975,8 +983,8 @@
         const unused = sheets.map((sh, i) => i).filter((i) => !count[i]);
         const dup = sheets.map((sh, i) => i).filter((i) => count[i] > 1);
         const lines = [];
-        if (unused.length) lines.push(`⚠ 아직 어느 층에도 넣지 않은 ${unit}: <b>${unused.map(nameOf).map(escapeHtml).join(', ')}</b> — 이대로면 가져오지 않습니다. 넣을 층에서 골라 주세요(맞는 층이 없으면 건축물 정보에서 층을 먼저 추가).`);
-        if (dup.length) lines.push(`⚠ 여러 층에 같이 넣는 ${unit}: <b>${dup.map(nameOf).map(escapeHtml).join(', ')}</b> — 같은 내용이 층마다 들어갑니다.`);
+        if (unused.length) lines.push(`⚠ 아직 어느 층에도 넣지 않은 ${unit}: <b>${unused.map(nameOf).join(', ')}</b> — 이대로면 가져오지 않습니다. 넣을 층에서 골라 주세요(맞는 층이 없으면 건축물 정보에서 층을 먼저 추가).`);
+        if (dup.length) lines.push(`⚠ 여러 층에 같이 넣는 ${unit}: <b>${dup.map(nameOf).join(', ')}</b> — 같은 내용이 층마다 들어갑니다.`);
         box.innerHTML = lines.map((l) => `<div>${l}</div>`).join('');
         box.style.display = lines.length ? '' : 'none';
     }

@@ -30,8 +30,21 @@
         } catch (_) {}
         var w = window.innerWidth || document.documentElement.clientWidth || 0;
         var h = window.innerHeight || document.documentElement.clientHeight || 0;
-        if (navigator.maxTouchPoints > 0 && Math.min(w, h) >= 600 && Math.max(w, h) >= 900) return true;
+        if (navigator.maxTouchPoints > 0 && Math.min(w, h) >= 600 && Math.max(w, h) >= 900) {
+            // 터치스크린 Windows 노트북(마우스·트랙패드가 주 입력)은 PC 화면 유지 — 태블릿으로 보면 PC 메뉴가 숨는다.
+            // 키보드를 뗀 Surface처럼 주 입력이 손가락이면 (pointer: fine)이 false라 태블릿으로 본다.
+            if (/Windows/i.test(ua) && isFinePrimaryPointer()) return false;
+            return true;
+        }
         return false;
+    }
+
+    function isFinePrimaryPointer() {
+        try {
+            return !!(window.matchMedia && window.matchMedia('(pointer: fine)').matches);
+        } catch (_) {
+            return false;
+        }
     }
 
     /** 폰 브라우저의 "데스크톱 사이트" 요청 (태블릿 제외) */

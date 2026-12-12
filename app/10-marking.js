@@ -4884,11 +4884,12 @@
 
     function closeMobileNdtSheets() {
         document.getElementById('ndtStyleSizeToolbar')?.classList.remove('is-mobile-sheet-open');
-        const sizeToggle = document.getElementById('mobileNdtBtnToggleSize');
-        if (sizeToggle) {
+        ['mobileNdtBtnToggleSize', 'mobileNdtFabBtnToggleSize'].forEach((id) => {
+            const sizeToggle = document.getElementById(id);
+            if (!sizeToggle) return;
             sizeToggle.classList.remove('active');
             sizeToggle.setAttribute('aria-expanded', 'false');
-        }
+        });
     }
 
     window.closeAllMobileCanvasSheets = function () {
@@ -5085,26 +5086,35 @@
         });
     }
 
-    const mobileNdtBtnToggleSize = document.getElementById('mobileNdtBtnToggleSize');
-    if (mobileNdtBtnToggleSize) {
+    // 「크기」 버튼은 우측 레일과 하단 바에 하나씩 있다(id가 서로 다름) — 둘 다 연결하고 켜짐 상태를 같이 맞춘다
+    const mobileNdtSizeToggleIds = ['mobileNdtBtnToggleSize', 'mobileNdtFabBtnToggleSize'];
+    const syncMobileNdtSizeToggles = (isOn) => {
+        mobileNdtSizeToggleIds.forEach((id) => {
+            const el = document.getElementById(id);
+            if (!el) return;
+            el.classList.toggle('active', !!isOn);
+            el.setAttribute('aria-expanded', isOn ? 'true' : 'false');
+        });
+    };
+    mobileNdtSizeToggleIds.forEach((id) => {
+        const mobileNdtBtnToggleSize = document.getElementById(id);
+        if (!mobileNdtBtnToggleSize) return;
         mobileNdtBtnToggleSize.addEventListener('click', () => {
             const isDesktop = document.documentElement.classList.contains('layout-desktop');
             if (isDesktop) {
                 document.getElementById('btnToggleNdtStyleSize')?.click();
                 const pcToggle = document.getElementById('btnToggleNdtStyleSize');
                 const isOn = pcToggle && pcToggle.classList.contains('is-on');
-                mobileNdtBtnToggleSize.classList.toggle('active', !!isOn);
-                mobileNdtBtnToggleSize.setAttribute('aria-expanded', isOn ? 'true' : 'false');
+                syncMobileNdtSizeToggles(isOn);
                 return;
             }
             const bar = document.getElementById('ndtStyleSizeToolbar');
             const willOpen = !bar || !bar.classList.contains('is-mobile-sheet-open');
             if (bar) bar.classList.toggle('is-mobile-sheet-open', willOpen);
-            mobileNdtBtnToggleSize.classList.toggle('active', willOpen);
-            mobileNdtBtnToggleSize.setAttribute('aria-expanded', willOpen ? 'true' : 'false');
+            syncMobileNdtSizeToggles(willOpen);
             if (typeof window.applyStyleSizeBarLockUi === 'function') window.applyStyleSizeBarLockUi();
         });
-    }
+    });
     const mobileNdtBtnQuickDrag = document.getElementById('mobileNdtBtnQuickDrag');
     if (mobileNdtBtnQuickDrag) {
         mobileNdtBtnQuickDrag.addEventListener('click', () => {
@@ -5135,18 +5145,16 @@
             window.setNdtMode(markActive ? 'PAN' : 'MARK');
         });
     }
-    const mobileNdtBtnZoomFit = document.getElementById('mobileNdtBtnZoomFit');
-    if (mobileNdtBtnZoomFit) {
-        mobileNdtBtnZoomFit.addEventListener('click', () => {
+    ['mobileNdtBtnZoomFit', 'mobileNdtFabBtnZoomFit'].forEach((id) => {
+        document.getElementById(id)?.addEventListener('click', () => {
             if (typeof window.fitNdtCanvas === 'function') window.fitNdtCanvas();
         });
-    }
-    const mobileNdtBtnDeleteSelected = document.getElementById('mobileNdtBtnDeleteSelected');
-    if (mobileNdtBtnDeleteSelected) {
-        mobileNdtBtnDeleteSelected.addEventListener('click', () => {
+    });
+    ['mobileNdtBtnDeleteSelected', 'mobileNdtFabBtnDeleteSelected'].forEach((id) => {
+        document.getElementById(id)?.addEventListener('click', () => {
             document.getElementById('btnDeleteSelectedNdt')?.click();
         });
-    }
+    });
 
     const ndtRailProxy = (fromId, toId) => {
         const from = document.getElementById(fromId);

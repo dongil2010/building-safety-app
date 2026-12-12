@@ -716,7 +716,7 @@
                 const hint = document.createElement('p');
                 hint.id = 'ndtFpMemberAvgHint';
                 hint.style.cssText = 'margin:0; font-size:0.82rem; color:rgba(40,40,40,0.72);';
-                hint.textContent = '플렌지·웨브 최대 6개소를 한 부재 평균으로 냅니다.';
+                hint.textContent = '플랜지·웨브 최대 6개소를 한 부재 평균으로 냅니다.';
                 fireproofGrp.insertBefore(hint, fireproofGrp.firstChild);
             }
             ['ndtFpFlangeAvg', 'ndtFpWebAvg'].forEach(id => {
@@ -901,7 +901,7 @@
                 <div style="display:flex; gap:0.5rem; align-items:flex-end;">
                     <div class="form-group" style="flex:1; min-width:0; margin:0;">
                         <label class="form-label">측정 위치 ${ndtStrengthSlots.length > 1 ? `(${idx + 1})` : ''}${idx === 0 ? ' *' : ''}</label>
-                        <input type="text" class="form-control ndt-strength-slot-location" data-slot="${idx}" value="${slot.location || ''}" placeholder="예: 101동 1F 기둥 C1 하부(플렌지)" style="width:100%; min-width:0; box-sizing:border-box;">
+                        <input type="text" class="form-control ndt-strength-slot-location" data-slot="${idx}" value="${slot.location || ''}" placeholder="예: 101동 1F 기둥 C1 하부(플랜지)" style="width:100%; min-width:0; box-sizing:border-box;">
                     </div>
                     ${ndtStrengthSlots.length > 1 ? `<button type="button" class="btn btn-sm btn-danger-outline ndt-strength-slot-remove" data-slot="${idx}" style="flex-shrink:0;" title="이 위치 삭제"><i class="fa-solid fa-trash"></i></button>` : ''}
                 </div>
@@ -1579,7 +1579,7 @@
         const keys = Object.keys(_editRoundDatesDraft.dates).filter((k) => k !== sel);
         keys.sort((a, b) => (getSurveyRoundOrderRank(b) || 0) - (getSurveyRoundOrderRank(a) || 0));
         if (!keys.length) {
-            box.innerHTML = '<div class="form-hint" style="font-size:0.78rem;color:#666;">다른 회차 점검일 없음 — 위 「점검 년도·상/하반기」를 바꾸면 그 회차 점검일을 따로 정할 수 있어요.</div>';
+            box.innerHTML = '<div class="form-hint" style="font-size:0.78rem;color:#666;">다른 회차 점검일 없음 — 위 「점검 연도·상/하반기」를 바꾸면 그 회차 점검일을 따로 정할 수 있어요.</div>';
             return;
         }
         box.innerHTML = keys.map((k) => `<div style="display:flex;align-items:center;gap:0.5rem;margin-top:0.3rem;">
