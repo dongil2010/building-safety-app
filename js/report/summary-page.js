@@ -21,6 +21,9 @@
     const BLUE = '#0000ff';
 
     const $ = (id) => document.getElementById(id);
+    /** 앱 공용 확인창(app-dialog.js)이 있으면 그걸로, 없으면 브라우저 기본 창으로(2026-12-13 I7) */
+    const askConfirm = (msg) => (typeof window.appConfirm === 'function'
+        ? window.appConfirm(msg) : Promise.resolve(window.confirm(msg)));
     const esc = (s) => String(s == null ? '' : s)
         .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
@@ -1154,7 +1157,7 @@
             renderAll();
             return;
         }
-        if (!window.confirm('최종안에 담은 항목 ' + n + '건의 글자(건물명·층·위치·결함 내용·크기·원인추정)를 Google Gemini로 보내 '
+        if (!await askConfirm('최종안에 담은 항목 ' + n + '건의 글자(건물명·층·위치·결함 내용·크기·원인추정)를 Google Gemini로 보내 '
             + '항목마다 AI 의견과 보수방안(②조치 필요사항·⑥보수방안)을 받습니다. 사진은 보내지 않습니다.\n받은 의견은 비교표 AI안 칸에 나오고, 최종안 의견은 +를 눌러야 바뀝니다. 계속할까요?')) {
             renderAll();
             return;
@@ -1203,7 +1206,7 @@
             setAiNote('조사표에 결함이 없습니다.', 'err');
             return;
         }
-        if (!window.confirm('조사표의 결함 ' + pick.count + '건의 글자(건물명·층·위치·결함 내용·크기·원인추정)를 Google Gemini로 보내 '
+        if (!await askConfirm('조사표의 결함 ' + pick.count + '건의 글자(건물명·층·위치·결함 내용·크기·원인추정)를 Google Gemini로 보내 '
             + 'AI안(주요 점검결과 고르기 + 의견)을 받습니다. 사진은 보내지 않습니다.\n받은 내용은 비교표의 AI안 칸에만 들어가고, A안·B안은 바뀌지 않습니다. 계속할까요?')) return;
         const btn = $('btnAiOpinion');
         btn.disabled = true;
@@ -2011,7 +2014,7 @@
     $('rpList').addEventListener('click', async (ev) => {
         const b = ev.target.closest('button[data-rpdel]');
         if (!b) return;
-        if (!window.confirm('이 문구를 회사 모음에서 지울까요? (회사 직원 모두에게 적용)')) return;
+        if (!await askConfirm('이 문구를 회사 모음에서 지울까요? (회사 직원 모두에게 적용)')) return;
         try { await window.BSA.repairPhrases.remove(b.getAttribute('data-rpdel')); } catch (e) { $('rpStatus').className = 'err'; $('rpStatus').textContent = e.message || String(e); }
         renderRpAdmin();
         p3.renderCause();
@@ -2134,8 +2137,8 @@
         renderOut();
     });
 
-    $('btnReset').addEventListener('click', () => {
-        if (!window.confirm('지금 보고 있는 ' + variantLabel(state.variant) + '에서 고른 항목과 고친 문구를 지우고 ' + (isFinal() ? '빈 상태로' : '추천 상태로') + ' 되돌릴까요?\n(다른 작성안과 읽어 둔 전회차 보고서는 그대로 둡니다)')) return;
+    $('btnReset').addEventListener('click', async () => {
+        if (!await askConfirm('지금 보고 있는 ' + variantLabel(state.variant) + '에서 고른 항목과 고친 문구를 지우고 ' + (isFinal() ? '빈 상태로' : '추천 상태로') + ' 되돌릴까요?\n(다른 작성안과 읽어 둔 전회차 보고서는 그대로 둡니다)')) return;
         state.catOverride = {};
         state.defects.forEach((d) => { d.category = core.classify(d); });
         state.vars[state.variant] = null;
@@ -2144,9 +2147,9 @@
         renderAll();
     });
 
-    $('btnAlignPrev').addEventListener('click', () => {
+    $('btnAlignPrev').addEventListener('click', async () => {
         if (!state.prev) return;
-        if (!window.confirm('지금 고른 항목을 지우고, 전회차 보고서의 항목을 기준으로 다시 고를까요?\n(금회 조사표에 없는 전회 항목은 넣지 않습니다)')) return;
+        if (!await askConfirm('지금 고른 항목을 지우고, 전회차 보고서의 항목을 기준으로 다시 고를까요?\n(금회 조사표에 없는 전회 항목은 넣지 않습니다)')) return;
         alignToPrev();
         save();
         renderAll();

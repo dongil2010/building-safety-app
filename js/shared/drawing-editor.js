@@ -3279,7 +3279,7 @@
     async function buildDxfPdfFile() {
         var V = window.BSA && window.BSA.drawingEditVector;
         var P = window.BSA && window.BSA.dxfToPdf;
-        if (!V || !P) throw new Error('DXF 편집 모듈이 없습니다. 새로고침(Ctrl+F5) 뒤 다시 해 주세요.');
+        if (!V || !P) throw new Error('DXF 편집 모듈이 없습니다. 화면을 새로고침한 뒤 다시 시도해 주세요.');
         var d = S.dxf, meta = d.meta;
         var W = S.info.refW, H = S.info.refH;
         var R = V.createRecorder(V.pxToPtMatrix(W, H, meta.pageW, meta.pageH));

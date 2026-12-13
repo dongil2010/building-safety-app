@@ -1932,9 +1932,10 @@
                 ? `「도면」 버튼: ${(ctx.floorDisplayLabel || d._exteriorFloorCode || '해당')} 도면으로 이동`
                 : '「도면」 버튼: 도면에서 마킹 위치로 이동');
             const rowClass = blankFields.length ? 'survey-row survey-row-blank' : 'survey-row';
+            const noPhoto = ctx.photoRemark === '-';
 
             return `
-                <tr class="${rowClass}" title="${escapeSurveyAttr(rowTitle)}">
+                <tr class="${rowClass}" title="${escapeSurveyAttr(rowTitle)}"${blankFields.length ? ' data-blank="1"' : ''}${noPhoto ? ' data-nophoto="1"' : ''}>
                     ${columns.map(c => `<td data-col="${c.key}"${missingCols.has(c.key) ? ' class="survey-cell-missing"' : ''}>${renderInlineSurveyCellHtml(c.key, d, ctx, colMetrics)}</td>`).join('')}
                     <td data-col="actions" class="survey-row-actions">
                         <button type="button" class="btn btn-sm btn-outline" onclick="event.stopPropagation(); window.openSurveyRowEditModal(${jsArgAttr(d.id)})" title="상세 모달">상세</button>
@@ -1944,6 +1945,7 @@
             `;
         }).join('');
         applySurveyColumnMetrics(columns, colMetrics);
+        applySurveyRowFilter();
         if (elements.surveyFloorTitle && blankRowCount > 0) {
             elements.surveyFloorTitle.textContent += ` · 내용 빠진 행 ${blankRowCount}건`;
         }
@@ -1961,6 +1963,62 @@
             window.refreshSurveyBulkRestoreButton();
         }
     }
+
+    // --- 상태조사표 행 거르기 (2026-12-13 U10) ---
+    // 행을 지우거나 다시 그리지 않고 숨기기만 한다(입력 중인 칸·번호·사진 번호는 그대로).
+    // 표를 다시 그릴 때마다(renderSurveyTable 끝) 다시 적용한다.
+    const surveyRowFilter = { mode: '', term: '' };
+    function surveyRowText(tr) {
+        let out = '';
+        tr.querySelectorAll('td:not(.survey-row-actions)').forEach((td) => {
+            out += ' ' + (td.textContent || '');
+            td.querySelectorAll('input, textarea').forEach((el) => { out += ' ' + (el.value || ''); });
+            td.querySelectorAll('select').forEach((el) => {
+                const opt = el.options && el.options[el.selectedIndex];
+                out += ' ' + (opt ? opt.text : '');
+            });
+        });
+        return out.replace(/\s+/g, '').toLowerCase();
+    }
+    function applySurveyRowFilter() {
+        const body = elements.surveyTableBody || document.getElementById('surveyTableBody');
+        if (!body) return;
+        const term = surveyRowFilter.term.replace(/\s+/g, '').toLowerCase();
+        const rows = Array.from(body.querySelectorAll('tr.survey-row'));
+        let shown = 0;
+        rows.forEach((tr) => {
+            let ok = true;
+            if (surveyRowFilter.mode === 'blank') ok = tr.hasAttribute('data-blank');
+            else if (surveyRowFilter.mode === 'nophoto') ok = tr.hasAttribute('data-nophoto');
+            if (ok && term) ok = surveyRowText(tr).includes(term);
+            tr.classList.toggle('survey-row-filtered-out', !ok);
+            if (ok) shown += 1;
+        });
+        const countEl = document.getElementById('surveyFilterCount');
+        const active = !!(surveyRowFilter.mode || term);
+        if (countEl) countEl.textContent = active ? `${rows.length}행 중 ${shown}행 표시` : '';
+    }
+    window.applySurveyRowFilter = applySurveyRowFilter;
+    (function bindSurveyRowFilter() {
+        const input = document.getElementById('surveyFilterInput');
+        let timer = null;
+        if (input) {
+            input.addEventListener('input', () => {
+                clearTimeout(timer);
+                timer = setTimeout(() => { surveyRowFilter.term = input.value || ''; applySurveyRowFilter(); }, 150);
+            });
+        }
+        const bar = document.getElementById('surveyFilterBar');
+        if (bar) {
+            bar.addEventListener('click', (e) => {
+                const chip = e.target.closest ? e.target.closest('[data-survey-filter]') : null;
+                if (!chip) return;
+                surveyRowFilter.mode = chip.getAttribute('data-survey-filter') || '';
+                bar.querySelectorAll('[data-survey-filter]').forEach((c) => c.classList.toggle('is-active', c === chip));
+                applySurveyRowFilter();
+            });
+        }
+    })();
 
     (function bindSurveyPortraitCompactRefresh() {
         const mq = window.matchMedia('(max-width: 1024px) and (orientation: portrait)');

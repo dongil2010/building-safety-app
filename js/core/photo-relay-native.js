@@ -965,8 +965,12 @@
             wifiBtn.addEventListener('click', () => plugin.openWifiSettings());
             stopBtn.addEventListener('click', async () => {
                 const q = Number(senderState && senderState.queued) || 0;
-                if (q > 0 && typeof window.confirm === 'function'
-                    && !window.confirm(`아직 못 보낸 사진 ${q}장이 있습니다. 연결을 끊어도 사진은 남아 있다가 다음에 연결되면 보냅니다. 끊을까요?`)) return;
+                if (q > 0) {
+                    const msg = `아직 못 보낸 사진 ${q}장이 있습니다. 연결을 끊어도 사진은 남아 있다가 다음에 연결되면 보냅니다. 끊을까요?`;
+                    const ok = typeof window.appConfirm === 'function' ? await window.appConfirm(msg)
+                        : (typeof window.confirm === 'function' ? window.confirm(msg) : true);
+                    if (!ok) return;
+                }
                 try { senderState = await plugin.senderStop(); } catch (_e) { /* ignore */ }
                 renderSend();
             });

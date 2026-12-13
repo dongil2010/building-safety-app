@@ -2806,6 +2806,31 @@
                 boxX: imgX,
                 boxY: imgY + 50
             };
+            // 2026-12-13 U11 「직전 값 유지」: 이 층·같은 조사 항목에서 마지막으로 찍은 항목의 부재·설계값을 미리 채운다
+            // (측정값·위치·메모·사진은 비운다 — 측정마다 다르다)
+            if (typeof isKeepLastInputOn === 'function' && isKeepLastInputOn()) {
+                const floorItems = getCurrentFloorNdtData();
+                let prev = null;
+                for (let i = floorItems.length - 1; i >= 0; i--) {
+                    if (floorItems[i] && floorItems[i].category === cat) { prev = floorItems[i]; break; }
+                }
+                if (prev) {
+                    const prevComp = memberNameOut(prev.component) || '';
+                    if (compEl) compEl.value = prevComp;
+                    populateNdtComponentDropdown(prevComp);
+                    const setVal = (id, v) => { const el = document.getElementById(id); if (el && v !== undefined && v !== null && v !== '') el.value = v; };
+                    setVal('ndtDesignStrength', prev.designStrength);
+                    setVal('ndtCarbCover', prev.carbCover);
+                    setVal('ndtFireproofDesign', prev.fireproofDesign);
+                    setVal('ndtDesignWidth', prev.designWidth);
+                    setVal('ndtDesignDepth', prev.designDepth);
+                    setVal('ndtDesignWeb', prev.designWeb);
+                    setVal('ndtDesignFlange', prev.designFlange);
+                    setVal('ndtDesignWebWidth', prev.designWebWidth);
+                    setVal('ndtDesignFlangeWidth', prev.designFlangeWidth);
+                    if (prev.finishState) populateNdtFinishStateDropdown(prev.finishState);
+                }
+            }
         }
 
         // 기둥 단면 모양: 저장된 항목이 원형(지름)이면 원형으로 연다
@@ -3852,7 +3877,7 @@
                 // 한글 위치도·비파괴 DXF 출력에 도면 선·글자가 벡터로 들어간다(층 도면 DXF와 같은 길)
                 if (file && (/[.](dxf|pdf)$/i.test(file.name || '') || file.type === 'application/pdf')) {
                     if (typeof window.prepareFloorDrawingUpload !== 'function') {
-                        window.showToast('도면 변환 모듈이 없습니다. 새로고침(Ctrl+F5) 뒤 다시 해 주세요.', 'error');
+                        window.showToast('도면 변환 모듈이 없습니다. 화면을 새로고침한 뒤 다시 시도해 주세요.', 'error');
                         return;
                     }
                     const isDxf = /[.]dxf$/i.test(file.name || '');
@@ -3866,7 +3891,7 @@
                         window.showToast(isDxf ? 'NDT 전용 도면(DXF)이 등록되었습니다 — 출력 때 도면이 벡터로 들어갑니다.' : 'NDT 전용 도면(PDF)이 등록되었습니다.', 'success');
                     } catch (err) {
                         console.error(err);
-                        window.showToast(`전용 도면 등록 실패: ${(err && (err.bsaUserMessage || err.message)) || err}`, 'error', 6000);
+                        window.showToast(`전용 도면 등록 실패: ${(err && err.bsaUserMessage) || (typeof window.describeErrorKo === 'function' ? window.describeErrorKo(err) : ((err && err.message) || err))}`, 'error', 6000);
                     } finally {
                         if (typeof window.hideLoading === 'function') window.hideLoading();
                     }
@@ -5521,7 +5546,7 @@
         return Number.isFinite(n) ? n : new Date().getFullYear();
     }
 
-    /** 회차 추가 년도 셀렉트: 기준(마지막) 회차에서 5년 전부터 앞쪽까지 넉넉히 채움 */
+    /** 회차 추가 연도 셀렉트: 기준(마지막) 회차에서 5년 전부터 앞쪽까지 넉넉히 채움 */
     function fillAddSurveyRoundYearOptions(yearEl, baseYearStr, selectedYearStr) {
         if (!yearEl) return;
         const baseY = parseSurveyYearNum(baseYearStr);
@@ -5793,11 +5818,17 @@
         if (typeof window.ensureArchivedReady === 'function' && !(await window.ensureArchivedReady([sourceBldg], '회차 만들기'))) return null;
         const defectCount = countBuildingDefects(sourceBldg);
 
-        window.showLoading('회차 현장 생성 중…');
+        // 2026-12-13 I8: 여러 동을 한꺼번에 복사할 때(opts.batch)는 로딩창·저장·동기화를 바깥에서 한 번만 한다
+        const batch = opts.batch || null;
+        if (batch) {
+            if (typeof window.updateLoadingText === 'function') window.updateLoadingText(`${batch.index}/${batch.total} 동 복사 중…`);
+        } else {
+            window.showLoading('회차 현장 생성 중…');
+        }
         try {
             await archiveBuildingPdfsToSiteVault(sourceBldg);
 
-            const newBuildingId = 'bldg-' + Date.now();
+            const newBuildingId = makeUniqueBuildingId();
             const siteName = getBuildingSiteName(sourceBldg);
             const dong = getBuildingDongLabel(sourceBldg);
             const newBldg = {
@@ -5842,7 +5873,9 @@
                 mapStyles: true,
                 merge: false
             }, (msg) => {
-                if (typeof window.updateLoadingText === 'function') window.updateLoadingText(msg);
+                if (typeof window.updateLoadingText === 'function') {
+                    window.updateLoadingText(batch ? `${batch.index}/${batch.total} 동 복사 중… ${msg}` : msg);
+                }
             });
 
             await hydrateBuildingPdfsFromSiteVault(newBldg);
@@ -5851,8 +5884,10 @@
             if (!window.state.buildings) window.state.buildings = [];
             window.state.buildings.unshift(newBldg);
 
-            saveStateToLocalStorage();
-            if (typeof syncStateToFirebase === 'function') syncStateToFirebase();
+            if (!batch) {
+                saveStateToLocalStorage();
+                if (typeof syncStateToFirebase === 'function') syncStateToFirebase();
+            }
 
             if (opts.closeEditModal && typeof window.closeEditBuildingModalFunc === 'function') {
                 window.closeEditBuildingModalFunc();
@@ -5862,10 +5897,10 @@
             return { building: newBldg, defectCount, siteLabel, toKey };
         } catch (err) {
             console.error('회차 현장 생성 오류:', err);
-            window.showToast('회차 생성 중 오류가 발생했습니다.', 'error', 5000);
+            window.showToast('회차 생성 중 오류가 발생했습니다. ' + (typeof window.describeErrorKo === 'function' ? window.describeErrorKo(err) : ''), 'error', 5000);
             return null;
         } finally {
-            window.hideLoading();
+            if (!batch) window.hideLoading();
         }
     }
 
@@ -6282,7 +6317,7 @@
         if (typeEl) typeEl.value = latest.inspectionType || '정밀안전점검';
         if (hintEl) {
             const fromY = parseSurveyYearNum(curYear) - 5;
-            hintEl.textContent = `기본값: 다음 회차 ${next.year} ${next.period} · 년도는 ${fromY}년부터 선택 가능`;
+            hintEl.textContent = `기본값: 다음 회차 ${next.year} ${next.period} · 연도는 ${fromY}년부터 선택 가능`;
         }
         window._addSurveyRoundSourceId = latest.id;
         const modal = document.getElementById('addSurveyRoundModal');
@@ -6442,7 +6477,7 @@
             if (typeof window.pinSiteFloorScopesBeforeDongChange === 'function') {
                 try { window.pinSiteFloorScopesBeforeDongChange({ id: '', siteName: siteKey }); } catch (e) { console.warn('[층 칸] 현장 고정 실패:', e); }
             }
-            const newBuildingId = 'bldg-' + Date.now();
+            const newBuildingId = makeUniqueBuildingId();
             const newBldg = {
                 id: newBuildingId,
                 _pendingCloudSync: true,
@@ -6537,13 +6572,24 @@
 
         window.closeAddSurveyRoundModal();
         let createdCount = 0;
-        for (const src of sources) {
-            const created = await createSurveyRoundBuildingFromSource(src, year, period, {
-                closeEditModal: false,
-                selectAfter: false,
-                inspectionType
-            });
-            if (created) createdCount += 1;
+        // 동마다 로딩창이 열렸다 닫히며 저장·동기화를 되풀이하던 것을 하나의 진행 표시 + 끝나고 한 번 저장으로(I8)
+        window.showLoading(sources.length > 1 ? `1/${sources.length} 동 복사 중…` : '회차 현장 생성 중…');
+        try {
+            for (let i = 0; i < sources.length; i++) {
+                const created = await createSurveyRoundBuildingFromSource(sources[i], year, period, {
+                    closeEditModal: false,
+                    selectAfter: false,
+                    inspectionType,
+                    batch: { index: i + 1, total: sources.length }
+                });
+                if (created) createdCount += 1;
+            }
+            if (createdCount > 0) {
+                saveStateToLocalStorage();
+                if (typeof syncStateToFirebase === 'function') syncStateToFirebase();
+            }
+        } finally {
+            window.hideLoading();
         }
         if (createdCount > 0) {
             window.state.dashboardSiteKey = siteKey;

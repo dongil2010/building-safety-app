@@ -4,9 +4,66 @@
     // 로그인 직후 복원 시도가 끝나기 전에는 기록·삭제를 하지 않는다(부팅 중 switchTab('tab-home')이 기록을 지우지 않게).
     let _lastLocTracking = false;
     function lastLocApi() { return window.BSA && window.BSA.lastLocation; }
+    // 2026-12-13 U9: 홈으로 나오면 마지막 위치 기록은 지워지지만(다음 로그인 때 홈에서 시작), 홈 화면의
+    // 「최근 작업 이어서 열기」 배너용으로 따로 남겨 둔다. 계정·회사별.
+    const RECENT_WORK_KEY = 'bsa_recent_work_v1';
+    function saveRecentWork(s) {
+        if (!s || !s.uid || !s.companyId || !s.currentBuildingId) return;
+        try {
+            localStorage.setItem(RECENT_WORK_KEY, JSON.stringify({
+                uid: s.uid, companyId: s.companyId, buildingId: s.currentBuildingId,
+                floor: s.currentFloor || '', tab: s.currentTab || 'tab-map', at: Date.now()
+            }));
+        } catch (_e) { /* 부가 기능 */ }
+    }
+    function loadRecentWork() {
+        const s = window.state;
+        if (!s || !s.uid || !s.companyId) return null;
+        try {
+            const r = JSON.parse(localStorage.getItem(RECENT_WORK_KEY) || 'null');
+            if (!r || r.uid !== s.uid || r.companyId !== s.companyId || !r.buildingId) return null;
+            return r;
+        } catch (_e) { return null; }
+    }
+    function renderHomeResumeBanner() {
+        const el = document.getElementById('homeResumeBanner');
+        if (!el) return;
+        const r = loadRecentWork();
+        const bldg = r && (window.state.buildings || []).find((b) => b && b.id === r.buildingId);
+        const trashed = bldg && typeof isBuildingTrashed === 'function' && isBuildingTrashed(bldg);
+        if (!r || !bldg || trashed || window._homeResumeDismissed === r.at) { el.hidden = true; el.innerHTML = ''; return; }
+        let floorLabel = r.floor || '';
+        try {
+            if (r.floor && typeof window.getFloorLabelFromCode === 'function') floorLabel = stripFloorCodeSuffix(window.getFloorLabelFromCode(r.floor, bldg)) || r.floor;
+        } catch (_e) { /* 코드 그대로 */ }
+        const tabName = { 'tab-map': '결함위치도', 'tab-ndt': '비파괴', 'tab-survey': '상태조사표' }[r.tab] || '';
+        const name = String(bldg.name || '').replace(/^🏢\s*/, '');
+        el.innerHTML = `<i class="fa-solid fa-clock-rotate-left"></i>`
+            + `<span class="home-resume-text">최근 작업: <strong>${escapeHtml(name)}</strong>${floorLabel ? ' · ' + escapeHtml(floorLabel) : ''}${tabName ? ' · ' + tabName : ''}</span>`
+            + `<button type="button" class="btn btn-sm btn-primary" data-resume="open">이어서 열기</button>`
+            + `<button type="button" class="home-resume-close" data-resume="close" title="닫기" aria-label="닫기">&times;</button>`;
+        el.hidden = false;
+        el.onclick = async (e) => {
+            const btn = e.target.closest ? e.target.closest('[data-resume]') : null;
+            if (!btn) return;
+            if (btn.getAttribute('data-resume') === 'close') {
+                window._homeResumeDismissed = r.at;
+                el.hidden = true;
+                return;
+            }
+            const floors = ((typeof window.getBuildingAvailableFloors === 'function' ? window.getBuildingAvailableFloors(bldg) : (bldg.floorsList || [])) || [])
+                .map((f) => f && f.floorCode).filter(Boolean);
+            window.state.currentFloor = (r.floor && floors.includes(r.floor)) ? r.floor : (floors[0] || null);
+            await window.selectBuildingAndInspect(r.buildingId);
+            if (window.state.currentBuildingId === r.buildingId && r.tab && r.tab !== 'tab-map' && r.tab !== 'tab-home') window.switchTab(r.tab);
+        };
+    }
+    window.renderHomeResumeBanner = renderHomeResumeBanner;
+
     function recordLastLocation() {
         const LL = lastLocApi();
         const s = window.state;
+        if (s && s.currentTab !== 'tab-home') saveRecentWork(s);
         if (!LL || !_lastLocTracking || !s || !s.uid || !s.companyId) return;
         try {
             LL.save(localStorage, {
@@ -597,6 +654,7 @@
         }
 
         if (typeof window.updateBuildingTrashBadge === 'function') window.updateBuildingTrashBadge();
+        try { renderHomeResumeBanner(); } catch (_e) { /* 배너는 부가 기능 */ }
 
         const allBldgs = filterActiveBuildings(window.state.buildings, window.state.deletedBuildingIds);
         allBldgs.forEach(ensureBuildingSiteFields);
@@ -3526,7 +3584,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             const completionDate = document.getElementById('inputBuildingCompletionDate')?.value || '';
             const notes = document.getElementById('inputBuildingNotes')?.value || '';
 
-            const newBuildingId = 'bldg-' + Date.now();
+            const newBuildingId = makeUniqueBuildingId();
             const safeUploadedDrawings = Array.isArray(window.selectedUploadedDrawings) ? window.selectedUploadedDrawings.slice() : [];
 
             // 같은 층으로 지정된 파일이 여러 개면 저장 시 마지막 파일만 남고 나머지는 사라지므로 사전 확인

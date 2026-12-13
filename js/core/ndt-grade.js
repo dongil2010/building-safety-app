@@ -195,7 +195,6 @@
         isLevelFilled: isLevelFilled,
         groupLevelsComplete: groupLevelsComplete,
         calcLevels: calcLevels,
-        calcLevels: calcLevels,
         calcTiltGrade: calcTiltGrade,
         calcMemberDispGrade: calcMemberDispGrade,
         calcGroupDisplacement: calcGroupDisplacement,

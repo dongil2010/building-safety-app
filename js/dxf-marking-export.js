@@ -95,7 +95,7 @@
     if (!bldg || !floorCode) throw new Error('층 정보가 없습니다.');
     const api = window.BSA && window.BSA.dxfWrite;
     if (!api || typeof api.buildMarkingDxf !== 'function') {
-      throw new Error('DXF 쓰기 모듈이 없습니다. Ctrl+F5로 새로고침 후 다시 시도하세요.');
+      throw new Error('DXF 쓰기 모듈이 없습니다. 화면을 새로고침한 뒤 다시 시도해 주세요.');
     }
     const id = buildingId || bldg.id || (window.state && window.state.currentBuildingId) || '';
     const key = `${id}_${floorCode}`;
@@ -361,7 +361,7 @@
     if (!bldg || !floorCode) throw new Error('층 정보가 없습니다.');
     const api = window.BSA && window.BSA.svgWrite;
     if (!api || typeof api.buildMarkingSvg !== 'function') {
-      throw new Error('SVG 쓰기 모듈이 없습니다. Ctrl+F5로 새로고침 후 다시 시도하세요.');
+      throw new Error('SVG 쓰기 모듈이 없습니다. 화면을 새로고침한 뒤 다시 시도해 주세요.');
     }
     const base = await prepareFloorMarkingBase(bldg, floorCode, buildingId, opts, api.svgMeasureCtx, '[BSA_SVG]');
     let background = null;
@@ -570,7 +570,7 @@
     if (!bldg || !floorCode) throw new Error('층 정보가 없습니다.');
     const api = window.BSA && window.BSA.emfWrite;
     if (!api || typeof api.buildMarkingEmf !== 'function') {
-      throw new Error('EMF 쓰기 모듈이 없습니다. Ctrl+F5로 새로고침 후 다시 시도하세요.');
+      throw new Error('EMF 쓰기 모듈이 없습니다. 화면을 새로고침한 뒤 다시 시도해 주세요.');
     }
     const base = await prepareFloorMarkingBase(bldg, floorCode, buildingId, opts, api.emfMeasureCtx, '[BSA_EMF]');
     let background = null;
@@ -731,7 +731,7 @@
   window.buildFloorNdtDxfInfo = async function (bldg, floorCode, buildingId, categoryFilter) {
     const api = window.BSA && window.BSA.dxfWrite;
     if (!api || typeof api.buildMarkingDxf !== 'function' || typeof window.recordNdtFloorMap !== 'function') {
-      throw new Error('DXF 모듈이 없습니다. Ctrl+F5로 새로고침 후 다시 시도하세요.');
+      throw new Error('DXF 모듈이 없습니다. 화면을 새로고침한 뒤 다시 시도해 주세요.');
     }
     const id = buildingId || bldg.id || '';
     const rec = await window.recordNdtFloorMap(floorCode, categoryFilter || null, 'image');
@@ -1138,7 +1138,7 @@
         return;
       }
       if (split.pdf.length && typeof PDFLib === 'undefined') {
-        toast('pdf-lib가 로드되지 않았습니다. Ctrl+F5로 새로고침 후 다시 시도하세요.', 'error', 6000);
+        toast('pdf-lib가 로드되지 않았습니다. 화면을 새로고침한 뒤 다시 시도해 주세요.', 'error', 6000);
         return;
       }
       if (plan === 'pdf') {
@@ -1241,7 +1241,7 @@
             skip += res.skipped.length;
           }
           if (split.pdf.length) {
-            if (typeof PDFLib === 'undefined') throw new Error('pdf-lib가 로드되지 않았습니다. Ctrl+F5로 새로고침 후 다시 시도하세요.');
+            if (typeof PDFLib === 'undefined') throw new Error('pdf-lib가 로드되지 않았습니다. 화면을 새로고침한 뒤 다시 시도해 주세요.');
             const res = await window.buildMergedFloorsVectorPdfBlob(b, split.pdf, b.id, `${label} 벡터 PDF`);
             if (res.blob) pdfFiles.push({ name: `결함위치도_벡터_${safeName(label)}_${stamp}.pdf`, blob: res.blob });
             pdfFloors += res.ok;
@@ -1261,7 +1261,7 @@
       if (files.length === 1) {
         window.downloadBlobFile(files[0].blob, files[0].name);
       } else {
-        if (typeof JSZip === 'undefined') throw new Error('zip 도구가 없습니다. Ctrl+F5로 새로고침 후 다시 시도하세요.');
+        if (typeof JSZip === 'undefined') throw new Error('zip 도구가 없습니다. 화면을 새로고침한 뒤 다시 시도해 주세요.');
         const zip = new JSZip();
         files.forEach((f) => zip.file(f.name, f.blob));
         show('zip 묶는 중...');

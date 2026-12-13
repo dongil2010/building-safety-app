@@ -68,6 +68,7 @@
 
         if (window.cadCalibrationState.step === 1) {
             window.cadCalibrationState.pt1 = imgPt;
+            window.cadCalibrationState.pt1Css = { x: cx, y: cy };
             window.cadCalibrationState.step = 2;
 
             showCadCalibBanner(`<span class="area-polygon-redraw-text"><i class="fa-solid fa-crosshairs"></i> <strong>[캐드 보정 2/2단계]</strong> 캐드에서 찍으셨던 <strong>두 번째 기준점(기둥 중심)</strong>을 도면에서 클릭하세요.</span> ${CAD_CALIB_CANCEL_BTN}`);
@@ -77,6 +78,16 @@
         }
 
         if (window.cadCalibrationState.step === 2) {
+            // 2026-12-13 B14: 1번 점을 더블클릭하면 2번 점이 같은 자리에 찍혀 변환을 못 만들고(빈 후보 → 오류)
+            // 보정 상태에 갇혔다. 너무 가까우면 2번 점을 다시 받는다.
+            const p1 = window.cadCalibrationState.pt1;
+            const p1Css = window.cadCalibrationState.pt1Css;
+            const tooCloseCss = p1Css && Math.hypot(cx - p1Css.x, cy - p1Css.y) < 12;
+            const tooCloseImg = p1 && Math.hypot(imgPt.x - p1.x, imgPt.y - p1.y) < 2;
+            if (tooCloseCss || tooCloseImg) {
+                window.showToast?.('첫 번째 기준점과 너무 가깝습니다. 멀리 떨어진 두 번째 기준점을 눌러 주세요.', 'warning', 4000);
+                return;
+            }
             window.cadCalibrationState.pt2 = imgPt;
             finishCad2PointCalibration();
         }
@@ -113,8 +124,8 @@
         });
 
         if (validDefects.length === 0) {
-            window.appAlert('가져올 유효한 결함 데이터가 없습니다.');
             cancelCadCalibration();
+            await window.appAlert('가져올 유효한 결함 데이터가 없습니다.');
             return;
         }
 
@@ -169,6 +180,19 @@
             { name: '정상 정렬', fn: createSimilarityTransform(cadP1, cadP2, appP1, appP2, false) },
             { name: '180도 뒤집힘 자동교정', fn: createSimilarityTransform(cadP1, cadP2, appP2, appP1, false) }
         ].filter(m => m.fn !== null);
+        if (candidateModes.length === 0) {
+            // 도면에서 찍은 두 점이 겹치면 2단계를 다시 받는다. 캐드 쪽 두 기준점이 겹치면(파일 문제) 보정을 끝낸다.
+            const cadDist = Math.hypot((cadP2?.x || 0) - (cadP1?.x || 0), (cadP2?.y || 0) - (cadP1?.y || 0));
+            if (cadDist >= 1.0 && window.cadCalibrationState === calib) {
+                calib.pt2 = null;
+                calib.step = 2;
+                window.showToast?.('첫 번째 기준점과 너무 가깝습니다. 멀리 떨어진 두 번째 기준점을 눌러 주세요.', 'warning', 4000);
+                return;
+            }
+            cancelCadCalibration();
+            await window.appAlert('캐드 파일의 두 기준점이 같은 자리에 있어 위치를 맞출 수 없습니다. 캐드에서 서로 멀리 떨어진 기준점 두 개를 다시 찍어 내보내 주세요.', { title: '캐드 보정 실패' });
+            return;
+        }
 
         // 캐드에서 기준점1/기준점2에 각각 가장 가까운 결함 검출 (방향 일치 검증용).
         // 두 기준점을 모두 확인해야 좌우/상하 대칭에 가까운 건물에서 거울 모드가
@@ -706,7 +730,7 @@
     }
 
     /** CAD JSON 글을 지금 층에 불러오기 — 파일 고르기·바탕화면 바로 읽기가 같은 검사·흐름을 쓴다 */
-    function processCadJsonText(text) {
+    async function processCadJsonText(text) {
         if (!state.currentBuildingId || !state.currentFloor) {
             window.showToast?.('먼저 점검할 대상 건축물과 층을 선택해 주세요.', 'warning', 3500);
             return false;
@@ -716,12 +740,12 @@
         if (!state.defects) state.defects = {};
         if (!state.defects[floorKey]) state.defects[floorKey] = [];
         const parsed = window.BSA.cadDesktopImport.parseCadJson(text);
-        if (!parsed.ok) { window.appAlert(parsed.error); return false; }
+        if (!parsed.ok) { await window.appAlert(parsed.error); return false; }
         try {
             startCad2PointCalibration(parsed.data, floorKey, bldg);
         } catch (err) {
             console.error('[importCadPinsJson Error]', err);
-            window.appAlert('캐드 JSON 파일을 불러오는 중 오류가 발생했습니다:\n' + err.message);
+            await window.appAlert('캐드 JSON 파일을 불러오는 중 오류가 발생했습니다:\n' + (typeof window.describeErrorKo === 'function' ? window.describeErrorKo(err) : err.message));
             return false;
         }
         return true;
@@ -758,9 +782,9 @@
         return `${name} · ${fl}`;
     }
     /** 읽은 파일을 바로 불러오고, 저장 시각·개수는 작은 알림으로만(2026-10-20 「더 번거로워졌어」 → 확인창 없앰) */
-    function cadLoadDesktopText(text, mtime, where) {
+    async function cadLoadDesktopText(text, mtime, where) {
         const parsed = window.BSA.cadDesktopImport.parseCadJson(text);
-        if (!parsed.ok) { window.appAlert(parsed.error); return; }
+        if (!parsed.ok) { await window.appAlert(parsed.error); return; }
         const when = mtime ? new Date(mtime).toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '';
         window.showToast?.(`📐 ${where} cad_defects_import.json${when ? ` (${when})` : ''} · 결함 ${parsed.count}개`, 'info', 3500);
         processCadJsonText(text);
@@ -2009,7 +2033,7 @@
         opts = opts || {};
         const wantAuto = opts.autoMatch !== false;
         const MA = window.BSA && window.BSA.markingAlign;
-        if (!MA) { window.appAlert('마킹 맞추기 모듈이 로드되지 않았습니다. Ctrl+F5로 새로고침 후 다시 시도하세요.'); return; }
+        if (!MA) { await window.appAlert('마킹 맞추기 모듈이 로드되지 않았습니다. 화면을 새로고침한 뒤 다시 시도해 주세요.'); return; }
         const floorKey = drawingAlignFloorKey();
         if (!floorKey || !state.bgImage) { window.showToast?.('도면이 열린 층에서 사용하세요.', 'warning'); return; }
         const cnt = countFloorAlignableMarkings(floorKey);

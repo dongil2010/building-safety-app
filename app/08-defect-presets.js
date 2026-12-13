@@ -1234,7 +1234,7 @@
     }
 
     /**
-     * HWPX 셀: 측정값과 -nEA 갯수 접미사 사이를 문단 줄바꿈으로 나눔.
+     * HWPX 셀: 측정값과 -nEA 개수 접미사 사이를 문단 줄바꿈으로 나눔.
      * wrapHwpxCellText가 CR/LF를 공백으로 평탄화한 뒤에 호출해야 줄바꿈이 살아남는다.
      * 0.3~0.7/0.5 -12EA → 0.3~0.7/0.5\n-12EA
      */
@@ -4345,7 +4345,7 @@
         const listEl = document.getElementById('optionManagerList');
         if (!ctx || !listEl) return;
 
-        if (titleEl) titleEl.innerHTML = `<i class="fa-solid fa-list-check"></i> ${ctx.title}`;
+        if (titleEl) titleEl.innerHTML = `<i class="fa-solid fa-list-check"></i> ${escapeHtml(ctx.title)}`;
         renderOptionManagerExtra(ctx);
 
         const visibleItems = getOrderedVisibleOptionItems(ctx);

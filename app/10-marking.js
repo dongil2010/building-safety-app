@@ -1026,7 +1026,7 @@
         const D = window.BSA && window.BSA.gridAutoDetect;
         const snapApi = window.BSA_PDF_SNAP;
         if (!D || !snapApi || typeof snapApi.getDetectionData !== 'function') {
-            window.showToast?.('자동 잡기 모듈을 불러오지 못했습니다. Ctrl+F5로 새로고침해 주세요.', 'error', 3000);
+            window.showToast?.('자동 잡기 모듈을 불러오지 못했습니다. 화면을 새로고침한 뒤 다시 시도해 주세요.', 'error', 3000);
             return;
         }
         const bldg = state.currentBuilding;
@@ -1536,7 +1536,7 @@
         if (!ge.active) return;
         const G = gridLib();
         if (!G) {
-            panel.innerHTML = '<div class="grid-panel-hint">행·열 모듈을 불러오지 못했습니다. Ctrl+F5로 새로고침해 주세요.</div>';
+            panel.innerHTML = '<div class="grid-panel-hint">행·열 모듈을 불러오지 못했습니다. 화면을 새로고침한 뒤 다시 시도해 주세요.</div>';
             return;
         }
         ge.renderedKey = getGridFloorKey();
@@ -2289,7 +2289,7 @@
         // 행·열 선 편집은 PC 전용(터치 기기엔 버튼 없음). 이미 그어 둔 선·위치 자동 입력은 그대로 동작
         if (on && isTouchToolbarUi()) return;
         if (on && !gridLib()) {
-            window.showToast?.('행·열 모듈을 불러오지 못했습니다. Ctrl+F5로 새로고침해 주세요.', 'error', 3000);
+            window.showToast?.('행·열 모듈을 불러오지 못했습니다. 화면을 새로고침한 뒤 다시 시도해 주세요.', 'error', 3000);
             return;
         }
         if (on && (!state.bgImage || !state.currentBuildingId)) {

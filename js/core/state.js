@@ -726,7 +726,7 @@ window.compressDrawingImage = function(file, maxDim = 2200, quality = 0.88) {
                 .catch((err) => {
                     console.error('PDF 도면 렌더링 오류:', err);
                     if (typeof window.showToast === 'function') {
-                        window.showToast(`'${file.name}' PDF 렌더링에 실패했습니다: ${err.message}`, 'error', 5000);
+                        window.showToast(`'${file.name}' PDF 렌더링에 실패했습니다: ${(typeof window.describeErrorKo === 'function' ? window.describeErrorKo(err) : err.message)}`, 'error', 5000);
                     }
                     resolve(null);
                 });

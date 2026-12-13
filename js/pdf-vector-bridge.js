@@ -72,7 +72,7 @@
     if (file && /\.dxf$/i.test(file.name || '')) {
       const conv = window.BSA && window.BSA.dxfToPdf;
       if (!conv || typeof conv.dxfFileToPdfFile !== 'function') {
-        const msg = 'DXF 변환 모듈이 로드되지 않았습니다. 새로고침(Ctrl+F5) 뒤 다시 해 주세요.';
+        const msg = 'DXF 변환 모듈이 로드되지 않았습니다. 화면을 새로고침한 뒤 다시 시도해 주세요.';
         const err = new Error(msg);
         err.bsaUserMessage = msg;
         throw err;
@@ -821,7 +821,7 @@
    */
   window.buildVectorPinPlansForDefects = function (defects, measureCtx) {
     if (typeof window.buildVectorPinDrawPlan !== 'function') {
-      throw new Error('벡터 핀 계산기가 없습니다. Ctrl+F5로 새로고침 후 다시 시도하세요.');
+      throw new Error('벡터 핀 계산기가 없습니다. 화면을 새로고침한 뒤 다시 시도해 주세요.');
     }
     const list = (Array.isArray(defects) ? defects : []).filter(d => d && !d.mapUnregistered);
     const seenGroup = new Set();
@@ -1165,7 +1165,7 @@
           window.showToast('PDF 원본을 서버에서 불러오지 못했습니다. 동기화·로그인 상태를 확인하거나 PC에서 PDF를 다시 등록해 주세요.', 'warning', 6000);
         }
       } else if (typeof window.showToast === 'function') {
-        window.showToast(`벡터 PDF 내보내기 실패: ${err.message || err}`, 'error', 6000);
+        window.showToast(`벡터 PDF 내보내기 실패: ${(typeof window.describeErrorKo === 'function' ? window.describeErrorKo(err) : (err.message || err))}`, 'error', 6000);
       }
     } finally {
       if (typeof window.hideLoading === 'function') window.hideLoading();
@@ -1247,7 +1247,7 @@
     } catch (err) {
       console.error(err);
       if (typeof window.showToast === 'function') {
-        window.showToast(`전층 벡터 PDF 실패: ${err.message || err}`, 'error', 6000);
+        window.showToast(`전층 벡터 PDF 실패: ${(typeof window.describeErrorKo === 'function' ? window.describeErrorKo(err) : (err.message || err))}`, 'error', 6000);
       }
     } finally {
       if (typeof window.hideLoading === 'function') window.hideLoading();
@@ -1311,7 +1311,7 @@
     }
     if (typeof window.buildVectorNdtPinDrawPlan !== 'function') {
       if (typeof window.showToast === 'function') {
-        window.showToast('벡터 핀 계산기가 없습니다. Ctrl+F5로 새로고침 후 다시 시도하세요.', 'error');
+        window.showToast('벡터 핀 계산기가 없습니다. 화면을 새로고침한 뒤 다시 시도해 주세요.', 'error');
       }
       return;
     }
@@ -1337,7 +1337,7 @@
     } catch (err) {
       console.error(err);
       if (typeof window.showToast === 'function') {
-        window.showToast(`NDT 벡터 PDF 실패: ${err.message || err}`, 'error', 6000);
+        window.showToast(`NDT 벡터 PDF 실패: ${(typeof window.describeErrorKo === 'function' ? window.describeErrorKo(err) : (err.message || err))}`, 'error', 6000);
       }
     } finally {
       if (typeof window.hideLoading === 'function') window.hideLoading();

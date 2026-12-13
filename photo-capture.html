@@ -83,15 +83,30 @@
         margin-right: 0.4rem;
     }
     @keyframes spin { to { transform: rotate(360deg); } }
+    /* 전송 장수 카운터(U12) — 어두운 현장에서도 크게 보이게 */
+    #counter {
+        font-size: 1.6rem;
+        font-weight: 900;
+        color: #4ade80;
+        margin: -0.6rem 0 1rem;
+        text-align: center;
+        min-height: 2rem;
+    }
+    #counter .pending { color: #fbbf24; font-size: 1rem; font-weight: 800; display: block; }
+    .thumb-wrap.failed img { opacity: 0.55; border-color: #f87171; }
+    .thumb-wrap.failed { cursor: pointer; }
+    .thumb-wrap.failed .thumb-badge { color: #f87171; }
+    .thumb-wrap.retrying .thumb-badge { color: #fbbf24; }
 </style>
 </head>
 <body>
     <h1>📷 결함 사진 촬영</h1>
     <p id="status">연결 중...</p>
+    <div id="counter" aria-live="polite"></div>
     <button type="button" class="shoot-btn" id="btnShoot" disabled>촬영하기</button>
     <input type="file" id="cameraInput" accept="image/*" capture="environment" style="display:none;">
     <div id="thumbs"></div>
-    <p class="hint">이 페이지를 계속 열어두고 여러 장 연속으로 촬영하실 수 있습니다.<br>다시 QR을 스캔할 필요 없이 태블릿 작업이 끝날 때까지 계속 사용하시면 됩니다.</p>
+    <p class="hint">이 페이지를 계속 열어두고 여러 장 연속으로 촬영하실 수 있습니다.<br>다시 QR을 스캔할 필요 없이 태블릿 작업이 끝날 때까지 계속 사용하시면 됩니다.<br>통신이 끊겨 못 보낸 사진은 이 화면에 보관했다가 연결되면 자동으로 다시 보냅니다(빨간 사진을 누르면 바로 다시 보내기).</p>
 
 <script>
 (function () {
@@ -120,35 +135,39 @@
     }
 
     // 결함 사진과 동일한 4:3 크롭/압축 규격 (장축 2000 = 2000x1500)
-    function compressPhoto43(file, targetW, quality) {
+    // 2026-12-13 B13: 사진을 못 읽으면(img.onerror) 예전엔 원본 dataURL을 돌려줘 큰 원본을 4번 다시 읽었다 —
+    // 이제 null을 돌려줘 곧바로 멈춘다. 파일은 한 번만 읽어 같은 Image를 크기만 바꿔 다시 그린다.
+    function loadImageFromFile(file) {
         return new Promise((resolve) => {
             const reader = new FileReader();
             reader.onload = (e) => {
                 const img = new Image();
-                img.onload = () => {
-                    const imgW = img.width, imgH = img.height;
-                    const targetH = Math.round((targetW * 3) / 4);
-                    let cropX = 0, cropY = 0, cropW = imgW, cropH = imgH;
-                    if (imgW / imgH > 4 / 3) {
-                        cropW = Math.round(imgH * (4 / 3));
-                        cropX = Math.round((imgW - cropW) / 2);
-                    } else {
-                        cropH = Math.round(imgW * (3 / 4));
-                        cropY = Math.round((imgH - cropH) / 2);
-                    }
-                    const canvas = document.createElement('canvas');
-                    canvas.width = targetW;
-                    canvas.height = targetH;
-                    const ctx = canvas.getContext('2d');
-                    ctx.drawImage(img, cropX, cropY, cropW, cropH, 0, 0, targetW, targetH);
-                    resolve(canvas.toDataURL('image/jpeg', quality));
-                };
-                img.onerror = () => resolve(e.target.result);
+                img.onload = () => resolve(img);
+                img.onerror = () => resolve(null);
                 img.src = e.target.result;
             };
             reader.onerror = () => resolve(null);
             reader.readAsDataURL(file);
         });
+    }
+
+    function drawPhoto43(img, targetW, quality) {
+        const imgW = img.width, imgH = img.height;
+        const targetH = Math.round((targetW * 3) / 4);
+        let cropX = 0, cropY = 0, cropW = imgW, cropH = imgH;
+        if (imgW / imgH > 4 / 3) {
+            cropW = Math.round(imgH * (4 / 3));
+            cropX = Math.round((imgW - cropW) / 2);
+        } else {
+            cropH = Math.round(imgW * (3 / 4));
+            cropY = Math.round((imgH - cropH) / 2);
+        }
+        const canvas = document.createElement('canvas');
+        canvas.width = targetW;
+        canvas.height = targetH;
+        const ctx = canvas.getContext('2d');
+        ctx.drawImage(img, cropX, cropY, cropW, cropH, 0, 0, targetW, targetH);
+        return canvas.toDataURL('image/jpeg', quality);
     }
 
     // Firestore 문서 한도는 약 1MiB. base64 dataUrl을 그대로 담으므로 여유를 두고 자른다.
@@ -157,18 +176,35 @@
     const MAX_RELAY_DATAURL = 900000;
 
     async function compressPhotoUnderLimit(file) {
+        const img = await loadImageFromFile(file);
+        if (!img || !img.width || !img.height) return null;
         const steps = [[2000, 0.85], [1600, 0.8], [1280, 0.75], [1024, 0.7]];
         let last = null;
         for (const [w, q] of steps) {
-            const out = await compressPhoto43(file, w, q);
-            if (!out) return null;
-            last = out;
-            if (out.length <= MAX_RELAY_DATAURL) return out;
+            last = drawPhoto43(img, w, q);
+            if (last.length <= MAX_RELAY_DATAURL) return last;
         }
         return last;
     }
 
     let db = null;
+    let connected = false;
+    let sentCount = 0;
+    // 아직 못 보낸 사진 — { id, dataUrl, wrap, badge, state: 'sending'|'failed' }
+    const pending = new Map();
+    const SEND_TIMEOUT_MS = 30000;
+
+    function updateCounter() {
+        const counterEl = document.getElementById('counter');
+        if (!counterEl) return;
+        const waiting = pending.size;
+        counterEl.innerHTML = (sentCount > 0 ? `전송 ${sentCount}장` : '')
+            + (waiting > 0 ? `<span class="pending">보내는 중·대기 ${waiting}장</span>` : '');
+    }
+
+    function vibrate(pattern) {
+        try { if (navigator.vibrate) navigator.vibrate(pattern); } catch (_e) { /* 진동 미지원 */ }
+    }
 
     // 2026-12-02 B-6: 본 앱과 같은 주소(github.io)라 기본 앱에 익명 로그인하면 이 폰 브라우저의 직원 로그인이
     // 익명 계정으로 덮어써져 로그아웃됐다 — 이름 붙인 별도 앱 + 저장 안 하는 로그인(NONE)으로 따로 쓴다.
@@ -176,21 +212,110 @@
     db = relayApp.firestore();
     const relayAuth = relayApp.auth();
 
-    relayAuth.setPersistence(firebase.auth.Auth.Persistence.NONE)
-        .then(() => relayAuth.signInAnonymously())
-        .then(() => {
-        statusEl.textContent = '태블릿과 연결됐습니다. 아래 버튼을 눌러 촬영하세요.';
-        statusEl.className = 'ok';
-        btnShoot.disabled = false;
-    }).catch((err) => {
-        console.error(err);
-        statusEl.textContent = '연결에 실패했습니다. 인터넷 연결을 확인하고 새로고침 해주세요.';
-        statusEl.className = 'err';
-    });
+    let connecting = null;
+    function connect() {
+        if (connected) return Promise.resolve(true);
+        if (connecting) return connecting;
+        connecting = relayAuth.setPersistence(firebase.auth.Auth.Persistence.NONE)
+            .then(() => relayAuth.signInAnonymously())
+            .then(() => {
+                connected = true;
+                if (pending.size === 0) {
+                    statusEl.textContent = '태블릿과 연결됐습니다. 아래 버튼을 눌러 촬영하세요.';
+                    statusEl.className = 'ok';
+                }
+                btnShoot.disabled = false;
+                retryAll();
+                return true;
+            }).catch((err) => {
+                console.error(err);
+                statusEl.textContent = '연결에 실패했습니다. 인터넷이 연결되면 자동으로 다시 연결합니다.';
+                statusEl.className = 'err';
+                return false;
+            }).finally(() => { connecting = null; });
+        return connecting;
+    }
+    connect();
 
     btnShoot.addEventListener('click', () => {
         cameraInput.value = '';
         cameraInput.click();
+    });
+
+    function withTimeout(promise, ms) {
+        return Promise.race([promise, new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), ms))]);
+    }
+
+    function friendlyError(err) {
+        const m = String((err && (err.code || err.message)) || '');
+        if (/timeout|unavailable|network|offline|deadline/i.test(m) || navigator.onLine === false) {
+            return '통신이 끊겨 전송하지 못했습니다. 사진은 보관해 두었다가 연결되면 자동으로 다시 보냅니다.';
+        }
+        if (/permission|unauthenticated/i.test(m)) {
+            return '태블릿과의 연결이 끝났습니다. 태블릿에서 QR코드를 다시 띄운 뒤 빨간 사진을 눌러 다시 보내 주세요.';
+        }
+        return '전송에 실패했습니다. 빨간 사진을 누르면 다시 보냅니다.';
+    }
+
+    async function sendPhoto(entry) {
+        if (entry.state === 'sending') return;
+        entry.state = 'sending';
+        entry.wrap.classList.remove('failed');
+        entry.wrap.classList.add('retrying');
+        entry.badge.textContent = '전송중';
+        updateCounter();
+        try {
+            if (!connected && !(await connect())) throw new Error('offline');
+            // 문서 이름을 사진마다 정해 두고 set — 재전송해도 같은 사진이 태블릿에 두 장 생기지 않는다
+            const ref = db.collection('photoRelay').doc(sessionId).collection('photos').doc(entry.id);
+            try {
+                await withTimeout(ref.set({
+                    dataUrl: entry.dataUrl,
+                    createdAt: firebase.firestore.FieldValue.serverTimestamp()
+                }), SEND_TIMEOUT_MS);
+            } catch (err) {
+                // 규칙상 사진 문서는 새로 만들기만 된다(고치기 불가). 앞서 시간 초과로 보인 전송이 실제로는 들어갔으면
+                // 다시 보낼 때 「권한 없음」이 난다 — 서버에 이미 있으면 성공으로 본다.
+                const code = String((err && (err.code || err.message)) || '');
+                if (!/permission/i.test(code)) throw err;
+                const snap = await withTimeout(ref.get({ source: 'server' }), 15000).catch(() => null);
+                if (!(snap && snap.exists)) throw err;
+            }
+            pending.delete(entry.id);
+            entry.dataUrl = null;
+            entry.wrap.classList.remove('retrying', 'failed');
+            entry.badge.textContent = '전송완료';
+            sentCount += 1;
+            vibrate(60);
+            updateCounter();
+            if (pending.size === 0) {
+                statusEl.textContent = '전송 완료! 계속 촬영하거나 창을 닫으셔도 됩니다.';
+                statusEl.className = 'ok';
+            }
+        } catch (err) {
+            console.error(err);
+            entry.state = 'failed';
+            entry.wrap.classList.remove('retrying');
+            entry.wrap.classList.add('failed');
+            entry.badge.textContent = '다시 보내기';
+            statusEl.textContent = friendlyError(err);
+            statusEl.className = 'err';
+            vibrate([40, 60, 40]);
+            updateCounter();
+        }
+    }
+
+    function retryAll() {
+        pending.forEach((entry) => { if (entry.state === 'failed') sendPhoto(entry); });
+    }
+
+    window.addEventListener('online', () => { connect().then(retryAll); });
+    setInterval(() => { if (pending.size > 0 && navigator.onLine !== false) connect().then(retryAll); }, 20000);
+    // 못 보낸 사진이 남아 있으면 탭을 닫기 전에 경고(웹 카메라 촬영본은 폰 갤러리에도 안 남는다)
+    window.addEventListener('beforeunload', (e) => {
+        if (pending.size === 0) return;
+        e.preventDefault();
+        e.returnValue = '';
     });
 
     cameraInput.addEventListener('change', async (e) => {
@@ -198,7 +323,7 @@
         if (!file) return;
 
         btnShoot.disabled = true;
-        statusEl.innerHTML = '<span class="spinner"></span>업로드 중...';
+        statusEl.innerHTML = '<span class="spinner"></span>사진 준비 중...';
         statusEl.className = '';
 
         const wrap = document.createElement('div');
@@ -207,7 +332,7 @@
         wrap.appendChild(img);
         const badge = document.createElement('span');
         badge.className = 'thumb-badge';
-        badge.textContent = '업로드중';
+        badge.textContent = '준비중';
         wrap.appendChild(badge);
         thumbsEl.appendChild(wrap);
 
@@ -218,21 +343,21 @@
                 throw new Error('사진 용량이 너무 커서 전송할 수 없습니다. 조금 더 멀리서 다시 촬영해 주세요.');
             }
             img.src = dataUrl;
-            await db.collection('photoRelay').doc(sessionId).collection('photos').add({
-                dataUrl: dataUrl,
-                createdAt: firebase.firestore.FieldValue.serverTimestamp()
-            });
-            badge.textContent = '전송완료';
-            statusEl.textContent = '전송 완료! 계속 촬영하거나 창을 닫으셔도 됩니다.';
-            statusEl.className = 'ok';
+            const id = 'p' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+            const entry = { id, dataUrl, wrap, badge, state: 'new' };
+            pending.set(id, entry);
+            wrap.addEventListener('click', () => { if (entry.state === 'failed') sendPhoto(entry); });
+            statusEl.innerHTML = '<span class="spinner"></span>업로드 중...';
+            sendPhoto(entry); // 기다리지 않는다 — 전송 중에도 다음 사진을 찍을 수 있게
         } catch (err) {
             console.error(err);
             badge.textContent = '실패';
             badge.style.color = '#f87171';
-            statusEl.textContent = (err && err.message) ? err.message : '전송에 실패했습니다. 다시 시도해 주세요.';
+            statusEl.textContent = (err && err.message) ? err.message : '사진을 준비하지 못했습니다. 다시 촬영해 주세요.';
             statusEl.className = 'err';
         } finally {
             btnShoot.disabled = false;
+            updateCounter();
         }
     });
 })();

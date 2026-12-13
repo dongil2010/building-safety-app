@@ -60,6 +60,21 @@
     .plus-gap { display: inline-block; width: 1.35rem; flex: none; }
     .btn:disabled { opacity: 0.55; cursor: default; }
     .hidden { display: none !important; }
+    /* 앱 공용 확인창(js/shared/app-dialog.js) — 이 페이지는 styles.css를 안 읽어 필요한 모양만 둔다(2026-12-13 I7) */
+    .bsa-dialog-overlay { position: fixed; inset: 0; z-index: 2147483200; display: none; align-items: center; justify-content: center; padding: 1rem; background: rgba(15, 23, 42, 0.28); box-sizing: border-box; }
+    .bsa-dialog-overlay.open { display: flex; }
+    .bsa-dialog-overlay[hidden] { display: none !important; }
+    .bsa-dialog-card { background: #ffffff; border-radius: 12px; max-width: 420px; width: 100%; max-height: calc(100vh - 2rem); display: flex; flex-direction: column; border: 2px solid #2563eb; box-shadow: 0 0 0 4px rgba(37, 99, 235, 0.18), 0 18px 48px rgba(15, 23, 42, 0.45); }
+    .bsa-dialog-card.is-danger { border-color: #dc2626; }
+    .bsa-dialog-card .modal-header { padding: 0.85rem 1rem 0.3rem; }
+    .bsa-dialog-card .modal-header h3 { font-size: 1.02rem; margin: 0; }
+    .bsa-dialog-card .modal-header h3 i { display: none; }
+    .bsa-dialog-card .modal-body { padding: 0.4rem 1rem 0.8rem; overflow-y: auto; }
+    .bsa-dialog-message { margin: 0; white-space: pre-line; word-break: keep-all; overflow-wrap: anywhere; line-height: 1.55; font-size: 0.93rem; color: #1f2937; }
+    .bsa-dialog-footer { display: flex; justify-content: flex-end; gap: 0.5rem; padding: 0 1rem 0.9rem; }
+    .bsa-dialog-footer .btn { min-width: 5.2rem; }
+    .bsa-dialog-footer .btn-outline { background: #ffffff; color: #0369a1; }
+    .bsa-dialog-danger { background: #dc2626; border-color: #dc2626; }
 
     .cat { border-top: 1px solid #e2e8f0; padding: 0.8rem 0 0.4rem; }
     .cat:first-of-type { border-top: none; }
@@ -209,11 +224,11 @@
     <section class="card">
         <h2>작성 방식 고르기</h2>
         <div class="modebar">
-            <button type="button" class="tab on" id="modeTabOld">기존 방식 · 항목 골라 요약표 6종<small>시험</small></button>
-            <button type="button" class="tab" id="modeTabNew">새 방식 · 사진 골라 3장 만들기<small>시험</small></button>
-            <button type="button" class="tab" id="modeTabCause">5장 주요 결함사항 원인 및 보수방안<small>시험</small></button>
+            <button type="button" class="tab on" id="modeTabOld">기존 방식 · 항목 골라 요약표 6종</button>
+            <button type="button" class="tab" id="modeTabNew">새 방식 · 사진 골라 3장 만들기</button>
+            <button type="button" class="tab" id="modeTabCause">5장 주요 결함사항 원인 및 보수방안</button>
         </div>
-        <p class="muted" style="margin:0.4rem 0 0;">모두 시험 단계입니다. 상태조사표는 한 번만 불러오면 세 화면에서 같이 씁니다.</p>
+        <p class="muted" style="margin:0.4rem 0 0;">상태조사표는 한 번만 불러오면 세 화면에서 같이 씁니다.</p>
     </section>
 
     <section class="card">
@@ -242,7 +257,7 @@
 
     <div id="modeNew" class="hidden">
     <section class="card" id="p3Card">
-        <h2>2. 사진 골라 3장 「주요 외관조사 결과」 만들기 <span class="badge must">시험</span></h2>
+        <h2>2. 사진 골라 3장 「주요 외관조사 결과」 만들기</h2>
         <p class="muted">분류마다 왼쪽에 결함 후보 사진이 나옵니다. <b>균열은 부재별</b>(슬래브·보·기둥·조적벽체·기둥-벽체 이격·바닥 등)로 <b>균열폭 큰 것 2장씩</b>, 누수·백태·녹 같은 나머지 종류는 <b>큰 것 위주 3장씩</b> 먼저 보이고 「더 보기」로 전부 볼 수 있습니다(상태 양호 사진은 맨 아래). 사진을 누르면 오른쪽에 들어가고,
             그 결함의 <b>조사결과</b>·<b>사진 설명</b>·<b>의견</b>이 같이 채워집니다. 글은 그 자리에서 고치면 됩니다. 다시 누르면 빠집니다.
             사진 자리는 보고서 표에 맞춰 분류마다 4장(외장재·부착물은 2장)이고, 더 고르면 넘친 것은 사진 없이 조사결과·의견 글에만 들어갑니다.</p>
@@ -253,12 +268,12 @@
         <div id="p3Body"></div>
     </section>
     <section class="card" id="p3PartCard">
-        <h2>3. 부분별 점검결과 <span class="badge must">시험</span></h2>
+        <h2>3. 부분별 점검결과</h2>
         <p class="muted">조사표의 결함을 분류·손상유형마다 한 줄로 모았습니다(위에서 고른 사진의 결함이 대표). 칸을 눌러 바로 고치고, 필요 없는 줄은 「✕ 빼기」로 뺍니다. 고친 칸은 노란색입니다.</p>
         <div id="p3Part" style="overflow-x:auto;"></div>
     </section>
     <section class="card" id="p3AnaCard">
-        <h2>4. 시설물 정밀육안조사에 대한 종합결과 <span class="badge must">시험</span></h2>
+        <h2>4. 시설물 정밀육안조사에 대한 종합결과</h2>
         <p class="muted">위 2번에서 고른 조사결과와 의견이 자동으로 들어갑니다. 여기서 고치면 이 표에만 반영됩니다. 「AI 의견·분석」은 <b>참고용</b>입니다(등급 판정은 쓰지 않습니다) — 조사표의 원인추정은 보내지 않고 결함 내용(종류·부재·크기·진행/누수)만 보고 AI가 따로 판단합니다. 누를 때만 결함 글자가 Google로 전송됩니다(사진 제외).</p>
         <div id="p3Ana" style="overflow-x:auto;"></div>
         <div class="p3field" style="max-width:760px;margin-top:0.6rem;"><label for="p3Repair">기존 결함발생 부위 보수상태 조사 결과 (기존 방식과 같은 칸)</label>
@@ -268,7 +283,7 @@
 
     <div id="modeCause" class="hidden">
     <section class="card" id="p3CauseCard">
-        <h2>5장 주요 결함사항 원인 및 보수방안 <span class="badge must">시험</span></h2>
+        <h2>5장 주요 결함사항 원인 및 보수방안</h2>
         <p class="muted">「새 방식 · 사진 골라 3장 만들기」의 <b>3. 부분별 점검결과에서 남긴(빼지 않은) 결함 줄</b>만 나옵니다. 양호 줄과 하중조사 줄은 결함이 아니라 빠집니다. 줄을 빼거나 넣으려면 그쪽 3번 표에서 「✕ 빼기 / 되살리기」를 누르세요. 조사내용·원인은 3번 표의 점검결과·발생원인을 그대로 가져오고, 보수방안은 기존 방식과 같은 문구입니다. 칸을 눌러 고치면 노란색으로 표시되고 이 표에만 반영됩니다.</p>
         <div class="row" style="margin-bottom:0.5rem;">
             <button type="button" class="btn" id="btnCauseHwpx">한글 파일 생성 (5장 주요 결함사항 원인 및 보수방안)</button>
@@ -342,6 +357,7 @@
     </section>
     </div>
 </main>
+<script src="js/shared/app-dialog.js?v=dev"></script>
 <script src="js/report/hwp-read.js?v=dev"></script>
 <script src="js/core/good-type.js?v=dev"></script>
 <script src="js/report/summary-core.js?v=dev"></script>

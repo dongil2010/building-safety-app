@@ -1,13 +1,20 @@
 // @@app-part 04-ndt-disp.js — app.js의 일부(단독 실행 안 됨). 고친 뒤 `node scripts/app-parts.js join`
     // --- 바닥 수직변위: 그룹(NO.박스) + 다중 레벨 포인트 데이터 ---
     const NDT_DISPLACEMENT_COLORS = ['#ef4444', '#525252', '#f97316', '#22c55e', '#a855f7', '#eab308', '#06b6d4', '#ec4899'];
-    const NDT_GRADE_BADGES = {
-        'a등급': '<span class="badge" style="background:rgba(34,197,94,0.2); color:#4ade80; border:1px solid rgba(34,197,94,0.4); font-weight:800;">a등급 (1/750이상)</span>',
-        'b등급': '<span class="badge" style="background:rgba(56,189,248,0.2); color:#6b6b6b; border:1px solid rgba(56,189,248,0.4); font-weight:800;">b등급 (1/500이하)</span>',
-        'c등급': '<span class="badge" style="background:rgba(250,204,21,0.2); color:#facc15; border:1px solid rgba(250,204,21,0.4); font-weight:800;">c등급 (1/250이하)</span>',
-        'd등급': '<span class="badge" style="background:rgba(249,115,22,0.2); color:#fb923c; border:1px solid rgba(249,115,22,0.4); font-weight:800;">d등급 (1/150이하)</span>',
-        'e등급': '<span class="badge" style="background:rgba(239,68,68,0.2); color:#f87171; border:1px solid rgba(239,68,68,0.4); font-weight:800;">e등급 (1/150초과)</span>'
+    // 등급 배지 — 색은 styles.css의 .ndt-grade-badge.g-a~e(라이트·다크 테마별)로 칠한다.
+    // 기울기·부동침하([표 6.33] 750/500/250/150)와 부재처짐([표 6.34] 480/240/150)은 기준이 달라
+    // 괄호 안 문구를 따로 둔다 — 처짐 1/500인데 「a등급 (1/750이상)」처럼 모순되게 나오던 것(B12).
+    const NDT_GRADE_RANGE_TEXT = {
+        tilt: { a: '1/750이상', b: '1/500이상', c: '1/250이상', d: '1/150이상', e: '1/150미만' },
+        member: { a: '1/480이상', b: '1/480이상·경미손상', c: '1/240이상', d: '1/150이상', e: '1/150미만' }
     };
+    function ndtGradeBadgeHtml(grade, kind) {
+        const letter = String(grade || '').replace('등급', '').trim().toLowerCase();
+        if (!/^[a-e]$/.test(letter)) return '';
+        const table = NDT_GRADE_RANGE_TEXT[kind];
+        const label = table ? `${letter}등급 (${table[letter]})` : letter;
+        return `<span class="badge ndt-grade-badge g-${letter}">${label}</span>`;
+    }
 
     function getCurrentFloorDisplacementGroups(cat = null) {
         if (!state.currentBuildingId) return [];
@@ -1547,7 +1554,7 @@
             if (cat === '균열모니터') {
                 hintSpan.textContent = '[📍 마킹] 모드에서 게이지 설치 위치를 도면에 찍으면 새 균열 게이지가 만들어지고 측정 팝업이 열립니다 (드래그하면 지시선)';
             } else {
-                hintSpan.textContent = '[📍 NDT 위치 마킹] 6대 비파괴 조사 측정 위치를 도면 상에 핀으로 표시하세요';
+                hintSpan.textContent = '[📍 NDT 위치 마킹] 비파괴 조사 측정 위치를 도면에 표시하세요';
             }
         }
     };
@@ -4218,24 +4225,11 @@
             return;
         }
 
-        const gradeBadges = {
-            'a등급': '<span class="badge" style="background:rgba(34,197,94,0.2); color:#4ade80; border:1px solid rgba(34,197,94,0.4); font-weight:800;">a등급 (1/750이상)</span>',
-            'b등급': '<span class="badge" style="background:rgba(56,189,248,0.2); color:#6b6b6b; border:1px solid rgba(56,189,248,0.4); font-weight:800;">b등급 (1/500이하)</span>',
-            'c등급': '<span class="badge" style="background:rgba(250,204,21,0.2); color:#facc15; border:1px solid rgba(250,204,21,0.4); font-weight:800;">c등급 (1/250이하)</span>',
-            'd등급': '<span class="badge" style="background:rgba(249,115,22,0.2); color:#fb923c; border:1px solid rgba(249,115,22,0.4); font-weight:800;">d등급 (1/150이하)</span>',
-            'e등급': '<span class="badge" style="background:rgba(239,68,68,0.2); color:#f87171; border:1px solid rgba(239,68,68,0.4); font-weight:800;">e등급 (1/150초과)</span>'
-        };
-
-        // 부재단면 규격 등급(a~e) — [표 6.24] 단면적비율(c%) 기준, 별도 뱃지(문자 하나로 간결하게 표기)
-        const sectionGradeBadges = {
-            a: '<span class="badge" style="background:rgba(34,197,94,0.2); color:#4ade80; border:1px solid rgba(34,197,94,0.4); font-weight:800;">a</span>',
-            b: '<span class="badge" style="background:rgba(56,189,248,0.2); color:#6b6b6b; border:1px solid rgba(56,189,248,0.4); font-weight:800;">b</span>',
-            c: '<span class="badge" style="background:rgba(250,204,21,0.2); color:#facc15; border:1px solid rgba(250,204,21,0.4); font-weight:800;">c</span>',
-            d: '<span class="badge" style="background:rgba(249,115,22,0.2); color:#fb923c; border:1px solid rgba(249,115,22,0.4); font-weight:800;">d</span>',
-            e: '<span class="badge" style="background:rgba(239,68,68,0.2); color:#f87171; border:1px solid rgba(239,68,68,0.4); font-weight:800;">e</span>'
-        };
+        // 부재단면·강도 등급(a~e)은 문자 하나로 간결하게(B15: 색은 CSS 클래스로 테마별)
+        const sectionGradeBadges = { a: ndtGradeBadgeHtml('a'), b: ndtGradeBadgeHtml('b'), c: ndtGradeBadgeHtml('c'), d: ndtGradeBadgeHtml('d'), e: ndtGradeBadgeHtml('e') };
 
         if (currentCat === '기울기' || currentCat === '부재변위') {
+            const badgeKind = currentCat === '부재변위' ? 'member' : 'tilt';
             tbody.innerHTML = items.map((item, idx) => `
                 <tr>
                     <td style="font-weight:700; color:#6b6b6b;">${item.no || (idx + 1)}</td>
@@ -4243,7 +4237,7 @@
                     <td style="font-weight:700; color:#6b6b6b;">${formatHeightValue(item.height) || '-'}</td>
                     <td class="ndt-col-disp-value">${escapeHtml(item.avgValue || '-')}</td>
                     <td class="ndt-col-disp-ratio">${escapeHtml(item.tiltRatio || '-')}</td>
-                    <td>${gradeBadges[item.grade] || '-'}</td>
+                    <td>${ndtGradeBadgeHtml(item.grade, badgeKind) || '-'}</td>
                     <td class="ndt-row-actions">
                         ${ndtRowPhotoBtnHtml(item)}<button type="button" class="btn btn-sm btn-outline ndt-btn-edit" onclick="window.editNdtItem(${jsArgAttr(item.id)})">수정</button>
                         <button type="button" class="btn btn-sm btn-danger-outline ndt-btn-delete" onclick="window.deleteNdtItem(${jsArgAttr(item.id)})">삭제</button>
@@ -4289,7 +4283,7 @@
                     <td>${escapeHtml(memberNameOut(item.component) || '-')}</td>
                     <td style="font-family:monospace; font-size:0.88rem;">${escapeHtml(item.designStrength != null ? item.designStrength : '-')}</td>
                     <td style="font-family:monospace; font-size:0.88rem;">${measuredText}</td>
-                    <td style="font-weight:800; color:#4ade80;">${ratioText}</td>
+                    <td class="ndt-val-emph">${ratioText}</td>
                     <td>${sectionGradeBadges[item.strengthGrade] || gradeText}</td>
                     <td class="ndt-row-actions">
                         ${ndtRowPhotoBtnHtml(item)}<button type="button" class="btn btn-sm btn-outline ndt-btn-edit" onclick="window.editNdtItem(${jsArgAttr(item.id)})">수정</button>
@@ -4308,7 +4302,7 @@
                     <td style="font-family:monospace; font-size:0.88rem;">${escapeHtml(item.carbDepth != null ? item.carbDepth : '-')}</td>
                     <td style="font-family:monospace; font-size:0.88rem;">${escapeHtml(item.carbCover != null ? item.carbCover : '-')}</td>
                     <td style="font-family:monospace; font-size:0.88rem;">${typeof item.carbRemainMm === 'number' ? item.carbRemainMm.toFixed(2) : '-'}</td>
-                    <td style="font-weight:800; color:#4ade80;">${typeof item.carbRemainingLifeYears === 'number' ? Math.round(item.carbRemainingLifeYears) : '-'}</td>
+                    <td class="ndt-val-emph">${typeof item.carbRemainingLifeYears === 'number' ? Math.round(item.carbRemainingLifeYears) : '-'}</td>
                     <td class="ndt-row-actions">
                         ${ndtRowPhotoBtnHtml(item)}<button type="button" class="btn btn-sm btn-outline ndt-btn-edit" onclick="window.editNdtItem(${jsArgAttr(item.id)})">수정</button>
                         <button type="button" class="btn btn-sm btn-danger-outline ndt-btn-delete" onclick="window.deleteNdtItem(${jsArgAttr(item.id)})">삭제</button>
@@ -4328,7 +4322,7 @@
                     <td style="font-weight:700;">${escapeHtml(item.location || '-')}${ndtMemoCellHtml(item)}</td>
                     <td>${escapeHtml(memberNameOut(item.component) || '-')}</td>
                     <td style="font-family:monospace; font-size:0.88rem;">${escapeHtml(item.fireproofDesign || '-')}</td>
-                    <td style="font-weight:800; color:#4ade80;">${avgText}</td>
+                    <td class="ndt-val-emph">${avgText}</td>
                     <td>${note}</td>
                     <td class="ndt-row-actions">
                         ${ndtRowPhotoBtnHtml(item)}<button type="button" class="btn btn-sm btn-outline ndt-btn-edit" onclick="window.editNdtItem(${jsArgAttr(item.id)})">수정</button>
@@ -4373,7 +4367,7 @@
             const ratioText = calc.incomplete ? '—' : calc.tiltRatio;
             const gradeHtml = calc.incomplete
                 ? '<span style="color:#a3a3a3; font-weight:700;">미입력</span>'
-                : (NDT_GRADE_BADGES[calc.grade] || '—');
+                : (ndtGradeBadgeHtml(calc.grade, isMemberDisp ? 'member' : 'tilt') || '—');
             return `
                 <tr>
                     <td style="font-weight:800; color:${group.color || getStyleColor(isMemberDisp ? 'ndtMemberDisp' : 'ndtSettlement')};">${escapeHtml(group.groupNo)}</td>
@@ -4421,88 +4415,249 @@
         return true;
     };
 
-    window.exportNdtTableExcel = function() {
-        const items = getCurrentFloorNdtData().filter((item) => !isCrackGaugeNdtItem(item));
-        const dispGroups = getCurrentFloorDisplacementGroups();
-        if (items.length === 0 && dispGroups.length === 0) {
-            window.showToast('엑셀로 출력할 비파괴 조사 측정 데이터가 없습니다.', 'warning');
-            return;
-        }
+    // --- 비파괴 결과 엑셀 (2026-12-13 B11·I6) ---
+    // 예전 CSV는 강도·탄산화에 더 안 쓰는 옛 속성(valuesText·avgValue·status)을 내보내서 실제 측정값이
+    // 전부 빈칸이고 상태판정 열에 "undefined"가 찍혔다. 화면·한글 보고서와 같게 강도(위치 슬롯마다 한 줄)·
+    // 탄산화 전용 열로 나눈다. 셀 안 큰따옴표("2" 배관")는 ""로 이스케이프, 파일명은 건물 이름.
+    function ndtExportText(v) {
+        if (v === null || v === undefined) return '';
+        if (typeof v === 'number' && !Number.isFinite(v)) return '';
+        return String(v);
+    }
+    function ndtCsvCell(v) {
+        return '"' + ndtExportText(v).replace(/"/g, '""') + '"';
+    }
+    function ndtExportFileSafe(s) {
+        return String(s || '').replace(/[\\/:*?"<>|]/g, '_').replace(/\s+/g, ' ').trim();
+    }
+    function ndtExportFmt(n, digits) {
+        const v = Number(n);
+        return (n === null || n === undefined || n === '' || !Number.isFinite(v)) ? '' : v.toFixed(digits);
+    }
+    function ndtExportBuildingOf(buildingId) {
+        return (state.buildings || []).find((b) => b && b.id === buildingId)
+            || (state.currentBuilding && state.currentBuilding.id === buildingId ? state.currentBuilding : null);
+    }
 
-        let csvContent = "\ufeff";
-        const measureItems = items.filter(x => x.category === '실측');
-        const fireproofItems = items.filter(x => x.category === '내화피복');
-        const standardItems = items.filter(x => ['강도', '탄산화'].includes(x.category));
-        const tiltItems = items.filter(x => ['기울기', '부재변위'].includes(x.category));
+    /** 한 층의 비파괴 결과를 조사 종류별 표로 — [{ key, label, header, rows: [[문자열]] }] */
+    function buildNdtExportSections(buildingId, floorCode) {
+        const key = `${buildingId}_${floorCode}`;
+        const bldg = ndtExportBuildingOf(buildingId);
+        const items = ((state.ndtData && state.ndtData[key]) || []).filter((item) => item && !isCrackGaugeNdtItem(item));
+        const dispGroups = sortNdtDispGroupsByNo(((state.ndtDisplacementGroups && state.ndtDisplacementGroups[key]) || []).filter(Boolean));
+        const sections = [];
+        const ofCat = (cats) => sortNdtItemsByNo(items.filter((x) => cats.includes(x.category)));
 
-        if (measureItems.length > 0) {
-            csvContent += "조사번호,측정위치,부재명,설계치수(mm),실측치수(mm),마감상태,평가(c%),비고(등급)\n";
-            measureItems.forEach(item => {
-                const designText = formatNdtMeasureDimText(item, 'design', ' x ');
-                const measuredText = formatNdtMeasureDimText(item, 'measured', ' x ');
-                const ratioText = (item.sectionRatio !== undefined && item.sectionRatio !== null) ? item.sectionRatio.toFixed(1) + '%' : '';
-                csvContent += `"${item.no}","${item.location}","${memberNameOut(item.component)}","${designText === '-' ? '' : designText}","${measuredText === '-' ? '' : measuredText}","${item.finishState || ''}","${ratioText}","${item.sectionGrade || ''}"\n`;
-            });
-        }
-        if (fireproofItems.length > 0) {
-            if (measureItems.length > 0) csvContent += "\n";
-            csvContent += "조사번호,측정위치,부재명,설계치,플렌지1,플렌지2,플렌지3,웨브1,웨브2,웨브3,부재평균\n";
-            fireproofItems.forEach(item => {
-                const fl = item.fpFlange || {}; const web = item.fpWeb || {};
-                const memberAvg = (window.BSA && window.BSA.ndtStats && typeof window.BSA.ndtStats.fireproofMemberAvg === 'function')
-                    ? window.BSA.ndtStats.fireproofMemberAvg(item)
-                    : (item.fpAvg != null ? item.fpAvg : null);
-                const avgText = (memberAvg == null || !Number.isFinite(Number(memberAvg))) ? '' : Number(memberAvg).toFixed(2);
-                const flVals = fl.unavailable ? ['측정불가', '', ''] : [fl.readings?.[0] ?? '', fl.readings?.[1] ?? '', fl.readings?.[2] ?? ''];
-                const webVals = web.unavailable ? ['측정불가', '', ''] : [web.readings?.[0] ?? '', web.readings?.[1] ?? '', web.readings?.[2] ?? ''];
-                csvContent += `"${item.no}","${item.location}","${memberNameOut(item.component)}","${item.fireproofDesign || ''}","${flVals[0]}","${flVals[1]}","${flVals[2]}","${webVals[0]}","${webVals[1]}","${webVals[2]}","${avgText}"\n`;
-            });
-        }
-        if (standardItems.length > 0) {
-            if (measureItems.length > 0 || fireproofItems.length > 0) csvContent += "\n";
-            csvContent += "조사번호,조사항목,측정위치,부재명,측정수치,평균결과,상태판정\n";
-            standardItems.forEach(item => {
-                csvContent += `"${item.no}","${item.category}","${item.location}","${memberNameOut(item.component)}","${item.valuesText || ''}","${item.avgValue || ''}","${item.status}"\n`;
-            });
-        }
-        if (tiltItems.length > 0) {
-            if (measureItems.length > 0 || fireproofItems.length > 0 || standardItems.length > 0) csvContent += "\n";
-            csvContent += "조사번호,조사항목,측정위치,높이/길이(H/L),변위/처짐량(mm),비율(1/N),안전등급\n";
-            tiltItems.forEach(item => {
-                const fmtH = formatHeightValue(item.height) || '-';
-                const isMemberDisp = item.category === '부재변위';
-                const hDigits = (fmtH || '').replace(/[^0-9.]/g, '');
-                const avgDigits = (item.avgValue || '').replace(/[^0-9.-]/g, '');
-                const h = parseFloat(hDigits);
-                const delta = Math.abs(parseFloat(avgDigits) || 0);
-                const calc = (Number.isFinite(h) && h > 0 && delta > 0)
-                    ? (isMemberDisp ? calcMemberDispGrade(h, delta) : calcTiltGrade(h, delta))
-                    : { tiltRatio: '', grade: '' };
-                const ratioStr = item.tiltRatio || calc.tiltRatio || '-';
-                const gradeStr = item.grade || calc.grade || '-';
-                csvContent += `"${item.no}","${item.category}","${item.location}","${fmtH}","${item.avgValue || ''}","${ratioStr}","${gradeStr}"\n`;
-            });
-        }
-        if (dispGroups.length > 0) {
-            if (items.length > 0) csvContent += "\n";
-            csvContent += "조사번호,조사항목,측정위치,측정길이(m),변위/처짐량(mm),비율(1/L),안전등급\n";
-            dispGroups.forEach(group => {
-                const calc = calcGroupDisplacement(group);
-                const fmt = formatDispCalcForExport(calc);
-                const catLabel = group.category === '부재변위' ? '부재처짐' : '부동침하 기울기';
-                csvContent += `"${group.groupNo}","${catLabel}","${group.locationType || ''}","${group.measureLength ?? ''}","${fmt.delta}","${fmt.tiltRatio}","${fmt.grade}"\n`;
+        const measureItems = ofCat(['실측']);
+        if (measureItems.length) {
+            sections.push({
+                key: '실측', label: '부재 실측',
+                header: ['조사번호', '측정위치', '부재명', '설계치수(mm)', '실측치수(mm)', '마감상태', '평가(c%)', '비고(등급)'],
+                rows: measureItems.map((item) => {
+                    const designText = formatNdtMeasureDimText(item, 'design', ' x ');
+                    const measuredText = formatNdtMeasureDimText(item, 'measured', ' x ');
+                    return [item.no, item.location, memberNameOut(item.component),
+                        designText === '-' ? '' : designText, measuredText === '-' ? '' : measuredText,
+                        item.finishState, item.sectionRatio != null ? ndtExportFmt(item.sectionRatio, 1) + '%' : '', item.sectionGrade];
+                })
             });
         }
 
-        const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+        const strengthItems = ofCat(['강도']);
+        if (strengthItems.length) {
+            const rows = [];
+            strengthItems.forEach((raw) => {
+                const item = refreshStrengthItemResults(raw, bldg || undefined);
+                const slots = Array.isArray(item.strengthSlots) && item.strengthSlots.length > 0
+                    ? item.strengthSlots
+                    : [{ location: item.location, finalStrength: item.strengthFinal, ratio: item.strengthRatio, grade: item.strengthGrade }];
+                slots.forEach((slot, si) => {
+                    const fin = typeof slot.finalStrength === 'number' ? slot.finalStrength : item.strengthFinal;
+                    const ratio = slot.ratio != null ? slot.ratio : item.strengthRatio;
+                    const grade = slot.grade != null ? slot.grade : item.strengthGrade;
+                    const no = ndtExportText(item.no);
+                    rows.push([slots.length > 1 && no ? `${no}-${si + 1}` : no,
+                        slot.location || item.location, memberNameOut(item.component),
+                        item.designStrength,
+                        typeof fin === 'number' ? fin.toFixed(1) : fin,
+                        ratio != null && Number.isFinite(Number(ratio)) ? `${Math.round(ratio)}%` : '',
+                        grade === 'a_or_b' ? 'a/b' : grade,
+                        item.damageStatus === '균열발생' ? '균열발생' : '']);
+                });
+            });
+            sections.push({
+                key: '강도', label: '콘크리트 강도',
+                header: ['조사번호', '측정위치', '부재명', '설계기준강도(MPa)', '추정강도(MPa)', '강도비(%)', '등급', '손상상태'],
+                rows
+            });
+        }
+
+        const carbItems = ofCat(['탄산화']);
+        if (carbItems.length) {
+            const g = window.BSA && window.BSA.ndtGrade;
+            sections.push({
+                key: '탄산화', label: '콘크리트 탄산화',
+                header: ['조사번호', '측정위치', '부재명', '탄산화깊이(mm)', '피복두께(mm)', '깊이/피복비', '잔존피복(mm)', '잔존수명(년)'],
+                rows: carbItems.map((raw) => {
+                    const item = refreshCarbItemResults(raw, bldg || undefined);
+                    const ratio = g && typeof g.carbCoverRatio === 'function' ? g.carbCoverRatio(parseFloat(item.carbDepth), parseFloat(item.carbCover)) : null;
+                    return [item.no, item.location, memberNameOut(item.component), item.carbDepth, item.carbCover,
+                        ratio != null && g ? g.formatCoverRatio(ratio) : '',
+                        ndtExportFmt(item.carbRemainMm, 2),
+                        typeof item.carbRemainingLifeYears === 'number' ? Math.round(item.carbRemainingLifeYears) : ''];
+                })
+            });
+        }
+
+        const fireproofItems = ofCat(['내화피복']);
+        if (fireproofItems.length) {
+            sections.push({
+                key: '내화피복', label: '내화피복',
+                header: ['조사번호', '측정위치', '부재명', '설계치', '플랜지1', '플랜지2', '플랜지3', '웨브1', '웨브2', '웨브3', '부재평균'],
+                rows: fireproofItems.map((item) => {
+                    const fl = item.fpFlange || {}; const web = item.fpWeb || {};
+                    const memberAvg = (window.BSA && window.BSA.ndtStats && typeof window.BSA.ndtStats.fireproofMemberAvg === 'function')
+                        ? window.BSA.ndtStats.fireproofMemberAvg(item)
+                        : (item.fpAvg != null ? item.fpAvg : null);
+                    const flVals = fl.unavailable ? ['측정불가', '', ''] : [fl.readings?.[0], fl.readings?.[1], fl.readings?.[2]];
+                    const webVals = web.unavailable ? ['측정불가', '', ''] : [web.readings?.[0], web.readings?.[1], web.readings?.[2]];
+                    return [item.no, item.location, memberNameOut(item.component), item.fireproofDesign]
+                        .concat(flVals, webVals, [ndtExportFmt(memberAvg, 2)]);
+                })
+            });
+        }
+
+        const tiltItems = ofCat(['기울기', '부재변위']);
+        if (tiltItems.length) {
+            sections.push({
+                key: '기울기', label: '기울기',
+                header: ['조사번호', '조사항목', '측정위치', '높이/길이(H/L)', '변위/처짐량(mm)', '비율(1/N)', '안전등급'],
+                rows: tiltItems.map((item) => {
+                    const fmtH = formatHeightValue(item.height) || '';
+                    const isMemberDisp = item.category === '부재변위';
+                    const h = parseFloat(String(fmtH).replace(/[^0-9.]/g, ''));
+                    const delta = Math.abs(parseFloat(String(item.avgValue || '').replace(/[^0-9.-]/g, '')) || 0);
+                    const calc = (Number.isFinite(h) && h > 0 && delta > 0)
+                        ? (isMemberDisp ? calcMemberDispGrade(h, delta) : calcTiltGrade(h, delta))
+                        : { tiltRatio: '', grade: '' };
+                    return [item.no, item.category, item.location, fmtH, item.avgValue,
+                        item.tiltRatio || calc.tiltRatio, item.grade || calc.grade];
+                })
+            });
+        }
+
+        [['변위', '부동침하 기울기'], ['부재변위', '부재처짐']].forEach(([cat, label]) => {
+            const groups = dispGroups.filter((gr) => (cat === '부재변위' ? gr.category === '부재변위' : (!gr.category || gr.category === '변위')));
+            if (!groups.length) return;
+            sections.push({
+                key: cat === '부재변위' ? '부재처짐' : '부동침하', label,
+                header: ['조사번호', '측정위치', '측정지점수', '측정길이(m)', cat === '부재변위' ? '처짐량(mm)' : '변위량(mm)', '비율(1/L)', '안전등급'],
+                rows: groups.map((group) => {
+                    const fmt = formatDispCalcForExport(calcGroupDisplacement(group));
+                    return [group.groupNo, group.locationType, (group.points || []).length, group.measureLength, fmt.delta, fmt.tiltRatio, fmt.grade];
+                })
+            });
+        });
+        return sections;
+    }
+
+    function ndtExportDownloadBlob(blob, fileName) {
         const url = URL.createObjectURL(blob);
         const a = document.createElement('a');
         a.href = url;
-        a.download = `비파괴조사결과_${state.currentBuildingId}_${state.currentFloor}.csv`;
+        a.download = fileName;
+        document.body.appendChild(a);
         a.click();
-        URL.revokeObjectURL(url);
-    };
+        document.body.removeChild(a);
+        // 바로 해제하면 큰 파일·모바일 WebView에서 내려받기가 시작되기 전에 끊길 수 있다
+        setTimeout(() => URL.revokeObjectURL(url), 10000);
+    }
 
+    function ndtExportFloorLabel(bldg, floorCode) {
+        const fromList = ((bldg && bldg.floorsList) || []).find((f) => f.floorCode === floorCode);
+        let raw = fromList ? fromList.floorLabel : floorCode;
+        try {
+            if (!fromList && typeof window.getFloorLabelFromCode === 'function') raw = window.getFloorLabelFromCode(floorCode, bldg);
+        } catch (_e) { /* 코드 그대로 */ }
+        return stripFloorCodeSuffix(raw || floorCode).replace(/\s+(?=\d)/g, '') || floorCode;
+    }
+
+    /** 현재 층 CSV */
+    function exportNdtCurrentFloorCsv() {
+        const sections = buildNdtExportSections(state.currentBuildingId, state.currentFloor);
+        if (!sections.length) {
+            window.showToast('엑셀로 출력할 비파괴 조사 측정 데이터가 없습니다.', 'warning');
+            return;
+        }
+        let csv = '\ufeff';
+        sections.forEach((sec, i) => {
+            if (i > 0) csv += '\n';
+            csv += ndtCsvCell(`■ ${sec.label}`) + '\n';
+            csv += sec.header.map(ndtCsvCell).join(',') + '\n';
+            sec.rows.forEach((r) => { csv += r.map(ndtCsvCell).join(',') + '\n'; });
+        });
+        const bldg = ndtExportBuildingOf(state.currentBuildingId) || state.currentBuilding || {};
+        const bName = ndtExportFileSafe(bldg.name) || '건물';
+        const fLabel = ndtExportFileSafe(ndtExportFloorLabel(bldg, state.currentFloor)) || state.currentFloor;
+        ndtExportDownloadBlob(new Blob([csv], { type: 'text/csv;charset=utf-8;' }), `비파괴조사결과_${bName}_${fLabel}.csv`);
+    }
+
+    /** 건물 전체 층 → 조사 종류마다 시트 하나(맨 앞 열이 층) */
+    async function exportNdtAllFloorsXlsx() {
+        const bldgId = state.currentBuildingId;
+        const bldg = ndtExportBuildingOf(bldgId) || state.currentBuilding;
+        if (!bldg || !bldgId) { window.showToast('선택된 건축물이 없습니다.', 'warning'); return; }
+        const xl = window.BSA && window.BSA.surveyXlsx;
+        if (!xl || !window.JSZip) { window.showToast('엑셀 만들기 도구를 불러오지 못했습니다. 화면을 새로고침한 뒤 다시 시도해 주세요.', 'error'); return; }
+        if (typeof window.showLoading === 'function') window.showLoading('전체 층 비파괴 결과 엑셀 만드는 중…');
+        try {
+            if (typeof ensureBuildingFloorsFreshForReport === 'function'
+                && !(await ensureBuildingFloorsFreshForReport(bldg, '전체 층 비파괴 엑셀'))) return;
+            const floors = listNdtFloorCodesForBuilding(bldgId) || [];
+            const ordered = xl.orderFloorCodes(floors,
+                (fc) => typeof isExteriorFloorCode === 'function' && isExteriorFloorCode(fc),
+                (list) => (typeof window.sortFloorsLowToHigh === 'function' ? window.sortFloorsLowToHigh(list) : list));
+            const byKey = new Map();
+            ordered.inner.concat(ordered.exterior).forEach((fc) => {
+                const label = ndtExportFloorLabel(bldg, fc);
+                buildNdtExportSections(bldgId, fc).forEach((sec) => {
+                    let sh = byKey.get(sec.key);
+                    if (!sh) {
+                        sh = { key: sec.key, label: sec.label, header: ['층'].concat(sec.header), rows: [] };
+                        byKey.set(sec.key, sh);
+                    }
+                    sec.rows.forEach((r) => sh.rows.push([label].concat(r)));
+                });
+            });
+            if (!byKey.size) { window.showToast('이 건물에 등록된 비파괴 조사 데이터가 없습니다.', 'warning'); return; }
+            const used = new Set();
+            const sheets = Array.from(byKey.values()).map((sh) => ({
+                name: xl.sheetName(sh.label, used),
+                title: `[스마트 건축물 안전점검] ${bldg.name || ''} 비파괴 조사 결과 — ${sh.label}`,
+                header: sh.header,
+                rows: sh.rows.map((r) => r.map((v) => ({ text: ndtExportText(v) })))
+            }));
+            const blob = await xl.buildXlsxBlob(sheets, window.JSZip);
+            ndtExportDownloadBlob(blob, `${ndtExportFileSafe(bldg.name) || '건물'}_전체층_비파괴조사결과.xlsx`);
+            window.showToast(`조사 항목 ${sheets.length}개를 한 파일(항목마다 탭)로 저장했습니다.`, 'success', 4000);
+        } catch (e) {
+            window.showToast('전체 층 비파괴 엑셀 저장 중 오류가 났습니다. ' + (typeof window.describeErrorKo === 'function' ? window.describeErrorKo(e) : ''), 'error', 5000);
+        } finally {
+            if (typeof window.hideLoading === 'function') window.hideLoading();
+        }
+    }
+
+    window.exportNdtTableExcel = async function() {
+        const pick = typeof window.appChoose === 'function'
+            ? await window.appChoose('비파괴 조사 결과를 어떻게 내려받을까요?', [
+                { label: '현재 층 CSV', detail: '지금 보고 있는 층의 조사 결과만(.csv)' },
+                { label: '건물 전체 층 엑셀(.xlsx)', detail: '모든 층을 조사 항목별 시트로 묶은 파일 하나' }
+            ], { title: '비파괴 결과 엑셀', okText: '내려받기' })
+            : 0;
+        if (pick === 0) exportNdtCurrentFloorCsv();
+        else if (pick === 1) await exportNdtAllFloorsXlsx();
+    };
+    window.buildNdtExportSections = buildNdtExportSections;
 
     // --- 층별 비파괴 조사 현황 (2026-11-28) ---
     // 이 건물의 모든 층을 훑어 「몇 층에서 어떤 조사를 몇 건 했는지」를 한 표로 보여 준다.
@@ -4570,10 +4725,16 @@
         if (wrap) wrap.classList.remove('open');
     }
 
-    function goToNdtFloorFromSurvey(floorCode) {
+    // 2026-12-13 U8: 숫자 칸을 누르면 그 층 + 그 조사 탭으로 같이 이동한다(행의 다른 곳은 층만)
+    const NDT_SURVEY_SWITCHABLE_CATS = new Set(['실측', '강도', '탄산화', '기울기', '내화피복', '균열모니터', '변위', '부재변위']);
+    function switchNdtCategoryFromSurvey(cat) {
+        if (!cat || !NDT_SURVEY_SWITCHABLE_CATS.has(cat) || typeof window.setNdtCategory !== 'function') return;
+        if (cat !== currentNdtCategory) window.setNdtCategory(cat);
+    }
+    function goToNdtFloorFromSurvey(floorCode, cat) {
         if (!floorCode) return;
         closeNdtFloorSurveyModal();
-        if (floorCode === state.currentFloor) return;
+        if (floorCode === state.currentFloor) { switchNdtCategoryFromSurvey(cat); return; }
         const sel = document.getElementById('floorSelect');
         const hasOpt = !!sel && Array.from(sel.options || []).some((o) => o.value === floorCode);
         if (!hasOpt) {
@@ -4584,6 +4745,8 @@
         }
         sel.value = floorCode;
         sel.dispatchEvent(new Event('change', { bubbles: true }));
+        // 층 바꾸기는 도면을 비동기로 읽으므로 한 박자 뒤에 탭을 바꾼다
+        if (cat) setTimeout(() => switchNdtCategoryFromSurvey(cat), 0);
     }
 
     function ensureNdtFloorSurveyModal() {
@@ -4603,7 +4766,7 @@
                     <div class="ndt-floor-survey-table-wrap">
                         <table class="ndt-floor-survey-table" id="ndtFloorSurveyTable"></table>
                     </div>
-                    <p class="ndt-floor-survey-note">칸의 숫자는 건수입니다(부동침하·부재변위는 측정 구역 수). 행을 누르면 그 층으로 이동합니다.</p>
+                    <p class="ndt-floor-survey-note">칸의 숫자는 건수입니다(부동침하·부재변위는 측정 구역 수). 숫자 칸을 누르면 그 층의 그 조사 탭으로, 층 이름을 누르면 그 층으로 이동합니다.</p>
                 </div>
             </div>`;
         document.body.appendChild(wrap);
@@ -4612,7 +4775,9 @@
         wrap.addEventListener('click', (e) => {
             if (e.target === wrap) { closeNdtFloorSurveyModal(); return; }
             const tr = rowOf(e.target);
-            if (tr && wrap.contains(tr)) goToNdtFloorFromSurvey(tr.getAttribute('data-floor-code'));
+            if (!tr || !wrap.contains(tr)) return;
+            const td = e.target.closest ? e.target.closest('td[data-cat]') : null;
+            goToNdtFloorFromSurvey(tr.getAttribute('data-floor-code'), td ? td.getAttribute('data-cat') : null);
         });
         wrap.addEventListener('keydown', (e) => {
             if (e.key === 'Escape') { e.stopPropagation(); closeNdtFloorSurveyModal(); return; }
@@ -4656,7 +4821,9 @@
             const cls = ['nfs-row', cur ? 'is-current' : '', r.total ? '' : 'is-empty'].filter(Boolean).join(' ');
             html += `<tr class="${cls}" data-floor-code="${esc(r.floorCode)}" tabindex="0" title="${esc(r.label)}(으)로 이동">`
                 + `<td class="nfs-floor">${esc(r.label)}${cur ? ' <span class="nfs-cur-badge">현재</span>' : ''}</td>`
-                + cols.map((c) => `<td>${cell(r.counts[c.cat])}</td>`).join('')
+                + cols.map((c) => (r.counts[c.cat]
+                    ? `<td class="nfs-cell-link" data-cat="${esc(c.cat)}" title="${esc(r.label)} · ${esc(c.label)} 탭으로 이동">${cell(r.counts[c.cat])}</td>`
+                    : '<td></td>')).join('')
                 + `<td class="nfs-total">${cell(r.total)}</td></tr>`;
         });
         html += '</tbody>';

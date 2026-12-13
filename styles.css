@@ -4609,6 +4609,21 @@ html.layout-tablet #tab-survey .survey-album-grid {
     font-weight: 700;
 }
 
+/* 비파괴 결과표 등급 배지·강조 숫자 — 흰 배경에서도 또렷하게(B15). 다크 테마는 밝은 색 */
+.ndt-grade-badge { font-weight: 800; border: 1px solid transparent; }
+.ndt-grade-badge.g-a { background: rgba(34, 197, 94, 0.14); color: #15803d; border-color: rgba(21, 128, 61, 0.35); }
+.ndt-grade-badge.g-b { background: rgba(56, 189, 248, 0.14); color: #0369a1; border-color: rgba(3, 105, 161, 0.35); }
+.ndt-grade-badge.g-c { background: rgba(250, 204, 21, 0.18); color: #a16207; border-color: rgba(161, 98, 7, 0.35); }
+.ndt-grade-badge.g-d { background: rgba(249, 115, 22, 0.14); color: #c2410c; border-color: rgba(194, 65, 12, 0.35); }
+.ndt-grade-badge.g-e { background: rgba(239, 68, 68, 0.14); color: #b91c1c; border-color: rgba(185, 28, 28, 0.35); }
+body.theme-dark .ndt-grade-badge.g-a { background: rgba(34, 197, 94, 0.2); color: #4ade80; border-color: rgba(34, 197, 94, 0.4); }
+body.theme-dark .ndt-grade-badge.g-b { background: rgba(56, 189, 248, 0.2); color: #7dd3fc; border-color: rgba(56, 189, 248, 0.4); }
+body.theme-dark .ndt-grade-badge.g-c { background: rgba(250, 204, 21, 0.2); color: #facc15; border-color: rgba(250, 204, 21, 0.4); }
+body.theme-dark .ndt-grade-badge.g-d { background: rgba(249, 115, 22, 0.2); color: #fb923c; border-color: rgba(249, 115, 22, 0.4); }
+body.theme-dark .ndt-grade-badge.g-e { background: rgba(239, 68, 68, 0.2); color: #f87171; border-color: rgba(239, 68, 68, 0.4); }
+.ndt-val-emph { font-weight: 800; color: #15803d; }
+body.theme-dark .ndt-val-emph { color: #4ade80; }
+
 .badge-info { background: rgba(100, 100, 100, 0.15); color: var(--accent-blue); }
 .badge-cat-struct { background: rgba(239, 68, 68, 0.15); color: var(--color-structural); }
 .badge-cat-nonstruct { background: rgba(59, 130, 246, 0.15); color: var(--color-nonstructural); }
@@ -20601,6 +20616,8 @@ button#mobileNdtBtnAddSelect#mobileNdtBtnAddSelect.is-select-remove i {
 .ndt-floor-survey-table tbody .nfs-row:focus td { background: #eef2ff; }
 .ndt-floor-survey-table tbody .nfs-row:focus { outline: 2px solid #6366f1; outline-offset: -2px; }
 .ndt-floor-survey-table tbody .nfs-row.is-empty td { color: #a3a3a3; }
+.ndt-floor-survey-table tbody td.nfs-cell-link { color: #1d4ed8; font-weight: 800; text-decoration: underline; text-underline-offset: 2px; }
+.ndt-floor-survey-table tbody td.nfs-cell-link:hover { background: #dbeafe !important; }
 .ndt-floor-survey-table tbody .nfs-row.is-current td { background: #fef9c3; }
 .ndt-floor-survey-table tfoot td {
     position: sticky;
@@ -22772,3 +22789,120 @@ body.theme-dark #ndtModal .ndt-seg-btn[data-tone="danger"].active {
     border-color: #ef4444;
     color: #fca5a5;
 }
+
+/* 단축키 도움말 팝오버 (2026-12-13 U13) */
+.shortcut-help-popover {
+    position: fixed;
+    top: 64px;
+    right: 16px;
+    z-index: 3000;
+    width: min(420px, calc(100vw - 32px));
+    max-height: calc(100vh - 96px);
+    overflow-y: auto;
+    background: var(--bg-card, #ffffff);
+    color: var(--text-primary, #0f172a);
+    border: 1px solid var(--border-highlight, #cbd5e1);
+    border-radius: 12px;
+    box-shadow: var(--shadow-lg, 0 12px 32px rgba(15, 23, 42, 0.12));
+    padding: 0.75rem 0.9rem 0.6rem;
+}
+.shortcut-help-popover[hidden] { display: none; }
+.shortcut-help-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.5rem; }
+.shortcut-help-close { background: none; border: none; font-size: 1.3rem; line-height: 1; cursor: pointer; color: var(--text-muted, #64748b); }
+.shortcut-help-table { width: 100%; border-collapse: collapse; font-size: 0.86rem; }
+.shortcut-help-table td { padding: 0.3rem 0.25rem; border-top: 1px solid var(--border-color, #e2e8f0); vertical-align: top; }
+.shortcut-help-table td:first-child { white-space: nowrap; width: 1%; padding-right: 0.8rem; }
+.shortcut-help-table kbd {
+    font-family: inherit;
+    font-size: 0.78rem;
+    font-weight: 700;
+    padding: 0.1rem 0.4rem;
+    border: 1px solid var(--border-highlight, #cbd5e1);
+    border-bottom-width: 2px;
+    border-radius: 5px;
+    background: var(--bg-secondary, #f8fafc);
+}
+.shortcut-help-note { margin-top: 0.45rem; font-size: 0.76rem; color: var(--text-muted, #64748b); }
+
+/* 홈: 최근 작업 이어서 열기 (2026-12-13 U9) */
+.home-resume-banner {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    flex-wrap: wrap;
+    padding: 0.6rem 0.85rem;
+    margin-bottom: 0.75rem;
+    border: 1px solid #93c5fd;
+    border-radius: 10px;
+    background: #eff6ff;
+    color: #1e3a8a;
+    font-size: 0.9rem;
+}
+.home-resume-banner[hidden] { display: none; }
+.home-resume-banner .home-resume-text { flex: 1 1 auto; min-width: 0; }
+.home-resume-close { background: none; border: none; font-size: 1.2rem; line-height: 1; cursor: pointer; color: #64748b; padding: 0 0.2rem; }
+body.theme-dark .home-resume-banner { background: rgba(37, 99, 235, 0.15); border-color: rgba(147, 197, 253, 0.4); color: #bfdbfe; }
+
+/* 상태조사표 행 거르기 (2026-12-13 U10) */
+.survey-filter-bar {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.5rem 0.75rem;
+    margin: 0 0 0.6rem;
+}
+.survey-filter-search {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+    flex: 1 1 220px;
+    max-width: 360px;
+    padding: 0.3rem 0.6rem;
+    border: 1px solid var(--border-highlight, #cbd5e1);
+    border-radius: 8px;
+    background: var(--bg-card, #ffffff);
+    color: var(--text-muted, #64748b);
+}
+.survey-filter-search input {
+    flex: 1;
+    min-width: 0;
+    border: none;
+    outline: none;
+    background: transparent;
+    color: var(--text-primary, #0f172a);
+    font-size: 0.88rem;
+}
+.survey-filter-chips { display: flex; gap: 0.35rem; flex-wrap: wrap; }
+.survey-filter-chip {
+    padding: 0.3rem 0.75rem;
+    border-radius: 999px;
+    border: 1px solid var(--border-highlight, #cbd5e1);
+    background: var(--bg-card, #ffffff);
+    color: var(--text-secondary, #334155);
+    font-size: 0.82rem;
+    font-weight: 700;
+    cursor: pointer;
+}
+.survey-filter-chip.is-active { background: #1d4ed8; border-color: #1d4ed8; color: #ffffff; }
+.survey-filter-count { font-size: 0.82rem; color: var(--text-muted, #64748b); font-weight: 600; }
+.survey-table tbody tr.survey-row-filtered-out { display: none; }
+
+/* 연속 마킹 「직전 값 유지」 토글 (2026-12-13 U11) */
+.keep-last-input-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3rem;
+    margin-left: 0.5rem;
+    padding: 0.15rem 0.55rem;
+    border: 1px solid var(--border-highlight, #cbd5e1);
+    border-radius: 999px;
+    font-size: 0.76rem;
+    font-weight: 700;
+    color: var(--text-secondary, #334155);
+    cursor: pointer;
+    white-space: nowrap;
+    user-select: none;
+}
+.keep-last-input-toggle input { width: 0.95rem; height: 0.95rem; accent-color: #2563eb; margin: 0; }
+.keep-last-input-toggle:has(input:checked) { border-color: #2563eb; background: #eff6ff; color: #1d4ed8; }
+body.theme-dark .keep-last-input-toggle:has(input:checked) { background: rgba(37, 99, 235, 0.2); color: #bfdbfe; }

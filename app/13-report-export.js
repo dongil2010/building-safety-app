@@ -18,8 +18,7 @@
             if (window.state.currentBuilding && !(await ensureBuildingFloorsFreshForReport(window.state.currentBuilding, 'PDF 보고서'))) {
                 modal.classList.remove('open');
                 modal.style.display = 'none';
-                if (manageLoading && typeof window.hideLoading === 'function') window.hideLoading();
-                return false;
+                return false; // 로딩창은 아래 finally가 한 번만 닫는다(여기서도 닫으면 두 번 — B17)
             }
             const bldg = window.state.currentBuilding || { id: 'default', name: '건축물', address: '서울특별시 강남구', inspector: '홍길동', date: '2026-07-29' };
             const currentBldgId = bldg.id || state.currentBuildingId || 'default';
@@ -813,8 +812,7 @@
         try {
             // 1. Ensure report preview content is fully generated and preloaded
             if ((await window.openReportPreviewModalFunc({ skipLoading: true })) === false) {
-                if (typeof window.hideLoading === 'function') window.hideLoading();
-                return;
+                return; // 로딩창은 finally에서 한 번만 닫는다
             }
             await new Promise(r => setTimeout(r, 250));
 
@@ -6538,7 +6536,7 @@
             document.body.appendChild(a);
             a.click();
             document.body.removeChild(a);
-            URL.revokeObjectURL(url);
+            setTimeout(() => URL.revokeObjectURL(url), 10000); // 바로 해제하면 큰 파일·모바일에서 내려받기가 끊길 수 있다
 
             const totalDefectCount = floorsData.reduce((sum, f) => sum + f.pageDefects.length, 0);
             window.showToast(`hwpx 파일을 생성했습니다 (${floorsData.length}개 층, 총 ${totalDefectCount}건 반영).`, 'success', 4000);
@@ -8944,7 +8942,7 @@
             document.body.appendChild(a);
             a.click();
             document.body.removeChild(a);
-            URL.revokeObjectURL(url);
+            setTimeout(() => URL.revokeObjectURL(url), 10000); // 바로 해제하면 큰 파일·모바일에서 내려받기가 끊길 수 있다
 
             const totalDefectCount = floorsData.reduce((sum, f) => sum + f.pageDefects.length, 0);
             window.showToast(`hwpx 파일을 생성했습니다 (${floorsData.length}개 층, 총 ${totalDefectCount}건 반영).`, 'success', 4000);

@@ -4267,11 +4267,22 @@
                     try { window.pullExteriorPeersForNewDefect(); } catch (_e) { /* 번호는 지금 값 그대로 */ }
                 }
             }
+            // 2026-12-13 U11 「직전 값 유지」: 이어 찍기(tmpl)가 아니면 이 층에서 마지막으로 찍은 결함의 부재·종류·원인을 미리 채운다
+            let keepSrc = null;
+            if (!tmpl && typeof isKeepLastInputOn === 'function' && isKeepLastInputOn()) {
+                const floorList = (state.defects && state.defects[key]) || [];
+                for (let i = floorList.length - 1; i >= 0; i--) {
+                    const d = floorList[i];
+                    if (d && (d.component || d.defectType)) { keepSrc = d; break; }
+                }
+            }
+            const kindSrc = tmpl || keepSrc;
             const defaultCat = tmpl ? inheritDefectCategory(tmpl) : '';
-            if (catEl) catEl.value = defaultCat;
-            populateDefectComponentDropdown(defaultCat, tmpl ? (memberNameOut(tmpl.component) || '') : '');
-            updateDefectTypeDropdown(defaultCat, tmpl ? (tmpl.defectType || '') : '');
-            updateDefectCauseDropdown(tmpl ? (tmpl.defectType || '') : '', tmpl ? (tmpl.cause || '') : '');
+            const startCat = (!tmpl && keepSrc) ? inheritDefectCategory(keepSrc) : defaultCat;
+            if (catEl) catEl.value = startCat;
+            populateDefectComponentDropdown(startCat, kindSrc ? (memberNameOut(kindSrc.component) || '') : '');
+            updateDefectTypeDropdown(startCat, kindSrc ? (kindSrc.defectType || '') : '');
+            updateDefectCauseDropdown(kindSrc ? (kindSrc.defectType || '') : '', kindSrc ? (kindSrc.cause || '') : '');
             if (carriedOverEl) carriedOverEl.checked = false;
             if (locEl) locEl.value = tmpl ? extractDefectLocationDetail(tmpl.location || '') : '';
             if (sizeEl) sizeEl.value = (tmpl && tmpl.size) || '';
@@ -4296,7 +4307,6 @@
             syncDefectArrowDirUi();
             window._pendingPhotos = [];
             window._defectFormShownPhotoIds = null;
-        window._defectFormShownPhotoIds = null;
             window._pendingPrevRoundPhotos = [];
             window._pendingRepairPhotoIdx = -1;
 
@@ -5242,7 +5252,7 @@
             return true;
         } catch (e) {
             console.warn('[사진 저장] 실패:', e);
-            if (!quiet) window.showToast('사진 저장 실패: ' + (e && e.message ? e.message : e), 'error', 4000);
+            if (!quiet) window.showToast('사진 저장 실패: ' + (typeof window.describeErrorKo === 'function' ? window.describeErrorKo(e) : (e && e.message ? e.message : e)), 'error', 4000);
             return false;
         }
     };

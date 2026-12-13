@@ -235,6 +235,9 @@
             <button id="btnPrintReport" class="btn btn-outline" onclick="window.openReportPreviewModalFunc(); setTimeout(() => window.print(), 300);" style="border-color: #a3a3a3; color: #d0d0d0;">
                 <i class="fa-solid fa-print"></i> 인쇄
             </button>
+            <button type="button" id="btnShortcutHelp" class="btn btn-icon" title="단축키 도움말 (?)" aria-label="단축키 도움말" aria-expanded="false">
+                <i class="fa-solid fa-question"></i>
+            </button>
             <button id="btnThemeToggle" class="btn btn-icon" title="다크/라이트 모드 전환">
                 <i class="fa-solid fa-moon"></i>
             </button>
@@ -349,6 +352,7 @@
 
                 <!-- Building List Section -->
                 <div class="dashboard-section">
+                    <div id="homeResumeBanner" class="home-resume-banner" hidden role="region" aria-label="최근 작업 이어서 열기"></div>
                     <div id="dashboardSiteNav" class="dashboard-site-nav" hidden>
                         <button type="button" class="btn btn-sm btn-outline dashboard-back-sites" id="btnDashboardBackSites">
                             <i class="fa-solid fa-arrow-left"></i> 현장 목록
@@ -891,6 +895,20 @@
                 </div>
             </div>
 
+            <!-- 2026-12-13 U10: 실시간 거르기 — 글자로 행 거르기 + 내용 빠진 행·사진 없는 행만 보기 -->
+            <div class="survey-filter-bar" id="surveyFilterBar">
+                <div class="survey-filter-search">
+                    <i class="fa-solid fa-filter" aria-hidden="true"></i>
+                    <input type="search" id="surveyFilterInput" placeholder="위치·부재·조사내용으로 행 거르기" autocomplete="off" spellcheck="false" aria-label="상태조사표 행 거르기">
+                </div>
+                <div class="survey-filter-chips" role="group" aria-label="행 거르기">
+                    <button type="button" class="survey-filter-chip is-active" data-survey-filter="">전체</button>
+                    <button type="button" class="survey-filter-chip" data-survey-filter="blank">내용 빠진 행만</button>
+                    <button type="button" class="survey-filter-chip" data-survey-filter="nophoto">사진 없는 행만</button>
+                </div>
+                <span class="survey-filter-count" id="surveyFilterCount" aria-live="polite"></span>
+            </div>
+
             <div class="survey-body-split">
             <div class="table-container">
                 <table class="survey-table">
@@ -1122,7 +1140,7 @@
 
                 <div class="canvas-hint" id="ndtCanvasHintText">
                     <i class="fa-solid fa-vial"></i> 
-                    <span>[📍 NDT 위치 마킹] 6대 비파괴 조사 측정 위치를 도면 상에 핀으로 표시하세요</span>
+                    <span>[📍 NDT 위치 마킹] 비파괴 조사 측정 위치를 도면에 표시하세요</span>
                 </div>
                 <canvas id="ndtCanvas"></canvas>
                 <div id="ndtSelectionBar" class="map-selection-bar" hidden>
@@ -1492,6 +1510,7 @@
                     <button type="button" id="btnDefectRenumber" class="defect-renumber-btn" hidden title="결함 번호 바꾸기 — 74-2처럼 하위번호도 쓸 수 있습니다(번호칸은 따로, 통계는 같은 본번호를 한 개소로)">NO.?</button>
                     <div id="defectMarkingMemberFloat" class="defect-marking-member-float" hidden aria-label="화살표 선택 및 번호 부여"></div>
                     <span class="defect-autosave-badge" id="defectAutosaveBadge" hidden aria-hidden="true"></span>
+                    <label class="keep-last-input-toggle" title="켜 두면 새로 찍는 마킹에 직전 마킹의 부재·종류(비파괴는 설계값)를 미리 채웁니다 — 같은 부재를 연속 점검할 때"><input type="checkbox" id="defectKeepLastToggle" data-keep-last-input> 직전 값 유지</label>
                 </div>
                 <div class="defect-content-clip" id="defectContentClip" role="group" aria-label="마킹 내용 복사·붙여넣기">
                     <button type="button" id="btnCopyDefectContent" class="defect-content-clip-btn" title="이 마킹의 내용(구조 분류·부재·결함 종류·폭·길이·개수·원인·진행중/누수/개구부)을 복사합니다. 번호·위치·사진은 복사하지 않습니다. (단축키: 마킹 누르고 Ctrl+C)">
@@ -2295,6 +2314,7 @@
                 <div class="defect-drawer-title-wrap">
                     <h3 id="ndtModalTitle"><i class="fa-solid fa-vial" aria-hidden="true"></i> 비파괴 측정 결과</h3>
                     <span class="defect-autosave-badge" id="ndtAutosaveBadge">자동 적용</span>
+                    <label class="keep-last-input-toggle" title="켜 두면 새로 찍는 마킹에 직전 마킹의 부재·종류(비파괴는 설계값)를 미리 채웁니다 — 같은 부재를 연속 점검할 때"><input type="checkbox" id="ndtKeepLastToggle" data-keep-last-input> 직전 값 유지</label>
                 </div>
                 <button type="button" class="modal-close" id="btnCloseNdtModal" title="닫기 (Esc)">&times;</button>
             </div>
@@ -3976,6 +3996,7 @@
     <script src="js/core/prev-ndt.js?v=20261212_185129"></script>
     <script src="js/report/hwp-read.js?v=20261212_185129"></script>
     <script src="js/core/survey-xlsx.js?v=20261212_185129"></script>
+    <script src="js/core/error-ko.js?v=20261212_185129"></script>
     <script src="js/core/state.js?v=20261212_185129"></script>
     <script src="js/core/ndt-disp-transfer.js?v=20261212_185129"></script>
     <script src="js/core/ndt-grade.js?v=20261212_185129"></script>
@@ -4094,7 +4115,7 @@
             const btnSvg = document.getElementById('btnExportFloorSvg');
             if (btnSvg) btnSvg.addEventListener('click', function () {
                 if (typeof window.exportMarkingEmfWithScopeChoice === 'function') window.exportMarkingEmfWithScopeChoice();
-                else alert('EMF 출력 모듈이 로드되지 않았습니다. Ctrl+F5로 새로고침 후 다시 시도하세요.');
+                else (window.appAlert || window.alert)('EMF 출력 모듈이 로드되지 않았습니다. 화면을 새로고침한 뒤 다시 시도해 주세요.');
             });
             const btnOut = document.getElementById('btnExportFloorDrawing');
             if (btnOut) btnOut.addEventListener('click', function () {
@@ -4103,7 +4124,7 @@
                 } else if (typeof window.exportCurrentFloorVectorPdf === 'function') {
                     window.exportCurrentFloorVectorPdf();
                 } else {
-                    alert('DXF·PDF 출력 모듈이 로드되지 않았습니다. Ctrl+F5로 새로고침 후 다시 시도하세요.');
+                    (window.appAlert || window.alert)('DXF·PDF 출력 모듈이 로드되지 않았습니다. 화면을 새로고침한 뒤 다시 시도해 주세요.');
                 }
             });
         });

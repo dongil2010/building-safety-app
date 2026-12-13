@@ -468,7 +468,7 @@
     async function convertFlatToPdf(flat, opts) {
         opts = opts || {};
         var PL = root && root.PDFLib;
-        if (!PL || !PL.PDFDocument) throw userError('PDF 모듈(pdf-lib)이 로드되지 않았습니다. 새로고침(Ctrl+F5) 뒤 다시 해 주세요.');
+        if (!PL || !PL.PDFDocument) throw userError('PDF 모듈(pdf-lib)이 로드되지 않았습니다. 화면을 새로고침한 뒤 다시 시도해 주세요.');
         // 2026-11-24 drawing editor: keep the old page fit (opts.fit) so marking and CAD coordinates stay put
         var fit = (opts.fit && opts.fit.s > 0 && opts.fit.pageW > 0 && opts.fit.pageH > 0)
             ? { s: opts.fit.s, ox: opts.fit.ox, oy: opts.fit.oy, pageW: opts.fit.pageW, pageH: opts.fit.pageH }
@@ -579,7 +579,7 @@
     /** DXF File → PDF File (이름 .dxf → .pdf). 실패하면 한국어 안내가 든 Error(bsaUserMessage) */
     async function dxfFileToPdfFile(file) {
         var R = root && root.BSA && root.BSA.dxfRead;
-        if (!R) throw userError('DXF 읽기 모듈이 로드되지 않았습니다. 새로고침(Ctrl+F5) 뒤 다시 해 주세요.');
+        if (!R) throw userError('DXF 읽기 모듈이 로드되지 않았습니다. 화면을 새로고침한 뒤 다시 시도해 주세요.');
         var name = String((file && file.name) || 'drawing.dxf');
         var buf = await readFileArrayBuffer(file);
         var text = R.decodeDxfBytes(new Uint8Array(buf));

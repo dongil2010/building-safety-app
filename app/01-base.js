@@ -414,6 +414,38 @@ document.addEventListener('DOMContentLoaded', () => {
         if (el && text) el.textContent = text;
     };
 
+    // 연속 마킹 「직전 값 유지」 (2026-12-13 U11) — 결함·비파괴 입력창이 같은 켜짐/꺼짐을 쓴다(이 기기에 기억)
+    const KEEP_LAST_INPUT_KEY = 'bsa_keep_last_input_v1';
+    function isKeepLastInputOn() {
+        try { return localStorage.getItem(KEEP_LAST_INPUT_KEY) === '1'; } catch (_e) { return false; }
+    }
+    function syncKeepLastInputToggles() {
+        const on = isKeepLastInputOn();
+        document.querySelectorAll('input[data-keep-last-input]').forEach((el) => { el.checked = on; });
+    }
+    document.addEventListener('change', (e) => {
+        const el = e.target;
+        if (!el || !el.matches || !el.matches('input[data-keep-last-input]')) return;
+        try { localStorage.setItem(KEEP_LAST_INPUT_KEY, el.checked ? '1' : '0'); } catch (_e) { /* 기억 못 해도 이번엔 적용 */ }
+        syncKeepLastInputToggles();
+        if (typeof window.showToast === 'function') {
+            window.showToast(el.checked ? '새 마킹에 직전 값(부재·종류·설계값)을 미리 채웁니다.' : '직전 값 유지를 껐습니다.', 'info', 2200);
+        }
+    });
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', syncKeepLastInputToggles);
+    else syncKeepLastInputToggles();
+
+    // 새 건물 ID — 'bldg-' + Date.now()만 쓰면 여러 동을 한꺼번에 만들 때 같은 밀리초에 두 동이 같은 ID를
+    // 받을 수 있었다(B17). 시각이 같거나 거꾸로 가도 늘 커지는 수를 쓰고, 이미 있는 ID면 하나 더 올린다.
+    let _lastBuildingIdTs = 0;
+    function makeUniqueBuildingId() {
+        let ts = Math.max(Date.now(), _lastBuildingIdTs + 1);
+        const taken = new Set(((window.state && window.state.buildings) || []).map((b) => b && b.id));
+        while (taken.has('bldg-' + ts)) ts += 1;
+        _lastBuildingIdTs = ts;
+        return 'bldg-' + ts;
+    }
+
     function yieldToUi() {
         return new Promise((resolve) => {
             if (typeof requestAnimationFrame === 'function') {

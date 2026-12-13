@@ -1824,3 +1824,65 @@
         btnDownloadImportTemplate.addEventListener('click', window.downloadImportDefectExcelTemplate);
     }
 
+
+    // --- 단축키 도움말 (2026-12-13 U13) ---
+    // 이미 되는 단축키를 PC 사용자가 한눈에 보게 상단 「?」 단추·? 키로 작은 창을 띄운다.
+    const SHORTCUT_HELP_ROWS = [
+        ['Ctrl + Z', '되돌리기'],
+        ['Ctrl + Y  /  Ctrl + Shift + Z', '다시 실행'],
+        ['D', '마킹 모드(결함위치도·비파괴 도면에 찍기)'],
+        ['A', '영역 그리기 모드(결함위치도)'],
+        ['N  /  G', '부동침하·부재변위: 새 측정 구역 / 기준선 그리기'],
+        ['Delete  /  Backspace', '선택한 마킹 지우기(창이 열려 있으면 그 항목)'],
+        ['Enter', '다각형 영역 마무리'],
+        ['Esc', '모드 끄기·선택 취소·창 닫기'],
+        ['마우스 휠', '도면 확대 / 축소'],
+        ['가운데 버튼 끌기', '도면 이동'],
+        ['Ctrl + F  /  F3', '상태조사표에서 찾기 / 다음 찾기'],
+        ['?', '이 도움말 열기·닫기']
+    ];
+    function ensureShortcutHelpPopover() {
+        let pop = document.getElementById('shortcutHelpPopover');
+        if (pop) return pop;
+        pop = document.createElement('div');
+        pop.id = 'shortcutHelpPopover';
+        pop.className = 'shortcut-help-popover';
+        pop.setAttribute('role', 'dialog');
+        pop.setAttribute('aria-label', '단축키 도움말');
+        pop.hidden = true;
+        pop.innerHTML = '<div class="shortcut-help-head"><strong><i class="fa-solid fa-keyboard"></i> 단축키</strong>'
+            + '<button type="button" class="shortcut-help-close" aria-label="닫기">&times;</button></div>'
+            + '<table class="shortcut-help-table"><tbody>'
+            + SHORTCUT_HELP_ROWS.map(([k, d]) => `<tr><td><kbd>${escapeHtml(k)}</kbd></td><td>${escapeHtml(d)}</td></tr>`).join('')
+            + '</tbody></table><p class="shortcut-help-note">글자를 입력하는 칸에 있을 때는 단축키가 동작하지 않습니다.</p>';
+        document.body.appendChild(pop);
+        pop.querySelector('.shortcut-help-close').addEventListener('click', () => toggleShortcutHelp(false));
+        return pop;
+    }
+    function toggleShortcutHelp(force) {
+        const pop = ensureShortcutHelpPopover();
+        const show = typeof force === 'boolean' ? force : pop.hidden;
+        pop.hidden = !show;
+        const btn = document.getElementById('btnShortcutHelp');
+        if (btn) btn.setAttribute('aria-expanded', show ? 'true' : 'false');
+    }
+    window.toggleShortcutHelp = toggleShortcutHelp;
+    const btnShortcutHelp = document.getElementById('btnShortcutHelp');
+    if (btnShortcutHelp) btnShortcutHelp.addEventListener('click', (e) => { e.stopPropagation(); toggleShortcutHelp(); });
+    document.addEventListener('click', (e) => {
+        const pop = document.getElementById('shortcutHelpPopover');
+        if (!pop || pop.hidden) return;
+        if (pop.contains(e.target)) return;
+        toggleShortcutHelp(false);
+    });
+    document.addEventListener('keydown', (e) => {
+        const pop = document.getElementById('shortcutHelpPopover');
+        if (e.key === 'Escape' && pop && !pop.hidden) { toggleShortcutHelp(false); return; }
+        if (e.key !== '?' || e.ctrlKey || e.metaKey || e.altKey || e.isComposing) return;
+        const t = e.target;
+        const typing = t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName || ''));
+        if (typing) return;
+        if (window.appDialog && typeof window.appDialog.isOpen === 'function' && window.appDialog.isOpen()) return;
+        e.preventDefault();
+        toggleShortcutHelp();
+    });

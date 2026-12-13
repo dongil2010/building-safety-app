@@ -922,7 +922,7 @@
         window.removeEventListener('pointerup', c.onUp, true);
         ui.calib = null;
     }
-    function finishImport() {
+    async function finishImport() {
         var c = ui.calib;
         var d = c.data, pts = c.pts;
         stopCalib();
@@ -931,7 +931,8 @@
         var floorKey = B.floorKey();
         var had = api.listFor(state(), floorKey).length;
         var hadOverlay = api.overlayFor(state(), floorKey);
-        if ((had || hadOverlay) && !window.confirm('이 층에 있던 구조도' + (had ? '(부재 ' + had + '개)' : '') + '를 지우고 새로 넣습니다. 계속할까요?')) { syncBar(); return; }
+        var ask = (typeof window.appConfirm === 'function') ? window.appConfirm : function (m) { return Promise.resolve(window.confirm(m)); };
+        if ((had || hadOverlay) && !(await ask('이 층에 있던 구조도' + (had ? '(부재 ' + had + '개)' : '') + '를 지우고 새로 넣습니다. 계속할까요?'))) { syncBar(); return; }
         var n = api.importMembers(state(), floorKey, (d.members || []).filter(active), fit);
         // 통째로 바꿨으니 이 층의 되돌리기 기록은 버린다(되돌리면 새로 넣은 것과 섞인다)
         if (ui.hist) delete ui.hist[floorKey];

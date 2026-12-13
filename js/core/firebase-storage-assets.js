@@ -190,9 +190,9 @@
                 bytes = new Uint8Array(bin.length);
                 for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
             } else {
+                // 2026-12-13 B18: charCodeAt을 그대로 넣으면 한글(svg+xml 안 글자 등)이 하위 1바이트로 잘렸다 — UTF-8로 인코딩
                 const decoded = decodeURIComponent(payload);
-                bytes = new Uint8Array(decoded.length);
-                for (let i = 0; i < decoded.length; i++) bytes[i] = decoded.charCodeAt(i);
+                bytes = new TextEncoder().encode(decoded);
             }
         } catch (e) {
             return null;
