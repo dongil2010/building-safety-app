@@ -748,7 +748,8 @@
         { id: 'text', label: '글자', ic: 'T', key: 'T' },
         { id: 'guide', label: '가이드선', ic: '┼', key: 'G' },
         { id: 'erase', label: '지우개', ic: '⌫', key: 'E' },
-        { id: 'wipe', label: '영역 지우기', ic: '▯' }
+        { id: 'wipe', label: '영역 지우기', ic: '▯' },
+        { id: 'stretch', label: '스트레치', ic: '⇔', key: 'S' }
     ];
     // 도구 단축키 — e.code(자판 위치)로 봐서 한글 입력 상태(ㄷ·ㅈ·ㅣ·ㅅ)여도 똑같이 바뀐다
     var TOOL_KEYS = { KeyE: 'erase', KeyW: 'wall', KeyL: 'line', KeyB: 'rect', KeyP: 'poly', KeyT: 'text', KeyG: 'guide' };
@@ -1239,7 +1240,39 @@
         }
 
         // 기준점 복사/이동 고스트 미리보기
-        if (S.cadOp && S.cadOp.phase === 'dest' && S.cadOp.base && S.cadOp.destPt) {
+        if (S.cadOp && S.cadOp.kind === 'stretch' && S.cadOp.box) {
+            var sb = S.cadOp.box;
+            c.save();
+            c.strokeStyle = '#16a34a';
+            c.lineWidth = 1.2 * px;
+            c.setLineDash([6 * px, 4 * px]);
+            c.strokeRect(sb.x0, sb.y0, sb.x1 - sb.x0, sb.y1 - sb.y0);
+            c.restore();
+        }
+        if (S.drag && S.drag.kind === 'stretchbox') {
+            var s0 = S.drag.start, s1 = S.drag.cur;
+            c.save();
+            c.strokeStyle = '#16a34a';
+            c.fillStyle = 'rgba(22, 163, 74, 0.12)';
+            c.lineWidth = 1.5 * px;
+            c.setLineDash([6 * px, 4 * px]);
+            c.fillRect(Math.min(s0.x, s1.x), Math.min(s0.y, s1.y), Math.abs(s1.x - s0.x), Math.abs(s1.y - s0.y));
+            c.strokeRect(Math.min(s0.x, s1.x), Math.min(s0.y, s1.y), Math.abs(s1.x - s0.x), Math.abs(s1.y - s0.y));
+            c.restore();
+        }
+        if (S.cadOp && S.cadOp.kind === 'stretch' && S.cadOp.phase === 'dest' && S.cadOp.base && S.cadOp.destPt) {
+            var sdx = S.cadOp.destPt.x - S.cadOp.base.x, sdy = S.cadOp.destPt.y - S.cadOp.base.y;
+            c.save();
+            c.strokeStyle = '#2563eb';
+            c.lineWidth = 1.3 * px;
+            c.setLineDash([5 * px, 4 * px]);
+            line(c, S.cadOp.base.x, S.cadOp.base.y, S.cadOp.destPt.x, S.cadOp.destPt.y);
+            c.setLineDash([]);
+            c.globalAlpha = 0.6;
+            var hcs = hairlineCtx(c, px);
+            S.cadOp.items.forEach(function (it) { drawObj(hcs, stretchObj(it, S.cadOp.box, sdx, sdy) || it, S.lw); });
+            c.restore();
+        } else if (S.cadOp && S.cadOp.phase === 'dest' && S.cadOp.base && S.cadOp.destPt) {
             var dxOp = S.cadOp.destPt.x - S.cadOp.base.x;
             var dyOp = S.cadOp.destPt.y - S.cadOp.base.y;
             c.save();
@@ -1938,6 +1971,123 @@
         statusEl.textContent = (kind === 'copy' ? '[기준점 복사]' : '[기준점 이동]') + ' 기준점을 클릭하세요 (끝점·중간점·교차점 스냅, Esc 취소)';
         requestDraw();
     }
+    // ---------- 스트레치 (S) — 캐드 STRETCH: 걸침 창 안의 꼭짓점만 옮기고, 창 밖 점은 그대로 둔다 ----------
+    // 순서: S → 걸침 창 끌기 → 기준점 → 옮길 위치. 개체가 통째로 창 안이면 그대로 이동, 기호·글자는 기준점이 창 안이면 이동.
+    function startStretch() {
+        if (!S) return;
+        if (S.scaleOp) { S.scaleOp = null; syncScaleButton(); }
+        if (S.polyDraft) finishPolyDraft(false);
+        setTool('select');
+        clearSelection();
+        renderProps();
+        S.cadOp = { kind: 'stretch', phase: 'window', base: null, destPt: null, items: [], box: null };
+        root.querySelectorAll('.bde-tool').forEach(function (b) { b.classList.toggle('on', b.getAttribute('data-tool') === 'stretch'); });
+        canvas.style.cursor = 'crosshair';
+        statusEl.textContent = '[스트레치] 늘리거나 줄일 부분(옮길 꼭짓점)을 창으로 끌어 감싸세요 — 걸친 개체가 대상 (Esc 취소)';
+        requestDraw();
+    }
+    function ptInBox(x, y, b) { return x >= b.x0 && x <= b.x1 && y >= b.y0 && y <= b.y1; }
+    /** 개체 하나를 스트레치한 결과(새 개체)를 돌려준다. 창 안 꼭짓점만 (dx,dy) 옮김. 바뀔 게 없으면 null */
+    function stretchObj(o, b, dx, dy) {
+        if (!o) return null;
+        var c = JSON.parse(JSON.stringify(o));
+        if (c.t === 'line' || c.t === 'wall') {
+            var i1 = ptInBox(c.x1, c.y1, b), i2 = ptInBox(c.x2, c.y2, b);
+            if (!i1 && !i2) return null;
+            if (i1) { c.x1 += dx; c.y1 += dy; }
+            if (i2) { c.x2 += dx; c.y2 += dy; }
+            return c;
+        }
+        if (c.t === 'poly' || c.t === 'fill' || c.t === 'erase') {
+            var any = false;
+            c.pts = (c.pts || []).map(function (q) {
+                if (ptInBox(q[0], q[1], b)) { any = true; return [q[0] + dx, q[1] + dy]; }
+                return [q[0], q[1]];
+            });
+            return any ? c : null;
+        }
+        if (c.t === 'sym' || c.t === 'text') {
+            if (!ptInBox(c.x, c.y, b)) return null;
+            c.x += dx; c.y += dy;
+            return c;
+        }
+        if (c.t === 'rect') {
+            var rc = rectCorners(c);
+            var inF = rc.map(function (q) { return ptInBox(q[0], q[1], b); });
+            var n = inF.filter(Boolean).length;
+            if (!n) return null;
+            if (n === 4) { c.x += dx; c.y += dy; return c; }
+            var q = rc.map(function (pt, i) { return inF[i] ? [pt[0] + dx, pt[1] + dy] : [pt[0], pt[1]]; });
+            // 같은 회전각의 직사각형으로 남으면 네모 그대로(폭·높이만 바뀜), 아니면 닫힌 폴리선으로
+            var a = ((c.rot || 0) * Math.PI) / 180, ca = Math.cos(a), sa = Math.sin(a);
+            var L = q.map(function (pt) { return [pt[0] * ca + pt[1] * sa, -pt[0] * sa + pt[1] * ca]; });
+            var tol = 1e-6 * (1 + Math.abs(c.w) + Math.abs(c.h) + Math.abs(dx) + Math.abs(dy));
+            var stillRect = Math.abs(L[0][1] - L[1][1]) <= tol && Math.abs(L[2][1] - L[3][1]) <= tol &&
+                Math.abs(L[0][0] - L[3][0]) <= tol && Math.abs(L[1][0] - L[2][0]) <= tol;
+            if (stillRect) {
+                c.x = (q[0][0] + q[1][0] + q[2][0] + q[3][0]) / 4;
+                c.y = (q[0][1] + q[1][1] + q[2][1] + q[3][1]) / 4;
+                c.w = Math.abs(L[1][0] - L[0][0]);
+                c.h = Math.abs(L[3][1] - L[0][1]);
+                return c;
+            }
+            var pl = {};
+            Object.keys(c).forEach(function (k) { if (['t', 'x', 'y', 'w', 'h', 'rot'].indexOf(k) < 0) pl[k] = c[k]; });
+            pl.t = 'poly';
+            pl.pts = q;
+            pl.closed = true;
+            return pl;
+        }
+        return null;
+    }
+    /** 걸침 창을 받은 뒤: 대상(편집 개체 + 기존 CAD 선·글자)을 골라 선택 표시하고 기준점 단계로 */
+    function stretchPickTargets(box) {
+        var op = S.cadOp;
+        clearSelection();
+        S.objs.forEach(function (o, i) {
+            if (objInBox(o, box, 'crossing') && stretchObj(o, box, 1, 1)) S.selSet.add(i);
+        });
+        var V = vecApi();
+        if (S.dxfModel && V && V.boxSelectDxfModel) {
+            var res = V.boxSelectDxfModel(S.dxfModel, S.info.refW, S.info.refH, box, 'crossing', S.hiddenLines, S.hiddenTexts);
+            res.lines.forEach(function (li) {
+                var ent = V.extractDxfEntityAsObj(S.dxfModel, S.info.refW, S.info.refH, 'line', li, S.lw);
+                if (ent && stretchObj(ent, box, 1, 1)) S.cadSel.lines.add(li);
+            });
+            res.texts.forEach(function (ti) {
+                var ent = V.extractDxfEntityAsObj(S.dxfModel, S.info.refW, S.info.refH, 'text', ti, S.lw);
+                if (ent && stretchObj(ent, box, 1, 1)) S.cadSel.texts.add(ti);
+            });
+        }
+        syncSingleSel();
+        if (!hasSelection()) {
+            toast('창 안에 옮길 꼭짓점이 없습니다. 늘릴 쪽 끝을 감싸도록 다시 끌어 주세요.');
+            requestDraw();
+            return;
+        }
+        op.box = box;
+        op.items = collectSelectedClones();
+        op.phase = 'base';
+        statusEl.textContent = '[스트레치] ' + totalSelectedCount() + '개 대상 — 기준점을 클릭하세요 (끝점·중간점·교차점 스냅, Esc 취소)';
+        requestDraw();
+    }
+    function finishStretch(dx, dy) {
+        var op = S.cadOp;
+        if (!dx && !dy) { S.cadOp = null; setTool('select'); requestDraw(); return; }
+        pushUndo();
+        detachCadSelection();
+        var n = 0;
+        Array.from(S.selSet).forEach(function (idx) {
+            var r = stretchObj(S.objs[idx], op.box, dx, dy);
+            if (r) { S.objs[idx] = r; n++; }
+        });
+        S.cadOp = null;
+        setTool('select');
+        renderProps();
+        requestDraw();
+        toast(n + '개 스트레치함 — 되돌리기 Ctrl+Z');
+    }
+
     function copySel(cut) {
         if (!hasSelection()) { toast(S.gsel >= 0 ? '가이드선은 복사하지 않습니다. 개체를 골라 주세요.' : '복사할 개체를 먼저 눌러 고르세요.'); return; }
         var items = collectSelectedClones();
@@ -2072,7 +2222,7 @@
         root.querySelectorAll('.bde-tool').forEach(function (b) { b.classList.toggle('on', b.getAttribute('data-tool') === t); });
         canvas.style.cursor = t === 'select' ? 'default' : (t === 'erase' ? 'none' : 'crosshair');
         var tips = {
-            select: '클릭·박스 선택(좌→우 포함 / 우→좌 걸침, Shift 추가) · 잡은 점(□)으로 이동 스냅 · F3 스냅 켜기/끄기 · C 기준점 복사 · M 기준점 이동 · Del 삭제 · R 회전 · Ctrl+C/V 복사/붙여넣기',
+            select: '클릭·박스 선택(좌→우 포함 / 우→좌 걸침, Shift 추가) · 잡은 점(□)으로 이동 스냅 · F3 스냅 켜기/끄기 · C 기준점 복사 · M 기준점 이동 · S 스트레치 · Del 삭제 · R 회전 · Ctrl+C/V 복사/붙여넣기',
             line: '시작점~끝점 끌어서 선 그리기 (끝점·중간점·교차점·가이드선 스냅, Alt 스냅 끔)',
             rect: '모서리 두 점을 끌어 사각형 그리기 (Shift 정사각형, 스냅 지원)',
             poly: '점을 차례로 클릭해 폴리선 그리기 — 더블클릭/Enter 완료, C 닫기, Backspace 마지막 점 취소, Esc 종료',
@@ -2234,21 +2384,30 @@
                 S.drag = { kind: 'pan', sx: e.clientX, sy: e.clientY, ox: S.view.ox, oy: S.view.oy };
                 return;
             }
+            if (S.cadOp.phase === 'window') {
+                S.drag = { kind: 'stretchbox', start: p, cur: p };
+                requestDraw();
+                return;
+            }
             if (S.cadOp.phase === 'base') {
                 var bp = snapPoint(p, -1, null, false, e.altKey);
                 S.cadOp.base = { x: bp.x, y: bp.y };
                 S.cadOp.destPt = { x: bp.x, y: bp.y };
                 S.cadOp.phase = 'dest';
-                statusEl.textContent = (S.cadOp.kind === 'copy'
-                    ? '[기준점 복사] 붙여넣을 위치를 클릭하세요 (계속 클릭하면 연속 복사, Esc/우클릭 종료)'
-                    : '[기준점 이동] 옮길 위치를 클릭하세요 (Shift 각도 붙임, Alt 스냅 끔, Esc 취소)');
+                statusEl.textContent = S.cadOp.kind === 'stretch'
+                    ? '[스트레치] 옮길 위치를 클릭하세요 — 창 안 꼭짓점만 따라옵니다 (Shift 각도 붙임, Alt 스냅 끔, Esc 취소)'
+                    : (S.cadOp.kind === 'copy'
+                        ? '[기준점 복사] 붙여넣을 위치를 클릭하세요 (계속 클릭하면 연속 복사, Esc/우클릭 종료)'
+                        : '[기준점 이동] 옮길 위치를 클릭하세요 (Shift 각도 붙임, Alt 스냅 끔, Esc 취소)');
                 requestDraw();
                 return;
             }
             if (S.cadOp.phase === 'dest') {
                 var dp = snapPoint(p, -1, S.cadOp.base, e.shiftKey, e.altKey);
                 var dx = dp.x - S.cadOp.base.x, dy = dp.y - S.cadOp.base.y;
-                if (S.cadOp.kind === 'copy') {
+                if (S.cadOp.kind === 'stretch') {
+                    finishStretch(dx, dy);
+                } else if (S.cadOp.kind === 'copy') {
                     pushUndo();
                     var clones = JSON.parse(JSON.stringify(S.cadOp.items));
                     clones.forEach(function (c) { translateObj(c, dx, dy); S.objs.push(c); });
@@ -2458,7 +2617,7 @@
                 S.cadOp.destPt = { x: dq.x, y: dq.y };
                 var dd = Math.hypot(dq.x - S.cadOp.base.x, dq.y - S.cadOp.base.y);
                 var da = segAngle({ x1: S.cadOp.base.x, y1: S.cadOp.base.y, x2: dq.x, y2: dq.y });
-                statusEl.textContent = (S.cadOp.kind === 'copy' ? '[기준점 복사] ' : '[기준점 이동] ') + '거리 ' + fmtDistWithUnit(dd) + ' · 각도 ' + fmt(da) + '°';
+                statusEl.textContent = ({ copy: '[기준점 복사] ', stretch: '[스트레치] ' }[S.cadOp.kind] || '[기준점 이동] ') + '거리 ' + fmtDistWithUnit(dd) + ' · 각도 ' + fmt(da) + '°';
             }
             requestDraw();
             return;
@@ -2521,6 +2680,9 @@
         if (g.kind === 'pan') {
             S.view.ox = g.ox + (e.clientX - g.sx);
             S.view.oy = g.oy + (e.clientY - g.sy);
+        } else if (g.kind === 'stretchbox') {
+            g.cur = p;
+            statusEl.textContent = '[스트레치] 창에 걸친 꼭짓점이 옮겨집니다 — 손을 떼면 대상 확정';
         } else if (g.kind === 'boxsel') {
             g.cur = p;
             var cross = g.cur.x < g.start.x;
@@ -2657,6 +2819,20 @@
         var minLen = 3 / S.view.scale;
         if (g.kind === 'cadmove-pending') {
             renderProps();
+            requestDraw();
+            return;
+        }
+        if (g.kind === 'stretchbox') {
+            if (S.cadOp && S.cadOp.kind === 'stretch' && S.cadOp.phase === 'window') {
+                if (Math.abs(g.cur.x - g.start.x) > minLen || Math.abs(g.cur.y - g.start.y) > minLen) {
+                    stretchPickTargets({
+                        x0: Math.min(g.start.x, g.cur.x), y0: Math.min(g.start.y, g.cur.y),
+                        x1: Math.max(g.start.x, g.cur.x), y1: Math.max(g.start.y, g.cur.y)
+                    });
+                } else {
+                    toast('클릭이 아니라 끌어서 창을 만들어 주세요.');
+                }
+            }
             requestDraw();
             return;
         }
@@ -3087,7 +3263,12 @@
     // ---------- 위쪽 단추·설정 ----------
     function onRootClick(e) {
         var tb = e.target.closest('[data-tool]');
-        if (tb && S) { setTool(tb.getAttribute('data-tool')); return; }
+        if (tb && S) {
+            if (tb.getAttribute('data-tool') === 'stretch') { startStretch(); return; }
+            if (S.cadOp) S.cadOp = null; // 하던 기준점 복사·이동·스트레치는 그만두고 고른 도구로
+            setTool(tb.getAttribute('data-tool'));
+            return;
+        }
         var ab = e.target.closest('[data-act]');
         if (!ab || !S) return;
         var a = ab.getAttribute('data-act');
@@ -3301,6 +3482,7 @@
         } else if (k === 'Delete' || k === 'Backspace') act('del');
         else if (!mod && !e.altKey && e.code === 'KeyC' && hasSelection()) startCadOp('copy');
         else if (!mod && !e.altKey && e.code === 'KeyM' && hasSelection()) startCadOp('move');
+        else if (!mod && !e.altKey && e.code === 'KeyS') startStretch();
         else if (!mod && (k === 'r' || k === 'R')) act(e.shiftKey ? 'rotL' : 'rotR');
         else if (!mod && (k === 'f' || k === 'F')) act('flip');
         else if (k === 'Escape') {
@@ -3540,6 +3722,7 @@
         isOpen: function () { return !!S; },
         symbols: SYMBOLS,
         _computeDxfMmPerPx: computeDxfMmPerPx,
+        _stretchObj: stretchObj,
         _state: function () { return S; }
     };
 })();
