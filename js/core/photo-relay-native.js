@@ -160,6 +160,26 @@
         return !!(s.active && s.manual && s.qrSsid && s.state !== 'ready');
     }
 
+    /**
+     * 2026-12-13 [T19] 조사 「(으)로」를 앞말 끝소리에 붙인다(「갤럭시 탭 (192.168.0.5) 로」 → 「…5)로」).
+     * 한글: 받침 없음·ㄹ받침 → 로, 그 밖 → 으로. 숫자: 0·3·6(영·삼·육) → 으로, 나머지 → 로. 괄호·공백은 건너뛰고 본다.
+     */
+    function josaRo(word) {
+        const t = String(word || '').replace(/[\s)\]}」』"'.]+$/, '');
+        const ch = t.slice(-1);
+        if (!ch) return '로';
+        const code = ch.charCodeAt(0);
+        if (code >= 0xac00 && code <= 0xd7a3) {
+            const jong = (code - 0xac00) % 28;
+            return (jong === 0 || jong === 8) ? '로' : '으로';
+        }
+        if (/[036]/.test(ch)) return '으로';
+        if (/[0-9]/.test(ch)) return '로';
+        if (/[lr]/i.test(ch)) return '로';
+        if (/[mnbkpgt]/i.test(ch)) return '으로';
+        return '로';
+    }
+
     function describeSender(s) {
         s = s || {};
         const st = s.active ? (s.state || 'idle') : 'idle';
@@ -171,7 +191,7 @@
         }
         if (st === 'ready') {
             const who = s.receiverName ? `${s.receiverName} (${s.receiverIp})` : (s.receiverIp || '');
-            return { tone: 'ok', title: '받는 기기와 연결됨', detail: s.sending ? `보내는 중: ${s.sending}` : (who ? `${who} 로 바로 보냅니다.` : '찍으면 바로 보냅니다.') };
+            return { tone: 'ok', title: '받는 기기와 연결됨', detail: s.sending ? `보내는 중: ${s.sending}` : (who ? `${who}${josaRo(who)} 바로 보냅니다.` : '찍으면 바로 보냅니다.') };
         }
         if (st === 'searching') return { tone: 'wait', title: '받는 기기 찾는 중…', detail: s.message || (s.ssid ? `Wi-Fi 「${s.ssid}」에서 찾고 있습니다.` : 'Wi-Fi에서 받는 기기를 찾고 있습니다.') };
         if (st === 'connecting') return { tone: 'wait', title: 'Wi-Fi 연결 중…', detail: s.message || '화면에 연결 확인 창이 뜨면 「연결」을 눌러 주세요.' };
@@ -237,7 +257,7 @@
         if (!name) return '핫스팟 이름을 넣어 주세요.';
         const bytes = (typeof TextEncoder !== 'undefined') ? new TextEncoder().encode(name).length : unescape(encodeURIComponent(name)).length;
         // 2026-12-13 [T14] 이름 한도는 32바이트(한글 한 자 = 3바이트), 암호는 영문·숫자·기호(ASCII) 8~63자
-        if (bytes > 32) return '핫스팟 이름이 너무 깁니다(영문 32자, 한글 약 10자까지).';
+        if (bytes > 32) return '핫스팟 이름이 너무 깁니다. 영문 32자(한글 약 10자)까지 쓸 수 있습니다.';
         if (pw && /[^\x20-\x7e]/.test(pw)) return '암호에는 영문·숫자·기호만 쓸 수 있습니다(한글 불가).';
         if (pw && (pw.length < 8 || pw.length > 63)) return '암호는 영문·숫자·기호 8~63자입니다.';
         return null;
@@ -1051,7 +1071,7 @@
         return { available, init, isReceiving, onModalOpen, openSendMode, closeSendMode, openQrScreen, closeQrScreen, setMode };
     }
 
-    const api = { getPlugin, createInboxPump, describeReceiver, describeSender, senderNeedsManual, createShooter, validateHotspotInput, loadManualHotspot, saveManualHotspot, fixActionFor, needsManual, pickQr, diagLine, createUi };
+    const api = { josaRo, getPlugin, createInboxPump, describeReceiver, describeSender, senderNeedsManual, createShooter, validateHotspotInput, loadManualHotspot, saveManualHotspot, fixActionFor, needsManual, pickQr, diagLine, createUi };
     if (typeof module === 'object' && module.exports) module.exports = api;
     if (root && typeof root.document !== 'undefined') {
         root.BsaPhotoRelayLib = api;

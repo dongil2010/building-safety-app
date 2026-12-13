@@ -400,7 +400,8 @@
     function applyMemoAuthorPayload(bldg, payload) {
         const api = memoAuthorApi();
         if (!api || !payload) return;
-        const P = api.toPacks(payload, bldg.id, MEMO_ROUND_CODE, Object.keys(window.state.drawingMemos || {}));
+        // [I17] 상태를 넘겨 지운 기록을 그 메모가 있는 층에만 싣는다(모든 층 복제 X)
+        const P = api.toPacks(payload, bldg.id, MEMO_ROUND_CODE, Object.keys(window.state.drawingMemos || {}), window.state);
         const mergeFn = window.BSA.syncMerge.mergeNdtDataMaps;
         if (window.BSA.drawingMemo) Object.keys(P.memoPacks).forEach((k) => window.BSA.drawingMemo.mergePackIntoState(window.state, k, P.memoPacks[k], mergeFn));
         if (window.BSA.sketchMemo && (P.sketchPack.items.length || P.sketchPack.deletedIds.length)) {
@@ -1218,6 +1219,7 @@
                 <div class="sk-head">
                     <strong>✍ 손글씨 메모</strong>
                     <span class="sk-count" data-sk-count></span>
+                    <input type="text" class="sk-title-input" data-sk-title maxlength="60" placeholder="제목(예: 옥상 누수)" aria-label="메모 제목" enterkeyhint="done">
                     <span class="sk-spacer"></span>
                     <button type="button" class="sk-btn sk-new" data-sk="new" title="새 메모 만들기">＋ 새 메모</button>
                     <button type="button" class="sk-btn" data-sk="close" title="닫기(저장)">✕</button>
@@ -1271,6 +1273,17 @@
             else if (a === 'new') { sketchSave(false); sketchOpenSheet(null); }
         });
         el.querySelector('[data-sk-width]').addEventListener('input', (e) => { sketchUi.width = Number(e.target.value) || 3; });
+        // 2026-12-13 [U23] 메모 제목 — 탭에 「메모-1 · 옥상 누수」로 보여 여러 장일 때 바로 찾게(데이터 title 칸은 원래 있음)
+        const titleInput = el.querySelector('[data-sk-title]');
+        titleInput.addEventListener('input', () => {
+            if (!sketchUi.sheet) return;
+            const v = String(titleInput.value || '').slice(0, 60);
+            if (v === (sketchUi.sheet.title || '')) return;
+            sketchUi.sheet.title = v;
+            sketchUi.dirty = true;
+        });
+        titleInput.addEventListener('change', () => { if (sketchUi.sheet && sketchUi.dirty && (sketchUi.sheet.id || sketchUi.strokes.length)) sketchSave(false); });
+        titleInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); titleInput.blur(); } });
         const cv = sketchUi.canvas;
         cv.addEventListener('pointerdown', sketchPointerDown);
         cv.addEventListener('pointermove', sketchPointerMove);
@@ -1283,9 +1296,15 @@
         window.addEventListener('keydown', (e) => {
             if (el.hidden) return;
             const k = String(e.key || '').toLowerCase();
+            // 제목 칸에서 글 쓰는 중이면 Ctrl+Z 등은 글자 되돌리기 그대로(그림 되돌리기 아님)
+            if (k !== 'escape' && e.target && e.target.matches && e.target.matches('[data-sk-title]')) return;
             if ((e.ctrlKey || e.metaKey) && k === 'z') { e.preventDefault(); e.stopPropagation(); if (e.shiftKey) sketchRedo(); else sketchUndo(); }
             else if ((e.ctrlKey || e.metaKey) && k === 'y') { e.preventDefault(); e.stopPropagation(); sketchRedo(); }
-            else if (k === 'escape') { e.preventDefault(); e.stopPropagation(); void sketchClose(); }
+            else if (k === 'escape') {
+                e.preventDefault(); e.stopPropagation();
+                if (e.target && e.target.matches && e.target.matches('[data-sk-title]')) { e.target.blur(); return; }
+                void sketchClose();
+            }
         }, true);
         return el;
     }
@@ -1400,7 +1419,7 @@
         sketchSeqAttach(window.state);
         const tabs = api.buildingTabs(window.state, sketchUi.bldgId, me);
         const html = tabs.map((t) => `<button type="button" role="tab" class="sk-tab${t.id === curId ? ' active' : ''}${t.mine ? ' mine' : ''}" data-sk-tab="${esc(t.id)}" aria-selected="${t.id === curId}" title="${esc((t.by || '작성자 없음') + (t.title ? ' · ' + t.title : ''))}">`
-            + `<span class="sk-tab-name">${esc(t.label)}</span>${t.title ? `<span class="sk-tab-sub">${esc(t.title)}</span>` : (t.provisional ? '<span class="sk-tab-sub">번호 미확정</span>' : '')}</button>`);
+            + `<span class="sk-tab-name">${esc(t.label)}${t.title ? ` · ${esc(t.title.length > 14 ? t.title.slice(0, 14) + '…' : t.title)}` : ''}</span>${t.provisional ? '<span class="sk-tab-sub">번호 미확정</span>' : ''}</button>`);
         if (!curId || !tabs.some((t) => t.id === curId)) {
             html.push(`<button type="button" role="tab" class="sk-tab sk-tab-new active" data-sk-tab="" aria-selected="true"><span class="sk-tab-name">새 ${esc(api.nextMineLabel(window.state, sketchUi.bldgId, me))}</span><span class="sk-tab-sub">작성 중</span></button>`);
         }
@@ -1420,6 +1439,13 @@
         const cur = api.listFor(window.state, sketchUi.floorKey).find((r) => r.id === sketchUi.sheet.id);
         return api.mergeEditorStrokes(sketchUi.strokes, cur ? cur.strokes : [], sketchUi.sessionKeys);
     }
+    /** 2026-12-13 [B36] 이번 창에서 그려 저장까지 했다가 되돌리기·전체 지우기로 뺀 획 — 병합에서 되살아나지 않게 기록 */
+    function sketchGoneKeysToSave() {
+        const api = sketchApi();
+        if (!api || typeof api.goneKeysForSave !== 'function' || !sketchUi.sheet || !sketchUi.sheet.id) return [];
+        const cur = api.listFor(window.state, sketchUi.floorKey).find((r) => r.id === sketchUi.sheet.id);
+        return api.goneKeysForSave(sketchUi.strokes, cur ? cur.strokes : [], sketchUi.sessionKeys);
+    }
 
     function sketchOpenSheet(rec) {
         sketchUi.floorKey = sketchKeyFor(rec && rec.id);
@@ -1434,6 +1460,8 @@
         // 획 ID(i)를 지킨다 — 빠지면 같은 메모를 다시 저장할 때 획이 두 번 합쳐졌다(획 ID로 합치기)
         sketchUi.strokes = rec ? (rec.strokes || []).map((s) => Object.assign({ c: s.c, w: s.w, e: s.e, p: s.p.slice() }, s.i ? { i: s.i } : {})) : [];
         sketchUi.sessionKeys = new Set();
+        const titleEl = sketchUi.el.querySelector('[data-sk-title]');
+        if (titleEl) titleEl.value = sketchUi.sheet.title || '';
         sketchUi.undo = [];
         sketchUi.redo = [];
         sketchUi.dirty = false;
@@ -1463,6 +1491,7 @@
             id: sketchUi.sheet.id, title: sketchUi.sheet.title, w: sketchUi.sheet.w, h: sketchUi.sheet.h,
             x: sketchUi.sheet.x, y: sketchUi.sheet.y,
             strokes: (typeof sketchStrokesToSave === 'function') ? sketchStrokesToSave() : sketchUi.strokes,
+            gone: sketchGoneKeysToSave(),
             // 작성자는 새 메모에만(이전 메모를 이어 써도 남의 것으로 바뀌지 않게)
             by: sketchUi.sheet.id ? '' : sketchMe().name, byUid: sketchUi.sheet.id ? '' : sketchMe().uid
         });

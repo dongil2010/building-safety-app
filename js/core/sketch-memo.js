@@ -53,11 +53,22 @@
         ensureMaps(st);
         var t = Number(now) || Date.now();
         var list = st.sketchMemos[floorKey] || (st.sketchMemos[floorKey] = []);
-        var strokes = (sheet.strokes || []).map(cleanStroke).filter(Boolean);
         var cur = sheet.id ? list.find(function (r) { return r && r.id === sheet.id; }) : null;
+        // 2026-12-13 [B36] 지운 획 기록(gone) — 이 메모에서 작성 중 되돌리기·전체 지우기로 뺀, 이미 저장됐던 획 ID.
+        //   병합(획 합집합) 때 서버 쪽 옛 사본에 남은 그 획이 되살아나지 않게 한다. 지운 획을 다시 실행(redo)으로 살리면
+        //   새 획 ID를 줘서(다른 기기에 남은 gone 기록과 부딪히지 않게) 새 획으로 다룬다.
+        var oldGone = goneSetOf(cur);
+        var strokes = (sheet.strokes || []).map(cleanStroke).filter(Boolean).map(function (x) {
+            if (oldGone.has(strokeKey(x)) && x.i) x.i = reviveStrokeId(x.i, t);
+            return x;
+        });
+        var gone = new Set(oldGone);
+        (sheet.gone || []).forEach(function (k) { if (k && String(k).indexOf('i:') === 0) gone.add(String(k)); });
+        strokes = strokes.filter(function (x) { return !gone.has(strokeKey(x)); });
         var rec = {
             id: (cur && cur.id) || sheet.id || newId(t),
-            title: String(sheet.title || (cur && cur.title) || '').slice(0, 60),
+            // [U23] 빈 제목으로 지우는 것도 저장되게(예전엔 빈 값이면 옛 제목으로 돌아갔다). 제목을 안 넘기면(null) 그대로
+            title: String(sheet.title != null ? sheet.title : ((cur && cur.title) || '')).trim().slice(0, 60),
             w: Math.max(100, Math.round(Number(sheet.w) || (cur && cur.w) || 1200)),
             h: Math.max(100, Math.round(Number(sheet.h) || (cur && cur.h) || 1600)),
             strokes: strokes,
@@ -71,11 +82,43 @@
             updatedAt: Math.max(t, ((cur && cur.updatedAt) || 0) + 1)
         };
         if (!rec.byUid) delete rec.byUid;
+        if (gone.size) rec.gone = capGone(Array.from(gone));
         if (rec.x == null) delete rec.x;
         if (rec.y == null) delete rec.y;
         if (cur) list[list.indexOf(cur)] = rec; else list.push(rec);
         // 같은 id 묘비가 있으면(지운 뒤 되돌리기 등) 새 저장이 더 나중이라 병합에서 살아남는다
         return rec;
+    }
+
+    var MAX_GONE = 3000;   // 한 장의 지운 획 기록 한도(오래된 것부터 버림 — 획 ID 한 개 약 20자)
+    function goneSetOf(rec) {
+        return new Set(((rec && Array.isArray(rec.gone)) ? rec.gone : []).map(String));
+    }
+    function capGone(arr) { return arr.length > MAX_GONE ? arr.slice(arr.length - MAX_GONE) : arr; }
+    function reviveStrokeId(id, now) {
+        return String(id).slice(0, 24) + 'r' + (Number(now) || Date.now()).toString(36) + Math.random().toString(36).slice(2, 5);
+    }
+    /**
+     * 2026-12-13 [B36] 저장할 때 「지운 획」으로 남길 키: 저장소에 있던 획 중 이번 창에서 그렸다가(sessionKeys) 지금 창에는 없는 것.
+     * 열었을 때 있던 획(남의 것 포함)은 창에서 지울 수 없으므로 여기 들어오지 않는다. 획 ID 있는 것만.
+     */
+    function goneKeysForSave(editorStrokes, storedStrokes, sessionKeys) {
+        var drop = sessionKeys instanceof Set ? sessionKeys : new Set(sessionKeys || []);
+        var keep = new Set((editorStrokes || []).map(strokeKey));
+        var out = [];
+        (storedStrokes || []).forEach(function (x) {
+            var k = strokeKey(x);
+            if (x && x.i && drop.has(k) && !keep.has(k)) out.push(k);
+        });
+        return out;
+    }
+    /** 두 사본의 지운 획 기록을 합치고, 그 획을 뺀 합집합 */
+    function unionStrokesWithGone(a, aGone, b, bGone) {
+        var gone = new Set();
+        (aGone || []).forEach(function (k) { gone.add(String(k)); });
+        (bGone || []).forEach(function (k) { gone.add(String(k)); });
+        var strokes = unionStrokes(a, b).filter(function (x) { return !gone.has(strokeKey(x)); });
+        return { strokes: strokes, gone: capGone(Array.from(gone)) };
     }
 
     function pickNum(a, b) {
@@ -89,15 +132,28 @@
      * me: 지금 사용자 이름(같으면 이름 생략). 메모는 고치거나 지우지 않고 늘 새 항목으로 쌓인다.
      */
     function authorKey(rec) { return String((rec && rec.by) || '').trim(); }
+    /**
+     * 2026-12-13 [B36] 같은 작성자인가 — 계정 uid가 양쪽에 있으면 uid로(동명이인·이름 변경에도 맞게, memo-author-sync와 같은 기준),
+     * 한쪽이라도 uid가 없으면(옛 메모·이름만 넘긴 호출) 이름으로.
+     */
+    function sameAuthor(rec, me) {
+        var m = normMe(me);
+        if (!rec) return false;
+        if (rec.byUid && m.uid) return String(rec.byUid) === m.uid;
+        var n = authorKey(rec);
+        return !!n && !!m.name && n === m.name;
+    }
+    /** 번호 묶음 키: 나면 'me', 아니면 계정 uid → 이름 → '' */
+    function groupKeyFor(rec, me) { return sameAuthor(rec, me) ? 'me' : ownerKey(rec); }
     function labelFor(st, floorKey, id, me) {
         var list = listFor(st, floorKey);
         var rec = list.find(function (r) { return r.id === id; });
-        var who = rec ? authorKey(rec) : String(me || '').trim();
-        var mine = list.filter(function (r) { return authorKey(r) === who; });
+        var who = rec ? groupKeyFor(rec, me) : 'me';
+        var mine = list.filter(function (r) { return groupKeyFor(r, me) === who; });
         var i = rec ? mine.indexOf(rec) : -1;
         var n = i >= 0 ? i + 1 : mine.length + 1;
-        var meKey = String(me || '').trim();
-        return (who && who !== meKey ? who + ' ' : '') + '메모-' + n;
+        var name = rec && who !== 'me' ? authorKey(rec) : '';
+        return (name ? name + ' ' : '') + '메모-' + n;
     }
 
     /**
@@ -108,26 +164,24 @@
     function pickInitialSheet(st, floorKey, me) {
         var list = listFor(st, floorKey);
         if (!list.length) return null;
-        var meKey = String(me || '').trim();
         var newest = function (arr) {
             return arr.slice().sort(function (a, b) {
                 return ((b.updatedAt || b.createdAt || 0) - (a.updatedAt || a.createdAt || 0)) || ((b.createdAt || 0) - (a.createdAt || 0));
             })[0] || null;
         };
-        var mine = meKey ? list.filter(function (r) { return authorKey(r) === meKey; }) : [];
+        var mine = list.filter(function (r) { return sameAuthor(r, me); });
         return newest(mine.length ? mine : list);
     }
 
     /** 창 위 메모 탭(만든 순서) — { id, label, by, mine, updatedAt, strokes } */
     function sheetTabs(st, floorKey, me) {
-        var meKey = String(me || '').trim();
         return listFor(st, floorKey).map(function (r) {
             return {
                 id: r.id,
                 label: labelFor(st, floorKey, r.id, me),
                 title: r.title || '',
                 by: authorKey(r),
-                mine: !!meKey && authorKey(r) === meKey,
+                mine: sameAuthor(r, me),
                 updatedAt: r.updatedAt || r.createdAt || 0,
                 strokes: (r.strokes || []).length
             };
@@ -173,6 +227,7 @@
             items: listFor(st, floorKey).map(function (m) {
                 var o = { id: m.id, title: m.title || '', w: m.w, h: m.h, strokes: m.strokes || [], by: m.by || '', createdAt: m.createdAt || 0, updatedAt: m.updatedAt || 0 };
                 if (m.byUid) o.byUid = m.byUid;
+                if (Array.isArray(m.gone) && m.gone.length) o.gone = m.gone.slice();   // [B36] 지운 획 기록(옛 앱은 모르는 칸 — 무시)
                 if (m.fromFloor) o.fromFloor = m.fromFloor;
                 if (m.x != null && m.y != null) { o.x = m.x; o.y = m.y; }
                 return o;
@@ -196,7 +251,8 @@
 
     /**
      * 2026-10-16 같은 메모(같은 id)를 여러 사람·기기가 이어 쓰면 획을 합친다(합집합) — 나중 저장이 통째로 이겨
-     * 남의 획이 사라지지 않게. 순서: 한쪽(a) 순서 + 다른 쪽에만 있는 획을 뒤에. 지우는 기능이 없으므로 묘비 없음.
+     * 남의 획이 사라지지 않게. 순서: 한쪽(a) 순서 + 다른 쪽에만 있는 획을 뒤에.
+     * (2026-12-13 [B36] 작성 중 지운 저장된 획은 장의 gone 기록으로 따로 뺀다 — unionStrokesWithGone)
      */
     function unionStrokes(a, b) {
         var seen = new Set();
@@ -220,11 +276,15 @@
         var serverItems = (pack.items || []).map(function (sv) {
             var lc = sv && sv.id ? localById[sv.id] : null;
             if (!lc) return sv;
-            var merged = unionStrokes(sv.strokes, lc.strokes);
+            // [B36] 획 합집합에서 어느 쪽이든 「지운 획」으로 적힌 것은 뺀다(서버 옛 사본에 남은 지운 획이 되살아나던 문제)
+            var mg = unionStrokesWithGone(sv.strokes, sv.gone, lc.strokes, lc.gone);
             var at = Math.max(Number(sv.updatedAt) || 0, Number(lc.updatedAt) || 0);
-            lc.strokes = merged;
+            lc.strokes = mg.strokes;
             lc.updatedAt = at;
-            return Object.assign({}, sv, { strokes: merged, updatedAt: at });
+            if (mg.gone.length) lc.gone = mg.gone;
+            var out = Object.assign({}, sv, { strokes: mg.strokes, updatedAt: at });
+            if (mg.gone.length) out.gone = mg.gone;
+            return out;
         });
         var o1 = {}; o1[floorKey] = serverItems;
         var o2 = {}; o2[floorKey] = pack.deletedIds || [];
@@ -320,7 +380,9 @@
                     changed++;
                     return;
                 }
-                var merged = unionStrokes(cur.strokes, r.strokes);
+                var mg = unionStrokesWithGone(cur.strokes, cur.gone, r.strokes, r.gone);
+                var merged = mg.strokes;
+                if (mg.gone.length) cur.gone = mg.gone;
                 if (merged.length !== (cur.strokes || []).length) {
                     cur.strokes = merged;
                     cur.updatedAt = Math.max(Number(cur.updatedAt) || 0, Number(r.updatedAt) || 0) + 1;
@@ -438,7 +500,10 @@
         pickInitialSheet: pickInitialSheet,
         sheetTabs: sheetTabs,
         mergeEditorStrokes: mergeEditorStrokes,
+        goneKeysForSave: goneKeysForSave,
         unionStrokes: unionStrokes,
+        unionStrokesWithGone: unionStrokesWithGone,
+        sameAuthor: sameAuthor,
         strokeKey: strokeKey,
         placedPoint: placedPoint,
         packFor: packFor,

@@ -4367,7 +4367,9 @@
     }
 
     /** 도면 + 결함 마킹을 도면 방향 그대로 작게 그린다(범위 정하기 미리보기·자동 맞춤 계산용). 범례는 안 그린다. */
-    function renderFloorPreviewCanvas(imgObj, maxSide) {
+    function renderFloorPreviewCanvas(imgObj, maxSide, floorCodeArg) {
+        // 2026-12-13 [U24] 다른 층도 계산할 수 있게 층 코드를 받는다(없으면 지금 층)
+        const fcode = floorCodeArg || state.currentFloor;
         const imgW = imgObj.naturalWidth;
         const imgH = imgObj.naturalHeight;
         const k = Math.min(1, maxSide / Math.max(imgW, imgH));
@@ -4379,10 +4381,11 @@
         ctx.fillRect(0, 0, canvas.width, canvas.height);
         ctx.save();
         ctx.scale(canvas.width / imgW, canvas.height / imgH);
-        drawFloorDrawingImage(ctx, imgObj, imgW, imgH, getFloorDrawingDarken(state.currentBuildingId, state.currentFloor));
-        const key = `${state.currentBuildingId}_${state.currentFloor}`;
-        const defects = filterMapPlacedDefects(state.defects[key] || getCurrentFloorDefects() || []);
-        drawFloorDefectsForReport(ctx, defects, state.currentBuildingId, state.currentFloor);
+        drawFloorDrawingImage(ctx, imgObj, imgW, imgH, getFloorDrawingDarken(state.currentBuildingId, fcode));
+        const key = `${state.currentBuildingId}_${fcode}`;
+        const onScreenFloor = fcode === state.currentFloor;
+        const defects = filterMapPlacedDefects(state.defects[key] || (onScreenFloor ? getCurrentFloorDefects() : []) || []);
+        drawFloorDefectsForReport(ctx, defects, state.currentBuildingId, fcode);
         ctx.restore();
         return canvas;
     }
@@ -4391,12 +4394,12 @@
      * 자동 맞춤 — 도면 내용(제목·치수선 포함)과 결함 마킹이 모두 들어가는 가장 작은 범위에 여유를 둔다.
      * 도면 가장자리의 테두리선은 내용으로 치지 않는다. 계산할 수 없으면 null.
      */
-    function computeAutoPrintCrop(imgObj) {
+    function computeAutoPrintCrop(imgObj, floorCodeArg) {
         const api = printCropApi();
         if (!api || !imgObj) return null;
         const imgW = imgObj.naturalWidth;
         const imgH = imgObj.naturalHeight;
-        const small = renderFloorPreviewCanvas(imgObj, 900);
+        const small = renderFloorPreviewCanvas(imgObj, 900, floorCodeArg);
         let data;
         try {
             data = small.getContext('2d').getImageData(0, 0, small.width, small.height).data;
@@ -4412,6 +4415,59 @@
         if (!crop) return null;
         // 여백을 자르면 범례가 도면 내용 위에 올라갈 수 있다 — 안 가리는 구석으로
         return api.normalizeCrop(placeLegendInPrintCrop(crop, imgW, imgH, { data, w: small.width, h: small.height }), imgW, imgH) || crop;
+    }
+
+    /** 층 도면 그림(다 불러온 것) — 지금 층·캐시를 먼저, 없으면 층 도면 주소에서 받는다(픽셀을 읽어야 하므로 CORS 허용 그림만) */
+    function loadFloorDrawingImageForCrop(bldg, floorCode) {
+        const bId = bldg && bldg.id;
+        const usable = (img) => !!(img && img.complete && img.naturalWidth > 0);
+        if (bId === state.currentBuildingId && floorCode === state.currentFloor) {
+            const cur = getCurrentFloorDrawingImage();
+            if (cur) return Promise.resolve(cur);
+        }
+        const cached = state.floorImageCache ? state.floorImageCache[`${bId}_${floorCode}`] : null;
+        if (usable(cached)) return Promise.resolve(cached);
+        const src = (bldg.floorDrawings && bldg.floorDrawings[floorCode]) || null;
+        if (!src || (typeof isUsableRasterDrawingUrl === 'function' && !isUsableRasterDrawingUrl(src))) return Promise.resolve(null);
+        return new Promise((resolve) => {
+            const im = new Image();
+            if (/^https?:/i.test(src)) im.crossOrigin = 'anonymous';
+            const timer = setTimeout(() => resolve(null), 20000);
+            im.onload = () => { clearTimeout(timer); resolve(usable(im) ? im : null); };
+            im.onerror = () => { clearTimeout(timer); resolve(null); };
+            im.src = src;
+        });
+    }
+
+    /**
+     * 2026-12-13 [U24] 「이 건물 전 층 여백 자동 맞춤」 — 층마다 도면 내용(도곽 제외, inkBounds)과 결함 마킹이 다 들어가는
+     * 가장 작은 범위를 각각 계산해 넣는다. 「전체 층에 적용」(같은 비율 복사)과 달리 층마다 따로 맞춘다.
+     * 반환: { done:[층], skipped:[층] } — 도면이 없거나 못 읽은 층·자를 여백이 없는 층은 그대로 둔다.
+     */
+    async function autoPrintCropAllFloors(bldg, floorCodes, onProgress) {
+        const api = printCropApi();
+        const out = { done: [], skipped: [] };
+        if (!api || !bldg || !bldg.id) return out;
+        if (!state.floorPrintCrops || typeof state.floorPrintCrops !== 'object') state.floorPrintCrops = {};
+        for (let i = 0; i < floorCodes.length; i++) {
+            const fc = floorCodes[i];
+            if (typeof onProgress === 'function') onProgress(i + 1, floorCodes.length, fc);
+            let crop = null;
+            let img = null;
+            try {
+                img = await loadFloorDrawingImageForCrop(bldg, fc);
+                crop = img ? computeAutoPrintCrop(img, fc) : null;
+            } catch (e) {
+                console.warn('[출력 범위] 전 층 자동 맞춤 실패:', fc, e);
+                crop = null;
+            }
+            if (!crop || !img) { out.skipped.push(fc); continue; }
+            const stored = api.toStored(crop, img.naturalWidth, img.naturalHeight);
+            if (!stored) { out.skipped.push(fc); continue; }
+            state.floorPrintCrops[getFloorMapStyleKey(bldg.id, fc)] = stored;
+            out.done.push(fc);
+        }
+        return out;
     }
 
     /** 범위를 정했을 때 종이에서 몇 배로 커지는가(도면 전체를 넣을 때 대비) */
@@ -4466,6 +4522,7 @@
                     <button type="button" class="btn btn-sm" data-role="legend" ${isNdt ? 'hidden' : ''} title="범위 안에서 범례를 놓을 구석을 바꿉니다"><i class="fa-solid fa-list"></i> 범례 자리 바꾸기</button>
                     <button type="button" class="btn btn-sm" data-role="reset">도면 전체(기본)</button>
                     <button type="button" class="btn btn-sm" data-role="all" title="지금 범위(도면 크기 대비 비율)를 이 동의 모든 층에 똑같이 넣습니다"><i class="fa-solid fa-layer-group"></i> 전체 층에 적용</button>
+                    <button type="button" class="btn btn-sm" data-role="autoAll" ${isNdt ? 'hidden' : ''} title="층마다 도면 여백(도곽 테두리 제외)을 따로 찾아 각 층에 맞는 출력 범위를 한 번에 넣습니다"><i class="fa-solid fa-wand-magic-sparkles"></i> 전 층 여백 자동 맞춤</button>
                     <span style="flex:1;"></span>
                     <button type="button" class="btn btn-sm" data-role="cancel">취소</button>
                     <button type="button" class="btn btn-sm btn-primary" data-role="save">저장</button>
@@ -4656,6 +4713,35 @@
             window.showToast(stored
                 ? `${codes.length}개 층 ${what} 출력 범위를 저장했습니다.`
                 : `${codes.length}개 층 ${what}를 도면 전체로 출력합니다.`, 'success', 3500);
+        });
+        // 2026-12-13 [U24] 층마다 따로 자동 맞춤(같은 비율 복사가 아니라 각 층 도면 여백 기준)
+        overlay.querySelector('[data-role="autoAll"]').addEventListener('click', async () => {
+            const bldg = state.currentBuilding;
+            const codes = printCropAllFloorCodes(bldg, fc);
+            if (!bldg || !codes.length) return;
+            const ok = await window.appConfirm(`이 동의 ${codes.length}개 층 위치도 출력 범위를 층마다 도면 여백에 맞춰 자동으로 정합니다.\n다른 층에 정해 둔 범위는 덮어씁니다. 도면이 없거나 자를 여백이 없는 층은 그대로 둡니다.`,
+                { title: '전 층 여백 자동 맞춤', okText: '자동 맞춤' });
+            if (!ok) return;
+            let res = null;
+            try {
+                window.showLoading && window.showLoading('층마다 도면 여백을 찾는 중…');
+                res = await autoPrintCropAllFloors(bldg, codes, (n, total) => {
+                    if (window.showLoading) window.showLoading(`층마다 도면 여백을 찾는 중… (${n}/${total})`);
+                });
+            } finally {
+                window.hideLoading && window.hideLoading();
+            }
+            if (!res || !res.done.length) {
+                window.showToast('자동으로 맞출 수 있는 층이 없었습니다(도면이 없거나 여백을 찾지 못함).', 'info', 4500);
+                return;
+            }
+            if (typeof saveStateToLocalStorage === 'function') saveStateToLocalStorage();
+            if (typeof scheduleSyncToFirebase === 'function') scheduleSyncToFirebase();
+            close();
+            if (typeof drawCanvas === 'function') drawCanvas();
+            const skipped = res.skipped.length
+                ? ` (그대로 둔 층 ${res.skipped.length}개: ${res.skipped.slice(0, 4).map((c) => stripFloorCodeSuffix(window.getFloorLabelFromCode(c))).join(', ')}${res.skipped.length > 4 ? ' 등' : ''})` : '';
+            window.showToast(`${res.done.length}개 층 위치도 출력 범위를 도면 여백에 맞췄습니다.${skipped}`, 'success', 5000);
         });
         overlay.querySelector('[data-role="save"]').addEventListener('click', () => {
             const norm = crop ? api.normalizeCrop(crop, imgW, imgH) : null;

@@ -252,6 +252,41 @@
         }
     };
 
+    /**
+     * 2026-12-13 [U25] 서버 보관(기기 용량 정리로 내려 둔) 회차 배지 — 「☁️ 서버 보관」.
+     * 누르면(행 열기와 따로) 온라인이면 지금 서버에서 미리 받아 두고(현장 오프라인 대비), 오프라인이면 왜 못 여는지 알려 준다.
+     */
+    function roundArchivedTagHtml(ids) {
+        const list = (ids || []).filter(Boolean).map(String);
+        const safe = escapeHtml(list.join(','));
+        return `<button type="button" class="round-archived-tag" data-archived-ids="${safe}"`
+            + ` title="끝난 회차라 이 기기 저장본에서 내려 두고 서버에만 보관 중입니다. 눌러서 미리 받아 두면 현장(인터넷 없음)에서도 열 수 있습니다.">☁️ 서버 보관</button>`;
+    }
+    async function onRoundArchivedTagClick(btn) {
+        const ids = String(btn.getAttribute('data-archived-ids') || '').split(',').filter(Boolean);
+        const bldgs = ids.map((id) => (window.state.buildings || []).find((b) => b && String(b.id) === id)).filter(Boolean);
+        if (!bldgs.length) return;
+        if (navigator.onLine === false) {
+            await window.appAlert('이 회차는 기기 용량을 아끼려고 이 기기에서 내려 두고 서버에만 보관 중입니다.\n'
+                + '인터넷에 연결된 곳에서 이 배지를 한 번 누르거나 회차를 열면 다시 받아 오고, 그 뒤에는 인터넷 없이도 열 수 있습니다.', { title: '☁️ 서버 보관 회차' });
+            return;
+        }
+        const ok = await window.appConfirm('서버에 보관된 이 회차의 자료를 지금 이 기기로 받아 둘까요?\n현장(인터넷 없음)에서 열 일이 있으면 출발 전에 받아 두세요.', { title: '☁️ 서버 보관 회차', okText: '받아 두기' });
+        if (!ok) return;
+        const done = typeof window.ensureArchivedReady === 'function' ? await window.ensureArchivedReady(bldgs, '미리 받기') : false;
+        if (done) {
+            window.showToast('보관된 회차를 이 기기로 받아 두었습니다. 이제 인터넷 없이도 열 수 있습니다.', 'success', 3500);
+            if (typeof window.renderDashboard === 'function') window.renderDashboard();
+        }
+    }
+    document.addEventListener('click', (e) => {
+        const btn = e.target && e.target.closest && e.target.closest('.round-archived-tag[data-archived-ids]');
+        if (!btn) return;
+        e.preventDefault();
+        e.stopPropagation();   // 행(회차 열기) 클릭으로 새지 않게
+        void onRoundArchivedTagClick(btn);
+    }, true);
+
     /** 모바일·Android 앱 뒤로가기 인터셉트 대상 */
     function shouldHandleAppBack() {
         try {
@@ -259,7 +294,68 @@
         } catch (_) { /* ignore */ }
         if (typeof layoutIsCompactWidth === 'function' && layoutIsCompactWidth()) return true;
         if (typeof layoutIsMobileWidth === 'function' && layoutIsMobileWidth()) return true;
+        // 2026-12-13 [B35] 가로 태블릿(폭 > 1024)·설치형 웹앱도 손가락이 주 입력이면 뒤로가기 = 열린 창 닫기
+        //   (예전엔 폭만 봐서 브라우저 뒤로가기가 그대로 실행됐다). 마우스 PC는 그대로 브라우저 동작.
+        try {
+            if (window.matchMedia && window.matchMedia('(hover: none) and (pointer: coarse)').matches) return true;
+            if (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches
+                && (navigator.maxTouchPoints || 0) > 0) return true;
+        } catch (_) { /* ignore */ }
         return false;
+    }
+
+    /** 화면에 실제로 보이는 창인가(hidden·display:none·visibility:hidden 이 아님) */
+    function isElVisibleForBack(el) {
+        if (!el || el.hidden || !el.isConnected) return false;
+        try {
+            const cs = window.getComputedStyle(el);
+            if (cs.display === 'none' || cs.visibility === 'hidden') return false;
+        } catch (_) { return isModalElOpen(el); }
+        return true;
+    }
+
+    /** 창의 닫기(✕/취소) 버튼을 눌러 각 창 고유의 정리 코드를 그대로 탄다. 버튼이 없으면 숨김만. */
+    function closeModalElForBack(el) {
+        const btn = el.querySelector('.modal-close, [data-role="cancel"], [data-close], [data-action="close"]');
+        if (btn && !btn.disabled) {
+            btn.click();
+            // 닫기 버튼이 확인을 묻거나(비동기) 아무것도 안 했어도 뒤로가기는 처리된 것으로 본다
+            return true;
+        }
+        el.classList.remove('open');
+        el.style.display = 'none';
+        el.hidden = true;
+        return true;
+    }
+
+    /** 창의 쌓임 순서 값(z-index, 없으면 0) */
+    function backZIndexOf(el) {
+        try {
+            const z = parseInt(window.getComputedStyle(el).zIndex, 10);
+            return Number.isFinite(z) ? z : 0;
+        } catch (_) { return 0; }
+    }
+
+    /**
+     * 2026-12-13 [B35] 위 목록에 따로 적지 않은 모든 정적 모달(.modal-overlay) 중 가장 위에 보이는 창 하나를 닫는다.
+     * 홈의 동 추가·점검회차 추가·직원 가입 승인·비밀번호 재설정·회원 탈퇴, 스타일·범례·조사표 열·엑셀 가져오기 등
+     * 목록에서 빠져 있던 창 때문에 뒤로가기가 앱 종료(CapApp.exitApp)로 새던 것을 막는다. z-index가 같으면 DOM에서 뒤의 것.
+     */
+    // 로그인 화면은 닫는 창이 아니다(뒤로가기 = 앱 종료 그대로)
+    const BACK_NEVER_CLOSE_IDS = new Set(['loginOverlay']);
+    function closeTopGenericModalForBack(onlyIds) {
+        const nodes = onlyIds
+            ? onlyIds.map((id) => document.getElementById(id)).filter(Boolean)
+            : Array.prototype.slice.call(document.querySelectorAll('.modal-overlay'));
+        let top = null;
+        let topZ = -Infinity;
+        nodes.forEach((el) => {
+            if (BACK_NEVER_CLOSE_IDS.has(el.id) || !isElVisibleForBack(el)) return;
+            const z = backZIndexOf(el);
+            if (z >= topZ) { top = el; topZ = z; }
+        });
+        if (!top) return false;
+        return closeModalElForBack(top);
     }
 
     function isModalElOpen(el) {
@@ -270,8 +366,39 @@
     }
 
     /** 뒤로가기: 열린 창/시트만 닫고 홈으로 나가지 않음 */
+    /**
+     * 2026-12-13 [B35] 화면 가장 위에 뜨는 동적 창부터(z-index 큰 순): 사진 자르기(2147483000) → 도면 편집기(20000)
+     *   → 손글씨 메모 → 출력 범위(10050). 예전엔 이 창들이 빠져 뒤의 수정창이 대신 닫히거나 확인창이 가려졌다.
+     */
+    function closeTopDynamicOverlayForBack() {
+        const photoCropEl = document.getElementById('bsaPhotoCrop');
+        if (photoCropEl && typeof photoCropEl._bsaCancel === 'function') {
+            photoCropEl._bsaCancel();
+            return true;
+        }
+        const drawingEditor = window.BSA && window.BSA.drawingEditor;
+        if (drawingEditor && typeof drawingEditor.isOpen === 'function' && drawingEditor.isOpen()) {
+            if (typeof drawingEditor.backPress === 'function') drawingEditor.backPress();
+            else if (typeof drawingEditor.close === 'function') drawingEditor.close();
+            return true;
+        }
+        const sketchEl = document.getElementById('sketchMemoOverlay');
+        if (sketchEl && !sketchEl.hidden && typeof window.closeSketchMemo === 'function') {
+            void window.closeSketchMemo();
+            return true;
+        }
+        const printCropEl = document.getElementById('printCropModal');
+        if (printCropEl && printCropEl.isConnected) {
+            const cancelBtn = printCropEl.querySelector('[data-role="cancel"]');
+            if (cancelBtn) cancelBtn.click(); else printCropEl.remove();
+            return true;
+        }
+        return false;
+    }
+
     function tryCloseTopOverlayForBack() {
         try {
+            if (closeTopDynamicOverlayForBack()) return true;   // [B35] 사진 자르기·도면 편집기·손글씨·출력 범위
             // 직접 입력 자식 팝업이 떠 있으면 그것만 닫고 부모 수정창은 유지
             if (window.BsaTypingPopup && typeof window.BsaTypingPopup.isOpen === 'function' && window.BsaTypingPopup.isOpen()) {
                 window.BsaTypingPopup.close('cancel');
@@ -316,6 +443,8 @@
                 optionManagerEl.style.display = 'none';
                 return true;
             }
+            // 2026-12-13 [B35] 수정창·건물 편집창 위에 겹쳐 뜨는 창(회차 옮기기·도면 미리보기)은 아래 창보다 먼저
+            if (closeTopGenericModalForBack(['surveyRoundReassignModal', 'drawingPreviewLightbox'])) return true;
             if (typeof isDefectModalOpen === 'function' && isDefectModalOpen() && typeof closeDefectModal === 'function') {
                 closeDefectModal();
                 return true;
@@ -368,6 +497,8 @@
                     return true;
                 }
             }
+            // 2026-12-13 [B35] 나머지 정적 모달 전부 — 가장 위에 보이는 것 하나
+            if (closeTopGenericModalForBack()) return true;
             if (typeof window.closeAllMobileCanvasSheets === 'function'
                 && document.querySelector('.is-mobile-sheet-open, .is-pc-size-panel-open')) {
                 window.closeAllMobileCanvasSheets();
@@ -1013,7 +1144,7 @@
                 // 2026-12-06 회차 보관: 이 기기에서 내려 둔 회차 표시(열 때 서버에서 받음)
                 const archivedTag = (typeof window.isBuildingArchived === 'function' && members.length
                     && members.every((b) => b && window.isBuildingArchived(b.id)))
-                    ? `<span class="round-archived-tag" title="보고서를 다 낸 회차라 이 기기 저장본에서 내려 두었습니다. 열면 서버에서 받아 옵니다(인터넷 필요).">보관됨</span>` : '';
+                    ? roundArchivedTagHtml(members.map((b) => b.id)) : '';
                 // 단일: 회차 = 점검 시작 + 도면·전경. 여러 동: 회차 = 동 선택으로 진입
                 if (multiDong) {
                     return `
@@ -1053,7 +1184,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                 return `
                     <div class="building-row building-row-round building-row-round-single${roundRowMobileCls}" data-round-key="${safeRound}" data-id="${safeId}">
                         <div class="building-row-info" data-action="inspect" data-bldg-id="${safeId}">
-                            <span class="building-row-name">${escapeHtml(rowLabel)}${(dupCount > 1 && window.isBuildingArchived && window.isBuildingArchived(b0.id)) || (dupCount === 1 && archivedTag) ? `<span class="round-archived-tag" title="보고서를 다 낸 회차라 이 기기 저장본에서 내려 두었습니다. 열면 서버에서 받아 옵니다(인터넷 필요).">보관됨</span>` : ''}</span>
+                            <span class="building-row-name">${escapeHtml(rowLabel)}${(dupCount > 1 && window.isBuildingArchived && window.isBuildingArchived(b0.id)) ? roundArchivedTagHtml([b0.id]) : (dupCount === 1 && archivedTag ? archivedTag : '')}</span>
                             <span class="building-row-meta">${escapeHtml(rowHint)}</span>
                         </div>
                         <div class="building-row-actions building-row-actions-compact">

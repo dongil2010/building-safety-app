@@ -151,8 +151,13 @@
         return Object.assign({}, cleanSeq(localMap), cleanSeq(serverMap));
     }
 
-    /** 문서 내용 → 층 묶음 모양(합치기용). { memoPacks: { 층키: pack }, sketchPack } */
-    function toPacks(p, bldgId, roundCode, extraFloorKeys) {
+    /**
+     * 문서 내용 → 층 묶음 모양(합치기용). { memoPacks: { 층키: pack }, sketchPack }
+     * st(선택, 2026-12-13 [I17]): 이 기기 상태를 주면 지운 기록을 그 메모가 실제로 있는 층(또는 이미 묘비가 있는 층)에만 싣는다.
+     *   예전엔 이 건물 모든 층 pack에 복제해 deletedMemoIds가 층 수 × 지운 수로 불었다. st가 없으면 예전 방식(모든 층).
+     *   종류 구분도 /^memo_/만 보지 않고 st에서 찾은 자리(주석/손글씨)로 정한다 — 옛 형식 id 지운 기록이 빠지지 않게.
+     */
+    function toPacks(p, bldgId, roundCode, extraFloorKeys, st) {
         var prefix = String(bldgId) + '_';
         var memoPacks = {};
         var del = (p && p.deleted) || {};
@@ -163,13 +168,57 @@
         (extraFloorKeys || []).forEach(function (k) {
             if (String(k).indexOf(prefix) === 0 && !memoPacks[k]) memoPacks[k] = { items: [], deletedIds: [], deletedAt: {} };
         });
-        // 지운 기록은 어느 층 것인지 모르므로 이 건물 모든 층 pack에 같이 실어도 안전(id가 고유)
-        Object.keys(memoPacks).forEach(function (k) {
-            delIds.forEach(function (id) { if (/^memo_/.test(id)) { memoPacks[k].deletedIds.push(id); memoPacks[k].deletedAt[id] = del[id]; } });
-        });
         var sk = { items: (p && p.sketches) || [], deletedIds: [], deletedAt: {} };
-        delIds.forEach(function (id) { if (/^sketch_/.test(id)) { sk.deletedIds.push(id); sk.deletedAt[id] = del[id]; } });
-        return { memoPacks: memoPacks, sketchPack: sk, sketchKey: prefix + roundCode };
+        var sketchKey = prefix + roundCode;
+        function addMemoTomb(k, id) {
+            if (!memoPacks[k]) memoPacks[k] = { items: [], deletedIds: [], deletedAt: {} };
+            memoPacks[k].deletedIds.push(id);
+            memoPacks[k].deletedAt[id] = del[id];
+        }
+        function addSketchTomb(id) { sk.deletedIds.push(id); sk.deletedAt[id] = del[id]; }
+        if (st && typeof st === 'object') {
+            // 이 기기에서 각 id가 있는 자리: 주석 층키들 / 손글씨
+            var memoAt = {};
+            var sketchIds = {};
+            [['drawingMemos', false], ['deletedMemoIds', true]].forEach(function (pair) {
+                var m = st[pair[0]] || {};
+                Object.keys(m).forEach(function (k) {
+                    if (k.indexOf(prefix) !== 0 || k === sketchKey) return;
+                    (m[k] || []).forEach(function (r) {
+                        var id = pair[1] ? r : (r && r.id);
+                        if (id == null) return;
+                        id = String(id);
+                        (memoAt[id] = memoAt[id] || {})[k] = 1;
+                    });
+                });
+            });
+            [['sketchMemos', false], ['deletedSketchIds', true]].forEach(function (pair) {
+                var m = st[pair[0]] || {};
+                Object.keys(m).forEach(function (k) {
+                    if (k.indexOf(prefix) !== 0) return;
+                    (m[k] || []).forEach(function (r) {
+                        var id = pair[1] ? r : (r && r.id);
+                        if (id != null) sketchIds[String(id)] = 1;
+                    });
+                });
+            });
+            delIds.forEach(function (id) {
+                if (/^sketch_/.test(id) || sketchIds[id]) { addSketchTomb(id); return; }
+                // 이 기기에 그 메모가 없으면(아직 안 받았거나 이미 지움) 실을 층이 없다 — 다음에 받을 때 다시 본다
+                Object.keys(memoAt[id] || {}).forEach(function (k) { addMemoTomb(k, id); });
+            });
+            Object.keys(memoPacks).forEach(function (k) {
+                var pk = memoPacks[k];
+                if (!pk.items.length && !pk.deletedIds.length && (extraFloorKeys || []).indexOf(k) >= 0) delete memoPacks[k];
+            });
+        } else {
+            // 예전 방식: 지운 기록은 어느 층 것인지 모르므로 이 건물 모든 층 pack에 같이 싣는다(id가 고유) — 손글씨가 아니면 주석
+            Object.keys(memoPacks).forEach(function (k) {
+                delIds.forEach(function (id) { if (!/^sketch_/.test(id)) addMemoTomb(k, id); });
+            });
+            delIds.forEach(function (id) { if (/^sketch_/.test(id)) addSketchTomb(id); });
+        }
+        return { memoPacks: memoPacks, sketchPack: sk, sketchKey: sketchKey };
     }
 
     var api = { PREFIX: PREFIX, KIND: KIND, docIdFor: docIdFor, isMine: isMine, collectMine: collectMine, collectTombs: collectTombs, mergeDocs: mergeDocs, toPacks: toPacks, countItems: countItems,

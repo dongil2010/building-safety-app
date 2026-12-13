@@ -132,6 +132,31 @@ public class PhotoRelayService extends Service {
             .build();
     }
 
+    /**
+     * 2026-12-13 [I16] Android 15(SDK 35)+ 는 dataSync 전경 서비스가 하루 6시간을 넘기면 onTimeout 을 부르고,
+     * 몇 초 안에 멈추지 않으면 앱을 강제 종료한다(UploadKeepAliveService [I10]과 같은 처리).
+     * compileSdk 34 라 @Override 없이 둔다 — SDK 35+ 기기에서는 이름·인자가 같아 그대로 불린다.
+     */
+    @SuppressWarnings("unused")
+    public void onTimeout(int startId, int fgsType) {
+        onForegroundTimeout();
+    }
+
+    /** API 34 shortService 형 콜백(같은 처리) */
+    @SuppressWarnings("unused")
+    public void onTimeout(int startId) {
+        onForegroundTimeout();
+    }
+
+    private void onForegroundTimeout() {
+        android.util.Log.w("BsaPhotoRelay", "foreground service time limit reached — stopping relay");
+        try { ReceiverHub.get().stop(); } catch (Throwable ignored) { }
+        try { SenderHub.get().stop(); } catch (Throwable ignored) { }
+        stopForegroundCompat();
+        stopSelf();
+        running = false;
+    }
+
     @Override
     public void onDestroy() {
         running = false;

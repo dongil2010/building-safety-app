@@ -248,6 +248,28 @@
      *
      * **절대 출력을 막거나 바꾸지 않는다.** 읽기만 하고, 검사 자체가 실패해도 조용히 넘어간다.
      */
+    /** 화면 안내 문구(작성자용 — 기술 용어 없이). 표 문제와 그림(파일 목록) 문제를 나눠 말한다. */
+    function structureNoticeText(report, missing, total) {
+        var probs = (report && report.problems) || [];
+        var tableN = probs.filter(function (p) { return !!p.table || /grid|col|row|span|cell/i.test(String(p.code || '')); }).length;
+        var imgN = (missing || []).length;
+        var what = [];
+        if (tableN) what.push('표 칸 ' + tableN + '곳');
+        if (imgN) what.push('그림 ' + imgN + '개');
+        if (!what.length) what.push('문서 구조 ' + total + '곳');
+        return '한글 파일은 저장했지만 ' + what.join('·') + '에 이상이 보입니다. 제출 전에 한글에서 열어 표·그림이 제대로 나오는지 확인해 주세요.';
+    }
+
+    function notifyStructureProblem(report, missing, total) {
+        try {
+            var show = root.showToast;
+            if (typeof show !== 'function') return;
+            var text = structureNoticeText(report, missing, total);
+            var t = root.setTimeout || setTimeout;
+            t(function () { try { show(text, 'warning', 9000); } catch (_e) { /* ignore */ } }, 1200);
+        } catch (_e) { /* 안내 실패로 출력을 막지 않는다 */ }
+    }
+
     function reportGeneratedHwpx(input) {
         try {
             input = input || {};
@@ -270,6 +292,9 @@
             if (errorLog && typeof errorLog.record === 'function') {
                 errorLog.record({ kind: 'hwpx-structure', message: message, source: label });
             }
+            // 2026-12-13 [I18] 콘솔·오류 기록에만 남아 작성자는 깨진 표를 모르고 제출할 수 있었다 → 화면에도 알린다.
+            //   저장은 그대로(막지 않음). 저장 완료 안내 뒤에 보이게 조금 늦춰 띄운다. input.notify === false 면 안 띄움.
+            if (input.notify !== false) notifyStructureProblem(report, missing, total);
             return { ok: false, report: report, missing: missing, message: message };
         } catch (_e) {
             return { ok: true, skipped: true };
@@ -283,7 +308,8 @@
         checkTable: checkTable,
         validateSection: validateSection,
         checkManifest: checkManifest,
-        reportGeneratedHwpx: reportGeneratedHwpx
+        reportGeneratedHwpx: reportGeneratedHwpx,
+        structureNoticeText: structureNoticeText
     };
 
     root.BSA = root.BSA || {};

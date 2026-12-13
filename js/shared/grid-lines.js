@@ -44,7 +44,7 @@
     function joinAxisParts(parts) {
         const list = (parts || []).filter(Boolean);
         if (list.length === 2) {
-            const lead = (t) => { const m = String(t).match(/^[~s]*([A-Za-z])/); return m ? m[1].toUpperCase() : ''; };
+            const lead = (t) => { const m = String(t).match(/^[~\s]*([A-Za-z])/); return m ? m[1].toUpperCase() : ''; };
             const a = lead(list[0]);
             const b = lead(list[1]);
             if (a && b && b < a) list.reverse();

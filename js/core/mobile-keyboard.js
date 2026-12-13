@@ -459,6 +459,8 @@
 
     /** 화면(키보드) 크기 바뀜: 바로 맞추고, 움직임이 멎은 뒤 한 번 더(키보드가 다 올라온 높이로) */
     function onViewportChange() {
+        // 2026-12-13 [B39] 리스너는 늘 붙어 있다 — 지금 PC형이면 들어 둔 창만 내리고 끝
+        if (!isTouchKeyboardUi()) { if (state.activeField || totalLift() > 0) { state.activeField = null; clearLift(); } return; }
         scheduleLayoutUpdate();
         if (!state.activeField) return;
         if (state.settleTimer) clearTimeout(state.settleTimer);
@@ -539,6 +541,7 @@
     function onFocusIn(e) {
         var el = e.target;
         if (!isTextField(el)) return;
+        if (!isTouchKeyboardUi()) return;   // [B39] 실행 중 PC형 ↔ 태블릿형 전환을 바로 따른다
 
         if (state.blurTimer) {
             clearTimeout(state.blurTimer);
@@ -583,6 +586,23 @@
     function onPointerDownCapture(e) {
         if (e && e.pointerType === 'mouse') return;
         state.pointerDown = true;
+    }
+
+    /**
+     * 2026-12-13 [B39] 화면을 누른 채 알림창 내리기·카메라 전환·길게 눌러 메뉴 등으로 pointerup이 문서에 안 오면
+     * pointerDown이 true로 굳어 키보드가 내려가도 수정창이 위에 뜬 채 멈췄다 → 창이 가려지거나 포커스를 잃으면 손을 뗀 것으로 본다.
+     */
+    function onWindowBlurOrHide(e) {
+        if (e && e.type === 'visibilitychange' && document.visibilityState !== 'hidden') return;
+        if (!state.pointerDown && !state.clearAfterTap) return;
+        state.pointerDown = false;
+        state.clearAfterTap = false;
+        if (state.blurTimer) clearTimeout(state.blurTimer);
+        state.blurTimer = setTimeout(function () {
+            state.blurTimer = null;
+            clearIfNoField();
+            if (state.activeField) updateLayout(true);
+        }, CLEAR_AFTER_TAP_MS);
     }
 
     function onPointerUpCapture(e) {
@@ -641,13 +661,15 @@
     function init() {
         applyTouchToolbarClass();
         initScrollDrags();
-        if (!isTouchKeyboardUi()) return;
-
+        // 2026-12-13 [B39] 예전엔 시작 때 PC형이면 리스너를 아예 안 붙여, 상단 버튼으로 「태블릿형」으로 바꿔도
+        //   새로고침 전까지 키보드 들어올림이 안 됐다 → 늘 붙이고 각 처리에서 지금 화면형(isTouchKeyboardUi)을 본다.
         document.addEventListener('focusin', onFocusIn, true);
         document.addEventListener('focusout', onFocusOut, true);
         document.addEventListener('pointerdown', onPointerDownCapture, true);
         document.addEventListener('pointerup', onPointerUpCapture, true);
         document.addEventListener('pointercancel', onPointerUpCapture, true);
+        window.addEventListener('blur', onWindowBlurOrHide);
+        document.addEventListener('visibilitychange', onWindowBlurOrHide);
 
         if (window.visualViewport) {
             window.visualViewport.addEventListener('resize', onViewportChange);

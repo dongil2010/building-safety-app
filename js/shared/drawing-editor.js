@@ -671,7 +671,7 @@
     }
 
     // ---------- DOM ----------
-    var root, canvas, ctx2d, propsEl, statusEl, titleEl;
+    var root, canvas, ctx2d, propsEl, statusEl, titleEl, floatEl;
 
     function injectCss() {
         if (document.getElementById('bsaDrawingEditorCss')) return;
@@ -708,6 +708,13 @@
             '#bsaDrawingEditor .bde-stage canvas{position:absolute;inset:0;width:100%;height:100%;display:block;}',
             '#bsaDrawingEditor .bde-props{position:absolute;right:10px;top:10px;background:#fff;border:1px solid #cbd5e1;border-radius:10px;padding:8px 10px;box-shadow:0 6px 20px rgba(15,23,42,.18);font-size:12px;display:flex;flex-direction:column;gap:6px;min-width:190px;}',
             '#bsaDrawingEditor .bde-props[hidden]{display:none;}',
+            // 2026-12-13 [U22] 선택한 개체 바로 옆 손가락용 버튼 줄(회전·반전·복제·삭제)
+            '#bsaDrawingEditor .bde-float{position:absolute;z-index:4;display:flex;gap:4px;padding:4px;background:rgba(15,23,42,.92);border-radius:12px;box-shadow:0 6px 18px rgba(15,23,42,.35);}',
+            '#bsaDrawingEditor .bde-float[hidden]{display:none;}',
+            '#bsaDrawingEditor .bde-float button{min-width:44px;height:44px;padding:0 8px;border:0;border-radius:9px;background:transparent;color:#fff;font:inherit;font-size:13px;font-weight:600;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;cursor:pointer;touch-action:manipulation;}',
+            '#bsaDrawingEditor .bde-float button:active{background:rgba(255,255,255,.18);}',
+            '#bsaDrawingEditor .bde-float button .bde-fi{font-size:17px;line-height:1;}',
+            '#bsaDrawingEditor .bde-float button.bde-fdel{color:#fca5a5;}',
             '#bsaDrawingEditor .bde-props .bde-row{display:flex;align-items:center;gap:4px;flex-wrap:wrap;}',
             '#bsaDrawingEditor .bde-props input[type=number]{width:64px;font-size:12px;padding:2px 4px;border:1px solid #cbd5e1;border-radius:5px;}',
             '#bsaDrawingEditor .bde-props input[type=text]{width:140px;font-size:12px;padding:2px 4px;border:1px solid #cbd5e1;border-radius:5px;}',
@@ -773,6 +780,7 @@
             '  <div class="bde-side"></div>' +
             '  <div class="bde-stage"><canvas></canvas>' +
             '    <div class="bde-props" hidden></div>' +
+            '    <div class="bde-float" hidden role="toolbar" aria-label="선택한 개체"></div>' +
             '    <div class="bde-status"></div>' +
             '    <div class="bde-busy" hidden>저장 중…</div>' +
             '  </div>' +
@@ -820,6 +828,56 @@
         window.addEventListener('keyup', onKeyUp, true);
         propsEl.addEventListener('input', onPropInput);
         propsEl.addEventListener('click', onPropClick);
+        floatEl = root.querySelector('.bde-float');
+        // 버튼 누름이 도면(캔버스) 끌기·선택으로 새지 않게
+        ['pointerdown', 'pointerup', 'mousedown', 'touchstart'].forEach(function (t) {
+            floatEl.addEventListener(t, function (e) { e.stopPropagation(); });
+        });
+        floatEl.addEventListener('click', function (e) {
+            var b = e.target.closest('button[data-a]');
+            if (!b || !S) return;
+            e.preventDefault();
+            act(b.getAttribute('data-a'));
+        });
+    }
+
+    /**
+     * 2026-12-13 [U22] 갤럭시 탭에서 손가락·S펜으로 문·기둥 기호를 놓을 때 PC 단축키(R·F·Ctrl+D·Del) 없이
+     * 선택한 개체 바로 위(자리가 없으면 아래)에 [90° 회전 · 반전 · 복제 · 삭제] 버튼 줄을 띄운다.
+     * 반전은 기호(문·창 등) 하나를 골랐을 때만. 끄는 중·그리기 도구일 때·캐드 바탕선만 고른 때는 숨긴다.
+     */
+    function syncFloatBar() {
+        if (!floatEl) return;
+        var show = !!S && !S.drag && S.tool === 'select' && S.selSet.size > 0 && !S.cadOp && !S.scaleOp && !S.polyDraft;
+        var list = show ? Array.from(S.selSet).map(function (i) { return S.objs[i]; }).filter(Boolean) : [];
+        if (!list.length) { if (!floatEl.hidden) floatEl.hidden = true; return; }
+        var single = list.length === 1 && S.cadSel.lines.size === 0 && S.cadSel.texts.size === 0 ? list[0] : null;
+        var key = (single && single.t === 'sym') ? 'sym' : 'any';
+        if (floatEl._bdeKey !== key) {
+            floatEl._bdeKey = key;
+            floatEl.innerHTML =
+                '<button type="button" data-a="rotR" title="90° 회전 (R)"><span class="bde-fi">↻</span>90°</button>' +
+                (key === 'sym' ? '<button type="button" data-a="flip" title="좌우 반전 (F)"><span class="bde-fi">⇋</span>반전</button>' : '') +
+                '<button type="button" data-a="dup" title="복제 (Ctrl+D)"><span class="bde-fi">⧉</span>복제</button>' +
+                '<button type="button" data-a="del" class="bde-fdel" title="삭제 (Del)"><span class="bde-fi">🗑</span>삭제</button>';
+        }
+        var gb = groupBounds(list);
+        if (!isFinite(gb.x0) || !isFinite(gb.y0)) { floatEl.hidden = true; return; }
+        var v = S.view;
+        var stage = floatEl.parentNode;
+        var sw = stage.clientWidth, sh = stage.clientHeight;
+        floatEl.hidden = false;
+        var fw = floatEl.offsetWidth || 200, fh = floatEl.offsetHeight || 52;
+        var cx = v.ox + ((gb.x0 + gb.x1) / 2) * v.scale;
+        var top = v.oy + gb.y0 * v.scale;
+        var bottom = v.oy + gb.y1 * v.scale;
+        var gap = 30;   // 회전 손잡이(개체 위 22px)를 가리지 않게
+        var y = top - gap - fh;
+        if (y < 6) y = bottom + 14;
+        if (y + fh > sh - 6) y = Math.max(6, Math.min(sh - fh - 6, top - gap - fh));
+        var x = Math.max(6, Math.min(sw - fw - 6, cx - fw / 2));
+        floatEl.style.left = Math.round(x) + 'px';
+        floatEl.style.top = Math.round(y) + 'px';
     }
 
     function drawIcon(cv) {
@@ -1016,6 +1074,7 @@
         if (S.drag && S.drag.preview) drawObj(hc, S.drag.preview, S.lw);
         drawOverlay(c);
         updateButtons();
+        syncFloatBar();
     }
 
     function strokeDxfEntityHighlight(c, model, kind, idx, px) {
@@ -3279,7 +3338,7 @@
     async function buildDxfPdfFile() {
         var V = window.BSA && window.BSA.drawingEditVector;
         var P = window.BSA && window.BSA.dxfToPdf;
-        if (!V || !P) throw new Error('DXF 편집 모듈이 없습니다. 화면을 새로고침한 뒤 다시 시도해 주세요.');
+        if (!V || !P) throw new Error('DXF 편집 모듈을 불러오지 못했습니다. 화면을 새로고침(앱은 껐다 다시 켜기)한 뒤 다시 시도해 주세요.');
         var d = S.dxf, meta = d.meta;
         var W = S.info.refW, H = S.info.refH;
         var R = V.createRecorder(V.pxToPtMatrix(W, H, meta.pageW, meta.pageH));
@@ -3383,7 +3442,7 @@
     async function open() {
         if (S) return;
         var bridge = window.BSA && window.BSA.drawingEditorBridge;
-        if (!bridge) { window.showToast && window.showToast('도면 편집을 불러오지 못했습니다. 새로고침 후 다시 해 주세요.', 'error'); return; }
+        if (!bridge) { window.showToast && window.showToast('도면 편집을 불러오지 못했습니다. 화면을 새로고침(앱은 껐다 다시 켜기)한 뒤 다시 시도해 주세요.', 'error'); return; }
         var info;
         try {
             window.showLoading && window.showLoading('편집할 도면 불러오는 중…');
@@ -3438,8 +3497,28 @@
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', bindButton); else bindButton();
 
     window.BSA = window.BSA || {};
+    /**
+     * 2026-12-13 [B35] 안드로이드 뒤로가기: 하던 작업(축척·복사/이동·폴리선 그리기)이 있으면 그것만 그만두고,
+     * 없으면 닫기(저장 안 한 편집이 있으면 버릴지 묻는다). 앱의 뒤로가기 처리(02-buildings)가 부른다.
+     */
+    function backPress() {
+        if (!S) return false;
+        if (S.saving) return true;
+        if (S.scaleOp) { S.scaleOp = null; syncScaleButton(); setTool(S.tool); return true; }
+        if (S.cadOp) { S.cadOp = null; setTool('select'); return true; }
+        if (S.polyDraft) {
+            if (S.polyDraft.pts.length >= 2) finishPolyDraft(false);
+            else { S.polyDraft = null; requestDraw(); }
+            return true;
+        }
+        void close();
+        return true;
+    }
+
     window.BSA.drawingEditor = {
         open: open,
+        close: close,
+        backPress: backPress,
         isOpen: function () { return !!S; },
         symbols: SYMBOLS,
         _computeDxfMmPerPx: computeDxfMmPerPx,

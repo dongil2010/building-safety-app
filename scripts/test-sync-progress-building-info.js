@@ -13,7 +13,7 @@ const row = (s, kind) => s.rows.find((r) => r.kind === kind);
 
 // 점검날짜만 바꿈: 층은 안 바뀜 → 건물 정보 줄 하나, 기타 변경 없음
 let s = tr.summary({ dirtyFloorKeys: [], pendingBuildingIds: ['bC', 'bD'], online: true });
-assert.deepStrictEqual({ p: row(s, 'bldg').pending, l: row(s, 'bldg').label }, { p: 2, l: '건물 정보(점검날짜 등)' });
+assert.deepStrictEqual({ p: row(s, 'bldg').pending, l: row(s, 'bldg').label }, { p: 2, l: '건물 기본정보' });
 assert.ok(!row(s, 'other'), '층 단위 기타 변경으로 세지 않음');
 assert.strictEqual(s.pending, 2);
 assert.ok(P.pillText(s).includes('2'));
@@ -25,7 +25,7 @@ s = tr.summary({ dirtyFloorKeys: [], pendingBuildingIds: ['bC', 'bD'], online: t
 assert.deepStrictEqual([row(s, 'bldg').done, row(s, 'bldg').total], [0, 2]);
 assert.strictEqual(s.failures.length, 1);
 const html = P.renderPanelHtml(s, (w) => (w === 'sync' ? '건물 정보·회사 동기화' : w));
-assert.ok(html.includes('건물 정보(점검날짜 등)') && html.includes('건물 정보·회사 동기화'), '실패가 그 줄과 함께 보임');
+assert.ok(html.includes('건물 기본정보') && html.includes('건물 정보·회사 동기화'), '실패가 그 줄과 함께 보임');
 
 // 성공(앱이 _pendingCloudSync를 지움 = 목록에서 빠짐) → 올라감
 tr.clearFailure('sync');

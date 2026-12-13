@@ -24,8 +24,8 @@
         add: '새 마킹',
         del: '마킹 삭제',
         ndt: '비파괴 수정',
-        other: '기타 변경(메모·도면 등, 층 단위)',
-        bldg: '건물 정보(점검날짜 등)'
+        other: '도면·메모 변경',   // 2026-12-13 [T21] 작은 팝업에서도 한 줄로
+        bldg: '건물 기본정보'
     };
     var ICONS = {
         photo: 'fa-camera', move: 'fa-up-down-left-right', edit: 'fa-pen', add: 'fa-location-dot',

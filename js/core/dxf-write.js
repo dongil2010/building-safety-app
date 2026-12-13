@@ -187,14 +187,17 @@
         var n = poly.length;
         for (var i = 0; i < n; i++) {
             var a = poly[i], b = poly[(i + 1) % n];
+            // 2026-12-13 [B37] 변의 두 끝이 빗금선의 반대편에 있을 때만 교점으로 센다(직선 부호 기준 반열린 규칙).
+            //   예전 u ∈ [0,1) 규칙은 빗금선이 볼록 꼭짓점을 스치면 교점이 1개(홀수)만 잡혀 그 줄의 안팎 짝이 뒤집혔다.
+            //   부호 규칙이면 꼭짓점에서 만나는 두 변이 같은 쪽일 때 0개, 건너갈 때 정확히 1개라 늘 짝수다.
+            var sA = dx * (a.y - y1) - dy * (a.x - x1);
+            var sB = dx * (b.y - y1) - dy * (b.x - x1);
+            if ((sA < 0) === (sB < 0)) continue;
             var ex = b.x - a.x, ey = b.y - a.y;
             var den = dx * ey - dy * ex;
-            if (Math.abs(den) < 1e-12) continue; // 평행
+            if (Math.abs(den) < 1e-12) continue; // 평행(부호가 갈리면 생기지 않지만 안전하게)
             var wx = a.x - x1, wy = a.y - y1;
             var t = (wx * ey - wy * ex) / den;
-            var u = (wx * dy - wy * dx) / den;
-            // 꼭짓점을 두 번 세지 않게 변의 한쪽 끝만 포함 [0,1)
-            if (u < 0 || u >= 1) continue;
             ts.push(t);
         }
         ts.sort(function (p, q) { return p - q; });

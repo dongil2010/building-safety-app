@@ -6364,7 +6364,7 @@ document.addEventListener('DOMContentLoaded', () => {
         }
     }
 
-// @@app-part 02-buildings.js sha=5b7f66720f75 — 원본은 app/02-buildings.js (여기 말고 거기서 고칠 것)
+// @@app-part 02-buildings.js sha=6157cc9a3b85 — 원본은 app/02-buildings.js (여기 말고 거기서 고칠 것)
     // --- 5. TAB MANAGER (진입 로직은 js/tabs/*.js) ---
     // ---- 마지막 작업 위치 기억·복원 (js/core/last-location.js, 2026-10-28) ----
     // 로그인 직후 복원 시도가 끝나기 전에는 기록·삭제를 하지 않는다(부팅 중 switchTab('tab-home')이 기록을 지우지 않게).
@@ -6618,6 +6618,41 @@ document.addEventListener('DOMContentLoaded', () => {
         }
     };
 
+    /**
+     * 2026-12-13 [U25] 서버 보관(기기 용량 정리로 내려 둔) 회차 배지 — 「☁️ 서버 보관」.
+     * 누르면(행 열기와 따로) 온라인이면 지금 서버에서 미리 받아 두고(현장 오프라인 대비), 오프라인이면 왜 못 여는지 알려 준다.
+     */
+    function roundArchivedTagHtml(ids) {
+        const list = (ids || []).filter(Boolean).map(String);
+        const safe = escapeHtml(list.join(','));
+        return `<button type="button" class="round-archived-tag" data-archived-ids="${safe}"`
+            + ` title="끝난 회차라 이 기기 저장본에서 내려 두고 서버에만 보관 중입니다. 눌러서 미리 받아 두면 현장(인터넷 없음)에서도 열 수 있습니다.">☁️ 서버 보관</button>`;
+    }
+    async function onRoundArchivedTagClick(btn) {
+        const ids = String(btn.getAttribute('data-archived-ids') || '').split(',').filter(Boolean);
+        const bldgs = ids.map((id) => (window.state.buildings || []).find((b) => b && String(b.id) === id)).filter(Boolean);
+        if (!bldgs.length) return;
+        if (navigator.onLine === false) {
+            await window.appAlert('이 회차는 기기 용량을 아끼려고 이 기기에서 내려 두고 서버에만 보관 중입니다.\n'
+                + '인터넷에 연결된 곳에서 이 배지를 한 번 누르거나 회차를 열면 다시 받아 오고, 그 뒤에는 인터넷 없이도 열 수 있습니다.', { title: '☁️ 서버 보관 회차' });
+            return;
+        }
+        const ok = await window.appConfirm('서버에 보관된 이 회차의 자료를 지금 이 기기로 받아 둘까요?\n현장(인터넷 없음)에서 열 일이 있으면 출발 전에 받아 두세요.', { title: '☁️ 서버 보관 회차', okText: '받아 두기' });
+        if (!ok) return;
+        const done = typeof window.ensureArchivedReady === 'function' ? await window.ensureArchivedReady(bldgs, '미리 받기') : false;
+        if (done) {
+            window.showToast('보관된 회차를 이 기기로 받아 두었습니다. 이제 인터넷 없이도 열 수 있습니다.', 'success', 3500);
+            if (typeof window.renderDashboard === 'function') window.renderDashboard();
+        }
+    }
+    document.addEventListener('click', (e) => {
+        const btn = e.target && e.target.closest && e.target.closest('.round-archived-tag[data-archived-ids]');
+        if (!btn) return;
+        e.preventDefault();
+        e.stopPropagation();   // 행(회차 열기) 클릭으로 새지 않게
+        void onRoundArchivedTagClick(btn);
+    }, true);
+
     /** 모바일·Android 앱 뒤로가기 인터셉트 대상 */
     function shouldHandleAppBack() {
         try {
@@ -6625,7 +6660,68 @@ document.addEventListener('DOMContentLoaded', () => {
         } catch (_) { /* ignore */ }
         if (typeof layoutIsCompactWidth === 'function' && layoutIsCompactWidth()) return true;
         if (typeof layoutIsMobileWidth === 'function' && layoutIsMobileWidth()) return true;
+        // 2026-12-13 [B35] 가로 태블릿(폭 > 1024)·설치형 웹앱도 손가락이 주 입력이면 뒤로가기 = 열린 창 닫기
+        //   (예전엔 폭만 봐서 브라우저 뒤로가기가 그대로 실행됐다). 마우스 PC는 그대로 브라우저 동작.
+        try {
+            if (window.matchMedia && window.matchMedia('(hover: none) and (pointer: coarse)').matches) return true;
+            if (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches
+                && (navigator.maxTouchPoints || 0) > 0) return true;
+        } catch (_) { /* ignore */ }
         return false;
+    }
+
+    /** 화면에 실제로 보이는 창인가(hidden·display:none·visibility:hidden 이 아님) */
+    function isElVisibleForBack(el) {
+        if (!el || el.hidden || !el.isConnected) return false;
+        try {
+            const cs = window.getComputedStyle(el);
+            if (cs.display === 'none' || cs.visibility === 'hidden') return false;
+        } catch (_) { return isModalElOpen(el); }
+        return true;
+    }
+
+    /** 창의 닫기(✕/취소) 버튼을 눌러 각 창 고유의 정리 코드를 그대로 탄다. 버튼이 없으면 숨김만. */
+    function closeModalElForBack(el) {
+        const btn = el.querySelector('.modal-close, [data-role="cancel"], [data-close], [data-action="close"]');
+        if (btn && !btn.disabled) {
+            btn.click();
+            // 닫기 버튼이 확인을 묻거나(비동기) 아무것도 안 했어도 뒤로가기는 처리된 것으로 본다
+            return true;
+        }
+        el.classList.remove('open');
+        el.style.display = 'none';
+        el.hidden = true;
+        return true;
+    }
+
+    /** 창의 쌓임 순서 값(z-index, 없으면 0) */
+    function backZIndexOf(el) {
+        try {
+            const z = parseInt(window.getComputedStyle(el).zIndex, 10);
+            return Number.isFinite(z) ? z : 0;
+        } catch (_) { return 0; }
+    }
+
+    /**
+     * 2026-12-13 [B35] 위 목록에 따로 적지 않은 모든 정적 모달(.modal-overlay) 중 가장 위에 보이는 창 하나를 닫는다.
+     * 홈의 동 추가·점검회차 추가·직원 가입 승인·비밀번호 재설정·회원 탈퇴, 스타일·범례·조사표 열·엑셀 가져오기 등
+     * 목록에서 빠져 있던 창 때문에 뒤로가기가 앱 종료(CapApp.exitApp)로 새던 것을 막는다. z-index가 같으면 DOM에서 뒤의 것.
+     */
+    // 로그인 화면은 닫는 창이 아니다(뒤로가기 = 앱 종료 그대로)
+    const BACK_NEVER_CLOSE_IDS = new Set(['loginOverlay']);
+    function closeTopGenericModalForBack(onlyIds) {
+        const nodes = onlyIds
+            ? onlyIds.map((id) => document.getElementById(id)).filter(Boolean)
+            : Array.prototype.slice.call(document.querySelectorAll('.modal-overlay'));
+        let top = null;
+        let topZ = -Infinity;
+        nodes.forEach((el) => {
+            if (BACK_NEVER_CLOSE_IDS.has(el.id) || !isElVisibleForBack(el)) return;
+            const z = backZIndexOf(el);
+            if (z >= topZ) { top = el; topZ = z; }
+        });
+        if (!top) return false;
+        return closeModalElForBack(top);
     }
 
     function isModalElOpen(el) {
@@ -6636,8 +6732,39 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     /** 뒤로가기: 열린 창/시트만 닫고 홈으로 나가지 않음 */
+    /**
+     * 2026-12-13 [B35] 화면 가장 위에 뜨는 동적 창부터(z-index 큰 순): 사진 자르기(2147483000) → 도면 편집기(20000)
+     *   → 손글씨 메모 → 출력 범위(10050). 예전엔 이 창들이 빠져 뒤의 수정창이 대신 닫히거나 확인창이 가려졌다.
+     */
+    function closeTopDynamicOverlayForBack() {
+        const photoCropEl = document.getElementById('bsaPhotoCrop');
+        if (photoCropEl && typeof photoCropEl._bsaCancel === 'function') {
+            photoCropEl._bsaCancel();
+            return true;
+        }
+        const drawingEditor = window.BSA && window.BSA.drawingEditor;
+        if (drawingEditor && typeof drawingEditor.isOpen === 'function' && drawingEditor.isOpen()) {
+            if (typeof drawingEditor.backPress === 'function') drawingEditor.backPress();
+            else if (typeof drawingEditor.close === 'function') drawingEditor.close();
+            return true;
+        }
+        const sketchEl = document.getElementById('sketchMemoOverlay');
+        if (sketchEl && !sketchEl.hidden && typeof window.closeSketchMemo === 'function') {
+            void window.closeSketchMemo();
+            return true;
+        }
+        const printCropEl = document.getElementById('printCropModal');
+        if (printCropEl && printCropEl.isConnected) {
+            const cancelBtn = printCropEl.querySelector('[data-role="cancel"]');
+            if (cancelBtn) cancelBtn.click(); else printCropEl.remove();
+            return true;
+        }
+        return false;
+    }
+
     function tryCloseTopOverlayForBack() {
         try {
+            if (closeTopDynamicOverlayForBack()) return true;   // [B35] 사진 자르기·도면 편집기·손글씨·출력 범위
             // 직접 입력 자식 팝업이 떠 있으면 그것만 닫고 부모 수정창은 유지
             if (window.BsaTypingPopup && typeof window.BsaTypingPopup.isOpen === 'function' && window.BsaTypingPopup.isOpen()) {
                 window.BsaTypingPopup.close('cancel');
@@ -6682,6 +6809,8 @@ document.addEventListener('DOMContentLoaded', () => {
                 optionManagerEl.style.display = 'none';
                 return true;
             }
+            // 2026-12-13 [B35] 수정창·건물 편집창 위에 겹쳐 뜨는 창(회차 옮기기·도면 미리보기)은 아래 창보다 먼저
+            if (closeTopGenericModalForBack(['surveyRoundReassignModal', 'drawingPreviewLightbox'])) return true;
             if (typeof isDefectModalOpen === 'function' && isDefectModalOpen() && typeof closeDefectModal === 'function') {
                 closeDefectModal();
                 return true;
@@ -6734,6 +6863,8 @@ document.addEventListener('DOMContentLoaded', () => {
                     return true;
                 }
             }
+            // 2026-12-13 [B35] 나머지 정적 모달 전부 — 가장 위에 보이는 것 하나
+            if (closeTopGenericModalForBack()) return true;
             if (typeof window.closeAllMobileCanvasSheets === 'function'
                 && document.querySelector('.is-mobile-sheet-open, .is-pc-size-panel-open')) {
                 window.closeAllMobileCanvasSheets();
@@ -7379,7 +7510,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 // 2026-12-06 회차 보관: 이 기기에서 내려 둔 회차 표시(열 때 서버에서 받음)
                 const archivedTag = (typeof window.isBuildingArchived === 'function' && members.length
                     && members.every((b) => b && window.isBuildingArchived(b.id)))
-                    ? `<span class="round-archived-tag" title="보고서를 다 낸 회차라 이 기기 저장본에서 내려 두었습니다. 열면 서버에서 받아 옵니다(인터넷 필요).">보관됨</span>` : '';
+                    ? roundArchivedTagHtml(members.map((b) => b.id)) : '';
                 // 단일: 회차 = 점검 시작 + 도면·전경. 여러 동: 회차 = 동 선택으로 진입
                 if (multiDong) {
                     return `
@@ -7419,7 +7550,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                 return `
                     <div class="building-row building-row-round building-row-round-single${roundRowMobileCls}" data-round-key="${safeRound}" data-id="${safeId}">
                         <div class="building-row-info" data-action="inspect" data-bldg-id="${safeId}">
-                            <span class="building-row-name">${escapeHtml(rowLabel)}${(dupCount > 1 && window.isBuildingArchived && window.isBuildingArchived(b0.id)) || (dupCount === 1 && archivedTag) ? `<span class="round-archived-tag" title="보고서를 다 낸 회차라 이 기기 저장본에서 내려 두었습니다. 열면 서버에서 받아 옵니다(인터넷 필요).">보관됨</span>` : ''}</span>
+                            <span class="building-row-name">${escapeHtml(rowLabel)}${(dupCount > 1 && window.isBuildingArchived && window.isBuildingArchived(b0.id)) ? roundArchivedTagHtml([b0.id]) : (dupCount === 1 && archivedTag ? archivedTag : '')}</span>
                             <span class="building-row-meta">${escapeHtml(rowHint)}</span>
                         </div>
                         <div class="building-row-actions building-row-actions-compact">
@@ -31858,7 +31989,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         ctx.restore();
     }
 
-// @@app-part 07-defect-component.js sha=fd9ac14aad84 — 원본은 app/07-defect-component.js (여기 말고 거기서 고칠 것)
+// @@app-part 07-defect-component.js sha=931805df882a — 원본은 app/07-defect-component.js (여기 말고 거기서 고칠 것)
     // --- Dynamic Defect Component(부재 명칭) — 분류별 플랫 프리셋 ---
     // 2026-09-28 접합부는 거더/빔 구분이 필요 없음 — 큰보·작은보 → 보, 철골거더·철골빔 → 철골보
     // 2026-11-04 보(G)·보(B) 다시 넣음(사용자) — 통계 평가 표가 접합부 결함을 맞닿은 부재 줄(큰보·작은보·슬래브…)에 같이 세서
@@ -32260,7 +32391,8 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
     function applyMemoAuthorPayload(bldg, payload) {
         const api = memoAuthorApi();
         if (!api || !payload) return;
-        const P = api.toPacks(payload, bldg.id, MEMO_ROUND_CODE, Object.keys(window.state.drawingMemos || {}));
+        // [I17] 상태를 넘겨 지운 기록을 그 메모가 있는 층에만 싣는다(모든 층 복제 X)
+        const P = api.toPacks(payload, bldg.id, MEMO_ROUND_CODE, Object.keys(window.state.drawingMemos || {}), window.state);
         const mergeFn = window.BSA.syncMerge.mergeNdtDataMaps;
         if (window.BSA.drawingMemo) Object.keys(P.memoPacks).forEach((k) => window.BSA.drawingMemo.mergePackIntoState(window.state, k, P.memoPacks[k], mergeFn));
         if (window.BSA.sketchMemo && (P.sketchPack.items.length || P.sketchPack.deletedIds.length)) {
@@ -33078,6 +33210,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                 <div class="sk-head">
                     <strong>✍ 손글씨 메모</strong>
                     <span class="sk-count" data-sk-count></span>
+                    <input type="text" class="sk-title-input" data-sk-title maxlength="60" placeholder="제목(예: 옥상 누수)" aria-label="메모 제목" enterkeyhint="done">
                     <span class="sk-spacer"></span>
                     <button type="button" class="sk-btn sk-new" data-sk="new" title="새 메모 만들기">＋ 새 메모</button>
                     <button type="button" class="sk-btn" data-sk="close" title="닫기(저장)">✕</button>
@@ -33131,6 +33264,17 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             else if (a === 'new') { sketchSave(false); sketchOpenSheet(null); }
         });
         el.querySelector('[data-sk-width]').addEventListener('input', (e) => { sketchUi.width = Number(e.target.value) || 3; });
+        // 2026-12-13 [U23] 메모 제목 — 탭에 「메모-1 · 옥상 누수」로 보여 여러 장일 때 바로 찾게(데이터 title 칸은 원래 있음)
+        const titleInput = el.querySelector('[data-sk-title]');
+        titleInput.addEventListener('input', () => {
+            if (!sketchUi.sheet) return;
+            const v = String(titleInput.value || '').slice(0, 60);
+            if (v === (sketchUi.sheet.title || '')) return;
+            sketchUi.sheet.title = v;
+            sketchUi.dirty = true;
+        });
+        titleInput.addEventListener('change', () => { if (sketchUi.sheet && sketchUi.dirty && (sketchUi.sheet.id || sketchUi.strokes.length)) sketchSave(false); });
+        titleInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); titleInput.blur(); } });
         const cv = sketchUi.canvas;
         cv.addEventListener('pointerdown', sketchPointerDown);
         cv.addEventListener('pointermove', sketchPointerMove);
@@ -33143,9 +33287,15 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         window.addEventListener('keydown', (e) => {
             if (el.hidden) return;
             const k = String(e.key || '').toLowerCase();
+            // 제목 칸에서 글 쓰는 중이면 Ctrl+Z 등은 글자 되돌리기 그대로(그림 되돌리기 아님)
+            if (k !== 'escape' && e.target && e.target.matches && e.target.matches('[data-sk-title]')) return;
             if ((e.ctrlKey || e.metaKey) && k === 'z') { e.preventDefault(); e.stopPropagation(); if (e.shiftKey) sketchRedo(); else sketchUndo(); }
             else if ((e.ctrlKey || e.metaKey) && k === 'y') { e.preventDefault(); e.stopPropagation(); sketchRedo(); }
-            else if (k === 'escape') { e.preventDefault(); e.stopPropagation(); void sketchClose(); }
+            else if (k === 'escape') {
+                e.preventDefault(); e.stopPropagation();
+                if (e.target && e.target.matches && e.target.matches('[data-sk-title]')) { e.target.blur(); return; }
+                void sketchClose();
+            }
         }, true);
         return el;
     }
@@ -33260,7 +33410,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         sketchSeqAttach(window.state);
         const tabs = api.buildingTabs(window.state, sketchUi.bldgId, me);
         const html = tabs.map((t) => `<button type="button" role="tab" class="sk-tab${t.id === curId ? ' active' : ''}${t.mine ? ' mine' : ''}" data-sk-tab="${esc(t.id)}" aria-selected="${t.id === curId}" title="${esc((t.by || '작성자 없음') + (t.title ? ' · ' + t.title : ''))}">`
-            + `<span class="sk-tab-name">${esc(t.label)}</span>${t.title ? `<span class="sk-tab-sub">${esc(t.title)}</span>` : (t.provisional ? '<span class="sk-tab-sub">번호 미확정</span>' : '')}</button>`);
+            + `<span class="sk-tab-name">${esc(t.label)}${t.title ? ` · ${esc(t.title.length > 14 ? t.title.slice(0, 14) + '…' : t.title)}` : ''}</span>${t.provisional ? '<span class="sk-tab-sub">번호 미확정</span>' : ''}</button>`);
         if (!curId || !tabs.some((t) => t.id === curId)) {
             html.push(`<button type="button" role="tab" class="sk-tab sk-tab-new active" data-sk-tab="" aria-selected="true"><span class="sk-tab-name">새 ${esc(api.nextMineLabel(window.state, sketchUi.bldgId, me))}</span><span class="sk-tab-sub">작성 중</span></button>`);
         }
@@ -33280,6 +33430,13 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         const cur = api.listFor(window.state, sketchUi.floorKey).find((r) => r.id === sketchUi.sheet.id);
         return api.mergeEditorStrokes(sketchUi.strokes, cur ? cur.strokes : [], sketchUi.sessionKeys);
     }
+    /** 2026-12-13 [B36] 이번 창에서 그려 저장까지 했다가 되돌리기·전체 지우기로 뺀 획 — 병합에서 되살아나지 않게 기록 */
+    function sketchGoneKeysToSave() {
+        const api = sketchApi();
+        if (!api || typeof api.goneKeysForSave !== 'function' || !sketchUi.sheet || !sketchUi.sheet.id) return [];
+        const cur = api.listFor(window.state, sketchUi.floorKey).find((r) => r.id === sketchUi.sheet.id);
+        return api.goneKeysForSave(sketchUi.strokes, cur ? cur.strokes : [], sketchUi.sessionKeys);
+    }
 
     function sketchOpenSheet(rec) {
         sketchUi.floorKey = sketchKeyFor(rec && rec.id);
@@ -33294,6 +33451,8 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         // 획 ID(i)를 지킨다 — 빠지면 같은 메모를 다시 저장할 때 획이 두 번 합쳐졌다(획 ID로 합치기)
         sketchUi.strokes = rec ? (rec.strokes || []).map((s) => Object.assign({ c: s.c, w: s.w, e: s.e, p: s.p.slice() }, s.i ? { i: s.i } : {})) : [];
         sketchUi.sessionKeys = new Set();
+        const titleEl = sketchUi.el.querySelector('[data-sk-title]');
+        if (titleEl) titleEl.value = sketchUi.sheet.title || '';
         sketchUi.undo = [];
         sketchUi.redo = [];
         sketchUi.dirty = false;
@@ -33323,6 +33482,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             id: sketchUi.sheet.id, title: sketchUi.sheet.title, w: sketchUi.sheet.w, h: sketchUi.sheet.h,
             x: sketchUi.sheet.x, y: sketchUi.sheet.y,
             strokes: (typeof sketchStrokesToSave === 'function') ? sketchStrokesToSave() : sketchUi.strokes,
+            gone: sketchGoneKeysToSave(),
             // 작성자는 새 메모에만(이전 메모를 이어 써도 남의 것으로 바뀌지 않게)
             by: sketchUi.sheet.id ? '' : sketchMe().name, byUid: sketchUi.sheet.id ? '' : sketchMe().uid
         });
@@ -55652,7 +55812,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             measureUndoLast();
         }
     }, true);
-// @@app-part 12-survey-table.js sha=65ddcab69a0e — 원본은 app/12-survey-table.js (여기 말고 거기서 고칠 것)
+// @@app-part 12-survey-table.js sha=9deb157bd3db — 원본은 app/12-survey-table.js (여기 말고 거기서 고칠 것)
     // --- 10. SURVEY TABLE & ALBUM RENDERING ---
 
     // 상태조사표 컬럼 기본 정의 (화면/PDF/엑셀 공통). size와 crackWidth/crackLength는 상호 배타적으로
@@ -60021,7 +60181,9 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
     }
 
     /** 도면 + 결함 마킹을 도면 방향 그대로 작게 그린다(범위 정하기 미리보기·자동 맞춤 계산용). 범례는 안 그린다. */
-    function renderFloorPreviewCanvas(imgObj, maxSide) {
+    function renderFloorPreviewCanvas(imgObj, maxSide, floorCodeArg) {
+        // 2026-12-13 [U24] 다른 층도 계산할 수 있게 층 코드를 받는다(없으면 지금 층)
+        const fcode = floorCodeArg || state.currentFloor;
         const imgW = imgObj.naturalWidth;
         const imgH = imgObj.naturalHeight;
         const k = Math.min(1, maxSide / Math.max(imgW, imgH));
@@ -60033,10 +60195,11 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         ctx.fillRect(0, 0, canvas.width, canvas.height);
         ctx.save();
         ctx.scale(canvas.width / imgW, canvas.height / imgH);
-        drawFloorDrawingImage(ctx, imgObj, imgW, imgH, getFloorDrawingDarken(state.currentBuildingId, state.currentFloor));
-        const key = `${state.currentBuildingId}_${state.currentFloor}`;
-        const defects = filterMapPlacedDefects(state.defects[key] || getCurrentFloorDefects() || []);
-        drawFloorDefectsForReport(ctx, defects, state.currentBuildingId, state.currentFloor);
+        drawFloorDrawingImage(ctx, imgObj, imgW, imgH, getFloorDrawingDarken(state.currentBuildingId, fcode));
+        const key = `${state.currentBuildingId}_${fcode}`;
+        const onScreenFloor = fcode === state.currentFloor;
+        const defects = filterMapPlacedDefects(state.defects[key] || (onScreenFloor ? getCurrentFloorDefects() : []) || []);
+        drawFloorDefectsForReport(ctx, defects, state.currentBuildingId, fcode);
         ctx.restore();
         return canvas;
     }
@@ -60045,12 +60208,12 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
      * 자동 맞춤 — 도면 내용(제목·치수선 포함)과 결함 마킹이 모두 들어가는 가장 작은 범위에 여유를 둔다.
      * 도면 가장자리의 테두리선은 내용으로 치지 않는다. 계산할 수 없으면 null.
      */
-    function computeAutoPrintCrop(imgObj) {
+    function computeAutoPrintCrop(imgObj, floorCodeArg) {
         const api = printCropApi();
         if (!api || !imgObj) return null;
         const imgW = imgObj.naturalWidth;
         const imgH = imgObj.naturalHeight;
-        const small = renderFloorPreviewCanvas(imgObj, 900);
+        const small = renderFloorPreviewCanvas(imgObj, 900, floorCodeArg);
         let data;
         try {
             data = small.getContext('2d').getImageData(0, 0, small.width, small.height).data;
@@ -60066,6 +60229,59 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         if (!crop) return null;
         // 여백을 자르면 범례가 도면 내용 위에 올라갈 수 있다 — 안 가리는 구석으로
         return api.normalizeCrop(placeLegendInPrintCrop(crop, imgW, imgH, { data, w: small.width, h: small.height }), imgW, imgH) || crop;
+    }
+
+    /** 층 도면 그림(다 불러온 것) — 지금 층·캐시를 먼저, 없으면 층 도면 주소에서 받는다(픽셀을 읽어야 하므로 CORS 허용 그림만) */
+    function loadFloorDrawingImageForCrop(bldg, floorCode) {
+        const bId = bldg && bldg.id;
+        const usable = (img) => !!(img && img.complete && img.naturalWidth > 0);
+        if (bId === state.currentBuildingId && floorCode === state.currentFloor) {
+            const cur = getCurrentFloorDrawingImage();
+            if (cur) return Promise.resolve(cur);
+        }
+        const cached = state.floorImageCache ? state.floorImageCache[`${bId}_${floorCode}`] : null;
+        if (usable(cached)) return Promise.resolve(cached);
+        const src = (bldg.floorDrawings && bldg.floorDrawings[floorCode]) || null;
+        if (!src || (typeof isUsableRasterDrawingUrl === 'function' && !isUsableRasterDrawingUrl(src))) return Promise.resolve(null);
+        return new Promise((resolve) => {
+            const im = new Image();
+            if (/^https?:/i.test(src)) im.crossOrigin = 'anonymous';
+            const timer = setTimeout(() => resolve(null), 20000);
+            im.onload = () => { clearTimeout(timer); resolve(usable(im) ? im : null); };
+            im.onerror = () => { clearTimeout(timer); resolve(null); };
+            im.src = src;
+        });
+    }
+
+    /**
+     * 2026-12-13 [U24] 「이 건물 전 층 여백 자동 맞춤」 — 층마다 도면 내용(도곽 제외, inkBounds)과 결함 마킹이 다 들어가는
+     * 가장 작은 범위를 각각 계산해 넣는다. 「전체 층에 적용」(같은 비율 복사)과 달리 층마다 따로 맞춘다.
+     * 반환: { done:[층], skipped:[층] } — 도면이 없거나 못 읽은 층·자를 여백이 없는 층은 그대로 둔다.
+     */
+    async function autoPrintCropAllFloors(bldg, floorCodes, onProgress) {
+        const api = printCropApi();
+        const out = { done: [], skipped: [] };
+        if (!api || !bldg || !bldg.id) return out;
+        if (!state.floorPrintCrops || typeof state.floorPrintCrops !== 'object') state.floorPrintCrops = {};
+        for (let i = 0; i < floorCodes.length; i++) {
+            const fc = floorCodes[i];
+            if (typeof onProgress === 'function') onProgress(i + 1, floorCodes.length, fc);
+            let crop = null;
+            let img = null;
+            try {
+                img = await loadFloorDrawingImageForCrop(bldg, fc);
+                crop = img ? computeAutoPrintCrop(img, fc) : null;
+            } catch (e) {
+                console.warn('[출력 범위] 전 층 자동 맞춤 실패:', fc, e);
+                crop = null;
+            }
+            if (!crop || !img) { out.skipped.push(fc); continue; }
+            const stored = api.toStored(crop, img.naturalWidth, img.naturalHeight);
+            if (!stored) { out.skipped.push(fc); continue; }
+            state.floorPrintCrops[getFloorMapStyleKey(bldg.id, fc)] = stored;
+            out.done.push(fc);
+        }
+        return out;
     }
 
     /** 범위를 정했을 때 종이에서 몇 배로 커지는가(도면 전체를 넣을 때 대비) */
@@ -60120,6 +60336,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                     <button type="button" class="btn btn-sm" data-role="legend" ${isNdt ? 'hidden' : ''} title="범위 안에서 범례를 놓을 구석을 바꿉니다"><i class="fa-solid fa-list"></i> 범례 자리 바꾸기</button>
                     <button type="button" class="btn btn-sm" data-role="reset">도면 전체(기본)</button>
                     <button type="button" class="btn btn-sm" data-role="all" title="지금 범위(도면 크기 대비 비율)를 이 동의 모든 층에 똑같이 넣습니다"><i class="fa-solid fa-layer-group"></i> 전체 층에 적용</button>
+                    <button type="button" class="btn btn-sm" data-role="autoAll" ${isNdt ? 'hidden' : ''} title="층마다 도면 여백(도곽 테두리 제외)을 따로 찾아 각 층에 맞는 출력 범위를 한 번에 넣습니다"><i class="fa-solid fa-wand-magic-sparkles"></i> 전 층 여백 자동 맞춤</button>
                     <span style="flex:1;"></span>
                     <button type="button" class="btn btn-sm" data-role="cancel">취소</button>
                     <button type="button" class="btn btn-sm btn-primary" data-role="save">저장</button>
@@ -60310,6 +60527,35 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             window.showToast(stored
                 ? `${codes.length}개 층 ${what} 출력 범위를 저장했습니다.`
                 : `${codes.length}개 층 ${what}를 도면 전체로 출력합니다.`, 'success', 3500);
+        });
+        // 2026-12-13 [U24] 층마다 따로 자동 맞춤(같은 비율 복사가 아니라 각 층 도면 여백 기준)
+        overlay.querySelector('[data-role="autoAll"]').addEventListener('click', async () => {
+            const bldg = state.currentBuilding;
+            const codes = printCropAllFloorCodes(bldg, fc);
+            if (!bldg || !codes.length) return;
+            const ok = await window.appConfirm(`이 동의 ${codes.length}개 층 위치도 출력 범위를 층마다 도면 여백에 맞춰 자동으로 정합니다.\n다른 층에 정해 둔 범위는 덮어씁니다. 도면이 없거나 자를 여백이 없는 층은 그대로 둡니다.`,
+                { title: '전 층 여백 자동 맞춤', okText: '자동 맞춤' });
+            if (!ok) return;
+            let res = null;
+            try {
+                window.showLoading && window.showLoading('층마다 도면 여백을 찾는 중…');
+                res = await autoPrintCropAllFloors(bldg, codes, (n, total) => {
+                    if (window.showLoading) window.showLoading(`층마다 도면 여백을 찾는 중… (${n}/${total})`);
+                });
+            } finally {
+                window.hideLoading && window.hideLoading();
+            }
+            if (!res || !res.done.length) {
+                window.showToast('자동으로 맞출 수 있는 층이 없었습니다(도면이 없거나 여백을 찾지 못함).', 'info', 4500);
+                return;
+            }
+            if (typeof saveStateToLocalStorage === 'function') saveStateToLocalStorage();
+            if (typeof scheduleSyncToFirebase === 'function') scheduleSyncToFirebase();
+            close();
+            if (typeof drawCanvas === 'function') drawCanvas();
+            const skipped = res.skipped.length
+                ? ` (그대로 둔 층 ${res.skipped.length}개: ${res.skipped.slice(0, 4).map((c) => stripFloorCodeSuffix(window.getFloorLabelFromCode(c))).join(', ')}${res.skipped.length > 4 ? ' 등' : ''})` : '';
+            window.showToast(`${res.done.length}개 층 위치도 출력 범위를 도면 여백에 맞췄습니다.${skipped}`, 'success', 5000);
         });
         overlay.querySelector('[data-role="save"]').addEventListener('click', () => {
             const norm = crop ? api.normalizeCrop(crop, imgW, imgH) : null;

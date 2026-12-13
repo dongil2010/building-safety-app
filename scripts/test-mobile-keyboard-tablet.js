@@ -41,10 +41,13 @@ assert.deepStrictEqual(run({ width: 390, height: 844, touch: 5, mq: { '(pointer:
 assert.deepStrictEqual(run({ width: 1180, height: 820, touch: 5, classes: ['layout-tablet'], mq: { '(pointer: coarse)': true } }), { active: true, focusBound: true });
 // 큰 안드로이드 탭이 「데스크톱 사이트」라 PC형으로 판정돼도 손가락이면 켠다
 assert.deepStrictEqual(run({ width: 1280, height: 800, touch: 10, pcLike: true, mq: { '(pointer: coarse)': true, '(hover: none)': true } }), { active: true, focusBound: true });
-// PC 마우스: 끔
-assert.deepStrictEqual(run({ width: 1920, height: 1080, touch: 0, mq: { '(pointer: fine)': true } }), { active: false, focusBound: false });
+// PC 마우스: 끔 — 2026-12-13 [B39] 리스너는 늘 붙이고(실행 중 PC형→태블릿형 전환을 바로 따르게) 처리에서 isActive를 본다
+assert.deepStrictEqual(run({ width: 1920, height: 1080, touch: 0, mq: { '(pointer: fine)': true } }), { active: false, focusBound: true });
 // PC형 판정 + 마우스(터치스크린 노트북 데스크톱 사이트): 끔
-assert.deepStrictEqual(run({ width: 1920, height: 1080, touch: 10, pcLike: true, mq: { '(pointer: fine)': true, '(hover: hover)': true } }), { active: false, focusBound: false });
+assert.deepStrictEqual(run({ width: 1920, height: 1080, touch: 10, pcLike: true, mq: { '(pointer: fine)': true, '(hover: hover)': true } }), { active: false, focusBound: true });
+// [B39] 화면이 가려지거나 창이 포커스를 잃으면 손가락 누름 상태를 풀어 수정창이 공중에 멈추지 않게
+assert.ok(/addEventListener\('blur', onWindowBlurOrHide\)/.test(src) && /addEventListener\('visibilitychange', onWindowBlurOrHide\)/.test(src), 'blur·visibilitychange 해제');
+assert.ok(/function onFocusIn\(e\) \{[\s\S]{0,200}if \(!isTouchKeyboardUi\(\)\) return;/.test(src), 'PC형이면 들어올림 안 함(지금 화면형 기준)');
 
 // CSS: 1025px 이상 손가락 기기에도 같은 들어올림 규칙
 const at = css.indexOf('@media (hover: none) and (pointer: coarse) and (min-width: 1025px) {');

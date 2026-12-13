@@ -533,7 +533,7 @@ public final class ReceiverHub {
             ContentResolver cr = app.getContentResolver();
             ContentValues v = new ContentValues();
             v.put(MediaStore.MediaColumns.DISPLAY_NAME, name);
-            v.put(MediaStore.MediaColumns.MIME_TYPE, "image/jpeg");
+            v.put(MediaStore.MediaColumns.MIME_TYPE, mimeOf(file));   // [B40] PNG·WebP·HEIC도 제 형식으로
             v.put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/" + GALLERY_DIR);
             v.put(MediaStore.MediaColumns.IS_PENDING, 1);
             Uri uri = cr.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, v);
@@ -566,7 +566,7 @@ public final class ReceiverHub {
                 try {
                     if (file.length() > 12L * 1024L * 1024L) return null;
                     byte[] raw = readAll(file);
-                    data = "data:image/jpeg;base64," + Base64.encodeToString(raw, Base64.NO_WRAP);
+                    data = "data:" + mimeOf(file) + ";base64," + Base64.encodeToString(raw, Base64.NO_WRAP);
                 } catch (Exception e) {
                     return null;
                 }
@@ -574,6 +574,61 @@ public final class ReceiverHub {
             o.put("dataUrl", data);
         }
         return o;
+    }
+
+    /** 2026-12-13 [B40] 파일 앞 바이트로 실제 형식(MIME) — 예전엔 폴백 때 PNG·WebP도 image/jpeg로 포장했다 */
+    static String mimeOf(File f) {
+        byte[] head = new byte[16];
+        int n = 0;
+        try (java.io.InputStream in = new java.io.FileInputStream(f)) {
+            int r;
+            while (n < head.length && (r = in.read(head, n, head.length - n)) > 0) n += r;
+        } catch (Exception e) {
+            return "image/jpeg";
+        }
+        return mimeOfHead(head, n);
+    }
+
+    static String mimeOfHead(byte[] head, int n) {
+        if (head == null || n < 4) return "image/jpeg";
+        int b0 = head[0] & 0xff, b1 = head[1] & 0xff, b2 = head[2] & 0xff, b3 = head[3] & 0xff;
+        if (b0 == 0x89 && b1 == 'P' && b2 == 'N' && b3 == 'G') return "image/png";
+        if (n >= 12 && b0 == 'R' && b1 == 'I' && b2 == 'F' && b3 == 'F'
+                && head[8] == 'W' && head[9] == 'E' && head[10] == 'B' && head[11] == 'P') return "image/webp";
+        if (n >= 12 && head[4] == 'f' && head[5] == 't' && head[6] == 'y' && head[7] == 'p') {
+            String brand = new String(head, 8, 4, java.nio.charset.StandardCharsets.US_ASCII);
+            if (brand.equals("avif")) return "image/avif";
+            return "image/heic";
+        }
+        return "image/jpeg";
+    }
+
+    /** 읽지 못한(손상·너무 큼) 사진을 옮겨 두는 곳 — 받은편지함 밖이라 「대기 N장」에 안 잡힌다. 최근 20장만 보관. */
+    static File failedDir(Context c) {
+        File d = new File(c.getFilesDir(), "photo-relay-failed");
+        if (!d.exists()) d.mkdirs();
+        return d;
+    }
+
+    /**
+     * 2026-12-13 [B40] itemFor 가 null(디코딩 실패·12MB 초과 폴백 불가)이면 pending() 에선 빠지는데 pendingCount() 는 세고,
+     * 웹은 id 를 몰라 ack 로 못 지워 앱을 켤 때마다 「대기 사진 N장」이 영영 남았다 → 받은편지함 밖으로 옮기고 알린다.
+     * (받을 때 갤러리 사본은 이미 저장됐다 — Android 10+ 「사진/BSA…」 폴더)
+     */
+    private void quarantine(File f) {
+        if (app == null || f == null) return;
+        try {
+            File dir = failedDir(app);
+            File dest = new File(dir, f.getName());
+            if (!f.renameTo(dest)) f.delete();
+            File[] old = dir.listFiles();
+            if (old != null && old.length > 20) {
+                Arrays.sort(old, (a, b) -> Long.compare(a.lastModified(), b.lastModified()));
+                for (int i = 0; i < old.length - 20; i++) old[i].delete();
+            }
+        } catch (Exception ignored) {
+            f.delete();
+        }
     }
 
     private static byte[] readAll(File f) throws java.io.IOException {
@@ -591,10 +646,17 @@ public final class ReceiverHub {
         List<File> list = new ArrayList<>(Arrays.asList(files));
         Collections.sort(list, (a, b) -> a.getName().compareTo(b.getName()));
         int n = 0;
+        int bad = 0;
         for (File f : list) {
             if (n >= limit) break;
             JSObject item = itemFor(f, true);
             if (item != null) { arr.put(item); n++; }
+            else { quarantine(f); bad++; }
+        }
+        if (bad > 0) {
+            lastError = "받은 사진 " + bad + "장을 열 수 없어(손상되었거나 너무 큼) 대기 목록에서 뺐습니다."
+                + (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q ? " 원본은 갤러리 「" + GALLERY_DIR + "」 폴더에 있습니다." : "");
+            emitStatus();
         }
         return arr;
     }
