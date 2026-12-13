@@ -44,9 +44,17 @@ service firebase.storage {
     // OTA APK — 네이티브 앱이 토큰 URL로 무인증 다운로드
     match /releases/{fileName} {
       allow read: if true;
-      allow write: if isOtaPublisher()
-        && request.resource.size < 120 * 1024 * 1024
-        && request.resource.contentType == 'application/vnd.android.package-archive';
+      // 2026-12-13 [B41] write는 delete까지 포함하는데 delete 때 request.resource가 null이라 늘 거부됐다 → 나눔.
+      //   같은 폴더의 갱신 안내 파일 releases/latest.json(application/json, 작은 파일)도 배포 계정이 올릴 수 있게.
+      //   (업로드 스크립트는 Admin SDK라 규칙을 안 거치지만, 콘솔·클라이언트로 올릴 때 규칙이 막지 않게 맞춘다)
+      allow create, update: if isOtaPublisher() && (
+        (request.resource.size < 120 * 1024 * 1024
+          && request.resource.contentType == 'application/vnd.android.package-archive')
+        || (fileName == 'latest.json'
+          && request.resource.size < 64 * 1024
+          && request.resource.contentType.matches('^application/json.*'))
+      );
+      allow delete: if isOtaPublisher();
     }
 
     function allowCompanyAsset(companyId, assetType) {
