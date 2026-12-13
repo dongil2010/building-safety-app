@@ -2300,10 +2300,13 @@
                     return;
                 }
                 if (!S.selSet.has(idx)) {
+                    // 선택 안 된 개체는 첫 클릭에선 고르기만 — 끌어도 움직이지 않는다(실수로 옮기는 것 방지)
                     clearSelection();
                     S.selSet.add(idx);
                     syncSingleSel();
                     renderProps();
+                    requestDraw();
+                    return;
                 }
                 startMoveDrag(p);
                 requestDraw();
@@ -2326,10 +2329,13 @@
                         return;
                     }
                     if (!cadSet.has(dxfHit.index)) {
+                        // 첫 클릭은 고르기만(끌어도 이동 안 함)
                         clearSelection();
                         cadSet.add(dxfHit.index);
                         syncSingleSel();
                         renderProps();
+                        requestDraw();
+                        return;
                     }
                     // 단순 클릭일 때는 CAD 원본 유지, 4px 이상 끌면 자동 분리하여 이동
                     S.drag = { kind: 'cadmove-pending', start: p, sx: e.clientX, sy: e.clientY };
@@ -2338,9 +2344,14 @@
                 }
                 var gi = hitGuide(p);
                 if (gi >= 0) {
-                    clearSelection();
-                    S.gsel = gi;
-                    renderProps();
+                    if (S.gsel !== gi) {
+                        // 첫 클릭은 고르기만(끌어도 이동 안 함)
+                        clearSelection();
+                        S.gsel = gi;
+                        renderProps();
+                        requestDraw();
+                        return;
+                    }
                     S.drag = { kind: 'gmove', start: p, orig: JSON.parse(JSON.stringify(S.guides[gi])), undoSnap: snapshot() };
                     pushUndo(S.drag.undoSnap);
                     requestDraw();
@@ -2465,6 +2476,12 @@
                 if (!hitHandle(p)) {
                     var hIdx = hitTest(p);
                     if (hIdx >= 0) {
+                        // 잡기 점 표시는 이미 선택된 개체만(선택 안 된 건 끌어도 안 움직임)
+                        if (!S.selSet.has(hIdx)) hIdx = -2;
+                    }
+                    if (hIdx === -2) {
+                        S.grabHover = null;
+                    } else if (hIdx >= 0) {
                         var ho = S.objs[hIdx];
                         S.grabHover = (ho && findNearestGrabPoint([ho], p, 22 / S.view.scale)) || { x: p.x, y: p.y, snappedToKey: false };
                     } else if (S.dxfModel) {
@@ -2472,6 +2489,7 @@
                         var dh = (Vh && Vh.hitTestDxfModel)
                             ? Vh.hitTestDxfModel(S.dxfModel, S.info.refW, S.info.refH, p, 7 / S.view.scale, S.hiddenLines, S.hiddenTexts)
                             : null;
+                        if (dh && !(dh.kind === 'text' ? S.cadSel.texts : S.cadSel.lines).has(dh.index)) dh = null;
                         if (dh) {
                             var dEnt = Vh.extractDxfEntityAsObj && Vh.extractDxfEntityAsObj(S.dxfModel, S.info.refW, S.info.refH, dh.kind, dh.index, S.lw);
                             S.grabHover = (dEnt && findNearestGrabPoint([dEnt], p, 22 / S.view.scale)) || { x: p.x, y: p.y, snappedToKey: false };
