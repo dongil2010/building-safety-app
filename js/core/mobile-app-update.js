@@ -46,14 +46,24 @@
         var name = obj.versionName == null ? '' : String(obj.versionName).trim();
         var apkUrl = obj.apkUrl == null ? '' : String(obj.apkUrl).trim();
         if (!apkUrl && obj.apkPath) apkUrl = storageMediaUrl(String(obj.apkPath).replace(/^\/+/, ''));
+        // 2026-12-13 [I13] 대문자(Windows Get-FileHash 기본 출력)·앞뒤 빈칸도 받아들인다. 예전엔 소문자만 받아 나머지는
+        // 빈 값으로 버렸고, 그러면 검증값 없이 설치를 불러 무결성 확인이 통째로 빠졌다. 형식이 틀린 값은 그대로 넘겨 앱이 거부하게 한다.
+        var shaRaw = obj.sha256 == null ? '' : String(obj.sha256).trim();
+        var shaNorm = shaRaw.toLowerCase();
         return {
             versionCode: isFinite(code) ? code : 0,
             versionName: name,
             apkUrl: apkUrl,
             notes: obj.notes == null ? '' : String(obj.notes).trim(),
             // 2026-12-03 보안 진단 A-2: 받은 APK 가 이것과 같아야 설치(AppUpdatePlugin)
-            sha256: /^[0-9a-f]{64}$/.test(String(obj.sha256 || '')) ? String(obj.sha256) : ''
+            sha256: /^[0-9a-f]{64}$/.test(shaNorm) ? shaNorm : '',
+            sha256Raw: shaRaw
         };
+    }
+
+    /** 설치 도구에 넘길 값 — 검증값은 늘 같이 넘긴다(없거나 틀리면 앱(AppUpdatePlugin)이 설치하지 않는다) */
+    function installArgs(manifest) {
+        return { url: manifest.apkUrl, sha256: manifest.sha256 || manifest.sha256Raw || '' };
     }
 
     function shouldOffer(installedCode, manifest) {
@@ -117,13 +127,13 @@
         var plugin = updatePlugin();
         if (isNativeAndroid() && plugin && typeof plugin.downloadAndInstall === 'function') {
             try {
-                await plugin.downloadAndInstall(manifest.sha256 ? { url: manifest.apkUrl, sha256: manifest.sha256 } : { url: manifest.apkUrl });
+                await plugin.downloadAndInstall(installArgs(manifest));
                 return { ok: true, via: 'plugin' };
             } catch (e) {
                 var msg = (e && (e.message || e.errorMessage)) || String(e || '');
                 if (/NEED_INSTALL_PERMISSION/.test(msg) && typeof plugin.openUnknownSourcesSettings === 'function') {
                     // 2026-12-02: 「나중에」를 누르면 설정을 열지 않는다(예전엔 답과 상관없이 열었다)
-                    if (await ask('이 앱을 설치하려면 설정에서 “알 수 없는 앱 설치”를 허용해야 합니다. 설정 화면을 열까요?')) {
+                    if (await ask('이 앱을 설치하려면 설정에서 “알 수 없는 앱 설치”를 허용해야 합니다. 설정 화면을 열까요?', '설정 열기')) {
                         try { await plugin.openUnknownSourcesSettings(); } catch (_e2) { /* ignore */ }
                     }
                 }
@@ -138,9 +148,10 @@
         return { ok: true, via: 'browser' };
     }
 
-    async function ask(message) {
+    /** okText: 확인 버튼 글자 — 2026-12-13 [T16] 설정 열기 질문에도 「받기」가 뜨던 것 */
+    async function ask(message, okText) {
         if (typeof root.appConfirm === 'function') {
-            return !!(await root.appConfirm(message, { title: '앱 업데이트', okText: '받기', cancelText: '나중에' }));
+            return !!(await root.appConfirm(message, { title: '앱 업데이트', okText: okText || '받기', cancelText: '나중에' }));
         }
         return root.confirm(message);
     }
@@ -158,18 +169,19 @@
         if (!manifest) return { skipped: 'no-manifest' };
         var installed = await installedVersion(plugin);
         if (!shouldOffer(installed, manifest)) return { skipped: 'current', installed: installed, manifest: manifest };
-        var lines = '새 앱 버전 ' + (manifest.versionName || manifest.versionCode) + ' 이 있습니다.';
+        // 2026-12-13 [T16] 받침과 상관없이 「1.0.18 이」로 찍히던 것 — 괄호로 묶어 조사를 고정
+        var lines = '새 앱 버전(v' + (manifest.versionName || manifest.versionCode) + ')이 나왔습니다.';
         if (manifest.notes) lines += '\n\n' + manifest.notes;
         lines += '\n\n지금 받을까요? 받은 뒤 설치 화면이 열립니다.';
         var yes = await ask(lines);
         if (!yes) return { skipped: 'declined', manifest: manifest };
         try {
-            await plugin.downloadAndInstall(manifest.sha256 ? { url: manifest.apkUrl, sha256: manifest.sha256 } : { url: manifest.apkUrl });
+            await plugin.downloadAndInstall(installArgs(manifest));
             return { ok: true, manifest: manifest };
         } catch (e) {
             var msg = (e && (e.message || e.errorMessage)) || String(e || '');
             if (/NEED_INSTALL_PERMISSION/.test(msg) && typeof plugin.openUnknownSourcesSettings === 'function') {
-                if (await ask('이 앱을 설치하려면 설정에서 “알 수 없는 앱 설치”를 허용해야 합니다. 설정 화면을 열까요?')) {
+                if (await ask('이 앱을 설치하려면 설정에서 “알 수 없는 앱 설치”를 허용해야 합니다. 설정 화면을 열까요?', '설정 열기')) {
                     try { await plugin.openUnknownSourcesSettings(); } catch (_e2) { /* ignore */ }
                 }
             } else if (typeof root.showToast === 'function') {
@@ -184,6 +196,7 @@
         MANIFEST_PATH: MANIFEST_PATH,
         storageMediaUrl: storageMediaUrl,
         parseManifest: parseManifest,
+        installArgs: installArgs,
         shouldOffer: shouldOffer,
         isAndroidDevice: isAndroidDevice,
         checkStatus: checkStatus,

@@ -48,6 +48,8 @@
     .status.ok { color: #15803d; }
     .status.warn { color: #b45309; }
     #stage { overflow: auto; max-height: calc(100vh - 230px); min-height: 320px; border: 1px dashed #cbd5e1; border-radius: 8px; background: #f8fafc; padding: 8px; }
+    /* 2026-12-13 [U19] 한 손가락은 도면 안에서 끌어 옮기기(기본 스크롤), 두 손가락 벌리기는 도면 확대(화면 전체 확대 대신) */
+    #stage { touch-action: pan-x pan-y; -webkit-overflow-scrolling: touch; }
     #view { display: block; background: #ffffff; box-shadow: 0 1px 4px rgba(15, 23, 42, 0.15); }
     .count { display: grid; grid-template-columns: 14px 1fr auto; gap: 0.5rem; align-items: center; padding: 0.25rem 0; }
     .count b { font-size: 1.05rem; font-variant-numeric: tabular-nums; }
@@ -157,6 +159,7 @@
 <!-- 2026-12-02 AI는 서버 중계(로그인 토큰 필요) — 키는 서버에만. js/shared/gemini-proxy.js -->
 <script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-auth-compat.js"></script>
+<script src="js/shared/back-to-app.js?v=dev"></script>
 <script src="js/shared/gemini-proxy.js?v=dev"></script>
 <script src="js/core/struct-members.js?v=dev"></script>
 <script src="js/core/struct-glyphs.js?v=dev"></script>

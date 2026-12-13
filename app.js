@@ -35131,7 +35131,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         refreshDefectQuickPickBar();
     }
 
-// @@app-part 08-defect-presets.js sha=02dfd2cb5c02 — 원본은 app/08-defect-presets.js (여기 말고 거기서 고칠 것)
+// @@app-part 08-defect-presets.js sha=b3f7f21599ef — 원본은 app/08-defect-presets.js (여기 말고 거기서 고칠 것)
     // --- Dynamic Defect Type Presets & Custom Adding ---
     const STEEL_MEMBER_DEFECTS = [
         '상태양호',
@@ -36528,8 +36528,8 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             btn.dataset.join = mode;
             btn.textContent = mode;
             btn.title = mode === 'x'
-                ? 'x 모드(폭·길이 모두 m) — 누르면 / 로 전환'
-                : '/ 모드(폭 mm · 길이 m) — 누르면 x 로 전환';
+                ? 'x 모드(폭·길이 모두 m) — 누르면 /로 전환'
+                : '/ 모드(폭 mm · 길이 m) — 누르면 x로 전환';
         }
         if (wUnit) wUnit.textContent = mode === 'x' ? 'm' : 'mm';
     }
@@ -36564,7 +36564,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                     <span class="defect-measure-unit" data-crack-w-unit>${m.join === 'x' ? 'm' : 'mm'}</span>
                 </label>
                 <!-- 2026-11-24 읽는 쪽은 dataset.join(data-join) — data-crack-join만 있으면 x로 불러온 행이 추가·저장 때 / 로 풀렸다 -->
-                <button type="button" class="defect-measure-join-toggle" tabindex="-1" data-crack-join="${m.join}" data-join="${m.join}" title="${m.join === 'x' ? 'x 모드(폭·길이 모두 m) — 누르면 / 로 전환' : '/ 모드(폭 mm · 길이 m) — 누르면 x 로 전환'}">${m.join}</button>
+                <button type="button" class="defect-measure-join-toggle" tabindex="-1" data-crack-join="${m.join}" data-join="${m.join}" title="${m.join === 'x' ? 'x 모드(폭·길이 모두 m) — 누르면 /로 전환' : '/ 모드(폭 mm · 길이 m) — 누르면 x로 전환'}">${m.join}</button>
                 <label class="defect-measure-btn">
                     <span class="defect-measure-name">길이</span>
                     <input type="text" data-crack-l inputmode="decimal" placeholder="직접입력" autocomplete="off" value="${String(m.length || '').replace(/"/g, '&quot;')}">
@@ -70540,7 +70540,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         }
     });
 
-// @@app-part 14-extras.js sha=d400d0b651ab — 원본은 app/14-extras.js (여기 말고 거기서 고칠 것)
+// @@app-part 14-extras.js sha=dd2dc298c575 — 원본은 app/14-extras.js (여기 말고 거기서 고칠 것)
     // ==========================================================================
     // 🛠️ 6대 추천 개선 및 신규 기능 모듈 (100% 한글 주석 & 독립 보조엔진)
     // ==========================================================================
@@ -71244,31 +71244,40 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
      * 한 층 엑셀과 같은 열·글자·색으로, 층마다 시트 하나(지하 → 지상 → 옥상·옥탑 → 외부 순).
      * 안 열어 본 층도 빠지지 않게 한글 보고서처럼 모든 층을 서버에서 먼저 받는다.
      */
-    function buildSurveyExcelSheetForFloor(bldg, floorCode, rawDefects, activeColumns) {
-        const defects = getSurveyRowsForReport(rawDefects);
+    function buildSurveyExcelSheetForFloor(bldg, floorCode, rawDefects, activeColumns, opts) {
+        // 2026-12-13 [B29] 외부는 면(EXT_1·2…)을 한 표로 합친 행·사진번호(opts)를 그대로 쓴다 — 화면·한글 보고서와 같게
+        const defects = (opts && opts.rows) || getSurveyRowsForReport(rawDefects);
         if (!defects.length) return null;
-        const defectPhotoLabels = {};
-        let pCounter = 0;
-        rawDefects.forEach((d, dIdx) => {
-            const defectKey = d.id || `idx_${dIdx}`;
-            defectPhotoLabels[defectKey] = [];
-            getDefectOutputPhotos(d).forEach(() => {
-                pCounter++;
-                defectPhotoLabels[defectKey].push(`사진${pCounter < 10 ? '0' + pCounter : pCounter}`);
+        let defectPhotoLabels = opts && opts.photoLabels;
+        if (!defectPhotoLabels) {
+            // 2026-12-13 [B29] 사진번호는 화면 조사표·사진첩·한글과 같게 마킹 번호순 — 예전엔 입력순이라 비고 번호가 사진첩과 어긋났다
+            defectPhotoLabels = {};
+            let pCounter = 0;
+            sortDefectsByMarkNoForPhotos(rawDefects).forEach((d) => {
+                const dIdx = rawDefects.indexOf(d);
+                const defectKey = d.id || `idx_${dIdx}`;
+                defectPhotoLabels[defectKey] = [];
+                getDefectOutputPhotos(d).forEach(() => {
+                    pCounter++;
+                    defectPhotoLabels[defectKey].push(`사진${pCounter < 10 ? '0' + pCounter : pCounter}`);
+                });
             });
-        });
+        }
         const grade3 = isGrade3Building(bldg);
         const rows = defects.map((d, dIdx) => {
             const memberIds = (d._groupMemberIds && d._groupMemberIds.length) ? d._groupMemberIds : [d.id || `idx_${dIdx}`];
             const labels = memberIds.flatMap((mid) => defectPhotoLabels[mid] || []);
+            const rowFloor = d._exteriorFloorCode || floorCode; // 외부 합친 표: 화면 조사표처럼 행마다 그 면
             const cellCtx = {
-                floorCode,
+                floorCode: rowFloor,
                 photoRemark: labels.length > 0 ? labels.join(' ') : '-',
-                surveyReportNo: formatSurveyReportNo(d, grade3, floorCode)
+                surveyReportNo: formatSurveyReportNo(d, grade3, rowFloor)
             };
             if (grade3) {
                 cellCtx.gradeNo = cellCtx.surveyReportNo;
-                cellCtx.floorDisplayLabel = getGrade3FloorDisplayLabel(floorCode, bldg);
+                cellCtx.floorDisplayLabel = getGrade3FloorDisplayLabel(rowFloor, bldg);
+            } else if (d._exteriorFloorCode) {
+                cellCtx.floorDisplayLabel = getGrade3FloorDisplayLabel(rowFloor, bldg);
             }
             return activeColumns.map((c) => ({
                 text: String(getSurveyCellText(c.key, d, cellCtx) == null ? '' : getSurveyCellText(c.key, d, cellCtx)),
@@ -71305,7 +71314,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             const activeColumns = getActiveSurveyColumns();
             const used = new Set();
             const sheets = [];
-            ordered.inner.concat(ordered.exterior).forEach((fc) => {
+            ordered.inner.forEach((fc) => {
                 const key = `${bldgId}_${fc}`;
                 const raw = window.state.defects[key] || (window.state.currentFloor === fc ? getCurrentFloorDefects() : []);
                 if (!raw || !raw.length) return;
@@ -71316,6 +71325,26 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                 sh.title = `[스마트 건축물 안전점검] ${bldg.name} (${label}) 상태조사표`;
                 sheets.push(sh);
             });
+            // 2026-12-13 [B29] 외부 면은 한 탭(건축물 외부)으로 합치고 사진번호도 이어 매긴다 — 예전엔 면마다 사진01부터 다시 매겼다
+            if (ordered.exterior.length) {
+                const getExt = (efc) => window.state.defects[`${bldgId}_${efc}`] || (window.state.currentFloor === efc ? getCurrentFloorDefects() : []);
+                const extRaw = [];
+                ordered.exterior.forEach((efc) => { (getExt(efc) || []).forEach((d) => { if (d) extRaw.push(d); }); });
+                if (extRaw.length) {
+                    const photoLabels = {};
+                    buildCombinedExteriorPhotoEntries(bldgId, ordered.exterior, getExt).forEach((e) => {
+                        (photoLabels[e.defectKey] = photoLabels[e.defectKey] || []).push(e.label);
+                    });
+                    const rows = buildCombinedExteriorSurveyDefects(bldgId, ordered.exterior);
+                    const sh = buildSurveyExcelSheetForFloor(bldg, 'EXT', extRaw, activeColumns, { rows, photoLabels });
+                    if (sh) {
+                        const label = '건축물 외부';
+                        sh.name = xl.sheetName(label, used);
+                        sh.title = `[스마트 건축물 안전점검] ${bldg.name} (${label}) 상태조사표`;
+                        sheets.push(sh);
+                    }
+                }
+            }
             if (!sheets.length) { window.showToast('등록된 결함이 있는 층이 없습니다.', 'warning'); return; }
             const blob = await xl.buildXlsxBlob(sheets, window.JSZip);
             const safeName = String(bldg.name || '건물').replace(/[\\/:*?"<>|]/g, '_');
@@ -71346,8 +71375,11 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
     const IMPORT_DEFECT_FIELD_DEFS = [
         { key: 'no', label: '결함번호', aliases: ['결함번호', '번호', 'no', 'no.'] },
         { key: 'component', label: '부재명칭', aliases: ['부재명칭', '부재', '부재명'] },
-        { key: 'category', label: '구분(구조체/비구조체/마감재)', aliases: ['구분', '구조체여부', '대분류', '카테고리'] },
+        // 2026-12-13 [B30] 「구조체 여부」를 「구분」보다 먼저 — 3종 서식은 「구분」 칸이 층 이름(구분(지상1층))이라 그쪽을 잡았다
+        { key: 'category', label: '구분(구조체/비구조체/마감재)', aliases: ['구조체여부', '구조체 여부', '구분', '대분류', '카테고리'], templateHeader: '구분' },
         { key: 'defectType', label: '결함종류(조사내용)', aliases: ['조사내용', '결함종류', '결함유형', '종류'] },
+        // 2026-12-13 [B30] 제3종시설물 서식의 「점검내용」(부재 + 결함 + 크기 한 칸) — 부재·결함 칸이 비어 있으면 나눠 채운다
+        { key: 'inspectionContent', label: '점검내용(3종: 부재+결함+크기)', aliases: ['점검내용'], noTemplate: true },
         { key: 'location', label: '위치', aliases: ['위치', '상세위치'] },
         { key: 'size', label: '결함크기(규모)', aliases: ['결함크기', '규모', '크기', '규모 및 상태'] },
         { key: 'crackWidth', label: '균열폭', aliases: ['균열폭'] },
@@ -71355,7 +71387,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         // 2026-09-28 '진행'·'누수' 추가 — 한글 가져오기 머리글(HWPX_IMPORT_HEADERS)이 이 이름이라 여부가 빠지고 있었다
         { key: 'progress', label: '진행여부', aliases: ['진행여부', '진행중', '진행'] },
         { key: 'leak', label: '누수여부', aliases: ['누수여부', '누수중', '누수'] },
-        { key: 'cause', label: '결함원인추정', aliases: ['결함원인추정', '결함원인', '원인'] }
+        { key: 'cause', label: '결함원인추정', aliases: ['결함원인추정', '결함원인', '발생원인', '원인추정', '원인'] }
     ];
 
     const IMPORT_NEGATIVE_FLAG_VALUES = ['-', 'x', '아니오', '아니요', 'no', 'n', '0', '없음', '',
@@ -71677,7 +71709,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                 const HWPX_FIELD_COL = { no: 0, component: 1, category: 2, defectType: 3, location: 4, size: 5, crackWidth: 6, crackLength: 7, progress: 8, leak: 9, cause: 10 };
                 mappingBody.querySelectorAll('.import-defect-field-map').forEach((sel) => {
                     const idx = HWPX_FIELD_COL[sel.dataset.field];
-                    if (idx !== undefined) sel.value = String(idx);
+                    sel.value = idx !== undefined ? String(idx) : '-1'; // 한글 행에는 없는 칸(점검내용 등)은 쓰지 않음
                     sel.disabled = true;
                 });
             }
@@ -71988,20 +72020,31 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             sheetInfo.rows.forEach((row, i) => {
                 const noRaw = getCell(row, 'no');
                 let defectTypeRaw = getCell(row, 'defectType');
+                // 2026-12-13 [B30] 3종 「점검내용」: 끝의 진행中·누수中 표기는 여부로, 나머지는 부재·결함·크기로 나눈다(한글 가져오기와 같은 규칙)
+                let inspSplit = null;
+                let inspMarkers = null;
+                const inspRaw = getCell(row, 'inspectionContent');
+                if (inspRaw) {
+                    inspMarkers = typeof window.hwpxExtractProgressLeakMarkers === 'function'
+                        ? window.hwpxExtractProgressLeakMarkers(inspRaw) : { text: inspRaw, progress: false, leak: false };
+                    if (typeof window.hwpxSplitInspectionContent === 'function') inspSplit = window.hwpxSplitInspectionContent(inspMarkers.text);
+                    if (inspSplit && !defectTypeRaw) defectTypeRaw = inspSplit.defectType === '기타' ? '' : inspSplit.defectType;
+                }
                 // 2026-10-27 부재명칭 칸의 개구부 말(문 상부·창 하부·개구부 주위 …)은 지우고 「개구부 결함」 체크 + 개구부 종류로 옮긴다.
                 // 다 지워져 비면 개구부는 벽에 나는 것이라 「벽체」(그 밖의 빈 칸은 예전처럼 「기타」)
-                const componentCellRaw = getCell(row, 'component');
+                const componentCellRaw = getCell(row, 'component')
+                    || (inspSplit && inspSplit.component !== '기타' ? (memberNameOut(inspSplit.component) || inspSplit.component) : '');
                 const openingFromMember = extractOpeningFromMemberName(componentCellRaw);
                 let componentCellClean = openingFromMember.found ? (openingFromMember.component || '벽체') : componentCellRaw;
                 let componentRaw = componentCellClean || '기타';
                 const categoryRaw = getCell(row, 'category');
                 const locationRaw = getCell(row, 'location');
-                const sizeRaw = getCell(row, 'size');
+                const sizeRaw = getCell(row, 'size') || (inspSplit ? inspSplit.size : '');
                 let causeRaw = getCell(row, 'cause');
                 let crackWidthRaw = getCell(row, 'crackWidth');
                 let crackLengthRaw = getCell(row, 'crackLength');
-                const progressRaw = getCell(row, 'progress');
-                const leakRaw = getCell(row, 'leak');
+                const progressRaw = getCell(row, 'progress') || (inspMarkers && inspMarkers.progress ? '○' : '');
+                const leakRaw = getCell(row, 'leak') || (inspMarkers && inspMarkers.leak ? '○' : '');
 
                 const category = resolveImportCategoryWithContent(categoryRaw, defectTypeRaw, componentRaw);
                 // 2026-10-30 회사 결함표 형식: 비구조체·마감재는 「부재 벽체 + 조사내용 타일 파손」→ 부재 「벽체 타일」 + 결함 「파손」.
@@ -72311,7 +72354,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             window.showToast('엑셀 라이브러리를 불러오지 못했습니다. 인터넷 연결을 확인 후 다시 시도해주세요.', 'error', 5000);
             return;
         }
-        const headerRow = IMPORT_DEFECT_FIELD_DEFS.map(f => f.aliases[0]);
+        const headerRow = IMPORT_DEFECT_FIELD_DEFS.filter(f => !f.noTemplate).map(f => f.templateHeader || f.aliases[0]);
         const exampleRows = [
             ['NO.01', '기둥', '구조체', '균열', '(예시) 101동 1F 기둥 C1 하부', '0.15/1.2', '0.15', '1.2', '진행중', '-', '건조수축'],
             ['NO.02', '슬래브', '구조체', '상태양호', '(예시) 101동 1F 슬래브 중앙', '', '', '', '', '', ''],
@@ -80284,7 +80327,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         }
     };
 
-// @@app-part 16-backup-auth-init.js sha=c7ff80dd41d3 — 원본은 app/16-backup-auth-init.js (여기 말고 거기서 고칠 것)
+// @@app-part 16-backup-auth-init.js sha=4b2ec692f068 — 원본은 app/16-backup-auth-init.js (여기 말고 거기서 고칠 것)
     // ==========================================================================
     // 건물 백업(체크포인트) — 2026-09-27
     // safety_app/{회사}/buildingCheckpoints/{id}          요약 + 이 백업이 쓰는 사진 id(photoIds)
@@ -82079,7 +82122,63 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         return targets;
     };
 
-    /** 건물에 들어갈 때 조용히 한 번 확인해서 콘솔에 남긴다 (화면은 건드리지 않음) */
+    /**
+     * 2026-12-13 [U18] 의심 층을 화면 위 작은 배너로도 알린다 — 예전엔 콘솔(F12)에만 남아 태블릿·폰에선 볼 수 없었다.
+     * 층 이름을 누르면 그 층 상태조사표로 간다. ✕ 로 닫거나 25초 뒤 저절로 사라진다(작업을 막지 않음).
+     */
+    function showDataHealthBanner(bldg, bad) {
+        const old = document.getElementById('bsaDataHealthBanner');
+        if (old) old.remove();
+        const bar = document.createElement('div');
+        bar.id = 'bsaDataHealthBanner';
+        bar.setAttribute('role', 'status');
+        bar.style.cssText = 'position:fixed;top:calc(env(safe-area-inset-top, 0px) + 8px);left:50%;transform:translateX(-50%);z-index:9000;'
+            + 'max-width:min(640px,calc(100vw - 24px));background:#fffbeb;color:#78350f;border:1px solid #f59e0b;border-radius:10px;'
+            + 'box-shadow:0 6px 20px rgba(0,0,0,.15);padding:8px 10px 8px 12px;font-size:0.85rem;display:flex;gap:8px;align-items:flex-start;';
+        const body = document.createElement('div');
+        body.style.cssText = 'flex:1;min-width:0;line-height:1.5;';
+        const title = document.createElement('div');
+        title.style.fontWeight = '800';
+        title.textContent = '⚠ 결함 내용이 비어 보이는 층이 있습니다 — 눌러서 확인';
+        body.appendChild(title);
+        const chips = document.createElement('div');
+        chips.style.cssText = 'display:flex;flex-wrap:wrap;gap:6px;margin-top:4px;';
+        bad.slice(0, 8).forEach((r) => {
+            const b = document.createElement('button');
+            b.type = 'button';
+            const label = (typeof window.getFloorLabelFromCode === 'function' ? window.getFloorLabelFromCode(r.floorCode, bldg) : '') || r.floorCode;
+            b.textContent = label;
+            b.title = r.reason || '';
+            b.style.cssText = 'min-height:32px;padding:4px 10px;border-radius:999px;border:1px solid #f59e0b;background:#fff;color:#92400e;font-weight:700;cursor:pointer;';
+            b.addEventListener('click', () => {
+                bar.remove();
+                if (!window.state || window.state.currentBuildingId !== bldg.id) return;
+                const sel = document.getElementById('floorSelect');
+                if (sel && window.state.currentFloor !== r.floorCode) {
+                    try {
+                        sel.value = r.floorCode;
+                        if (sel.value === r.floorCode) sel.dispatchEvent(new Event('change', { bubbles: true }));
+                    } catch (_e) { /* ignore */ }
+                }
+                if (typeof window.switchTab === 'function') window.switchTab('tab-survey');
+                if (typeof window.showToast === 'function') window.showToast(label + ': ' + (r.reason || '내용 확인'), 'warning', 5000);
+            });
+            chips.appendChild(b);
+        });
+        body.appendChild(chips);
+        const x = document.createElement('button');
+        x.type = 'button';
+        x.textContent = '✕';
+        x.setAttribute('aria-label', '닫기');
+        x.style.cssText = 'border:0;background:transparent;color:#92400e;font-size:1rem;cursor:pointer;min-width:32px;min-height:32px;';
+        x.addEventListener('click', () => bar.remove());
+        bar.appendChild(body);
+        bar.appendChild(x);
+        document.body.appendChild(bar);
+        setTimeout(() => { if (bar.parentNode) bar.remove(); }, 25000);
+    }
+
+    /** 건물에 들어갈 때 조용히 한 번 확인해서 콘솔에 남기고, 화면 위 작은 배너로도 알린다 */
     const _dataHealthWarned = new Set();
     function warnIfBuildingDataLooksHollow(bldg) {
         try {
@@ -82091,7 +82190,8 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             console.warn('[데이터 점검] ' + (bldg.name || bldg.id)
                 + ' — 내용이 비어 보이는 층이 있습니다: '
                 + bad.map((r) => r.floorCode + '(' + r.reason + ')').join(' / ')
-                + '\n자세히 보려면 콘솔에 checkDataHealth() 를 입력하세요.');
+                + '\n자세히 보려면 콘솔에 checkDataHealth()를 입력하세요.');
+            try { showDataHealthBanner(bldg, bad); } catch (_e) { /* 배너 실패는 무시 */ }
         } catch (e) {
             /* 점검이 앱을 막으면 안 된다 */
         }

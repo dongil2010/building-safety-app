@@ -702,31 +702,40 @@
      * 한 층 엑셀과 같은 열·글자·색으로, 층마다 시트 하나(지하 → 지상 → 옥상·옥탑 → 외부 순).
      * 안 열어 본 층도 빠지지 않게 한글 보고서처럼 모든 층을 서버에서 먼저 받는다.
      */
-    function buildSurveyExcelSheetForFloor(bldg, floorCode, rawDefects, activeColumns) {
-        const defects = getSurveyRowsForReport(rawDefects);
+    function buildSurveyExcelSheetForFloor(bldg, floorCode, rawDefects, activeColumns, opts) {
+        // 2026-12-13 [B29] 외부는 면(EXT_1·2…)을 한 표로 합친 행·사진번호(opts)를 그대로 쓴다 — 화면·한글 보고서와 같게
+        const defects = (opts && opts.rows) || getSurveyRowsForReport(rawDefects);
         if (!defects.length) return null;
-        const defectPhotoLabels = {};
-        let pCounter = 0;
-        rawDefects.forEach((d, dIdx) => {
-            const defectKey = d.id || `idx_${dIdx}`;
-            defectPhotoLabels[defectKey] = [];
-            getDefectOutputPhotos(d).forEach(() => {
-                pCounter++;
-                defectPhotoLabels[defectKey].push(`사진${pCounter < 10 ? '0' + pCounter : pCounter}`);
+        let defectPhotoLabels = opts && opts.photoLabels;
+        if (!defectPhotoLabels) {
+            // 2026-12-13 [B29] 사진번호는 화면 조사표·사진첩·한글과 같게 마킹 번호순 — 예전엔 입력순이라 비고 번호가 사진첩과 어긋났다
+            defectPhotoLabels = {};
+            let pCounter = 0;
+            sortDefectsByMarkNoForPhotos(rawDefects).forEach((d) => {
+                const dIdx = rawDefects.indexOf(d);
+                const defectKey = d.id || `idx_${dIdx}`;
+                defectPhotoLabels[defectKey] = [];
+                getDefectOutputPhotos(d).forEach(() => {
+                    pCounter++;
+                    defectPhotoLabels[defectKey].push(`사진${pCounter < 10 ? '0' + pCounter : pCounter}`);
+                });
             });
-        });
+        }
         const grade3 = isGrade3Building(bldg);
         const rows = defects.map((d, dIdx) => {
             const memberIds = (d._groupMemberIds && d._groupMemberIds.length) ? d._groupMemberIds : [d.id || `idx_${dIdx}`];
             const labels = memberIds.flatMap((mid) => defectPhotoLabels[mid] || []);
+            const rowFloor = d._exteriorFloorCode || floorCode; // 외부 합친 표: 화면 조사표처럼 행마다 그 면
             const cellCtx = {
-                floorCode,
+                floorCode: rowFloor,
                 photoRemark: labels.length > 0 ? labels.join(' ') : '-',
-                surveyReportNo: formatSurveyReportNo(d, grade3, floorCode)
+                surveyReportNo: formatSurveyReportNo(d, grade3, rowFloor)
             };
             if (grade3) {
                 cellCtx.gradeNo = cellCtx.surveyReportNo;
-                cellCtx.floorDisplayLabel = getGrade3FloorDisplayLabel(floorCode, bldg);
+                cellCtx.floorDisplayLabel = getGrade3FloorDisplayLabel(rowFloor, bldg);
+            } else if (d._exteriorFloorCode) {
+                cellCtx.floorDisplayLabel = getGrade3FloorDisplayLabel(rowFloor, bldg);
             }
             return activeColumns.map((c) => ({
                 text: String(getSurveyCellText(c.key, d, cellCtx) == null ? '' : getSurveyCellText(c.key, d, cellCtx)),
@@ -763,7 +772,7 @@
             const activeColumns = getActiveSurveyColumns();
             const used = new Set();
             const sheets = [];
-            ordered.inner.concat(ordered.exterior).forEach((fc) => {
+            ordered.inner.forEach((fc) => {
                 const key = `${bldgId}_${fc}`;
                 const raw = window.state.defects[key] || (window.state.currentFloor === fc ? getCurrentFloorDefects() : []);
                 if (!raw || !raw.length) return;
@@ -774,6 +783,26 @@
                 sh.title = `[스마트 건축물 안전점검] ${bldg.name} (${label}) 상태조사표`;
                 sheets.push(sh);
             });
+            // 2026-12-13 [B29] 외부 면은 한 탭(건축물 외부)으로 합치고 사진번호도 이어 매긴다 — 예전엔 면마다 사진01부터 다시 매겼다
+            if (ordered.exterior.length) {
+                const getExt = (efc) => window.state.defects[`${bldgId}_${efc}`] || (window.state.currentFloor === efc ? getCurrentFloorDefects() : []);
+                const extRaw = [];
+                ordered.exterior.forEach((efc) => { (getExt(efc) || []).forEach((d) => { if (d) extRaw.push(d); }); });
+                if (extRaw.length) {
+                    const photoLabels = {};
+                    buildCombinedExteriorPhotoEntries(bldgId, ordered.exterior, getExt).forEach((e) => {
+                        (photoLabels[e.defectKey] = photoLabels[e.defectKey] || []).push(e.label);
+                    });
+                    const rows = buildCombinedExteriorSurveyDefects(bldgId, ordered.exterior);
+                    const sh = buildSurveyExcelSheetForFloor(bldg, 'EXT', extRaw, activeColumns, { rows, photoLabels });
+                    if (sh) {
+                        const label = '건축물 외부';
+                        sh.name = xl.sheetName(label, used);
+                        sh.title = `[스마트 건축물 안전점검] ${bldg.name} (${label}) 상태조사표`;
+                        sheets.push(sh);
+                    }
+                }
+            }
             if (!sheets.length) { window.showToast('등록된 결함이 있는 층이 없습니다.', 'warning'); return; }
             const blob = await xl.buildXlsxBlob(sheets, window.JSZip);
             const safeName = String(bldg.name || '건물').replace(/[\\/:*?"<>|]/g, '_');
@@ -804,8 +833,11 @@
     const IMPORT_DEFECT_FIELD_DEFS = [
         { key: 'no', label: '결함번호', aliases: ['결함번호', '번호', 'no', 'no.'] },
         { key: 'component', label: '부재명칭', aliases: ['부재명칭', '부재', '부재명'] },
-        { key: 'category', label: '구분(구조체/비구조체/마감재)', aliases: ['구분', '구조체여부', '대분류', '카테고리'] },
+        // 2026-12-13 [B30] 「구조체 여부」를 「구분」보다 먼저 — 3종 서식은 「구분」 칸이 층 이름(구분(지상1층))이라 그쪽을 잡았다
+        { key: 'category', label: '구분(구조체/비구조체/마감재)', aliases: ['구조체여부', '구조체 여부', '구분', '대분류', '카테고리'], templateHeader: '구분' },
         { key: 'defectType', label: '결함종류(조사내용)', aliases: ['조사내용', '결함종류', '결함유형', '종류'] },
+        // 2026-12-13 [B30] 제3종시설물 서식의 「점검내용」(부재 + 결함 + 크기 한 칸) — 부재·결함 칸이 비어 있으면 나눠 채운다
+        { key: 'inspectionContent', label: '점검내용(3종: 부재+결함+크기)', aliases: ['점검내용'], noTemplate: true },
         { key: 'location', label: '위치', aliases: ['위치', '상세위치'] },
         { key: 'size', label: '결함크기(규모)', aliases: ['결함크기', '규모', '크기', '규모 및 상태'] },
         { key: 'crackWidth', label: '균열폭', aliases: ['균열폭'] },
@@ -813,7 +845,7 @@
         // 2026-09-28 '진행'·'누수' 추가 — 한글 가져오기 머리글(HWPX_IMPORT_HEADERS)이 이 이름이라 여부가 빠지고 있었다
         { key: 'progress', label: '진행여부', aliases: ['진행여부', '진행중', '진행'] },
         { key: 'leak', label: '누수여부', aliases: ['누수여부', '누수중', '누수'] },
-        { key: 'cause', label: '결함원인추정', aliases: ['결함원인추정', '결함원인', '원인'] }
+        { key: 'cause', label: '결함원인추정', aliases: ['결함원인추정', '결함원인', '발생원인', '원인추정', '원인'] }
     ];
 
     const IMPORT_NEGATIVE_FLAG_VALUES = ['-', 'x', '아니오', '아니요', 'no', 'n', '0', '없음', '',
@@ -1135,7 +1167,7 @@
                 const HWPX_FIELD_COL = { no: 0, component: 1, category: 2, defectType: 3, location: 4, size: 5, crackWidth: 6, crackLength: 7, progress: 8, leak: 9, cause: 10 };
                 mappingBody.querySelectorAll('.import-defect-field-map').forEach((sel) => {
                     const idx = HWPX_FIELD_COL[sel.dataset.field];
-                    if (idx !== undefined) sel.value = String(idx);
+                    sel.value = idx !== undefined ? String(idx) : '-1'; // 한글 행에는 없는 칸(점검내용 등)은 쓰지 않음
                     sel.disabled = true;
                 });
             }
@@ -1446,20 +1478,31 @@
             sheetInfo.rows.forEach((row, i) => {
                 const noRaw = getCell(row, 'no');
                 let defectTypeRaw = getCell(row, 'defectType');
+                // 2026-12-13 [B30] 3종 「점검내용」: 끝의 진행中·누수中 표기는 여부로, 나머지는 부재·결함·크기로 나눈다(한글 가져오기와 같은 규칙)
+                let inspSplit = null;
+                let inspMarkers = null;
+                const inspRaw = getCell(row, 'inspectionContent');
+                if (inspRaw) {
+                    inspMarkers = typeof window.hwpxExtractProgressLeakMarkers === 'function'
+                        ? window.hwpxExtractProgressLeakMarkers(inspRaw) : { text: inspRaw, progress: false, leak: false };
+                    if (typeof window.hwpxSplitInspectionContent === 'function') inspSplit = window.hwpxSplitInspectionContent(inspMarkers.text);
+                    if (inspSplit && !defectTypeRaw) defectTypeRaw = inspSplit.defectType === '기타' ? '' : inspSplit.defectType;
+                }
                 // 2026-10-27 부재명칭 칸의 개구부 말(문 상부·창 하부·개구부 주위 …)은 지우고 「개구부 결함」 체크 + 개구부 종류로 옮긴다.
                 // 다 지워져 비면 개구부는 벽에 나는 것이라 「벽체」(그 밖의 빈 칸은 예전처럼 「기타」)
-                const componentCellRaw = getCell(row, 'component');
+                const componentCellRaw = getCell(row, 'component')
+                    || (inspSplit && inspSplit.component !== '기타' ? (memberNameOut(inspSplit.component) || inspSplit.component) : '');
                 const openingFromMember = extractOpeningFromMemberName(componentCellRaw);
                 let componentCellClean = openingFromMember.found ? (openingFromMember.component || '벽체') : componentCellRaw;
                 let componentRaw = componentCellClean || '기타';
                 const categoryRaw = getCell(row, 'category');
                 const locationRaw = getCell(row, 'location');
-                const sizeRaw = getCell(row, 'size');
+                const sizeRaw = getCell(row, 'size') || (inspSplit ? inspSplit.size : '');
                 let causeRaw = getCell(row, 'cause');
                 let crackWidthRaw = getCell(row, 'crackWidth');
                 let crackLengthRaw = getCell(row, 'crackLength');
-                const progressRaw = getCell(row, 'progress');
-                const leakRaw = getCell(row, 'leak');
+                const progressRaw = getCell(row, 'progress') || (inspMarkers && inspMarkers.progress ? '○' : '');
+                const leakRaw = getCell(row, 'leak') || (inspMarkers && inspMarkers.leak ? '○' : '');
 
                 const category = resolveImportCategoryWithContent(categoryRaw, defectTypeRaw, componentRaw);
                 // 2026-10-30 회사 결함표 형식: 비구조체·마감재는 「부재 벽체 + 조사내용 타일 파손」→ 부재 「벽체 타일」 + 결함 「파손」.
@@ -1769,7 +1812,7 @@
             window.showToast('엑셀 라이브러리를 불러오지 못했습니다. 인터넷 연결을 확인 후 다시 시도해주세요.', 'error', 5000);
             return;
         }
-        const headerRow = IMPORT_DEFECT_FIELD_DEFS.map(f => f.aliases[0]);
+        const headerRow = IMPORT_DEFECT_FIELD_DEFS.filter(f => !f.noTemplate).map(f => f.templateHeader || f.aliases[0]);
         const exampleRows = [
             ['NO.01', '기둥', '구조체', '균열', '(예시) 101동 1F 기둥 C1 하부', '0.15/1.2', '0.15', '1.2', '진행중', '-', '건조수축'],
             ['NO.02', '슬래브', '구조체', '상태양호', '(예시) 101동 1F 슬래브 중앙', '', '', '', '', '', ''],

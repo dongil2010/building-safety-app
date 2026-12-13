@@ -6,9 +6,14 @@
  * 실행: npm run electron
  * 설치 파일: npm run electron:dist
  */
-const { app, BrowserWindow, dialog, shell, net, ipcMain } = require('electron');
+const { app, BrowserWindow, dialog, shell, net, ipcMain, session } = require('electron');
 
 const REMOTE_URL = 'https://dongil2010.github.io/building-safety-app/';
+const APP_HOST = 'dongil2010.github.io';
+const APP_BASE = '/building-safety-app/';
+// 2026-12-13 [B27] 외부 라이브러리 호스트 — 오프라인이면 저장 사본·설치본 _cdn/ 폴더로 대신 준다(Android OfflineAwareWebViewClient 와 같은 목록)
+const CDN_HOSTS = ['www.gstatic.com', 'cdnjs.cloudflare.com', 'cdn.jsdelivr.net', 'unpkg.com', 'fonts.googleapis.com', 'fonts.gstatic.com'];
+const MAX_COPY_BYTES = 20 * 1024 * 1024;
 // 2026-12-02 A-6: 내장 서버 포트를 고정 — 브라우저 저장소(localStorage·IndexedDB)는 주소+포트 단위라, 예전처럼
 // 실행할 때마다 아무 포트(0)를 쓰면 오프라인으로 켤 때마다 빈 저장소가 열려 그동안 한 작업이 안 보였다.
 // 이 포트를 다른 프로그램이 쓰고 있으면 그때만 아무 포트로.
@@ -44,6 +49,32 @@ function isTrustedAppUrl(urlStr, startUrl) {
         }
         return false;
     } catch (_) { return false; }
+}
+
+/**
+ * 2026-12-13 [B27] 오프라인 사본을 둘 요청인가 — 앱 정적 파일(배포 주소 아래, web-version.json 제외)·외부 라이브러리.
+ * 돌려주는 값: { kind: 'app', rel } | { kind: 'cdn', host, pathname } | null. 순수 함수(scripts/test-electron-guards.js).
+ */
+function offlineCopyTarget(urlStr) {
+    let u;
+    try { u = new URL(urlStr); } catch (_) { return null; }
+    if (u.protocol !== 'https:') return null;
+    const host = u.hostname.toLowerCase();
+    if (host === APP_HOST) {
+        if (u.pathname.indexOf(APP_BASE) !== 0) return null;
+        let rel = u.pathname.slice(APP_BASE.length);
+        if (rel === '' || rel.endsWith('/')) rel += 'index.html';
+        if (/(^|\/)web-version\.json$/.test(rel)) return null; // 오프라인이면 "모름"이어야 한다
+        return { kind: 'app', rel: rel };
+    }
+    if (CDN_HOSTS.indexOf(host) >= 0) return { kind: 'cdn', host: host, pathname: u.pathname };
+    return null;
+}
+/** 설치본 안의 대체 파일 경로(앱 파일은 설치 폴더, 외부 라이브러리는 _cdn/<host>/<path>) — 폴더 밖이면 null */
+function bundledFallbackPath(rootDir, target) {
+    if (!target) return null;
+    if (target.kind === 'app') return resolveServedPath(rootDir, '/' + target.rel);
+    return resolveServedPath(path.join(rootDir, '_cdn'), '/' + target.host + target.pathname);
 }
 
 /** 배포된 웹 최신판에 닿는지 확인(오프라인이면 내장 파일로 실행). */
@@ -222,7 +253,10 @@ function createWindow(startUrl) {
     });
 
     win.webContents.on('did-fail-load', function (e, code, desc, url, isMainFrame) {
-        if (!isMainFrame || startUrl !== REMOTE_URL || code === -3) return;
+        // 2026-12-13 [B27] 예전엔 매개변수 startUrl 을 봐서, 내장 서버로 바꾼 뒤에도 "배포 주소"로 여겨 다시 바꾸려 했다.
+        // 지금은 오프라인이어도 배포 주소(같은 출처)를 내장 사본으로 띄우므로, 여기까지 오는 건 사본마저 없을 때뿐이다.
+        if (!isMainFrame || code === -3 || appStartUrl !== REMOTE_URL || fellBackToLocal) return;
+        fellBackToLocal = true;
         ensureLocalServer(path.resolve(__dirname, '..')).then(function (res) {
             appStartUrl = res.url;
             win.loadURL(res.url);
@@ -245,6 +279,117 @@ function createWindow(startUrl) {
 }
 
 let appStartUrl = null;
+let fellBackToLocal = false;
+
+/* ---- 2026-12-13 [B27] 같은 출처로 오프라인 실행 ----
+ * 예전엔 온라인이면 https://dongil2010.github.io, 오프라인이면 http://127.0.0.1:37645 를 열었다. 저장소(localStorage·
+ * IndexedDB)·로그인은 출처마다 따로라, 사무실에서 로그인·「오프라인 준비」를 해 둬도 현장(오프라인)에선 빈 앱이 열렸고,
+ * 오프라인에서 입력한 것도 온라인으로 다시 켜면 안 보였다. 또 내장 서버엔 외부 라이브러리가 없어 한글 출력·PDF·아이콘이 죽었다.
+ * 지금: 항상 배포 주소를 연다. https 요청을 가로채 — 앱 파일·외부 라이브러리 GET 은 인터넷으로 받아 사본을 남기고(userData/net-cache),
+ * 못 받으면 사본 → 설치본 파일(_cdn 포함) 순서로 대신 준다. 그 밖(Firestore·Auth·Storage·POST 등)은 손대지 않고 그대로 보낸다.
+ */
+function copyKey(urlStr) {
+    const u = new URL(urlStr);
+    let p = u.pathname;
+    if (p.endsWith('/')) p += 'index.html';
+    return require('crypto').createHash('sha1').update(u.hostname.toLowerCase() + p).digest('hex'); // ?v= 는 빼고(오프라인에서 늘 찾게)
+}
+function mimeFor(p) {
+    return MIME_TYPES[path.extname(String(p || '')).toLowerCase()] || 'application/octet-stream';
+}
+function copyResponse(data, mime, target) {
+    const headers = { 'content-type': mime, 'cache-control': 'no-cache' };
+    if (target.kind === 'cdn') headers['access-control-allow-origin'] = '*'; // 글꼴·모듈은 이게 있어야 읽힌다(원래 서버도 * 를 준다)
+    return new Response(data, { status: 200, headers: headers });
+}
+function readOfflineCopy(cacheDir, rootDir, urlStr, target) {
+    try {
+        const key = copyKey(urlStr);
+        const body = path.join(cacheDir, key);
+        if (fs.existsSync(body)) {
+            let mime = '';
+            try { mime = fs.readFileSync(body + '.mime', 'utf8').trim(); } catch (_) { /* 없음 */ }
+            return { data: fs.readFileSync(body), mime: mime || mimeFor(target.rel || target.pathname) };
+        }
+    } catch (_) { /* 아래로 */ }
+    const file = bundledFallbackPath(rootDir, target);
+    if (file) {
+        try { return { data: fs.readFileSync(file), mime: mimeFor(file) }; } catch (_) { /* 없음 */ }
+    }
+    return null;
+}
+function writeOfflineCopy(cacheDir, urlStr, data, mime) {
+    try {
+        const body = path.join(cacheDir, copyKey(urlStr));
+        const tmp = body + '.' + process.pid + '.' + Date.now() + '.tmp';
+        fs.writeFileSync(tmp, data);
+        fs.renameSync(tmp, body);
+        fs.writeFileSync(body + '.mime', mime || '');
+    } catch (_) { /* 사본은 덤 — 못 써도 화면은 그대로 */ }
+}
+function withTimeout(promise, ms) {
+    return new Promise(function (resolve, reject) {
+        const t = setTimeout(function () { reject(new Error('timeout')); }, ms);
+        promise.then(function (v) { clearTimeout(t); resolve(v); }, function (e) { clearTimeout(t); reject(e); });
+    });
+}
+function installOfflineFallback(rootDir) {
+    const cacheDir = path.join(app.getPath('userData'), 'net-cache');
+    try { fs.mkdirSync(cacheDir, { recursive: true }); } catch (_) { /* ignore */ }
+    const passThrough = function (request) { return net.fetch(request, { bypassCustomProtocolHandlers: true }); };
+    session.defaultSession.protocol.handle('https', async function (request) {
+        const target = request.method === 'GET' && !request.headers.get('range') ? offlineCopyTarget(request.url) : null;
+        if (!target) return passThrough(request);
+        const haveCopy = fs.existsSync(path.join(cacheDir, copyKey(request.url)));
+        try {
+            // 사본이 있으면 약한 신호에 오래 매달리지 않는다
+            const res = await withTimeout(passThrough(request), haveCopy ? 8000 : 30000);
+            if (res.status !== 200) {
+                if (res.status >= 500) throw new Error('HTTP ' + res.status);
+                return res; // 304·404 등은 그대로(진짜 오류는 화면이 보게)
+            }
+            const len = Number(res.headers.get('content-length') || 0);
+            if (len > MAX_COPY_BYTES) return res;
+            const data = Buffer.from(await res.arrayBuffer());
+            const mime = (res.headers.get('content-type') || '').trim() || mimeFor(target.rel || target.pathname);
+            if (data.length <= MAX_COPY_BYTES) writeOfflineCopy(cacheDir, request.url, data, mime);
+            return copyResponse(data, mime, target);
+        } catch (err) {
+            const copy = readOfflineCopy(cacheDir, rootDir, request.url, target);
+            if (copy) return copyResponse(copy.data, copy.mime, target);
+            throw err;
+        }
+    });
+}
+
+/**
+ * 예전 판(오프라인=127.0.0.1:37645)에서 입력하고 아직 못 올린 데이터가 있을 수 있다 — 처음 한 번 물어본다.
+ * 「예전 화면 열기」를 고르면 그 실행만 예전 내장 서버 출처로 열어 동기화를 마치게 한다.
+ */
+function legacyLocalStoreExists() {
+    try {
+        const dir = path.join(app.getPath('userData'), 'IndexedDB');
+        return fs.readdirSync(dir).some(function (n) { return n.indexOf('http_127.0.0.1_' + LOCAL_PORT) === 0; });
+    } catch (_) { return false; }
+}
+function askOpenLegacyLocal() {
+    const flag = path.join(app.getPath('userData'), 'legacy-local-origin-asked');
+    if (process.env.BSA_LEGACY_LOCAL === '1') return true;
+    if (fs.existsSync(flag) || !legacyLocalStoreExists()) return false;
+    const choice = dialog.showMessageBoxSync({
+        type: 'question',
+        buttons: ['새 화면으로 시작(권장)', '예전 오프라인 화면 열기'],
+        defaultId: 0,
+        cancelId: 0,
+        noLink: true,
+        title: '스마트 안전점검',
+        message: '이제 온라인·오프라인 모두 같은 저장소를 씁니다.',
+        detail: '예전 판에서 인터넷 없이 입력하고 아직 서버에 올리지 못한 자료가 있으면 「예전 오프라인 화면 열기」로 한 번 열어 '
+            + '인터넷이 되는 곳에서 동기화를 마친 뒤 프로그램을 다시 켜세요.\n(나중에 다시 열려면 환경 변수 BSA_LEGACY_LOCAL=1 로 실행)'
+    });
+    if (choice === 0) { try { fs.writeFileSync(flag, new Date().toISOString()); } catch (_) { /* ignore */ } }
+    return choice === 1;
+}
 
 /**
  * CAD 핀: 바탕화면 cad_defects_import.json 읽기(읽기 전용, 이 파일 이름만).
@@ -300,16 +445,22 @@ ipcMain.handle('bsa:read-cad-import-json', async function (event) {
 });
 
 app.whenReady().then(async function () {
+    const rootDir = path.resolve(__dirname, '..');
     let startUrl = process.env.BSA_START_URL;
-    if (!startUrl && process.env.BSA_OFFLINE !== '1') {
-        // 설치본 내장 파일은 설치 시점에 고정되므로, 온라인이면 배포된 최신 웹을 연다.
-        // 예전엔 매 실행 clearCache()로 HTTP 캐시 전체(도면 티어·라이브러리 등 대용량)를 지워 매번 다시 받았다 —
-        // 최신 화면은 첫 문서만 no-cache로 다시 확인하는 것(createWindow)으로 충분하다.
-        if (await remoteReachable(5000)) startUrl = REMOTE_URL;
+    // 2026-12-13 [B27] 온라인·오프라인 모두 배포 주소(같은 출처)를 연다 — 오프라인이면 가로채기가 사본·설치본 파일로 대신 준다.
+    // 최신 화면은 첫 문서만 no-cache로 다시 확인하는 것(createWindow)으로 충분하다.
+    let offlineFallbackOk = false;
+    // 비상 스위치: BSA_NO_INTERCEPT=1 이면 가로채기를 끄고 예전처럼(온라인=배포 주소, 오프라인=내장 서버) 연다
+    if (process.env.BSA_NO_INTERCEPT !== '1') {
+        try { installOfflineFallback(rootDir); offlineFallbackOk = true; } catch (err) { console.error('offline fallback unavailable:', err); }
+    }
+    const legacy = !startUrl && askOpenLegacyLocal();
+    if (!startUrl && !legacy && process.env.BSA_OFFLINE !== '1') {
+        // 가로채기를 못 켠 경우(예외)에만 예전처럼 연결을 확인한다
+        if (offlineFallbackOk || await remoteReachable(5000)) startUrl = REMOTE_URL;
     }
     if (!startUrl) {
         try {
-            const rootDir = path.resolve(__dirname, '..');
             const res = await ensureLocalServer(rootDir);
             startUrl = res.url;
         } catch (err) {

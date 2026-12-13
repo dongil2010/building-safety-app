@@ -16,7 +16,7 @@
     'use strict';
 
     var FIELDS = {
-        defectLocation: { label: '상세 위치', commit: 'blur' },
+        defectLocation: { label: '상세 위치', commit: 'blur', recentLocations: true },
         defectComponentInput: { label: '부재 명칭', commit: 'blur', presetMode: true },
         defectTypeInput: { label: '결함 종류', commit: 'blur', presetMode: true },
         defectCauseInput: { label: '발생 원인', commit: 'enter', presetMode: true },
@@ -210,6 +210,24 @@
         // 키보드 활성화(Space/Enter)는 click으로 들어온다.
     }
 
+    /**
+     * 2026-12-13 [U20] 같은 층에서 방금 쓴 상세 위치(최근 것부터, 겹치면 한 번, 지금 값 빼고) 최대 n개.
+     * 결함은 층 목록 뒤쪽이 나중에 넣은 것이다.
+     */
+    function recentFloorLocations(current, n) {
+        var st = root.state;
+        if (!st || !st.defects || !st.currentBuildingId || !st.currentFloor) return [];
+        var list = st.defects[st.currentBuildingId + '_' + st.currentFloor] || [];
+        var cur = String(current || '').trim();
+        var out = [];
+        for (var i = list.length - 1; i >= 0 && out.length < (n || 5); i--) {
+            var loc = list[i] && typeof list[i].location === 'string' ? list[i].location.trim() : '';
+            if (!loc || loc === cur || out.indexOf(loc) >= 0) continue;
+            out.push(loc);
+        }
+        return out;
+    }
+
     function open(input, cfg) {
         if (active) close('done');
         if (shieldOverlay && shieldOverlay.parentNode) {
@@ -232,7 +250,12 @@
                     '<button type="button" class="defect-typed-preset-mode-btn" data-typed-preset-mode="once">이번만 사용</button>' +
                     '</div>'
                 : '') +
+            // 2026-12-13 [U20] 오른쪽 ✕: 한 번에 비우기(백스페이스를 여러 번 누르지 않게)
+            '<div class="bsa-typing-input-row">' +
             '<input type="text" class="bsa-typing-input" autocomplete="off" enterkeyhint="done">' +
+            '<button type="button" class="bsa-typing-clear" aria-label="입력 내용 비우기" title="비우기">✕</button>' +
+            '</div>' +
+            (cfg.recentLocations ? '<div class="bsa-typing-recent" aria-label="이 층에서 최근 쓴 위치"></div>' : '') +
             '<div class="bsa-typing-actions">' +
             '<button type="button" class="bsa-typing-btn bsa-typing-cancel">취소</button>' +
             '<button type="button" class="bsa-typing-btn bsa-typing-done">완료</button>' +
@@ -276,6 +299,41 @@
                 close('cancel');
             }
         });
+        var setProxy = function (v) {
+            proxy.value = v;
+            input.value = v;
+            fire(input, 'input');
+            try { proxy.focus({ preventScroll: true }); } catch (e) { try { proxy.focus(); } catch (_e) { /* ignore */ } }
+            try { proxy.setSelectionRange(v.length, v.length); } catch (e2) { /* ignore */ }
+        };
+        var clearBtn = overlay.querySelector('.bsa-typing-clear');
+        if (clearBtn) {
+            // 누를 때 입력칸 포커스(키보드)가 빠지지 않게 pointerdown 기본 동작을 막는다
+            clearBtn.addEventListener('pointerdown', function (e) { if (e.preventDefault) e.preventDefault(); });
+            clearBtn.addEventListener('click', function (e) {
+                if (e.preventDefault) e.preventDefault();
+                stopFromParent(e);
+                if (active && active.proxy === proxy) setProxy('');
+            });
+        }
+        var recentBox = overlay.querySelector('.bsa-typing-recent');
+        if (recentBox) {
+            recentFloorLocations(input.value, 5).forEach(function (loc) {
+                var chip = document.createElement('button');
+                chip.type = 'button';
+                chip.className = 'bsa-typing-chip';
+                chip.textContent = loc;
+                chip.addEventListener('pointerdown', function (e) { if (e.preventDefault) e.preventDefault(); });
+                chip.addEventListener('click', function (e) {
+                    if (e.preventDefault) e.preventDefault();
+                    stopFromParent(e);
+                    // 넣기만 하고 창은 열어 둔다 — 일부 고쳐 쓸 수 있게
+                    if (active && active.proxy === proxy) setProxy(loc);
+                });
+                recentBox.appendChild(chip);
+            });
+            if (!recentBox.firstChild) recentBox.parentNode.removeChild(recentBox);
+        }
         bindAction(overlay.querySelector('.bsa-typing-done'), 'done');
         bindAction(overlay.querySelector('.bsa-typing-cancel'), 'cancel');
         // 빈 곳을 누르면 완료. isolate가 먼저 전파를 끊고, 여기선 덮개 자신만 닫는다.
@@ -350,6 +408,7 @@
         isOpen: isOpen,
         isElement: isElement,
         FIELDS: FIELDS,
+        recentFloorLocations: recentFloorLocations,
         OVERLAY_ID: OVERLAY_ID,
         REMOVE_DELAY_MS: REMOVE_DELAY_MS
     };

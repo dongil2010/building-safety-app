@@ -49,22 +49,29 @@
     }
 
     /* ── 서버(브라우저에서만) ── */
-    const state = { docs: [], companyId: '', loaded: false, error: '' };
+    const state = { docs: [], companyId: '', loaded: false, error: '', db: null };
 
     function fb() { return (typeof window !== 'undefined' && window.firebase) || null; }
+    /**
+     * 2026-12-13 [B28] 로그인한 Firebase 앱의 Firestore — 미니 로그인은 본 앱 세션을 지키려고 'geminiAuth' 라는 별도 앱에 로그인한다.
+     * 예전엔 firestore()(인자 없음 = 로그인 안 된 [DEFAULT] 앱)를 불러, 로그인하고도 읽기·저장이 권한 오류로 실패했다.
+     */
+    function db() {
+        return state.db || fb().firestore();
+    }
 
     async function companyIdOf(user) {
         try {
             const t = await user.getIdTokenResult();
             if (t && t.claims && typeof t.claims.companyId === 'string' && t.claims.companyId) return t.claims.companyId;
         } catch (_e) { /* 아래 */ }
-        const snap = await fb().firestore().collection('users').doc(user.uid).get();
+        const snap = await db().collection('users').doc(user.uid).get();
         const c = snap.exists ? snap.data().companyId : '';
         return typeof c === 'string' ? c : '';
     }
 
     function coll() {
-        return fb().firestore().collection('safety_app').doc(state.companyId).collection(COLL);
+        return db().collection('safety_app').doc(state.companyId).collection(COLL);
     }
 
     /** 회사 문구를 받아 둔다. 로그인(앱과 같은 주소면 앱 로그인 그대로)이 없으면 조용히 건너뛴다. */
@@ -75,6 +82,8 @@
         let user = null;
         try { user = await root.BSA.gemini.ensureSignedIn({ noPrompt: !(opts && opts.prompt) }); } catch (_e) { user = null; }
         if (!user) { state.error = '로그인이 필요합니다'; return false; }
+        const g = root.BSA.gemini;
+        state.db = (typeof g.firestoreFor === 'function' && g.firestoreFor(user)) || (user.app ? f.firestore(user.app) : f.firestore());
         try {
             state.companyId = await companyIdOf(user);
             if (!state.companyId) { state.error = '회사에 소속된 계정만 쓸 수 있습니다'; return false; }

@@ -96,6 +96,13 @@ assert.strictEqual(a.guessImportColumnForField(hwpxHeaders, field('defectType').
 const xlsHeaders = ['번호', '부재명칭', '구분', '조사내용', '위치', '결함크기', '균열폭', '균열길이', '진행여부', '누수여부', '결함원인추정'];
 assert.strictEqual(a.guessImportColumnForField(xlsHeaders, field('progress').aliases), 8);
 assert.strictEqual(a.guessImportColumnForField(xlsHeaders, field('leak').aliases), 9);
+// 2026-12-13 [B30] 제3종 서식 머리글: 「구분(지상1층)」이 아니라 「구조체 여부」, 점검내용·발생원인도 잡는다
+const g3Headers = ['번호', '구분(지상1층)', '구조체 여부', '점검내용', '진행여부', '누수여부', '발생원인', '중점관리', '비고'];
+assert.strictEqual(a.guessImportColumnForField(g3Headers, field('category').aliases), 2);
+assert.strictEqual(a.guessImportColumnForField(g3Headers, field('inspectionContent').aliases), 3);
+assert.strictEqual(a.guessImportColumnForField(g3Headers, field('cause').aliases), 6);
+assert.strictEqual(a.guessImportColumnForField(xlsHeaders, field('category').aliases), 2, '1·2종 「구분」은 그대로');
+assert.strictEqual(a.guessImportColumnForField(xlsHeaders, field('inspectionContent').aliases), -1);
 
 // ---- 출력: 저장된 여부만 따른다 ----
 const osb = { console };

@@ -1793,7 +1793,63 @@
         return targets;
     };
 
-    /** 건물에 들어갈 때 조용히 한 번 확인해서 콘솔에 남긴다 (화면은 건드리지 않음) */
+    /**
+     * 2026-12-13 [U18] 의심 층을 화면 위 작은 배너로도 알린다 — 예전엔 콘솔(F12)에만 남아 태블릿·폰에선 볼 수 없었다.
+     * 층 이름을 누르면 그 층 상태조사표로 간다. ✕ 로 닫거나 25초 뒤 저절로 사라진다(작업을 막지 않음).
+     */
+    function showDataHealthBanner(bldg, bad) {
+        const old = document.getElementById('bsaDataHealthBanner');
+        if (old) old.remove();
+        const bar = document.createElement('div');
+        bar.id = 'bsaDataHealthBanner';
+        bar.setAttribute('role', 'status');
+        bar.style.cssText = 'position:fixed;top:calc(env(safe-area-inset-top, 0px) + 8px);left:50%;transform:translateX(-50%);z-index:9000;'
+            + 'max-width:min(640px,calc(100vw - 24px));background:#fffbeb;color:#78350f;border:1px solid #f59e0b;border-radius:10px;'
+            + 'box-shadow:0 6px 20px rgba(0,0,0,.15);padding:8px 10px 8px 12px;font-size:0.85rem;display:flex;gap:8px;align-items:flex-start;';
+        const body = document.createElement('div');
+        body.style.cssText = 'flex:1;min-width:0;line-height:1.5;';
+        const title = document.createElement('div');
+        title.style.fontWeight = '800';
+        title.textContent = '⚠ 결함 내용이 비어 보이는 층이 있습니다 — 눌러서 확인';
+        body.appendChild(title);
+        const chips = document.createElement('div');
+        chips.style.cssText = 'display:flex;flex-wrap:wrap;gap:6px;margin-top:4px;';
+        bad.slice(0, 8).forEach((r) => {
+            const b = document.createElement('button');
+            b.type = 'button';
+            const label = (typeof window.getFloorLabelFromCode === 'function' ? window.getFloorLabelFromCode(r.floorCode, bldg) : '') || r.floorCode;
+            b.textContent = label;
+            b.title = r.reason || '';
+            b.style.cssText = 'min-height:32px;padding:4px 10px;border-radius:999px;border:1px solid #f59e0b;background:#fff;color:#92400e;font-weight:700;cursor:pointer;';
+            b.addEventListener('click', () => {
+                bar.remove();
+                if (!window.state || window.state.currentBuildingId !== bldg.id) return;
+                const sel = document.getElementById('floorSelect');
+                if (sel && window.state.currentFloor !== r.floorCode) {
+                    try {
+                        sel.value = r.floorCode;
+                        if (sel.value === r.floorCode) sel.dispatchEvent(new Event('change', { bubbles: true }));
+                    } catch (_e) { /* ignore */ }
+                }
+                if (typeof window.switchTab === 'function') window.switchTab('tab-survey');
+                if (typeof window.showToast === 'function') window.showToast(label + ': ' + (r.reason || '내용 확인'), 'warning', 5000);
+            });
+            chips.appendChild(b);
+        });
+        body.appendChild(chips);
+        const x = document.createElement('button');
+        x.type = 'button';
+        x.textContent = '✕';
+        x.setAttribute('aria-label', '닫기');
+        x.style.cssText = 'border:0;background:transparent;color:#92400e;font-size:1rem;cursor:pointer;min-width:32px;min-height:32px;';
+        x.addEventListener('click', () => bar.remove());
+        bar.appendChild(body);
+        bar.appendChild(x);
+        document.body.appendChild(bar);
+        setTimeout(() => { if (bar.parentNode) bar.remove(); }, 25000);
+    }
+
+    /** 건물에 들어갈 때 조용히 한 번 확인해서 콘솔에 남기고, 화면 위 작은 배너로도 알린다 */
     const _dataHealthWarned = new Set();
     function warnIfBuildingDataLooksHollow(bldg) {
         try {
@@ -1805,7 +1861,8 @@
             console.warn('[데이터 점검] ' + (bldg.name || bldg.id)
                 + ' — 내용이 비어 보이는 층이 있습니다: '
                 + bad.map((r) => r.floorCode + '(' + r.reason + ')').join(' / ')
-                + '\n자세히 보려면 콘솔에 checkDataHealth() 를 입력하세요.');
+                + '\n자세히 보려면 콘솔에 checkDataHealth()를 입력하세요.');
+            try { showDataHealthBanner(bldg, bad); } catch (_e) { /* 배너 실패는 무시 */ }
         } catch (e) {
             /* 점검이 앱을 막으면 안 된다 */
         }

@@ -19451,6 +19451,50 @@ html.bsa-kb-dock-follow body.defect-modal-open #tab-map #mobileMapDock.mobile-ca
     color: #0f172a;
     outline: none;
 }
+.bsa-typing-input-row {
+    position: relative;
+}
+.bsa-typing-input-row .bsa-typing-input {
+    padding-right: 52px;
+}
+/* 2026-12-13 [U20] 한 번에 비우기 */
+.bsa-typing-clear {
+    position: absolute;
+    right: 6px;
+    top: 50%;
+    transform: translateY(-50%);
+    width: 40px;
+    height: 40px;
+    border: 0;
+    border-radius: 50%;
+    background: #e2e8f0;
+    color: #334155;
+    font-size: 18px;
+    font-weight: 800;
+    cursor: pointer;
+}
+/* 2026-12-13 [U20] 이 층에서 최근 쓴 상세 위치 */
+.bsa-typing-recent {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-top: 8px;
+}
+.bsa-typing-chip {
+    max-width: 100%;
+    min-height: 36px;
+    padding: 6px 12px;
+    border-radius: 999px;
+    border: 1px solid #bfdbfe;
+    background: #eff6ff;
+    color: #1d4ed8;
+    font-size: 0.9rem;
+    font-weight: 700;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    cursor: pointer;
+}
 .bsa-typing-actions {
     display: flex;
     justify-content: flex-end;

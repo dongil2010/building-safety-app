@@ -49,6 +49,11 @@ function setup(o) {
     assert.strictEqual(upd.isWebNewer('b043278', { short: 'c111111' }, 'localhost'), false, '로컬 개발은 판단 안 함');
     assert.deepStrictEqual(upd.cachesToDelete(['building-safety-v1', 'building-safety-shell', 'x'], null), ['building-safety-v1'],
         '코드 캐시만 지운다(셸·기타 그대로)');
+    // 2026-12-13 [B31] 방금 받은 새 버전 캐시는 남긴다
+    const ks = ['building-safety-v20261201_090000', 'building-safety-v20261213_140522', 'building-safety-shell'];
+    assert.strictEqual(upd.newestCodeCache(ks), 'building-safety-v20261213_140522');
+    assert.deepStrictEqual(upd.cachesToDelete(ks, upd.newestCodeCache(ks)), ['building-safety-v20261201_090000']);
+    assert.ok(!/cachesToDelete\(keys, null\)/.test(require('fs').readFileSync(require('path').join(__dirname, '..', 'js', 'shared', 'app-update-button.js'), 'utf8')));
 
     // 1) 최신
     setup({});
@@ -74,7 +79,7 @@ function setup(o) {
     assert.strictEqual(log.flushed, 1);
     assert.strictEqual(log.swUpdate, 1);
     assert.strictEqual(log.skip, 1);
-    assert.deepStrictEqual(log.deleted.sort(), ['building-safety-v20261009_1', 'building-safety-v20261012_2']);
+    assert.deepStrictEqual(log.deleted.sort(), ['building-safety-v20261009_1'], '가장 새 코드 캐시(방금 받은 새 버전)는 남김 [B31]');
     assert.strictEqual(log.reloads, 1);
     assert.strictEqual(upd._state.web, true, '배지 켜짐');
 

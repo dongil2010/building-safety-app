@@ -1,7 +1,7 @@
 /**
  * 마킹 DXF 내보내기 (2026-11-12) — 브라우저 연결
  * 벡터 PDF 내보내기(js/pdf-vector-bridge.js)와 같은 핀·영역·범례 계획을 DXF 로 쓴다. 순수 변환은 js/core/dxf-write.js.
- * 좌표: DXF 로 올린 층 = 원래 캐드 좌표 / 일반 PDF 층 = 종이 mm / 그림만 있는 층 = 그림 픽셀(y 뒤집음)
+ * 좌표: DXF로 올린 층 = 원래 캐드 좌표 / 일반 PDF 층 = 종이 mm / 그림만 있는 층 = 그림 픽셀(y 뒤집음)
  */
 (function () {
   'use strict';
@@ -63,7 +63,7 @@
   }
 
   /**
-   * 2026-11-27 도면 거리 재기: DXF 로 올린 층이면 도면 그림 1픽셀 = 캐드 몇 단위인지.
+   * 2026-11-27 도면 거리 재기: DXF로 올린 층이면 도면 그림 1픽셀 = 캐드 몇 단위인지.
    * imgW·imgH = 화면 도면 그림(기준) 크기. DXF 층이 아니거나 못 읽으면 null.
    * @returns {Promise<{unitPerPx:number, unit:number, src:string}|null>}
    */
@@ -205,7 +205,7 @@
   }
 
   // ---- 2026-11-19 「SVG 파일로 도면 출력」 (js/core/svg-write.js) ----
-  // 좌표 = 그림 픽셀. DXF 로 올린 층 = 원본 도면 선·글자까지 벡터 / PDF 로 올린 층 = PDF 쪽을 선명한 그림으로 / 그림 층 = 그 그림.
+  // 좌표 = 그림 픽셀. DXF로 올린 층 = 원본 도면 선·글자까지 벡터 / PDF로 올린 층 = PDF 쪽을 선명한 그림으로 / 그림 층 = 그 그림.
   // 마킹(박스·지시선·영역·범례)은 어느 층이든 벡터.
 
   /** 마킹 좌표의 기준 그림 크기(DXF 출력과 같은 규칙) */
@@ -713,7 +713,7 @@
     return k === 1 ? exportAllFloorsMarkingEmf() : window.exportCurrentFloorMarkingEmf();
   };
 
-  /** DXF 로 올린 층의 원본 도면 모델(js/core/dxf-view.js). DXF 층이 아니거나 못 읽으면 null — 비파괴 SVG·DXF 가 쓴다 */
+  /** DXF로 올린 층의 원본 도면 모델(js/core/dxf-view.js). DXF 층이 아니거나 못 읽으면 null — 비파괴 SVG·DXF 가 쓴다 */
   window.getFloorDxfDrawingModel = async function (bldg, floorCode, buildingId) {
     const id = buildingId || (bldg && bldg.id) || '';
     let pdfDataUrl = null;
@@ -1039,7 +1039,7 @@
   };
 
   // ---- 2026-11-17 「DXF·PDF 출력」 — 벡터 PDF 와 마킹 DXF 를 버튼 하나로 ----
-  // DXF 로 올린 층 = 마킹 DXF(원래 캐드 좌표·원본 도면 포함) / PDF 로 올린 층 = 벡터 PDF
+  // DXF로 올린 층 = 마킹 DXF(원래 캐드 좌표·원본 도면 포함) / PDF로 올린 층 = 벡터 PDF
   // 도면 원본이 없는 층(그림만·못 받음)은 전층에서 빼고, 현재 층이면 벡터 PDF 쪽 안내(원본 못 받음)를 그대로 보여 준다.
 
   /** 층 도면을 무엇으로 올렸나: 'dxf' | 'pdf' | 'none' (DXF 는 올릴 때 PDF 로 바뀌며 안에 캐드 변환값을 적어 둔다) */

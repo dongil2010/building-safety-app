@@ -111,6 +111,12 @@ public class AppUpdatePlugin extends Plugin {
             call.reject("업데이트 파일 검증값(SHA-256) 형식이 올바르지 않습니다.", "BAD_SHA256");
             return;
         }
+        // 2026-12-13 [I13] 검증값이 없으면 받지 않는다 — 예전엔 없으면 검사를 건너뛰어, 매니페스트에서 값이 빠지면
+        // (형식 오류로 버려진 경우 포함) 무결성 확인 없이 설치됐다. 배포 스크립트(upload-mobile-release.js)는 늘 넣는다.
+        if (wantSha == null) {
+            call.reject("업데이트 정보에 파일 검증값(SHA-256)이 없어 받지 않습니다. 관리자에게 알려 주세요.", "MISSING_SHA256");
+            return;
+        }
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             if (!getContext().getPackageManager().canRequestPackageInstalls()) {

@@ -14,13 +14,27 @@
     'use strict';
 
     var PERMANENT_CODES = [
-        'permission-denied', 'not-found', 'invalid-argument', 'unauthenticated', 'out-of-range', 'unimplemented',
-        'storage/unauthorized', 'storage/unauthenticated', 'storage/object-not-found', 'storage/bucket-not-found',
+        'permission-denied', 'not-found', 'invalid-argument', 'out-of-range', 'unimplemented',
+        'storage/unauthorized', 'storage/object-not-found', 'storage/bucket-not-found',
         'storage/project-not-found', 'storage/invalid-argument', 'storage/invalid-format', 'storage/invalid-checksum',
         'storage/cannot-slice-blob', 'storage/server-file-wrong-size', 'storage/invalid-url', 'storage/no-default-bucket',
         'missing-local-blob', 'oversized'
     ];
     var QUOTA_CODES = ['resource-exhausted', 'storage/quota-exceeded'];
+    /**
+     * 2026-12-13 [B32] 로그인 토큰 만료 — 지하·음영지역에서 1시간 넘게 있다 나오면 토큰 자동 갱신 전에 첫 요청이 이걸로 실패한다.
+     * 예전엔 영구 오류로 봐 한 번에 「멈춤」이 걸리고 인터넷 복귀로도 안 풀려, 「다시 시도」를 누르기 전엔 사진·층이 안 올라갔다.
+     * 지금: 토큰을 강제로 새로 받고(getIdToken(true)) 보통 대기 후 다시 시도한다. 인터넷 복귀 때도 풀린다.
+     */
+    var AUTH_CODES = ['unauthenticated', 'storage/unauthenticated', 'auth/id-token-expired', 'auth/user-token-expired'];
+    function refreshAuthToken() {
+        try {
+            var fb = root.firebase;
+            var u = fb && typeof fb.auth === 'function' && fb.auth().currentUser;
+            if (u && typeof u.getIdToken === 'function') return Promise.resolve(u.getIdToken(true)).catch(function () { return null; });
+        } catch (_e) { /* ignore */ }
+        return Promise.resolve(null);
+    }
     // 2026-11-07 신호가 약해 응답이 없어 끊은 것 — 사진·데이터 문제가 아니므로 「멈춤」까지의 실패 횟수에 세지 않는다
     // 2026-11-24 storage/retry-limit-exceeded(Storage SDK가 통신이 안 돼 재시도를 포기한 것)·unavailable·deadline-exceeded도
     //   신호 문제다. 예전엔 retry-limit-exceeded를 「한도」로 세어, 현장에서 신호가 약하면 사진이 5번 만에 멈추고
@@ -42,6 +56,7 @@
         var code = codeOf(err);
         var msg = msgOf(err);
         if (QUOTA_CODES.indexOf(code) >= 0 || /\b429\b|RESOURCE_EXHAUSTED|quota|Write stream exhausted|maximum allowed queued writes/i.test(msg)) return 'quota';
+        if (AUTH_CODES.indexOf(code) >= 0) return 'auth';
         if (PERMANENT_CODES.indexOf(code) >= 0) return 'permanent';
         if (/Missing or insufficient permissions|exceeds the maximum allowed size|maximum size|too large|No document to update|INVALID_ARGUMENT/i.test(msg)) return 'permanent';
         return 'transient';
@@ -93,6 +108,7 @@
                 mem.at = now();
                 // 2026-11-24 신호 문제로 멈춘 것은 인터넷이 다시 연결되면(clearNetworkBackoff) 저절로 풀린다
                 if (kind === 'transient' && isNetworkError(err)) mem.kind = 'network';
+                if (kind === 'auth') (o.refreshAuth || refreshAuthToken)();
                 if (kind === 'permanent' || mem.fails >= max) mem.parked = true;
                 var delay = mem.parked ? 0 : backoffMs(mem.fails - 1, {
                     baseMs: o.baseMs, capMs: o.capMs, random: o.random
@@ -157,6 +173,7 @@
                 r.kind = kind;
                 r.reason = msgOf(err).slice(0, 120) || kind;
                 r.at = now();
+                if (kind === 'auth') (o.refreshAuth || refreshAuthToken)();
                 r.parked = kind === 'permanent' || r.n >= max;
                 r.nextAt = (r.parked || !o.baseMs) ? 0 : now() + backoffMs(r.n - 1, { baseMs: o.baseMs, capMs: o.capMs, random: o.random });
                 map[id] = r;

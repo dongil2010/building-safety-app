@@ -37,6 +37,15 @@
         });
     }
 
+    /**
+     * 2026-12-13 [B31] 가장 새 코드 캐시(sw.js CACHE_NAME = building-safety-v<YYYYMMDD_HHMMSS> — 이름순이 곧 시간순).
+     * 방금 설치된 새 서비스 워커가 한글 양식·PDF 워커·CDN 을 담아 둔 캐시라 지우면 안 된다.
+     */
+    function newestCodeCache(keys) {
+        var codes = (keys || []).filter(function (k) { return typeof k === 'string' && k.indexOf(CODE_CACHE_PREFIX) === 0; }).sort();
+        return codes.length ? codes[codes.length - 1] : null;
+    }
+
     function setBadge(kind, on) {
         state[kind] = !!on;
         var any = state.web || state.apk;
@@ -95,8 +104,10 @@
         }
         if (root.caches && typeof root.caches.keys === 'function') {
             try {
+                // 2026-12-13 [B31] 예전엔 keepName=null 로 코드 캐시를 전부 지워, 방금 받은 새 버전 캐시(오프라인 양식·라이브러리)까지
+                // 사라졌다 — 그 뒤 현장(오프라인)에서 한글 출력·PDF 도면이 막혔다. 가장 새 캐시는 남긴다(나머지는 새 워커 activate 도 지운다).
                 var keys = await root.caches.keys();
-                await Promise.all(cachesToDelete(keys, null).map(function (k) { return root.caches.delete(k); }));
+                await Promise.all(cachesToDelete(keys, newestCodeCache(keys)).map(function (k) { return root.caches.delete(k); }));
             } catch (_e) { /* ignore */ }
         }
     }
@@ -190,7 +201,7 @@
     var api = {
         CODE_CACHE_PREFIX: CODE_CACHE_PREFIX,
         isWebNewer: isWebNewer,
-        cachesToDelete: cachesToDelete,
+        cachesToDelete: cachesToDelete, newestCodeCache: newestCodeCache,
         shortOf: shortOf,
         setBadge: setBadge,
         onUpdateButton: onUpdateButton,

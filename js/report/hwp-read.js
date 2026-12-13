@@ -116,7 +116,10 @@
             const c = u16(d, i);
             if (c >= 32) { s += String.fromCharCode(c); continue; }
             if (WIDE_CTRL[c]) { if (c === 9) s += ' '; i += 14; continue; }
-            if (c === 10) s += ' ';
+            // 2026-12-13 [B34] 한 글자짜리 제어문자: 줄바꿈(10)·문단 끝(13)·묶음 빈칸(30, Ctrl+Space)·고정폭 빈칸(31)은 빈칸,
+            // 하이픈(24)은 「-」. 예전엔 다 버려 「슬래브 균열」→「슬래브균열」, 「0.2-0.3mm」→「0.20.3mm」가 됐다.
+            if (c === 10 || c === 13 || c === 30 || c === 31) s += ' ';
+            else if (c === 24) s += '-';
         }
         return s;
     }
@@ -135,7 +138,13 @@
             const tag = h & 0x3ff;
             const level = (h >>> 10) & 0x3ff;
             let size = h >>> 20;
-            if (size === 0xfff) { size = u32(sec, o); o += 4; }
+            if (size === 0xfff) {
+                // 2026-12-13 [B34] 손상된 파일: 긴 길이 칸(4바이트)이 잘려 있으면 멈춘다(밖을 읽지 않게)
+                if (o + 4 > sec.length) break;
+                size = u32(sec, o);
+                o += 4;
+            }
+            if (o + size > sec.length) size = sec.length - o; // 끝이 잘린 레코드는 남은 만큼만
             const data = sec.subarray(o, o + size);
             o += size;
 

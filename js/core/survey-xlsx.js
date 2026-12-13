@@ -11,7 +11,8 @@
         var base = String(label == null ? '' : label).replace(INVALID, ' ').replace(/\s+/g, ' ').trim();
         base = base.replace(/^'+|'+$/g, '').trim();
         if (!base) base = '시트';
-        if (base.length > 31) base = base.slice(0, 31).trim();
+        // 2026-12-13 [B29] 자른 뒤 끝에 ' 가 남으면 엑셀이 파일을 못 연다 — 다시 뗀다
+        if (base.length > 31) base = base.slice(0, 31).trim().replace(/'+$/g, '').trim() || '시트';
         var set = used || new Set();
         var name = base;
         var n = 2;
@@ -19,7 +20,7 @@
         var has = function (s) { var l = lower(s); var hit = false; set.forEach(function (x) { if (lower(x) === l) hit = true; }); return hit; };
         while (has(name)) {
             var suf = '(' + n++ + ')';
-            name = base.slice(0, 31 - suf.length).trim() + suf;
+            name = base.slice(0, 31 - suf.length).trim().replace(/'+$/g, '').trim() + suf;
         }
         set.add(name);
         return name;
@@ -85,7 +86,8 @@
             return xfByFont[k];
         }
         var strings = [];
-        var strIdx = {};
+        // 2026-12-13 [B29] 프로토타입 없는 객체 — 셀 글이 "toString"·"constructor" 면 {} 에서는 함수가 나와 파일이 깨졌다
+        var strIdx = Object.create(null);
         function si(text) {
             var s = String(text == null ? '' : text);
             if (strIdx[s] == null) { strIdx[s] = strings.length; strings.push(s); }

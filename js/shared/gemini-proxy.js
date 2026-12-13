@@ -110,6 +110,30 @@
             var pw = document.createElement('input');
             pw.type = 'password'; pw.autocomplete = 'current-password'; pw.placeholder = '비밀번호';
             [id, pw].forEach(function (el) { el.style.cssText = 'padding:9px 10px;border:1px solid #cbd5e1;border-radius:6px;font-size:14px;'; });
+            // 2026-12-13 [U21] 비밀번호 보기 단추(눈) — 오타 확인용
+            pw.style.paddingRight = '44px';
+            pw.style.width = '100%';
+            pw.style.boxSizing = 'border-box';
+            var pwWrap = document.createElement('div');
+            pwWrap.style.cssText = 'position:relative;display:flex;';
+            var eye = document.createElement('button');
+            eye.type = 'button';
+            eye.textContent = '👁';
+            eye.title = '비밀번호 보기';
+            eye.setAttribute('aria-label', '비밀번호 보기');
+            eye.setAttribute('aria-pressed', 'false');
+            eye.style.cssText = 'position:absolute;right:4px;top:50%;transform:translateY(-50%);width:36px;height:32px;border:0;background:transparent;cursor:pointer;font-size:16px;opacity:.6;';
+            eye.onclick = function () {
+                var show = pw.type === 'password';
+                pw.type = show ? 'text' : 'password';
+                eye.style.opacity = show ? '1' : '.6';
+                eye.title = show ? '비밀번호 숨기기' : '비밀번호 보기';
+                eye.setAttribute('aria-label', eye.title);
+                eye.setAttribute('aria-pressed', show ? 'true' : 'false');
+                try { pw.focus(); } catch (_e) { /* ignore */ }
+            };
+            pwWrap.appendChild(pw);
+            pwWrap.appendChild(eye);
             var err = document.createElement('div');
             err.style.cssText = 'color:#dc2626;font-size:12px;min-height:16px;';
             var row = document.createElement('div');
@@ -121,12 +145,21 @@
             [cancel, ok].forEach(function (b) { b.style.cssText = 'padding:8px 14px;border-radius:6px;border:1px solid #cbd5e1;background:#fff;cursor:pointer;font-size:14px;'; });
             ok.style.background = '#2563eb'; ok.style.color = '#fff'; ok.style.borderColor = '#2563eb';
             row.appendChild(cancel); row.appendChild(ok);
-            [h, p, id, pw, err, row].forEach(function (el) { box.appendChild(el); });
+            [h, p, id, pwWrap, err, row].forEach(function (el) { box.appendChild(el); });
             wrap.appendChild(box);
             document.body.appendChild(wrap);
             setTimeout(function () { try { id.focus(); } catch (_e) { /* ignore */ } }, 0);
 
-            function close(u) { try { wrap.remove(); } catch (_e) { /* ignore */ } resolve(u || null); }
+            // 2026-12-13 [U21] Esc 로 닫기(= 취소)
+            function onKey(ev) {
+                if (ev.key === 'Escape' || ev.key === 'Esc') { ev.preventDefault(); ev.stopPropagation(); close(null); }
+            }
+            document.addEventListener('keydown', onKey, true);
+            function close(u) {
+                document.removeEventListener('keydown', onKey, true);
+                try { wrap.remove(); } catch (_e) { /* ignore */ }
+                resolve(u || null);
+            }
             cancel.onclick = function () { close(null); };
             box.onsubmit = function (ev) {
                 ev.preventDefault();
@@ -170,6 +203,29 @@
             });
         }).finally(function () { _signInPromise = null; });
         return _signInPromise;
+    }
+
+    /**
+     * 2026-12-13 [B28] 이 사용자가 로그인한 Firebase 앱의 Firestore — 본 앱 로그인이면 기본 앱, AI 미니 로그인이면 'geminiAuth' 앱.
+     * 기본 앱 firestore() 로 부르면 미니 로그인 사용자는 로그인 안 된 것으로 보여 권한 오류가 난다.
+     */
+    function firestoreFor(user) {
+        var f = fb();
+        if (!f || typeof f.firestore !== 'function') return null;
+        var uid = user && user.uid;
+        try {
+            var main = authOrNull();
+            if (uid && main && main.currentUser && main.currentUser.uid === uid) return f.firestore();
+        } catch (_e) { /* 아래 */ }
+        try {
+            var sideApp = typeof f.app === 'function' ? f.app(GEMINI_AUTH_APP) : null;
+            var sideAuth = sideApp && (typeof sideApp.auth === 'function' ? sideApp.auth() : f.auth(sideApp));
+            if (uid && sideAuth && sideAuth.currentUser && sideAuth.currentUser.uid === uid) {
+                return typeof sideApp.firestore === 'function' ? sideApp.firestore() : f.firestore(sideApp);
+            }
+        } catch (_e) { /* 미니 로그인 앱 없음 */ }
+        if (user && user.app) { try { return f.firestore(user.app); } catch (_e) { /* ignore */ } }
+        return f.firestore();
     }
 
     function errorResponse(status, message) {
@@ -290,7 +346,13 @@
             wrap.appendChild(box);
             document.body.appendChild(wrap);
             setTimeout(function () { try { first.focus(); } catch (_e) { /* ignore */ } }, 0);
+            // 2026-12-13 [U21] Esc 로 닫기
+            function onKey(ev) {
+                if (ev.key === 'Escape' || ev.key === 'Esc') { ev.preventDefault(); ev.stopPropagation(); close('close'); }
+            }
+            document.addEventListener('keydown', onKey, true);
             function close(v) {
+                document.removeEventListener('keydown', onKey, true);
                 try { wrap.remove(); } catch (_e) { /* ignore */ }
                 resolve(v);
                 if (v === 'relogin') {
@@ -305,7 +367,7 @@
     }
 
     var api = {
-        ENDPOINT: ENDPOINT, generate: generate, ensureSignedIn: ensureSignedIn, _toEmail: toEmail,
+        ENDPOINT: ENDPOINT, generate: generate, ensureSignedIn: ensureSignedIn, firestoreFor: firestoreFor, _toEmail: toEmail,
         describeError: describeError, errorFromResponse: errorFromResponse, showError: showError, relogin: relogin
     };
     if (typeof window !== 'undefined') {

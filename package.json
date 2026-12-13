@@ -17,7 +17,7 @@
     "android:build:release": "node scripts/android-build-release.js",
     "android:deploy": "node scripts/bump-mobile-version.js && npm run android:setup && npm run cap:sync && node scripts/android-build-release.js && node scripts/upload-mobile-release.js",
     "electron": "electron electron/main.js",
-    "electron:dist": "node scripts/bump-desktop-version.js && electron-builder --win nsis"
+    "electron:dist": "node scripts/bump-desktop-version.js && node scripts/bundle-cdn-assets.js --src . --out _cdn && electron-builder --win nsis"
   },
   "dependencies": {
     "@capacitor/android": "^6.2.1",
@@ -54,7 +54,8 @@
       "js/**/*",
       "vendor/**/*",
       "templates/**/*",
-      "branding/**/*"
+      "branding/**/*",
+      "_cdn/**/*"
     ],
     "win": {
       "icon": "branding/icon.ico",

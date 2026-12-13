@@ -14,9 +14,11 @@ function sliceTop(header) {
     return src.slice(at, end + 3);
 }
 const remoteLine = src.match(/^const REMOTE_URL = .*$/m)[0];
+const constLines = ['APP_HOST', 'APP_BASE', 'CDN_HOSTS'].map((n) => src.match(new RegExp('^const ' + n + ' = .*$', 'm'))[0].replace('const ', 'var '));
 const ctx = { path, URL, String };
 vm.createContext(ctx);
-vm.runInContext([remoteLine.replace('const ', 'var '), sliceTop('function resolveServedPath('), sliceTop('function isExternalOpenable('), sliceTop('function isTrustedAppUrl(')].join('\n'), ctx);
+vm.runInContext([remoteLine.replace('const ', 'var ')].concat(constLines, [sliceTop('function resolveServedPath('), sliceTop('function isExternalOpenable('), sliceTop('function isTrustedAppUrl('),
+    sliceTop('function offlineCopyTarget('), sliceTop('function bundledFallbackPath(')]).join('\n'), ctx);
 
 // ---- 내장 서버 경로 ----
 const root = path.join(os.tmpdir(), 'bsa-app');
@@ -50,6 +52,26 @@ assert.strictEqual(ctx.isTrustedAppUrl('https://dongil2010.github.io/other-repo/
 assert.strictEqual(ctx.isTrustedAppUrl('http://127.0.0.1:8000/', local), false, '이 PC의 다른 서버');
 assert.strictEqual(ctx.isTrustedAppUrl('http://localhost:37645/', local), false, '호스트 이름이 다르면 다른 출처');
 assert.strictEqual(ctx.isTrustedAppUrl('http://127.0.0.1:8000/', null), false, '시작 주소 없으면 로컬 안 믿음');
+
+// ---- 2026-12-13 [B27] 같은 출처 오프라인 사본 ----
+const T = (u) => JSON.parse(JSON.stringify(ctx.offlineCopyTarget(u)));
+assert.deepStrictEqual(T('https://dongil2010.github.io/building-safety-app/'), { kind: 'app', rel: 'index.html' });
+assert.deepStrictEqual(T('https://dongil2010.github.io/building-safety-app/app.js?v=123'), { kind: 'app', rel: 'app.js' });
+assert.strictEqual(ctx.offlineCopyTarget('https://dongil2010.github.io/building-safety-app/web-version.json'), null, '버전 파일은 사본 안 씀');
+assert.strictEqual(ctx.offlineCopyTarget('https://dongil2010.github.io/other-repo/x.js'), null);
+assert.strictEqual(ctx.offlineCopyTarget('https://firestore.googleapis.com/v1/x'), null, 'API 는 손대지 않음');
+assert.strictEqual(ctx.offlineCopyTarget('http://cdnjs.cloudflare.com/x.js'), null, 'https 만');
+assert.deepStrictEqual(T('https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js'), { kind: 'cdn', host: 'cdnjs.cloudflare.com', pathname: '/ajax/libs/jszip/3.10.1/jszip.min.js' });
+assert.strictEqual(ctx.bundledFallbackPath(root, ctx.offlineCopyTarget('https://dongil2010.github.io/building-safety-app/js/a.js')), path.join(root, 'js', 'a.js'));
+assert.strictEqual(ctx.bundledFallbackPath(root, ctx.offlineCopyTarget('https://www.gstatic.com/firebasejs/9.22.0/firebase-app-compat.js')),
+    path.join(root, '_cdn', 'www.gstatic.com', 'firebasejs', '9.22.0', 'firebase-app-compat.js'));
+assert.strictEqual(ctx.bundledFallbackPath(root, ctx.offlineCopyTarget('https://dongil2010.github.io/building-safety-app/%2e%2e/%2e%2e/x')), null, '폴더 밖 막음');
+assert.ok(/protocol\.handle\('https'/.test(src), 'https 요청을 가로채 오프라인 사본으로');
+assert.ok(/bypassCustomProtocolHandlers: true/.test(src), '그 밖 요청은 그대로 보냄');
+assert.ok(!/startUrl !== REMOTE_URL/.test(src), 'did-fail-load 는 실제로 연 주소(appStartUrl)를 본다');
+const pkg = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'package.json'), 'utf8'));
+assert.ok(pkg.build.files.includes('_cdn/**/*'), '설치본에 외부 라이브러리 사본');
+assert.ok(/bundle-cdn-assets\.js --src \. --out _cdn/.test(pkg.scripts['electron:dist']));
 
 // ---- 연결 ----
 assert.ok(src.includes('const filePath = parsedUrl ? resolveServedPath(rootDir, parsedUrl.pathname) : null;'));

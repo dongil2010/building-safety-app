@@ -12,6 +12,20 @@ function memStorage() {
 }
 
 // 분류
+// 2026-12-13 [B32] 토큰 만료는 영구 오류가 아님 — 토큰 새로 받고 다시 시도, 인터넷 복귀 때 풀림
+{
+    assert.strictEqual(R.classify({ code: 'unauthenticated' }), 'auth');
+    assert.strictEqual(R.classify({ code: 'storage/unauthenticated' }), 'auth');
+    let refreshed = 0;
+    const g = R.createGate({ storage: memStorage(), storageKey: 'g', maxAttempts: 5, baseMs: 1000, refreshAuth: () => { refreshed++; } });
+    const f = g.fail({ code: 'storage/unauthenticated' });
+    assert.strictEqual(f.parked, false, '한 번 실패로 멈추지 않음');
+    assert.strictEqual(refreshed, 1, '토큰 강제 갱신');
+    assert.strictEqual(g.clearNetworkBackoff(), true, '인터넷 복귀 때 풀림');
+    const t = R.createItemTracker({ storage: memStorage(), storageKey: 't', maxAttempts: 5, refreshAuth: () => { refreshed++; } });
+    assert.strictEqual(t.fail('p1', { code: 'unauthenticated' }).parked, false);
+    assert.strictEqual(t.clearNetworkBackoff(), 1);
+}
 assert.strictEqual(R.classify({ code: 'permission-denied' }), 'permanent');
 assert.strictEqual(R.classify({ message: 'Missing or insufficient permissions.' }), 'permanent');
 assert.strictEqual(R.classify({ code: 'not-found' }), 'permanent');

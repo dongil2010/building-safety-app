@@ -1012,6 +1012,33 @@
             if (pan.moved) { st._justDragged = true; cv.style.cursor = st.refPicking ? 'crosshair' : ''; }
             pan = null;
         });
+        // 2026-12-13 [U19] 태블릿 터치·S펜: 한 손가락은 도면 칸의 기본 스크롤로 옮기고(#stage touch-action),
+        // 두 손가락 벌리기·오므리기는 손가락 가운데를 기준으로 도면을 확대·축소한다. 예전엔 마우스(휠·끌기)만 됐다.
+        var pinch = null;
+        var touchMid = function (t) { return { x: (t[0].clientX + t[1].clientX) / 2, y: (t[0].clientY + t[1].clientY) / 2 }; };
+        var touchDist = function (t) { return Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY); };
+        stage.addEventListener('touchstart', function (ev) {
+            if (!st.base || ev.touches.length !== 2) return;
+            pinch = { d: touchDist(ev.touches), m: touchMid(ev.touches) };
+            ev.preventDefault();
+        }, { passive: false });
+        stage.addEventListener('touchmove', function (ev) {
+            if (!pinch || ev.touches.length !== 2) return;
+            ev.preventDefault();
+            var d = touchDist(ev.touches), m = touchMid(ev.touches);
+            // 두 손가락을 같이 끌면 옮기기
+            stage.scrollLeft -= m.x - pinch.m.x;
+            stage.scrollTop -= m.y - pinch.m.y;
+            if (pinch.d > 0 && Math.abs(d / pinch.d - 1) > 0.02) {
+                zoomAt(d / pinch.d, m.x, m.y);
+                pinch.d = d;
+            }
+            pinch.m = m;
+            st._justDragged = true;   // 손을 뗄 때 생기는 클릭은 무시
+        }, { passive: false });
+        var endPinch = function (ev) { if (pinch && ev.touches.length < 2) pinch = null; };
+        stage.addEventListener('touchend', endPinch);
+        stage.addEventListener('touchcancel', endPinch);
         $('groups').addEventListener('change', function (ev) {
             var sel = ev.target.closest('select');
             if (!sel) return;
@@ -1074,8 +1101,21 @@
         });
         var strictSel = $('colStrict');
         if (strictSel) strictSel.addEventListener('change', function () { if (st.colSample) runColumnMatch(); });
+        /**
+         * 2026-12-13 [I15] 새 파일을 열기 전에 앞 문서를 놓는다 — 고해상도 구조평면도 PDF를 여러 층 잇달아 열면
+         * PDF.js 문서(워커 쪽 메모리)와 큰 바탕 캔버스가 계속 쌓였다.
+         */
+        var releasePrevious = function () {
+            var old = st.doc;
+            st.doc = null;
+            if (old && typeof old.destroy === 'function') { try { old.destroy(); } catch (_e) { /* ignore */ } }
+            if (st.base && st.base.width) { try { st.base.width = 0; st.base.height = 0; } catch (_e) { /* ignore */ } }
+            st.base = null;
+            st.baseImg = null;
+        };
         var openFile = function (file) {
             if (!file) return;
+            releasePrevious();
             st.fileName = file.name;
             st.aiMembers = null;
             st.colSample = null; st.linePts = []; st.lineGrid = null; st.linePicking = false;

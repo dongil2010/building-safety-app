@@ -11,8 +11,22 @@
         return Array.from(p.getElementsByTagNameNS(HP_NS, 't')).map((t) => t.textContent || '').join('').trim();
     }
 
+    /** 2026-12-13 [B33] 줄바꿈(<hp:lineBreak/>)·탭 자리는 빈칸 */
+    function nodeText(n) {
+        if (n.nodeType === 3) return n.nodeValue || '';
+        if (n.localName === 'lineBreak' || n.localName === 'tab') return ' ';
+        return Array.from(n.childNodes || []).map(nodeText).join('');
+    }
+
+    /**
+     * 칸 글자. 2026-12-13 [B33] 앱은 칸 너비에 맞춰 줄을 나눠 내보내는데(문단 나눔·줄바꿈), 나뉜 자리는 원래 띄어쓰기라
+     * 빈칸으로 잇는다(js/report/summary-page.js 와 같은 규칙). 예전엔 그냥 붙여 「철골 보뿜칠박락」·「슬래브균열」이 됐다.
+     */
     function cellText(tc) {
-        return Array.from(tc.getElementsByTagNameNS(HP_NS, 't')).map((t) => t.textContent || '').join('').trim();
+        const paras = Array.from(tc.getElementsByTagNameNS(HP_NS, 'p'));
+        if (!paras.length) return Array.from(tc.getElementsByTagNameNS(HP_NS, 't')).map(nodeText).join('').replace(/\s+/g, ' ').trim();
+        return paras.map((para) => Array.from(para.getElementsByTagNameNS(HP_NS, 't')).map(nodeText).join(''))
+            .join(' ').replace(/\s+/g, ' ').trim();
     }
 
     function tableRows(tbl) {
@@ -103,8 +117,14 @@
         return String(c == null ? '' : c).replace(/^\s*상부\s*(?=\S)/, '');
     }
 
+    /**
+     * 점검내용(부재 + 결함 + 크기) 한 칸 → { component, defectType, size }.
+     * 2026-12-13 [B33] 부재 사전을 넓혔다 — 예전엔 9개 낱말(보·벽체·슬래브·기둥·조적벽체·바닥·천장·외벽·콘크리트)만 알아
+     * 계단·난간·창호·파라펫·옹벽·거더·철골·두겁석·배수로 … 가 모두 부재 「기타」로 빠졌다.
+     * 앱 표준 부재 목록(BSA.defectQuickPresets.DEFAULT_FAVORITES.component)도 같이 쓴다(「벽체 타일」처럼 띄어 쓴 이름 포함).
+     */
     function splitInspectionContent(content) {
-        const text = (content || '').trim();
+        const text = String(content || '').replace(/\s+/g, ' ').trim();
         if (!text || text === '-') return { component: '기타', defectType: '기타', size: '' };
         if (text.includes('상태양호')) {
             const m = text.match(/^(.+?)\s*상태양호\s*$/);
@@ -117,8 +137,23 @@
             size = sizeM[1].replace(/×/g, '*');
             body = text.slice(0, text.length - sizeM[0].length).trim();
         }
-        const compM = body.match(/^((?:상부|하부|외부|내부|문)?\s*(?:보|벽체|슬래브|기둥|조적벽체|바닥|천장|외벽|콘크리트)[^\s,]*)\s*(.+)$/);
-        if (compM) {
+        const BASE = ['조적벽체', 'RC벽체', '치장벽돌', '벽체', '슬래브', '기둥', '보', '거더', '바닥', '천장', '외벽', '내벽', '콘크리트',
+            '계단', '난간', '창호', '창틀', '문틀', '파라펫', '옹벽', '철골', '두겁석', '배수로', '배수구', '지붕', '처마', '캐노피', '차양',
+            '기초', '발코니', '램프', '경사로', '부대시설', '담장', '방수층', '외장재', '마감재', '타일', '석재', '징크', '샌드위치패널'];
+        let words = BASE.slice();
+        try {
+            const q = typeof window !== 'undefined' && window.BSA && window.BSA.defectQuickPresets;
+            const comp = q && q.DEFAULT_FAVORITES && q.DEFAULT_FAVORITES.component;
+            if (comp) Object.keys(comp).forEach((k) => { (comp[k] || []).forEach((w) => { if (w) words.push(String(w).trim()); }); });
+        } catch (_e) { /* 사전 없음 — 기본 목록만 */ }
+        words = Array.from(new Set(words)).sort((a, b) => b.length - a.length);
+        const escRe = (w) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        const memberAlt = words.map(escRe).join('|');
+        // (자리)(재료) 부재[붙은 말] 나머지 — 「철골 보 뿜칠 박락」→ 철골 보 / 뿜칠 박락, 「상부 슬래브 균열」→ 상부 슬래브 / 균열
+        const re = new RegExp('^((?:(?:상부|하부|외부|내부|문)\\s*)?(?:(?:철골|철근콘크리트|RC|PC|조적|목재)\\s+(?=(?:' + memberAlt + ')))?(?:'
+            + memberAlt + ')[^\\s,]*)\\s*,?\\s*(.+)$');
+        const compM = body.match(re);
+        if (compM && compM[2].trim()) {
             return { component: compM[1].trim(), defectType: compM[2].trim(), size };
         }
         return { component: '기타', defectType: body || '기타', size };
@@ -371,5 +406,8 @@
     };
 
     window.HWPX_IMPORT_HEADERS = ['번호', '부재', '구분', '조사내용', '위치', '크기', '균열폭', '균열길이', '진행', '누수', '원인'];
+    /** 2026-12-13 [B30] 엑셀 가져오기(3종 「점검내용」 칸)도 같은 규칙으로 부재·결함·크기를 나눈다 */
+    window.hwpxSplitInspectionContent = splitInspectionContent;
+    window.hwpxExtractProgressLeakMarkers = extractProgressLeakMarkers;
 
 })();
