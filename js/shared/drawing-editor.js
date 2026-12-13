@@ -749,7 +749,9 @@
         { id: 'guide', label: '가이드선', ic: '┼', key: 'G' },
         { id: 'erase', label: '지우개', ic: '⌫', key: 'E' },
         { id: 'wipe', label: '영역 지우기', ic: '▯' },
-        { id: 'stretch', label: '스트레치', ic: '⇔', key: 'S' }
+        { id: 'stretch', label: '스트레치', ic: '⇔', key: 'S' },
+        { id: 'trim', label: '트림', ic: '✂', key: 'TR' },
+        { id: 'extend', label: '연장', ic: '⇥', key: 'EX' }
     ];
     // 도구 단축키 — e.code(자판 위치)로 봐서 한글 입력 상태(ㄷ·ㅈ·ㅣ·ㅅ)여도 똑같이 바뀐다
     var TOOL_KEYS = { KeyE: 'erase', KeyW: 'wall', KeyL: 'line', KeyB: 'rect', KeyP: 'poly', KeyT: 'text', KeyG: 'guide' };
@@ -1240,6 +1242,29 @@
         }
 
         // 기준점 복사/이동 고스트 미리보기
+        if (S.cadOp && S.cadOp.phase === 'pick' && S.cadOp.preview) {
+            var pv = S.cadOp.preview;
+            c.save();
+            c.lineWidth = 3 * px;
+            c.lineCap = 'round';
+            c.setLineDash([6 * px, 4 * px]);
+            if (pv.kind === 'trim') {
+                c.strokeStyle = '#ef4444'; // 잘려 나갈 토막
+                var rm = pv.res.removed;
+                c.beginPath();
+                c.moveTo(rm[0][0], rm[0][1]);
+                for (var rmi = 1; rmi < rm.length; rmi++) c.lineTo(rm[rmi][0], rm[rmi][1]);
+                c.stroke();
+            } else {
+                c.strokeStyle = '#16a34a'; // 늘어날 부분
+                line(c, pv.res.from[0], pv.res.from[1], pv.res.to[0], pv.res.to[1]);
+                c.setLineDash([]);
+                c.beginPath();
+                c.arc(pv.res.to[0], pv.res.to[1], 4 * px, 0, Math.PI * 2);
+                c.stroke();
+            }
+            c.restore();
+        }
         if (S.cadOp && S.cadOp.kind === 'stretch' && S.cadOp.box) {
             var sb = S.cadOp.box;
             c.save();
@@ -2088,6 +2113,301 @@
         toast(n + '개 스트레치함 — 되돌리기 Ctrl+Z');
     }
 
+    // ---------- 트림(TR)·연장(EX) — 캐드 빠른 모드: 화면의 모든 선이 경계 ----------
+    // 트림: 누른 토막(양옆 교차점 사이)을 잘라 낸다. 연장: 누른 쪽 끝을 가장 가까운 경계까지 늘린다.
+    // 대상: 선·벽·폴리선·네모(네모를 자르면 열린 폴리선)·기존 CAD 선. 기호·글자·채움은 경계로만 쓴다.
+    var GEO_EPS = 1e-6;
+    function segInter(ax, ay, bx, by, cx, cy, dx, dy) {
+        var rx = bx - ax, ry = by - ay, sx = dx - cx, sy = dy - cy;
+        var den = rx * sy - ry * sx;
+        if (Math.abs(den) < 1e-12) return null; // 평행
+        var qx = cx - ax, qy = cy - ay;
+        return { t: (qx * sy - qy * sx) / den, u: (qx * ry - qy * rx) / den };
+    }
+    /** 경계로 쓸 선분 목록 [ax,ay,bx,by] */
+    function segsOfObj(o) {
+        var out = [];
+        if (!o) return out;
+        function chain(pts, closed) {
+            var n = pts.length, m = closed ? n : n - 1;
+            for (var i = 0; i < m; i++) { var a = pts[i], b = pts[(i + 1) % n]; out.push([a[0], a[1], b[0], b[1]]); }
+        }
+        if (o.t === 'line') out.push([o.x1, o.y1, o.x2, o.y2]);
+        else if (o.t === 'wall') {
+            // 벽은 양쪽 면(+끝 마구리)이 경계 — 선을 벽 면에 맞춰 자르고 늘리도록
+            var L = Math.hypot(o.x2 - o.x1, o.y2 - o.y1);
+            if (L < GEO_EPS) return out;
+            var nx = -(o.y2 - o.y1) / L * (o.th || 0) / 2, ny = (o.x2 - o.x1) / L * (o.th || 0) / 2;
+            if (!(o.th > 0)) { out.push([o.x1, o.y1, o.x2, o.y2]); return out; }
+            chain([[o.x1 + nx, o.y1 + ny], [o.x2 + nx, o.y2 + ny], [o.x2 - nx, o.y2 - ny], [o.x1 - nx, o.y1 - ny]], true);
+        } else if (o.t === 'rect') {
+            var a = ((o.rot || 0) * Math.PI) / 180, ca = Math.cos(a), sa = Math.sin(a), hw = o.w / 2, hh = o.h / 2;
+            chain([[-hw, -hh], [hw, -hh], [hw, hh], [-hw, hh]].map(function (q) { return [o.x + q[0] * ca - q[1] * sa, o.y + q[0] * sa + q[1] * ca]; }), true);
+        } else if ((o.t === 'poly' || o.t === 'fill') && o.pts && o.pts.length >= 2) chain(o.pts, o.t === 'fill' || !!o.closed);
+        return out;
+    }
+    /** 자를·늘릴 대상의 경로 { pts, closed } (닫힌 경로는 pts 끝에 첫 점을 한 번 더 붙인다) */
+    function pathOfObj(o) {
+        if (!o) return null;
+        if (o.t === 'line' || o.t === 'wall') return { pts: [[o.x1, o.y1], [o.x2, o.y2]], closed: false };
+        if (o.t === 'poly' && o.pts && o.pts.length >= 2) {
+            var p = o.pts.map(function (q) { return [q[0], q[1]]; });
+            if (o.closed && p.length >= 3) p.push([p[0][0], p[0][1]]);
+            return { pts: p, closed: !!(o.closed && o.pts.length >= 3) };
+        }
+        if (o.t === 'rect') {
+            var rs = segsOfObj(o);
+            var rp = rs.map(function (s) { return [s[0], s[1]]; });
+            rp.push([rp[0][0], rp[0][1]]);
+            return { pts: rp, closed: true };
+        }
+        return null;
+    }
+    function pathCum(pts) {
+        var c = [0];
+        for (var i = 1; i < pts.length; i++) c.push(c[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]));
+        return c;
+    }
+    function pathPointAt(pts, cum, s) {
+        for (var i = 1; i < pts.length; i++) {
+            if (s <= cum[i] + GEO_EPS || i === pts.length - 1) {
+                var L = cum[i] - cum[i - 1], t = L > 0 ? (s - cum[i - 1]) / L : 0;
+                t = Math.max(0, Math.min(1, t));
+                return [pts[i - 1][0] + (pts[i][0] - pts[i - 1][0]) * t, pts[i - 1][1] + (pts[i][1] - pts[i - 1][1]) * t];
+            }
+        }
+        return [pts[0][0], pts[0][1]];
+    }
+    function subPath(pts, cum, s0, s1) {
+        var out = [pathPointAt(pts, cum, s0)];
+        for (var i = 1; i < pts.length - 1; i++) if (cum[i] > s0 + GEO_EPS && cum[i] < s1 - GEO_EPS) out.push([pts[i][0], pts[i][1]]);
+        out.push(pathPointAt(pts, cum, s1));
+        return out;
+    }
+    /**
+     * 트림 계산(순수 함수). path={pts,closed}, cutters=[[ax,ay,bx,by]...], click={x,y}
+     * → null(자를 경계 없음) 또는 { pieces: [pts...] (남는 토막들), removed: pts (잘려 나갈 토막) }
+     */
+    function trimPath(path, cutters, click) {
+        var pts = path.pts, cum = pathCum(pts), L = cum[cum.length - 1];
+        if (!(L > GEO_EPS)) return null;
+        var cuts = [];
+        for (var i = 1; i < pts.length; i++) {
+            var a = pts[i - 1], b = pts[i], segL = cum[i] - cum[i - 1];
+            if (!(segL > GEO_EPS)) continue;
+            cutters.forEach(function (c) {
+                var r = segInter(a[0], a[1], b[0], b[1], c[0], c[1], c[2], c[3]);
+                if (r && r.t >= -GEO_EPS && r.t <= 1 + GEO_EPS && r.u >= -GEO_EPS && r.u <= 1 + GEO_EPS) {
+                    cuts.push(cum[i - 1] + Math.max(0, Math.min(1, r.t)) * segL);
+                }
+            });
+        }
+        // 누른 자리(경로 위 가장 가까운 점)의 거리값
+        var best = Infinity, sc = 0;
+        for (var j = 1; j < pts.length; j++) {
+            var p0 = pts[j - 1], p1 = pts[j], vx = p1[0] - p0[0], vy = p1[1] - p0[1], vv = vx * vx + vy * vy;
+            var tt = vv > 0 ? Math.max(0, Math.min(1, ((click.x - p0[0]) * vx + (click.y - p0[1]) * vy) / vv)) : 0;
+            var d = Math.hypot(p0[0] + vx * tt - click.x, p0[1] + vy * tt - click.y);
+            if (d < best) { best = d; sc = cum[j - 1] + tt * Math.sqrt(vv); }
+        }
+        var tolS = Math.max(L * 1e-9, 1e-7);
+        cuts = cuts.filter(function (s) {
+            // 열린 경로의 맨 끝에 닿은 교차는 자를 자리가 아니다
+            return path.closed || (s > tolS && s < L - tolS);
+        }).sort(function (x, y) { return x - y; });
+        var uniq = [];
+        cuts.forEach(function (s) { if (!uniq.length || s - uniq[uniq.length - 1] > tolS) uniq.push(s); });
+        if (path.closed && uniq.length >= 2 && uniq[0] < tolS && L - uniq[uniq.length - 1] < tolS) uniq.pop(); // 시작=끝 점 중복
+        var before = null, after = null;
+        uniq.forEach(function (s) { if (s < sc - tolS) before = s; else if (after === null && s > sc + tolS) after = s; });
+        if (!path.closed) {
+            if (before === null && after === null) return null;
+            var pieces = [];
+            if (before !== null) pieces.push(subPath(pts, cum, 0, before));
+            if (after !== null) pieces.push(subPath(pts, cum, after, L));
+            return { pieces: pieces, removed: subPath(pts, cum, before === null ? 0 : before, after === null ? L : after) };
+        }
+        if (uniq.length < 2) return null;
+        if (before === null) before = uniq[uniq.length - 1]; // 한 바퀴 돌아서
+        if (after === null) after = uniq[0];
+        var kept, removed;
+        if (after < before) {
+            kept = subPath(pts, cum, after, before);
+            removed = subPath(pts, cum, before, L).concat(subPath(pts, cum, 0, after).slice(1));
+        } else {
+            kept = subPath(pts, cum, after, L).concat(subPath(pts, cum, 0, before).slice(1));
+            removed = subPath(pts, cum, before, after);
+        }
+        return { pieces: [kept], removed: removed };
+    }
+    /**
+     * 연장 계산(순수 함수). 열린 경로만. 누른 자리에 가까운 끝을 같은 방향으로 늘려 가장 가까운 경계에 붙인다.
+     * → null 또는 { pts: 새 경로, from: [x,y], to: [x,y], atStart: bool }
+     */
+    function extendPath(path, cutters, click, maxLen) {
+        if (!path || path.closed || path.pts.length < 2) return null;
+        var pts = path.pts, n = pts.length;
+        var dS = Math.hypot(click.x - pts[0][0], click.y - pts[0][1]);
+        var dE = Math.hypot(click.x - pts[n - 1][0], click.y - pts[n - 1][1]);
+        var atStart = dS < dE;
+        var e = atStart ? pts[0] : pts[n - 1], q = atStart ? pts[1] : pts[n - 2];
+        var vx = e[0] - q[0], vy = e[1] - q[1], vl = Math.hypot(vx, vy);
+        if (!(vl > GEO_EPS)) return null;
+        vx /= vl; vy /= vl;
+        var far = maxLen > 0 ? maxLen : 1e7;
+        var bx = e[0] + vx * far, by = e[1] + vy * far;
+        var bestT = Infinity, minT = Math.max(1e-6, vl * 1e-6) / far;
+        cutters.forEach(function (c) {
+            var r = segInter(e[0], e[1], bx, by, c[0], c[1], c[2], c[3]);
+            if (r && r.t > minT && r.u >= -GEO_EPS && r.u <= 1 + GEO_EPS && r.t < bestT) bestT = r.t;
+        });
+        if (!isFinite(bestT)) return null;
+        var to = [e[0] + (bx - e[0]) * bestT, e[1] + (by - e[1]) * bestT];
+        var np = pts.map(function (p) { return [p[0], p[1]]; });
+        if (atStart) np[0] = to; else np[n - 1] = to;
+        return { pts: np, from: [e[0], e[1]], to: to, atStart: atStart };
+    }
+    /** 남은 토막(점 목록)을 원래 개체 모양으로 */
+    function pieceToObj(orig, pts) {
+        if ((orig.t === 'line' || orig.t === 'wall') && pts.length === 2) {
+            var c = JSON.parse(JSON.stringify(orig));
+            c.x1 = pts[0][0]; c.y1 = pts[0][1]; c.x2 = pts[1][0]; c.y2 = pts[1][1];
+            return c;
+        }
+        var pl = {};
+        Object.keys(orig).forEach(function (k) {
+            if (['t', 'x', 'y', 'w', 'h', 'rot', 'x1', 'y1', 'x2', 'y2', 'th', 'fill', 'pts', 'closed'].indexOf(k) < 0) pl[k] = JSON.parse(JSON.stringify(orig[k]));
+        });
+        if (orig.t === 'wall' && !pl.lw) pl.lw = orig.lw;
+        pl.t = 'poly';
+        pl.pts = pts.map(function (q) { return [q[0], q[1]]; });
+        pl.closed = false;
+        return pl;
+    }
+
+    function startTrimExtend(kind) {
+        if (!S) return;
+        if (S.scaleOp) { S.scaleOp = null; syncScaleButton(); }
+        if (S.polyDraft) finishPolyDraft(false);
+        setTool('select');
+        clearSelection();
+        renderProps();
+        S.cadOp = { kind: kind, phase: 'pick', base: null, destPt: null, items: [], preview: null };
+        root.querySelectorAll('.bde-tool').forEach(function (b) { b.classList.toggle('on', b.getAttribute('data-tool') === kind); });
+        canvas.style.cursor = 'crosshair';
+        statusEl.textContent = kind === 'trim'
+            ? '[트림] 잘라 낼 토막을 누르세요 — 다른 선과 만나는 곳까지 잘립니다 (계속 누르기, Esc·우클릭 끝)'
+            : '[연장] 늘릴 선의 끝 쪽을 누르세요 — 가장 가까운 선까지 늘어납니다 (계속 누르기, Esc·우클릭 끝)';
+        requestDraw();
+    }
+    /** 누른 자리의 대상 찾기: 그린 개체 먼저, 없으면 기존 CAD 선 */
+    function pickTrimTarget(p) {
+        var tol = 7 / S.view.scale;
+        for (var i = S.objs.length - 1; i >= 0; i--) {
+            var o = S.objs[i];
+            if (o && (o.t === 'line' || o.t === 'wall' || o.t === 'poly' || o.t === 'rect') && hitObj(o, p, tol)) return { idx: i, obj: o };
+        }
+        var V = vecApi();
+        if (S.dxfModel && V && V.hitTestDxfModel) {
+            var h = V.hitTestDxfModel(S.dxfModel, S.info.refW, S.info.refH, p, tol, S.hiddenLines, S.hiddenTexts);
+            if (h && h.kind === 'line') {
+                var ent = V.extractDxfEntityAsObj(S.dxfModel, S.info.refW, S.info.refH, 'line', h.index, S.lw);
+                if (ent && (ent.t === 'line' || ent.t === 'poly' || ent.t === 'rect')) return { cad: h.index, obj: ent };
+            }
+        }
+        return null;
+    }
+    /** 경계 선분 모으기(대상 자신은 뺌). box 안에 걸치는 것만 — 큰 DXF에서도 가볍게 */
+    function collectCutters(target, box) {
+        var segs = [];
+        S.objs.forEach(function (o, i) {
+            if (!o || i === target.idx || o.t === 'erase') return;
+            if (box && !objInBox(o, box, 'crossing')) return;
+            segsOfObj(o).forEach(function (s) { segs.push(s); });
+        });
+        var V = vecApi();
+        if (S.dxfModel && V && V.boxSelectDxfModel && box) {
+            var res = V.boxSelectDxfModel(S.dxfModel, S.info.refW, S.info.refH, box, 'crossing', S.hiddenLines, S.hiddenTexts);
+            res.lines.forEach(function (li) {
+                if (li === target.cad) return;
+                var ent = V.extractDxfEntityAsObj(S.dxfModel, S.info.refW, S.info.refH, 'line', li, S.lw);
+                segsOfObj(ent).forEach(function (s) { segs.push(s); });
+            });
+        }
+        return segs;
+    }
+    function boxOfPts(pts, pad) {
+        var b = { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity };
+        pts.forEach(function (q) {
+            if (q[0] < b.x0) b.x0 = q[0]; if (q[0] > b.x1) b.x1 = q[0];
+            if (q[1] < b.y0) b.y0 = q[1]; if (q[1] > b.y1) b.y1 = q[1];
+        });
+        b.x0 -= pad; b.y0 -= pad; b.x1 += pad; b.y1 += pad;
+        return b;
+    }
+    /** 누른 자리에서 할 일 계산(아직 바꾸지 않음) */
+    function planTrimExtend(kind, p) {
+        var target = pickTrimTarget(p);
+        if (!target) return { err: kind === 'trim' ? '자를 선을 눌러 주세요(선·벽·폴리선·네모·기존 CAD 선).' : '늘릴 선을 눌러 주세요(선·벽·열린 폴리선·기존 CAD 선).' };
+        var path = pathOfObj(target.obj);
+        if (!path) return { err: '이 개체는 자르거나 늘릴 수 없습니다.' };
+        var pad = 2 / S.view.scale;
+        if (kind === 'trim') {
+            var cutters = collectCutters(target, boxOfPts(path.pts, pad));
+            var r = trimPath(path, cutters, p);
+            if (!r) return { err: '이 선과 만나는 다른 선이 없어 자를 수 없습니다.', target: target };
+            return { kind: 'trim', target: target, res: r };
+        }
+        if (path.closed) return { err: '닫힌 도형(네모·닫힌 폴리선)은 늘릴 수 없습니다.', target: target };
+        var far = Math.hypot(S.info.refW || 4000, S.info.refH || 4000) * 2;
+        var n = path.pts.length;
+        var atStart = Math.hypot(p.x - path.pts[0][0], p.y - path.pts[0][1]) < Math.hypot(p.x - path.pts[n - 1][0], p.y - path.pts[n - 1][1]);
+        var e = atStart ? path.pts[0] : path.pts[n - 1], q = atStart ? path.pts[1] : path.pts[n - 2];
+        var vl = Math.hypot(e[0] - q[0], e[1] - q[1]) || 1;
+        var tip = [e[0] + (e[0] - q[0]) / vl * far, e[1] + (e[1] - q[1]) / vl * far];
+        var ex = extendPath(path, collectCutters(target, boxOfPts([e, tip], pad)), p, far);
+        if (!ex) return { err: '이 방향으로 만나는 선이 없어 늘릴 수 없습니다.', target: target };
+        return { kind: 'extend', target: target, res: ex };
+    }
+    function applyTrimExtend(plan) {
+        var t = plan.target, orig = t.obj;
+        var newObjs;
+        if (plan.kind === 'trim') {
+            newObjs = plan.res.pieces.filter(function (pp) { return pathCum(pp)[pp.length - 1] > GEO_EPS; })
+                .map(function (pp) { return pieceToObj(orig, pp); });
+        } else {
+            var np = plan.res.pts;
+            if (orig.t === 'line' || orig.t === 'wall') newObjs = [pieceToObj(orig, np)];
+            else { var c = JSON.parse(JSON.stringify(orig)); c.pts = np; newObjs = [c]; }
+        }
+        pushUndo();
+        if (t.cad != null) {
+            S.hiddenLines.add(t.cad); // 기존 CAD 선은 숨기고 바뀐 것을 개체로
+            syncHiddenMasks();
+            newObjs.forEach(function (o) { S.objs.push(o); });
+        } else {
+            Array.prototype.splice.apply(S.objs, [t.idx, 1].concat(newObjs));
+        }
+        clearSelection();
+        S.cadOp.preview = null;
+        renderProps();
+        requestDraw();
+    }
+    function trimExtendClick(p) {
+        var kind = S.cadOp.kind;
+        var plan = planTrimExtend(kind, p);
+        if (plan.err) { toast(plan.err); return; }
+        applyTrimExtend(plan);
+    }
+    function trimExtendHover(p) {
+        var op = S.cadOp;
+        var now = Date.now();
+        if (op._hoverAt && now - op._hoverAt < 50) return; // 큰 도면에서 마우스 따라 계산이 밀리지 않게
+        op._hoverAt = now;
+        var plan = planTrimExtend(op.kind, p);
+        op.preview = plan.err ? null : plan;
+    }
+
     function copySel(cut) {
         if (!hasSelection()) { toast(S.gsel >= 0 ? '가이드선은 복사하지 않습니다. 개체를 골라 주세요.' : '복사할 개체를 먼저 눌러 고르세요.'); return; }
         var items = collectSelectedClones();
@@ -2222,7 +2542,7 @@
         root.querySelectorAll('.bde-tool').forEach(function (b) { b.classList.toggle('on', b.getAttribute('data-tool') === t); });
         canvas.style.cursor = t === 'select' ? 'default' : (t === 'erase' ? 'none' : 'crosshair');
         var tips = {
-            select: '클릭·박스 선택(좌→우 포함 / 우→좌 걸침, Shift 추가) · 잡은 점(□)으로 이동 스냅 · F3 스냅 켜기/끄기 · C 기준점 복사 · M 기준점 이동 · S 스트레치 · Del 삭제 · R 회전 · Ctrl+C/V 복사/붙여넣기',
+            select: '클릭·박스 선택(좌→우 포함 / 우→좌 걸침, Shift 추가) · 잡은 점(□)으로 이동 스냅 · F3 스냅 켜기/끄기 · C 기준점 복사 · M 기준점 이동 · S 스트레치 · TR 트림 · EX 연장 · Del 삭제 · R 회전 · Ctrl+C/V 복사/붙여넣기',
             line: '시작점~끝점 끌어서 선 그리기 (끝점·중간점·교차점·가이드선 스냅, Alt 스냅 끔)',
             rect: '모서리 두 점을 끌어 사각형 그리기 (Shift 정사각형, 스냅 지원)',
             poly: '점을 차례로 클릭해 폴리선 그리기 — 더블클릭/Enter 완료, C 닫기, Backspace 마지막 점 취소, Esc 종료',
@@ -2382,6 +2702,10 @@
             }
             if (e.button === 1 || S.spaceDown) {
                 S.drag = { kind: 'pan', sx: e.clientX, sy: e.clientY, ox: S.view.ox, oy: S.view.oy };
+                return;
+            }
+            if (S.cadOp.phase === 'pick') {
+                trimExtendClick(p);
                 return;
             }
             if (S.cadOp.phase === 'window') {
@@ -2610,7 +2934,9 @@
             return;
         }
         if (S.cadOp && !S.drag) {
-            if (S.cadOp.phase === 'base') {
+            if (S.cadOp.phase === 'pick') {
+                trimExtendHover(p);
+            } else if (S.cadOp.phase === 'base') {
                 snapPoint(p, -1, null, false, e.altKey);
             } else if (S.cadOp.phase === 'dest' && S.cadOp.base) {
                 var dq = snapPoint(p, -1, S.cadOp.base, e.shiftKey, e.altKey);
@@ -3265,6 +3591,7 @@
         var tb = e.target.closest('[data-tool]');
         if (tb && S) {
             if (tb.getAttribute('data-tool') === 'stretch') { startStretch(); return; }
+            if (tb.getAttribute('data-tool') === 'trim' || tb.getAttribute('data-tool') === 'extend') { startTrimExtend(tb.getAttribute('data-tool')); return; }
             if (S.cadOp) S.cadOp = null; // 하던 기준점 복사·이동·스트레치는 그만두고 고른 도구로
             setTool(tb.getAttribute('data-tool'));
             return;
@@ -3456,6 +3783,18 @@
             e.stopImmediatePropagation();
             return;
         }
+        // 캐드식 두 글자 명령(TR·EX): 앞 글자(T·E)로 잠깐 바뀐 도구는 되돌리고 명령을 연다
+        var seqPrev = S._keySeq;
+        S._keySeq = null;
+        function seqHit(code) {
+            if (!seqPrev || seqPrev.code !== code || Date.now() - seqPrev.at > 1200) return false;
+            if (seqPrev.cadOp) S.cadOp = seqPrev.cadOp;
+            setTool(seqPrev.tool);
+            return true;
+        }
+        if (!mod && !e.altKey && (e.code === 'KeyT' || e.code === 'KeyE')) {
+            S._keySeq = { code: e.code, at: Date.now(), tool: S.tool, cadOp: null };
+        }
         if (mod && (k === 'z' || k === 'Z') && !e.shiftKey) doUndo();
         else if (mod && (k === 'y' || k === 'Y' || ((k === 'z' || k === 'Z') && e.shiftKey))) doRedo();
         else if (mod && !e.shiftKey && !e.altKey && (e.code === 'KeyA' || k === 'a' || k === 'A')) {
@@ -3483,6 +3822,8 @@
         else if (!mod && !e.altKey && e.code === 'KeyC' && hasSelection()) startCadOp('copy');
         else if (!mod && !e.altKey && e.code === 'KeyM' && hasSelection()) startCadOp('move');
         else if (!mod && !e.altKey && e.code === 'KeyS') startStretch();
+        else if (!mod && !e.altKey && e.code === 'KeyR' && seqHit('KeyT')) startTrimExtend('trim'); // T→R = 트림
+        else if (!mod && !e.altKey && e.code === 'KeyX' && seqHit('KeyE')) startTrimExtend('extend'); // E→X = 연장
         else if (!mod && (k === 'r' || k === 'R')) act(e.shiftKey ? 'rotL' : 'rotR');
         else if (!mod && (k === 'f' || k === 'F')) act('flip');
         else if (k === 'Escape') {
@@ -3496,7 +3837,10 @@
             // ESC: 선택을 풀고 「선택·이동」 도구로 — 편집 창은 닫지 않는다(닫기는 「닫기」 버튼으로만)
             if (hasSelection() || S.gsel >= 0) { clearSelection(); renderProps(); requestDraw(); }
             if (S.tool !== 'select') setTool('select');
-        } else if (!mod && !e.altKey && TOOL_KEYS[e.code]) setTool(TOOL_KEYS[e.code]); // 한글 입력 상태여도 같은 자판 위치로 동작
+        } else if (!mod && !e.altKey && TOOL_KEYS[e.code]) {
+            if (S.cadOp) S.cadOp = null; // 하던 캐드 명령은 그만두고 그 도구로
+            setTool(TOOL_KEYS[e.code]);
+        } // 한글 입력 상태여도 같은 자판 위치로 동작
         else if (k === ' ') { S.spaceDown = true; canvas.style.cursor = 'grab'; }
         else if (k === '0' && !mod) fitView();
         else handled = false;
@@ -3723,6 +4067,8 @@
         symbols: SYMBOLS,
         _computeDxfMmPerPx: computeDxfMmPerPx,
         _stretchObj: stretchObj,
+        _trimPath: trimPath,
+        _extendPath: extendPath,
         _state: function () { return S; }
     };
 })();
