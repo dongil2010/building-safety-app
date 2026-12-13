@@ -408,7 +408,8 @@
                     return AI.stepMembers('기둥', AI.parseResponse(text), crop, []);
                 } catch (err) {
                     // 한꺼번에 많이 물어 429가 나면 조금 기다렸다 다시(두 번까지)
-                    if (attempt < 2 && /\(429\)/.test(String(err && err.message))) { await wait(15000 * (attempt + 1)); continue; }
+                    // 2026-12-13 [B51] 상태 코드(err.bsaGemini.status)로 판단 — 하루 한도 초과는 다시 하지 않는다
+                    if (attempt < 2 && AI.isRetryableRateLimit && AI.isRetryableRateLimit(err)) { await wait(15000 * (attempt + 1)); continue; }
                     throw err;
                 }
             }
@@ -799,15 +800,25 @@
 
     function bind() {
         var cv = $('view');
-        cv.addEventListener('mousedown', function (ev) {
-            if (!st.base || !(st.picking || st.samplePicking)) return;
+        // 2026-12-13 [U30] 마우스만 받던 범위 지정·예시 기둥·부재 옮기기/늘이기·끌어 옮기기를 pointer 이벤트로 —
+        // 태블릿 손가락·S펜도 된다. 도면 칸의 기본 터치 스크롤 대신 아래 「끌어서 옮기기」가 한 손가락 이동을 맡고,
+        // 두 손가락 확대·이동은 아래 touch 처리([U19])가 맡는다.
+        cv.style.touchAction = 'none';
+        // 두 번째 손가락이 닿으면(벌리기) 한 손가락 끌기는 그만둔다
+        cv.addEventListener('pointerdown', function (ev) {
+            if (ev.isPrimary) return;
+            if (st.drag) { st.drag = null; }
+            if (st.mdrag) { var md = st.mdrag; st.mdrag = null; if (md.moved) { Object.assign(md.m, md.orig); redraw(); } }
+        });
+        cv.addEventListener('pointerdown', function (ev) {
+            if (!ev.isPrimary || !st.base || !(st.picking || st.samplePicking)) return;
             var p = pagePoint(ev);
             st.drag = { x0: p.x, y0: p.y, x1: p.x, y1: p.y };
             ev.preventDefault();
         });
         // 편집: 부재를 잡으면 옮기고, 고른 거더·빔의 끝 네모를 잡으면 늘인다. 빈 곳을 잡으면 아래 「끌어서 이동」으로 넘어간다
-        cv.addEventListener('mousedown', function (ev) {
-            if (!st.base || st.picking || st.samplePicking || st.refPicking || ev.button !== 0 || clickAction() !== 'edit') return;
+        cv.addEventListener('pointerdown', function (ev) {
+            if (!ev.isPrimary || !st.base || st.picking || st.samplePicking || st.refPicking || ev.button !== 0 || clickAction() !== 'edit') return;
             var p = pagePoint(ev), pad = screenPad(6);
             var g = grabEnd(p, pad);
             var m = g ? selected() : hitAt(st.members, p);
@@ -818,7 +829,7 @@
             ev.preventDefault();
             redraw(); renderSide();
         });
-        window.addEventListener('mousemove', function (ev) {
+        window.addEventListener('pointermove', function (ev) {
             var dr = st.mdrag;
             if (!dr) return;
             if (!dr.moved && Math.hypot(ev.clientX - dr.cx, ev.clientY - dr.cy) < 3) return;
@@ -828,7 +839,7 @@
             else { dr.m.x = dr.orig.x + (p.x - dr.start.x); dr.m.y = dr.orig.y + (p.y - dr.start.y); }
             redraw();
         });
-        window.addEventListener('mouseup', function (ev) {
+        window.addEventListener('pointerup', function (ev) {
             var dr = st.mdrag;
             if (!dr) return;
             st.mdrag = null;
@@ -879,13 +890,13 @@
                 setStatus('취소했습니다.');
             }
         });
-        window.addEventListener('mousemove', function (ev) {
+        window.addEventListener('pointermove', function (ev) {
             if (!st.drag) return;
             var p = pagePoint(ev);
             st.drag.x1 = p.x; st.drag.y1 = p.y;
             redraw();
         });
-        window.addEventListener('mouseup', function () {
+        window.addEventListener('pointerup', function () {
             if (!st.drag) return;
             var d = st.drag;
             st.drag = null;
@@ -994,11 +1005,12 @@
         }, { passive: false });
         // 끌어서 옮기기(범위 지정 중이 아닐 때). 조금이라도 끌었으면 그 뒤 클릭(기호 누르기·기준점 찍기)은 무시한다.
         var pan = null;
-        cv.addEventListener('mousedown', function (ev) {
+        cv.addEventListener('pointerdown', function (ev) {
+            if (!ev.isPrimary) { pan = null; return; }   // 두 손가락이면 아래 확대·이동(touch)이 맡는다
             if (!st.base || st.picking || st.samplePicking || st.mdrag || ev.button !== 0) return;
             pan = { x: ev.clientX, y: ev.clientY, sl: stage.scrollLeft, st: stage.scrollTop, moved: false };
         });
-        window.addEventListener('mousemove', function (ev) {
+        window.addEventListener('pointermove', function (ev) {
             if (!pan) return;
             var dx = ev.clientX - pan.x, dy = ev.clientY - pan.y;
             if (!pan.moved && Math.hypot(dx, dy) < 4) return;
@@ -1007,10 +1019,16 @@
             stage.scrollLeft = pan.sl - dx;
             stage.scrollTop = pan.st - dy;
         });
-        window.addEventListener('mouseup', function () {
+        window.addEventListener('pointerup', function () {
             if (!pan) return;
             if (pan.moved) { st._justDragged = true; cv.style.cursor = st.refPicking ? 'crosshair' : ''; }
             pan = null;
+        });
+        // 시스템이 터치를 가로채면(pointercancel) 하던 끌기를 그대로 둔 채 끝낸다
+        window.addEventListener('pointercancel', function () {
+            pan = null;
+            if (st.drag) { st.drag = null; redraw(); }
+            if (st.mdrag) { var md = st.mdrag; st.mdrag = null; if (md.moved) { Object.assign(md.m, md.orig); redraw(); } }
         });
         // 2026-12-13 [U19] 태블릿 터치·S펜: 한 손가락은 도면 칸의 기본 스크롤로 옮기고(#stage touch-action),
         // 두 손가락 벌리기·오므리기는 손가락 가운데를 기준으로 도면을 확대·축소한다. 예전엔 마우스(휠·끌기)만 됐다.

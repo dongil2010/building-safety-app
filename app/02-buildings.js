@@ -3667,7 +3667,8 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                 : null;
             const importOpts = isImportMode ? getAddBuildingImportOptions() : null;
 
-            const address = (document.getElementById('inputBuildingAddress')?.value || '').trim() || '서울특별시 강남구 테헤란로 123';
+            // 2026-12-13 [T27] 주소를 비우면 예시 주소(서울특별시 강남구 …)가 저장돼 보고서에 그대로 나갔다 → 빈칸으로 둔다
+            const address = (document.getElementById('inputBuildingAddress')?.value || '').trim();
             const inspector = (document.getElementById('inputBuildingInspector')?.value || '').trim()
                 || window.state.userName || '점검자';
             const contactPhone = (document.getElementById('inputBuildingContactPhone')?.value || '').trim();
@@ -4612,6 +4613,25 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         });
     }
 
+    /**
+     * 2026-12-13 [B52] 층 도면 삭제 때 그 층 도면에 딸린 설정(그리드선·출력 자르기 결함/비파괴·도면 어둡게)을 「없음」으로.
+     * 같은 층에 새 도면을 넣으면 옛 설정이 덮였다. 회사 설정은 칸별 병합(merge)이라 키를 지우면 서버 값이 되살아나므로
+     * 키를 지우지 않고 「없음」 값(null·0)을 넣는다(setFloorPrintCrop·setFloorDrawingDarken과 같은 규칙).
+     */
+    function clearFloorDrawingSettingsForDelete(buildingId, floorCode) {
+        if (!buildingId || !floorCode) return;
+        const key = (typeof getFloorMapStyleKey === 'function') ? getFloorMapStyleKey(buildingId, floorCode) : `${buildingId}_${floorCode}`;
+        const st = window.state;
+        if (st.floorGridLines && typeof st.floorGridLines === 'object' && st.floorGridLines[key]) st.floorGridLines[key] = null;
+        if (st.floorPrintCrops && typeof st.floorPrintCrops === 'object') {
+            [key, key + '#ndt'].forEach((k) => { if (st.floorPrintCrops[k]) st.floorPrintCrops[k] = null; });
+        }
+        if (st.floorDrawingDarken && typeof st.floorDrawingDarken === 'object' && Number(st.floorDrawingDarken[key]) > 0) {
+            st.floorDrawingDarken[key] = 0;
+        }
+    }
+    window.clearFloorDrawingSettingsForDelete = clearFloorDrawingSettingsForDelete;
+
     window.deleteExistingFloorDrawing = async function(floorCode) {
         const bldg = window.currentEditingBuilding;
         if (!bldg || !floorCode) return;
@@ -4619,14 +4639,21 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         const floorKey = `${bldg.id}_${floorCode}`;
         const defectCount = ((window.state.defects && window.state.defects[floorKey]) || []).length;
         const ndtCount = ((window.state.ndtData && window.state.ndtData[floorKey]) || []).length;
+        // 2026-12-13 [B52] 부동침하·부재처짐 측정 구역도 같이 지워지므로 경고에 센다(구역만 있는 층이 경고 없이 지워졌다)
+        const dispGroupCount = ((window.state.ndtDisplacementGroups && window.state.ndtDisplacementGroups[floorKey]) || []).length;
         const label = (typeof window.getFloorLabelFromCode === 'function')
             ? window.getFloorLabelFromCode(floorCode)
             : floorCode;
         let msg = `정말 ${label} (${floorCode}) 도면을 삭제할까요?`;
-        if (defectCount > 0 || ndtCount > 0) {
-            msg += `\n\n이 층의 마킹 ${defectCount}건`;
-            if (ndtCount > 0) msg += `, 비파괴 ${ndtCount}건`;
-            msg += '도 함께 삭제됩니다.';
+        const lost = [];
+        if (defectCount > 0) lost.push(`마킹 ${defectCount}건`);
+        if (ndtCount > 0) lost.push(`비파괴 ${ndtCount}건`);
+        if (dispGroupCount > 0) lost.push(`부동침하·부재처짐 구역 ${dispGroupCount}개`);
+        if (lost.length) {
+            msg += `\n\n이 층의 ${lost.join(', ')}도 함께 삭제됩니다.`;
+            // 2026-12-13 [U32] 지워도 되살릴 길이 있다는 것을 미리 알린다
+            msg += '\n\n지우기 직전 내용은 이 기기에 자동 백업됩니다. 실수로 지웠으면 같은 층에 도면을 다시 넣은 뒤 '
+                + '상태조사표의 「층 도면 삭제 전으로 되살리기」로 마킹·비파괴를 되살릴 수 있습니다(이 기기에서만).';
         }
         if (!await window.confirmDelete(msg)) return;
 
@@ -4658,6 +4685,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         clearLocalDrawingPersistFlags(bldg.id, floorCode);
         await clearFloorDrawingTierCacheForFloor(bldg.id, floorCode, true);
         clearFloorDrawingRotation(bldg.id, floorCode);
+        clearFloorDrawingSettingsForDelete(bldg.id, floorCode); // [B52] 그리드선·출력 자르기·어둡게
         if (typeof invalidateCloudDrawingFloorCodesCache === 'function') {
             invalidateCloudDrawingFloorCodesCache(bldg);
         }

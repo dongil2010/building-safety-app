@@ -1127,7 +1127,9 @@
 
     // 화면(스크린) 상태조사표 한 셀의 스타일 있는 HTML을 만든다 (읽기 전용 표시용)
     function renderScreenSurveyCellHtml(colKey, d, ctx) {
-        const text = getSurveyCellText(colKey, d, ctx);
+        // 2026-12-13 [B53] 글자를 그대로 HTML에 넣어 「<0.1mm」「<A구역>」이 깨지거나 사라지고,
+        // 가져온 엑셀·한글·공유 데이터의 태그가 실행될 수 있었다(XSS) → 칸 글자는 늘 이스케이프
+        const text = escapeSurveyAttr(getSurveyCellText(colKey, d, ctx));
         switch (colKey) {
             case 'no': return `<strong style="color:#2a2a2a; font-size:0.95rem;">${text}</strong>`;
             case 'location': {
@@ -1206,7 +1208,8 @@
             case 'floorGroup':
             case 'remark': {
                 const roText = renderScreenSurveyCellHtml(colKey, d, ctx);
-                const roDisplay = colWrap ? surveyWrapAtSpace(String(roText).replace(/<[^>]+>/g, ''), colCh) : roText;
+                // 줄바꿈 칸은 원래 글자(이스케이프 전)로 접은 뒤 한 번만 이스케이프 — 태그 벗기기로 글자가 사라지지 않게
+                const roDisplay = colWrap ? surveyWrapAtSpace(String(getSurveyCellText(colKey, d, ctx) == null ? '' : getSurveyCellText(colKey, d, ctx)), colCh) : roText;
                 return `<span class="survey-cell-readonly${colWrap ? ' survey-inline-multiline' : ''}">${colWrap ? escapeSurveyAttr(roDisplay).replace(/\n/g, '<br>') : roText}</span>`;
             }
             case 'category': {
@@ -1742,19 +1745,30 @@
         inspectionContent: '점검<br>내용'
     };
 
+    /** 2026-12-13 [B55] 사용자가 이름을 바꾼 열인지 — 바꿨으면 고정 두 줄 이름·짧은 이름 대신 그 이름을 쓴다 */
+    function isSurveyColumnRenamed(col) {
+        if (!col || !col.key) return false;
+        const defs = (typeof isGrade3Building === 'function' && isGrade3Building()) ? GRADE3_SURVEY_COLUMNS : DEFAULT_SURVEY_COLUMNS;
+        const def = (defs || []).find((c) => c.key === col.key)
+            || (DEFAULT_SURVEY_COLUMNS || []).concat(GRADE3_SURVEY_COLUMNS || []).find((c) => c.key === col.key);
+        return !!def && String(col.label || '').trim() !== '' && String(col.label).trim() !== String(def.label).trim();
+    }
+
     function formatSurveyHeaderHtml(col) {
-        if (SURVEY_HEADER_TWO_LINE[col.key]) {
+        const renamed = isSurveyColumnRenamed(col);
+        if (!renamed && SURVEY_HEADER_TWO_LINE[col.key]) {
             return SURVEY_HEADER_TWO_LINE[col.key];
         }
-        const label = getSurveyColumnHeaderLabel(col).replace(/\s/g, '');
+        const raw = getSurveyColumnHeaderLabel(col);
+        const label = raw.replace(/\s/g, '');
         if (label.length === 4) {
-            return `${label.slice(0, 2)}<br>${label.slice(2)}`;
+            return `${escapeSurveyAttr(label.slice(0, 2))}<br>${escapeSurveyAttr(label.slice(2))}`;
         }
-        return getSurveyColumnHeaderLabel(col);
+        return escapeSurveyAttr(raw);
     }
 
     function getSurveyColumnHeaderLabel(col) {
-        if (isSurveyPortraitCompact()) {
+        if (isSurveyPortraitCompact() && !isSurveyColumnRenamed(col)) {
             return SURVEY_HEADER_SHORT[col.key] || col.label;
         }
         return col.label;

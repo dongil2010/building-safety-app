@@ -259,7 +259,20 @@
         return parts.map(function (p) { return p.text || ''; }).join('');
     }
 
-    var api = { MODEL: MODEL, TYPES: TYPES, buildPrompt: buildPrompt, parseResponse: parseResponse, stepMembers: stepMembers, callGemini: callGemini,
+    /**
+     * 2026-12-13 [B51] 잠깐 기다렸다 다시 해도 되는 호출 한도(분당) 초과인지 — 상태 코드로 본다.
+     * 예전엔 문구의 「(429)」를 봤는데, 서버 오류 문구를 한글로 바꾼 뒤엔 그 글자가 없어 재시도가 안 됐다.
+     * 하루 한도(600회) 초과는 기다려도 안 풀리므로 다시 하지 않는다.
+     */
+    function isRetryableRateLimit(err) {
+        var msg = String((err && err.message) || '');
+        var st = err && err.bsaGemini ? Number(err.bsaGemini.status) || 0 : 0;
+        var is429 = st === 429 || /\(429\)/.test(msg);
+        if (!is429) return false;
+        return !/오늘|내일|하루 사용|일일/.test(msg);
+    }
+
+    var api = { isRetryableRateLimit: isRetryableRateLimit, MODEL: MODEL, TYPES: TYPES, buildPrompt: buildPrompt, parseResponse: parseResponse, stepMembers: stepMembers, callGemini: callGemini,
         tileGrid: tileGrid, mergeTileColumns: mergeTileColumns };
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
     if (root) { root.BSA = root.BSA || {}; root.BSA.structAi = api; }

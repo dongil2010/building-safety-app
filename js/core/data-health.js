@@ -640,6 +640,53 @@
         return out;
     }
 
+    /**
+     * 2026-12-13 [B49] 되살리기 창에 보일 비파괴 후보 — 백업엔 있고 지금 층엔 없는 측정·측정 구역.
+     * 기본 선택은 그 작업이 지운 것(ndtIdsRemovedByOp)만. 작업 직후 기록이 없는 옛 백업은 보여만 주고 고르지 않는다.
+     */
+    function ndtRestoreCandidates(snapshot, floorSlice) {
+        const snap = snapshot || {};
+        const slice = floorSlice || {};
+        const auto = Object.create(null);
+        ndtIdsRemovedByOp(snap, slice).forEach(function (id) { auto[id] = true; });
+        const out = [];
+        [['ndtData', 'ndt'], ['ndtDisplacementGroups', 'group']].forEach(function (pair) {
+            const curBy = indexById(slice[pair[0]]);
+            (Array.isArray(snap[pair[0]]) ? snap[pair[0]] : []).forEach(function (rec) {
+                const id = rec && textOf(rec.id);
+                if (!id || curBy[id]) return;
+                out.push({ id: id, kind: pair[1], rec: rec, selected: !!auto[id] });
+            });
+        });
+        return out;
+    }
+
+    /**
+     * 2026-12-13 [B49] 되살린 결함의 사진 「지움 기록」(photoState +시각)을 「다시 넣음」(-시각)으로 바꾼다.
+     * 백업의 photoState는 지우기 전 것이라, 지금 기록(+시각 = 지움)이 더 늦어 병합에서 사진이 다시 빠졌다.
+     */
+    function reviveRestoredPhotoState(rec, curRec, now) {
+        if (!rec) return rec;
+        const state = {};
+        [rec.photoState, curRec && curRec.photoState].forEach(function (src) {
+            if (!src || typeof src !== 'object') return;
+            Object.keys(src).forEach(function (pid) {
+                const v = Number(src[pid]) || 0;
+                if (!Object.prototype.hasOwnProperty.call(state, pid) || Math.abs(v) > Math.abs(state[pid])) state[pid] = v;
+            });
+        });
+        let maxAbs = 0;
+        Object.keys(state).forEach(function (pid) { maxAbs = Math.max(maxAbs, Math.abs(state[pid])); });
+        const ts = Math.max(now || Date.now(), maxAbs + 1);
+        let touched = false;
+        (Array.isArray(rec.photoIds) ? rec.photoIds : []).concat(Array.isArray(rec.prevRoundPhotoIds) ? rec.prevRoundPhotoIds : [])
+            .forEach(function (pid) {
+                if (pid && Number(state[pid]) > 0) { state[pid] = -ts; touched = true; }
+            });
+        if (touched || Object.keys(state).length) rec.photoState = state;
+        return rec;
+    }
+
     function untrackOnFloorSlice(slice, idListKey, atMapKey, id) {
         const ids = Array.isArray(slice[idListKey]) ? slice[idListKey] : [];
         slice[idListKey] = ids.filter(function (x) { return x !== id; });
@@ -710,6 +757,7 @@
 
         const restored = [];
         const skipped = [];
+        const curDefBy = indexById(slice.defects);
         selected.forEach(function (id) {
             const src = snapBy[id];
             if (!src) {
@@ -718,6 +766,7 @@
             }
             const rec = cloneWithoutDataUrls(src);
             stampRestoredDefect(rec, now);
+            reviveRestoredPhotoState(rec, curDefBy[id], now);
             slice.defects = replaceOrInsertById(slice.defects, rec);
             untrackOnFloorSlice(slice, 'deletedDefectIds', 'deletedDefectAt', id);
             restored.push(rec);
@@ -1066,6 +1115,8 @@
         buildAfterState: buildAfterState,
         restoreSelection: restoreSelection,
         ndtIdsRemovedByOp: ndtIdsRemovedByOp,
+        ndtRestoreCandidates: ndtRestoreCandidates,
+        reviveRestoredPhotoState: reviveRestoredPhotoState,
         compareDefects: compareDefects,
         defectsDiffer: defectsDiffer,
         defaultSelectedIds: defaultSelectedIds,

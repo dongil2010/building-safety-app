@@ -22,7 +22,11 @@ const app = fs.readFileSync(path.join(root, 'app.js'), 'utf8').replace(/\r\n/g, 
     assert.strictEqual(ndtCsvCell(24), '"24"');
     const sections = extractFunction(app, 'function buildNdtExportSections(');
     assert.ok(!/valuesText|item\.status\b/.test(sections), '강도·탄산화에 옛 속성을 쓰지 않음');
-    assert.ok(/'설계기준강도\(MPa\)', '추정강도\(MPa\)'/.test(sections) && /'탄산화깊이\(mm\)', '피복두께\(mm\)'/.test(sections));
+    // 2026-12-13 [B50] 강도·탄산화 칸은 엑셀·PDF 공용 ndtStrengthCarbTable 에서
+    const scTable = extractFunction(app, 'function ndtStrengthCarbTable(');
+    assert.ok(/ndtStrengthCarbTable\('강도'/.test(sections) && /ndtStrengthCarbTable\('탄산화'/.test(sections), '엑셀은 공용 표를 씀');
+    assert.ok(!/valuesText|item\.status\b/.test(scTable), '공용 표도 옛 속성을 쓰지 않음');
+    assert.ok(/'설계기준강도\(MPa\)', '추정강도\(MPa\)'/.test(scTable) && /'탄산화깊이\(mm\)', '피복두께\(mm\)'/.test(scTable));
     assert.ok(/'플랜지1', '플랜지2', '플랜지3'/.test(sections) && !/플렌지/.test(sections), '플랜지 표기');
     const csv = extractFunction(app, 'function exportNdtCurrentFloorCsv(');
     assert.ok(!/currentBuildingId\}_/.test(csv) && /비파괴조사결과_\$\{bName\}/.test(csv), '파일명은 건물 이름');

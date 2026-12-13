@@ -84,7 +84,7 @@ assert.ok(/addEventListener\('touchmove'/.test(sp) && /zoomAt\(d \/ pinch\.d/.te
 ['struct-plan.html', 'report-summary.html'].forEach((p) => assert.ok(read(p).includes('js/shared/back-to-app.js'), p + ' 돌아가기 단추'));
 
 // ---- [U18] 의심 층 배너 ----
-assert.ok(/showDataHealthBanner\(bldg, bad\)/.test(read('app.js')));
+assert.ok(/showDataHealthBanner\(bldg, bad(, ndtDupFloors)?\)/.test(read('app.js'))); // [U31] 비파괴 중복 층도 같이
 
 // ---- [U20] 입력 팝업 ----
 global.window = undefined;

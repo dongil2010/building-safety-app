@@ -4439,6 +4439,49 @@
             || (state.currentBuilding && state.currentBuilding.id === buildingId ? state.currentBuilding : null);
     }
 
+    /**
+     * 강도·탄산화 결과표 { header, rows } — 엑셀(층별)과 PDF 보고서(여러 층 합침)가 같이 쓴다.
+     * 2026-12-13 [B50] PDF가 옛 칸(평균결과=R값 목록, 상태판정=늘 「양호」, 탄산화 전부 -)을 찍던 것을 엑셀[B11]과 맞춤.
+     */
+    function ndtStrengthCarbTable(cat, items, bldg) {
+        if (cat === '강도') {
+            const rows = [];
+            (items || []).forEach((raw) => {
+                const item = refreshStrengthItemResults(raw, bldg || undefined);
+                const slots = Array.isArray(item.strengthSlots) && item.strengthSlots.length > 0
+                    ? item.strengthSlots
+                    : [{ location: item.location, finalStrength: item.strengthFinal, ratio: item.strengthRatio, grade: item.strengthGrade }];
+                slots.forEach((slot, si) => {
+                    const fin = typeof slot.finalStrength === 'number' ? slot.finalStrength : item.strengthFinal;
+                    const ratio = slot.ratio != null ? slot.ratio : item.strengthRatio;
+                    const grade = slot.grade != null ? slot.grade : item.strengthGrade;
+                    const no = ndtExportText(item.no);
+                    rows.push([slots.length > 1 && no ? `${no}-${si + 1}` : no,
+                        slot.location || item.location, memberNameOut(item.component),
+                        item.designStrength,
+                        typeof fin === 'number' ? fin.toFixed(1) : fin,
+                        ratio != null && Number.isFinite(Number(ratio)) ? `${Math.round(ratio)}%` : '',
+                        grade === 'a_or_b' ? 'a/b' : grade,
+                        item.damageStatus === '균열발생' ? '균열발생' : '']);
+                });
+            });
+            return { header: ['조사번호', '측정위치', '부재명', '설계기준강도(MPa)', '추정강도(MPa)', '강도비(%)', '등급', '손상상태'], rows };
+        }
+        const g = window.BSA && window.BSA.ndtGrade;
+        return {
+            header: ['조사번호', '측정위치', '부재명', '탄산화깊이(mm)', '피복두께(mm)', '깊이/피복비', '잔존피복(mm)', '잔존수명(년)'],
+            rows: (items || []).map((raw) => {
+                const item = refreshCarbItemResults(raw, bldg || undefined);
+                const ratio = g && typeof g.carbCoverRatio === 'function' ? g.carbCoverRatio(parseFloat(item.carbDepth), parseFloat(item.carbCover)) : null;
+                return [item.no, item.location, memberNameOut(item.component), item.carbDepth, item.carbCover,
+                    ratio != null && g ? g.formatCoverRatio(ratio) : '',
+                    ndtExportFmt(item.carbRemainMm, 2),
+                    typeof item.carbRemainingLifeYears === 'number' ? Math.round(item.carbRemainingLifeYears) : ''];
+            })
+        };
+    }
+    window.ndtStrengthCarbTable = ndtStrengthCarbTable;
+
     /** 한 층의 비파괴 결과를 조사 종류별 표로 — [{ key, label, header, rows: [[문자열]] }] */
     function buildNdtExportSections(buildingId, floorCode) {
         const key = `${buildingId}_${floorCode}`;
@@ -4465,48 +4508,12 @@
 
         const strengthItems = ofCat(['강도']);
         if (strengthItems.length) {
-            const rows = [];
-            strengthItems.forEach((raw) => {
-                const item = refreshStrengthItemResults(raw, bldg || undefined);
-                const slots = Array.isArray(item.strengthSlots) && item.strengthSlots.length > 0
-                    ? item.strengthSlots
-                    : [{ location: item.location, finalStrength: item.strengthFinal, ratio: item.strengthRatio, grade: item.strengthGrade }];
-                slots.forEach((slot, si) => {
-                    const fin = typeof slot.finalStrength === 'number' ? slot.finalStrength : item.strengthFinal;
-                    const ratio = slot.ratio != null ? slot.ratio : item.strengthRatio;
-                    const grade = slot.grade != null ? slot.grade : item.strengthGrade;
-                    const no = ndtExportText(item.no);
-                    rows.push([slots.length > 1 && no ? `${no}-${si + 1}` : no,
-                        slot.location || item.location, memberNameOut(item.component),
-                        item.designStrength,
-                        typeof fin === 'number' ? fin.toFixed(1) : fin,
-                        ratio != null && Number.isFinite(Number(ratio)) ? `${Math.round(ratio)}%` : '',
-                        grade === 'a_or_b' ? 'a/b' : grade,
-                        item.damageStatus === '균열발생' ? '균열발생' : '']);
-                });
-            });
-            sections.push({
-                key: '강도', label: '콘크리트 강도',
-                header: ['조사번호', '측정위치', '부재명', '설계기준강도(MPa)', '추정강도(MPa)', '강도비(%)', '등급', '손상상태'],
-                rows
-            });
+            sections.push(Object.assign({ key: '강도', label: '콘크리트 강도' }, ndtStrengthCarbTable('강도', strengthItems, bldg)));
         }
 
         const carbItems = ofCat(['탄산화']);
         if (carbItems.length) {
-            const g = window.BSA && window.BSA.ndtGrade;
-            sections.push({
-                key: '탄산화', label: '콘크리트 탄산화',
-                header: ['조사번호', '측정위치', '부재명', '탄산화깊이(mm)', '피복두께(mm)', '깊이/피복비', '잔존피복(mm)', '잔존수명(년)'],
-                rows: carbItems.map((raw) => {
-                    const item = refreshCarbItemResults(raw, bldg || undefined);
-                    const ratio = g && typeof g.carbCoverRatio === 'function' ? g.carbCoverRatio(parseFloat(item.carbDepth), parseFloat(item.carbCover)) : null;
-                    return [item.no, item.location, memberNameOut(item.component), item.carbDepth, item.carbCover,
-                        ratio != null && g ? g.formatCoverRatio(ratio) : '',
-                        ndtExportFmt(item.carbRemainMm, 2),
-                        typeof item.carbRemainingLifeYears === 'number' ? Math.round(item.carbRemainingLifeYears) : ''];
-                })
-            });
+            sections.push(Object.assign({ key: '탄산화', label: '콘크리트 탄산화' }, ndtStrengthCarbTable('탄산화', carbItems, bldg)));
         }
 
         const fireproofItems = ofCat(['내화피복']);

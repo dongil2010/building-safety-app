@@ -131,13 +131,15 @@
                 return { ok: true, via: 'plugin' };
             } catch (e) {
                 var msg = (e && (e.message || e.errorMessage)) || String(e || '');
-                if (/NEED_INSTALL_PERMISSION/.test(msg) && typeof plugin.openUnknownSourcesSettings === 'function') {
+                var needPerm = /NEED_INSTALL_PERMISSION/.test(msg);
+                if (needPerm && typeof plugin.openUnknownSourcesSettings === 'function') {
                     // 2026-12-02: 「나중에」를 누르면 설정을 열지 않는다(예전엔 답과 상관없이 열었다)
                     if (await ask('이 앱을 설치하려면 설정에서 “알 수 없는 앱 설치”를 허용해야 합니다. 설정 화면을 열까요?', '설정 열기')) {
                         try { await plugin.openUnknownSourcesSettings(); } catch (_e2) { /* ignore */ }
                     }
                 }
-                return { ok: false, error: msg };
+                // 2026-12-13 [B54] 부르는 쪽이 「인터넷 확인」 대신 권한 안내를 하도록 표시
+                return { ok: false, error: msg, needPermission: needPerm };
             }
         }
         var w = null;

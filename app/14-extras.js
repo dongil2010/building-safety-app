@@ -574,7 +574,7 @@
                 resetSpeechBtn();
             };
         } catch (e) {
-            window.showToast('음성 인식 시작 실패: ' + e.message, 'error');
+            window.showToast('음성 인식 시작 실패: ' + bsaErrKo(e), 'error');
         }
     };
 
@@ -688,7 +688,7 @@
             // 바로 해제하면 모바일 WebView에서 다운로드가 시작되기 전에 주소가 사라진다
             setTimeout(() => URL.revokeObjectURL(url), 4000);
         } catch (e) {
-            window.showToast('엑셀 내보내기 중 오류가 발생했습니다: ' + e.message, 'error', 5000);
+            window.showToast('엑셀 내보내기 중 오류가 발생했습니다: ' + bsaErrKo(e), 'error', 5000);
         }
     };
 
@@ -816,7 +816,7 @@
             setTimeout(() => URL.revokeObjectURL(url), 4000);
             window.showToast(`전체 ${sheets.length}개 층을 한 파일(층마다 탭)로 저장했습니다.`, 'success', 4000);
         } catch (e) {
-            window.showToast('전체 층 엑셀 저장 중 오류: ' + (e && e.message ? e.message : e), 'error', 5000);
+            window.showToast('전체 층 엑셀 저장 중 오류: ' + bsaErrKo(e), 'error', 5000);
         } finally {
             if (typeof window.hideLoading === 'function') window.hideLoading();
             if (btn) btn.disabled = false;
@@ -1074,7 +1074,7 @@
                 window._importExcelFloors = floors;
                 openImportDefectExcelModal();
             } catch (err) {
-                window.showToast('엑셀 파일을 읽는 중 오류가 발생했습니다: ' + err.message, 'error', 5000);
+                window.showToast('엑셀 파일을 읽는 중 오류가 발생했습니다: ' + bsaErrKo(err), 'error', 5000);
             } finally {
                 event.target.value = '';
             }
@@ -1254,7 +1254,7 @@
             openImportDefectExcelModal();
         } catch (err) {
             console.error('HWPX 가져오기 실패:', err);
-            window.showToast('한글 파일을 읽는 중 오류: ' + err.message, 'error', 6000);
+            window.showToast('한글 파일을 읽는 중 오류: ' + bsaErrKo(err), 'error', 6000);
         } finally {
             if (typeof window.hideLoading === 'function') window.hideLoading();
         }

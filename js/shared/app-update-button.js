@@ -167,7 +167,14 @@
                     + '\n\nAPK를 받을까요? 받은 뒤 설치 화면이 열립니다. 작업 데이터는 그대로 남습니다.';
                 if (await confirmMsg(msg, 'APK 받기')) {
                     var r = await apk.downloadApk(apkStatus.manifest);
-                    if (!r.ok && typeof root.showToast === 'function') root.showToast('앱을 받지 못했습니다. 인터넷을 확인하고 다시 눌러 주세요.', 'error', 5000);
+                    if (!r.ok && typeof root.showToast === 'function') {
+                        // 2026-12-13 [B54] 설치 권한이 없을 때 「인터넷을 확인」이라는 엉뚱한 안내가 떴다
+                        if (r.needPermission || /NEED_INSTALL_PERMISSION/.test(String(r.error || ''))) {
+                            root.showToast('설정에서 이 앱의 “알 수 없는 앱 설치”를 허용한 뒤 「업데이트 받기」를 다시 눌러 주세요.', 'warning', 7000);
+                        } else {
+                            root.showToast('앱을 받지 못했습니다. 인터넷을 확인하고 다시 눌러 주세요.', 'error', 5000);
+                        }
+                    }
                     return { apk: r };
                 }
                 if (!webNewer) return { apk: { declined: true } };

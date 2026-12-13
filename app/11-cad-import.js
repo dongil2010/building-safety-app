@@ -985,7 +985,7 @@
     }
     window.clearDefectContentsChooseScope = clearDefectContentsChooseScope;
     document.getElementById('btnClearDefectContents')?.addEventListener('click', () => {
-        clearDefectContentsChooseScope().catch((e) => { console.warn('[내용 비우기] 실패', e); window.showToast?.('내용 비우기에 실패했습니다: ' + (e && e.message), 'error', 5000); });
+        clearDefectContentsChooseScope().catch((e) => { console.warn('[내용 비우기] 실패', e); window.showToast?.('내용 비우기에 실패했습니다: ' + bsaErrKo(e), 'error', 5000); });
     });
 
     // 2026-10-23 당긴 직후 진행 중이던 동기화가 옛 번호를 다시 얹으면 빈 칸이 되살아나 여러 번 눌러야 했다 —
@@ -1242,7 +1242,7 @@
     document.getElementById('btnDefectRenumber')?.addEventListener('click', () => {
         renumberOpenDefect().catch((e) => {
             console.warn('[번호 바꾸기] 실패', e);
-            window.showToast?.('번호 바꾸기에 실패했습니다: ' + (e && e.message), 'error', 5000);
+            window.showToast?.('번호 바꾸기에 실패했습니다: ' + bsaErrKo(e), 'error', 5000);
         });
     });
 
@@ -2567,7 +2567,7 @@
         on('dabConfirm', 'click', () => {
             confirmDrawingAlign().catch((e) => {
                 console.error('[마킹 맞추기] 확정 실패', e);
-                window.showToast?.('마킹 위치 맞추기에 실패했습니다: ' + (e && e.message), 'error', 6000);
+                window.showToast?.('마킹 위치 맞추기에 실패했습니다: ' + bsaErrKo(e), 'error', 6000);
             });
         });
     }

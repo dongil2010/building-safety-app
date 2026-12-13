@@ -7649,13 +7649,20 @@
         }
         const diff = previewBulkSnapshotDiff(snap);
         const ids = Array.isArray(options.ids) ? options.ids.filter(Boolean) : bulkRestoreSelectionFor(snap).selected;
+        // 2026-12-13 [B49] 비파괴만 지워진 층(층 도면 삭제·비파괴 중복 정리)도 되살릴 수 있게 — 비파괴 후보를 따로 센다
+        let ndtIds;
+        if (Array.isArray(options.ndtIds)) ndtIds = options.ndtIds.filter(Boolean);
+        else if (typeof health.ndtRestoreCandidates === 'function') {
+            ndtIds = health.ndtRestoreCandidates(snap, readBulkFloorSlice(snap.floorKey))
+                .filter((c) => c.selected || options.restoreNdt === true).map((c) => c.id);
+        } else ndtIds = [];
         if (!options.apply) {
-            console.log('[일괄 백업] 미리보기 — 대상 ' + ids.length + '건. 적용하려면 { apply: true }');
-            return { preview: true, snapshot: snap, diff: diff, ids: ids };
+            console.log('[일괄 백업] 미리보기 — 결함 ' + ids.length + '건 · 비파괴 ' + ndtIds.length + '건. 적용하려면 { apply: true }');
+            return { preview: true, snapshot: snap, diff: diff, ids: ids, ndtIds: ndtIds };
         }
-        if (!ids.length) {
+        if (!ids.length && !ndtIds.length) {
             window.showToast('되살릴 행이 없습니다.', 'warning');
-            return { preview: false, restoredIds: [] };
+            return { preview: false, restoredIds: [], restoredNdtIds: [] };
         }
         // 되살리기 중복 실행 방지(백업을 기다리는 사이 버튼을 또 누르면 두 번 돌 수 있음)
         if (_bulkRestoreInFlight) {
@@ -7674,8 +7681,7 @@
         const result = health.applyRestoreToFloor(slice, snap, {
             ids: ids,
             now: Date.now(),
-            restoreNdt: options.restoreNdt === true,
-            ndtIds: options.ndtIds
+            ndtIds: ndtIds
         });
         writeBulkFloorSlice(snap.floorKey, slice);
         (result.restored || []).forEach((d) => {
@@ -7691,12 +7697,15 @@
         if (typeof renderSurveyTable === 'function') renderSurveyTable();
         if (typeof drawCanvas === 'function') drawCanvas();
         if (typeof renderDefectListPanel === 'function') renderDefectListPanel();
+        refreshNdtViewsAfterDataChange();
         if (typeof window.refreshSurveyBulkRestoreButton === 'function') {
             window.refreshSurveyBulkRestoreButton();
         }
         const n = (result.restoredIds || []).length;
-        window.showToast(snap.floorCode + '에서 ' + n + '건을 백업 내용으로 되살렸습니다. 동기화 대상에 넣었습니다.', 'success', 6000);
-        console.log('[일괄 백업] 되살리기 적용 ' + n + '건', result.restoredIds);
+        const nNdt = (result.restoredNdtIds || []).length;
+        const what = [n ? '결함 ' + n + '건' : '', nNdt ? '비파괴 ' + nNdt + '건' : ''].filter(Boolean).join(' · ') || '0건';
+        window.showToast(snap.floorCode + '에서 ' + what + '을 백업 내용으로 되살렸습니다. 동기화 대상에 넣었습니다.', 'success', 6000);
+        console.log('[일괄 백업] 되살리기 적용 결함 ' + n + '건 · 비파괴 ' + nNdt + '건', result.restoredIds, result.restoredNdtIds);
         return result;
         } finally {
             _bulkRestoreInFlight = false;
@@ -7704,6 +7713,18 @@
     };
 
     let _bulkRestoreInFlight = false;
+
+    /** 2026-12-13 [B49·I23] 비파괴 데이터를 바꾼 뒤(되살리기·중복 정리) 비파괴 도면·결과표를 다시 그린다 */
+    function refreshNdtViewsAfterDataChange() {
+        try {
+            if (typeof selectedNdtIds !== 'undefined' && selectedNdtIds && typeof selectedNdtIds.clear === 'function') selectedNdtIds.clear();
+        } catch (_e) { /* 선택 없음 */ }
+        if (typeof updateNdtSelectionBar === 'function') updateNdtSelectionBar();
+        if (typeof renderNdtSummaryTable === 'function') renderNdtSummaryTable();
+        if (typeof drawNdtCanvas === 'function') drawNdtCanvas();
+        if (typeof renderNdtCrackMonitorSection === 'function') renderNdtCrackMonitorSection();
+    }
+    window.refreshNdtViewsAfterDataChange = refreshNdtViewsAfterDataChange;
 
     /** 되살리기 기본 선택 — 그 작업이 바꾼 행 중 이후 아무도 안 건드린 행만 (data-health 규칙) */
     function bulkRestoreSelectionFor(snap) {
@@ -7763,7 +7784,7 @@
         document.getElementById('btnBulkRestoreCancel').addEventListener('click', close);
         wrap.addEventListener('click', (e) => { if (e.target === wrap) close(); });
         document.getElementById('bulkRestoreCheckAll').addEventListener('change', (e) => {
-            wrap.querySelectorAll('.bulk-restore-row-check').forEach((cb) => {
+            wrap.querySelectorAll('.bulk-restore-row-check, .bulk-restore-ndt-check').forEach((cb) => {
                 cb.checked = e.target.checked;
             });
         });
@@ -7772,14 +7793,18 @@
             const ids = Array.from(wrap.querySelectorAll('.bulk-restore-row-check:checked'))
                 .map((cb) => cb.value)
                 .filter(Boolean);
-            if (!ids.length) {
+            const ndtIds = Array.from(wrap.querySelectorAll('.bulk-restore-ndt-check:checked'))
+                .map((cb) => cb.value)
+                .filter(Boolean);
+            if (!ids.length && !ndtIds.length) {
                 window.showToast('되살릴 행을 선택해 주세요.', 'warning');
                 return;
             }
-            const ok = await window.appConfirm('선택한 ' + ids.length + '건을 백업 내용으로 되돌립니다. 계속할까요?');
+            const what = [ids.length ? '결함 ' + ids.length + '건' : '', ndtIds.length ? '비파괴 ' + ndtIds.length + '건' : ''].filter(Boolean).join(' · ');
+            const ok = await window.appConfirm('선택한 ' + what + '을 백업 내용으로 되돌립니다. 계속할까요?');
             if (!ok) return;
             close();
-            await window.restoreBulkSnapshot(snapId, { ids: ids, apply: true });
+            await window.restoreBulkSnapshot(snapId, { ids: ids, ndtIds: ndtIds, apply: true });
         });
     }
 
@@ -7836,11 +7861,28 @@
                 <td>—</td>
             </tr>`;
         }).join('');
-        body.innerHTML = rowHtml || addedHtml
-            ? (rowHtml + addedHtml)
+        // 2026-12-13 [B49] 비파괴(측정·측정 구역)도 비교 — 층 도면 삭제·비파괴 중복 정리는 비파괴만 지우기도 한다
+        const ndtCands = (typeof health.ndtRestoreCandidates === 'function')
+            ? health.ndtRestoreCandidates(snap, readBulkFloorSlice(floorKey))
+            : [];
+        const ndtHtml = ndtCands.map((c) => {
+            const r = c.rec || {};
+            const label = c.kind === 'group'
+                ? ('측정 구역 ' + [r.category, r.groupNo != null ? r.groupNo + '번' : '', r.locationType].filter(Boolean).join(' · '))
+                : ([r.category, r.location || r.memberLocation || r.member, r.no != null ? r.no + '번' : ''].filter(Boolean).join(' · ') || '비파괴 측정');
+            return `<tr class="bulk-restore-ndt">
+                <td><input type="checkbox" class="bulk-restore-ndt-check" value="${escapeBulkRestoreHtml(c.id)}"${c.selected ? ' checked' : ''}></td>
+                <td>${escapeBulkRestoreHtml(r.no || r.seq || c.id)}</td>
+                <td>${c.selected ? '작업이 지운 비파괴' : '비파괴 — 지금 없음(확인)'}</td>
+                <td>없음</td>
+                <td>${escapeBulkRestoreHtml(label)}</td>
+            </tr>`;
+        }).join('');
+        body.innerHTML = rowHtml || addedHtml || ndtHtml
+            ? (rowHtml + ndtHtml + addedHtml)
             : '<tr><td colspan="5" style="text-align:center;padding:1.5rem;color:#64748b;">백업과 지금이 같습니다. 되살릴 변경이 없습니다.</td></tr>';
         const checkAll = document.getElementById('bulkRestoreCheckAll');
-        const boxes = modal.querySelectorAll('.bulk-restore-row-check');
+        const boxes = modal.querySelectorAll('.bulk-restore-row-check, .bulk-restore-ndt-check');
         checkAll.checked = boxes.length > 0 && Array.from(boxes).every((cb) => cb.checked);
         modal.classList.add('open');
     }

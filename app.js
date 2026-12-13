@@ -1,5 +1,11 @@
 // @@app-parts 자동 생성 파일 — 여기를 고치지 말고 app/ 조각을 고친 뒤 `node scripts/app-parts.js join` (CLAUDE.md 「app.js 조각」)
-// @@app-part 01-base.js sha=728afe19f714 — 원본은 app/01-base.js (여기 말고 거기서 고칠 것)
+// @@app-part 01-base.js sha=38f372bce90b — 원본은 app/01-base.js (여기 말고 거기서 고칠 것)
+    /** 2026-12-13 [T26] 오류를 사람이 읽을 한글로(영어 원문이 안내에 그대로 나오지 않게) — js/core/error-ko.js */
+    function bsaErrKo(e) {
+        if (typeof window.describeErrorKo === 'function') return window.describeErrorKo(e);
+        return String((e && e.message) || e || '');
+    }
+    window.bsaErrKo = bsaErrKo;
 /* ==========================================================================
    스마트 건축물 안전점검 현장점검 시스템 — UI 부트스트랩
    전역 상태·IndexedDB·이미지 헬퍼: js/core/state.js
@@ -6364,7 +6370,7 @@ document.addEventListener('DOMContentLoaded', () => {
         }
     }
 
-// @@app-part 02-buildings.js sha=6157cc9a3b85 — 원본은 app/02-buildings.js (여기 말고 거기서 고칠 것)
+// @@app-part 02-buildings.js sha=e99ef1910c59 — 원본은 app/02-buildings.js (여기 말고 거기서 고칠 것)
     // --- 5. TAB MANAGER (진입 로직은 js/tabs/*.js) ---
     // ---- 마지막 작업 위치 기억·복원 (js/core/last-location.js, 2026-10-28) ----
     // 로그인 직후 복원 시도가 끝나기 전에는 기록·삭제를 하지 않는다(부팅 중 switchTab('tab-home')이 기록을 지우지 않게).
@@ -10033,7 +10039,8 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                 : null;
             const importOpts = isImportMode ? getAddBuildingImportOptions() : null;
 
-            const address = (document.getElementById('inputBuildingAddress')?.value || '').trim() || '서울특별시 강남구 테헤란로 123';
+            // 2026-12-13 [T27] 주소를 비우면 예시 주소(서울특별시 강남구 …)가 저장돼 보고서에 그대로 나갔다 → 빈칸으로 둔다
+            const address = (document.getElementById('inputBuildingAddress')?.value || '').trim();
             const inspector = (document.getElementById('inputBuildingInspector')?.value || '').trim()
                 || window.state.userName || '점검자';
             const contactPhone = (document.getElementById('inputBuildingContactPhone')?.value || '').trim();
@@ -10978,6 +10985,25 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         });
     }
 
+    /**
+     * 2026-12-13 [B52] 층 도면 삭제 때 그 층 도면에 딸린 설정(그리드선·출력 자르기 결함/비파괴·도면 어둡게)을 「없음」으로.
+     * 같은 층에 새 도면을 넣으면 옛 설정이 덮였다. 회사 설정은 칸별 병합(merge)이라 키를 지우면 서버 값이 되살아나므로
+     * 키를 지우지 않고 「없음」 값(null·0)을 넣는다(setFloorPrintCrop·setFloorDrawingDarken과 같은 규칙).
+     */
+    function clearFloorDrawingSettingsForDelete(buildingId, floorCode) {
+        if (!buildingId || !floorCode) return;
+        const key = (typeof getFloorMapStyleKey === 'function') ? getFloorMapStyleKey(buildingId, floorCode) : `${buildingId}_${floorCode}`;
+        const st = window.state;
+        if (st.floorGridLines && typeof st.floorGridLines === 'object' && st.floorGridLines[key]) st.floorGridLines[key] = null;
+        if (st.floorPrintCrops && typeof st.floorPrintCrops === 'object') {
+            [key, key + '#ndt'].forEach((k) => { if (st.floorPrintCrops[k]) st.floorPrintCrops[k] = null; });
+        }
+        if (st.floorDrawingDarken && typeof st.floorDrawingDarken === 'object' && Number(st.floorDrawingDarken[key]) > 0) {
+            st.floorDrawingDarken[key] = 0;
+        }
+    }
+    window.clearFloorDrawingSettingsForDelete = clearFloorDrawingSettingsForDelete;
+
     window.deleteExistingFloorDrawing = async function(floorCode) {
         const bldg = window.currentEditingBuilding;
         if (!bldg || !floorCode) return;
@@ -10985,14 +11011,21 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         const floorKey = `${bldg.id}_${floorCode}`;
         const defectCount = ((window.state.defects && window.state.defects[floorKey]) || []).length;
         const ndtCount = ((window.state.ndtData && window.state.ndtData[floorKey]) || []).length;
+        // 2026-12-13 [B52] 부동침하·부재처짐 측정 구역도 같이 지워지므로 경고에 센다(구역만 있는 층이 경고 없이 지워졌다)
+        const dispGroupCount = ((window.state.ndtDisplacementGroups && window.state.ndtDisplacementGroups[floorKey]) || []).length;
         const label = (typeof window.getFloorLabelFromCode === 'function')
             ? window.getFloorLabelFromCode(floorCode)
             : floorCode;
         let msg = `정말 ${label} (${floorCode}) 도면을 삭제할까요?`;
-        if (defectCount > 0 || ndtCount > 0) {
-            msg += `\n\n이 층의 마킹 ${defectCount}건`;
-            if (ndtCount > 0) msg += `, 비파괴 ${ndtCount}건`;
-            msg += '도 함께 삭제됩니다.';
+        const lost = [];
+        if (defectCount > 0) lost.push(`마킹 ${defectCount}건`);
+        if (ndtCount > 0) lost.push(`비파괴 ${ndtCount}건`);
+        if (dispGroupCount > 0) lost.push(`부동침하·부재처짐 구역 ${dispGroupCount}개`);
+        if (lost.length) {
+            msg += `\n\n이 층의 ${lost.join(', ')}도 함께 삭제됩니다.`;
+            // 2026-12-13 [U32] 지워도 되살릴 길이 있다는 것을 미리 알린다
+            msg += '\n\n지우기 직전 내용은 이 기기에 자동 백업됩니다. 실수로 지웠으면 같은 층에 도면을 다시 넣은 뒤 '
+                + '상태조사표의 「층 도면 삭제 전으로 되살리기」로 마킹·비파괴를 되살릴 수 있습니다(이 기기에서만).';
         }
         if (!await window.confirmDelete(msg)) return;
 
@@ -11024,6 +11057,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         clearLocalDrawingPersistFlags(bldg.id, floorCode);
         await clearFloorDrawingTierCacheForFloor(bldg.id, floorCode, true);
         clearFloorDrawingRotation(bldg.id, floorCode);
+        clearFloorDrawingSettingsForDelete(bldg.id, floorCode); // [B52] 그리드선·출력 자르기·어둡게
         if (typeof invalidateCloudDrawingFloorCodesCache === 'function') {
             invalidateCloudDrawingFloorCodesCache(bldg);
         }
@@ -15652,7 +15686,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         return 'ndtStrength';
     }
 
-// @@app-part 04-ndt-disp.js sha=b6162a5d452d — 원본은 app/04-ndt-disp.js (여기 말고 거기서 고칠 것)
+// @@app-part 04-ndt-disp.js sha=feb5608ca972 — 원본은 app/04-ndt-disp.js (여기 말고 거기서 고칠 것)
     // --- 바닥 수직변위: 그룹(NO.박스) + 다중 레벨 포인트 데이터 ---
     const NDT_DISPLACEMENT_COLORS = ['#ef4444', '#525252', '#f97316', '#22c55e', '#a855f7', '#eab308', '#06b6d4', '#ec4899'];
     // 등급 배지 — 색은 styles.css의 .ndt-grade-badge.g-a~e(라이트·다크 테마별)로 칠한다.
@@ -20093,6 +20127,49 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             || (state.currentBuilding && state.currentBuilding.id === buildingId ? state.currentBuilding : null);
     }
 
+    /**
+     * 강도·탄산화 결과표 { header, rows } — 엑셀(층별)과 PDF 보고서(여러 층 합침)가 같이 쓴다.
+     * 2026-12-13 [B50] PDF가 옛 칸(평균결과=R값 목록, 상태판정=늘 「양호」, 탄산화 전부 -)을 찍던 것을 엑셀[B11]과 맞춤.
+     */
+    function ndtStrengthCarbTable(cat, items, bldg) {
+        if (cat === '강도') {
+            const rows = [];
+            (items || []).forEach((raw) => {
+                const item = refreshStrengthItemResults(raw, bldg || undefined);
+                const slots = Array.isArray(item.strengthSlots) && item.strengthSlots.length > 0
+                    ? item.strengthSlots
+                    : [{ location: item.location, finalStrength: item.strengthFinal, ratio: item.strengthRatio, grade: item.strengthGrade }];
+                slots.forEach((slot, si) => {
+                    const fin = typeof slot.finalStrength === 'number' ? slot.finalStrength : item.strengthFinal;
+                    const ratio = slot.ratio != null ? slot.ratio : item.strengthRatio;
+                    const grade = slot.grade != null ? slot.grade : item.strengthGrade;
+                    const no = ndtExportText(item.no);
+                    rows.push([slots.length > 1 && no ? `${no}-${si + 1}` : no,
+                        slot.location || item.location, memberNameOut(item.component),
+                        item.designStrength,
+                        typeof fin === 'number' ? fin.toFixed(1) : fin,
+                        ratio != null && Number.isFinite(Number(ratio)) ? `${Math.round(ratio)}%` : '',
+                        grade === 'a_or_b' ? 'a/b' : grade,
+                        item.damageStatus === '균열발생' ? '균열발생' : '']);
+                });
+            });
+            return { header: ['조사번호', '측정위치', '부재명', '설계기준강도(MPa)', '추정강도(MPa)', '강도비(%)', '등급', '손상상태'], rows };
+        }
+        const g = window.BSA && window.BSA.ndtGrade;
+        return {
+            header: ['조사번호', '측정위치', '부재명', '탄산화깊이(mm)', '피복두께(mm)', '깊이/피복비', '잔존피복(mm)', '잔존수명(년)'],
+            rows: (items || []).map((raw) => {
+                const item = refreshCarbItemResults(raw, bldg || undefined);
+                const ratio = g && typeof g.carbCoverRatio === 'function' ? g.carbCoverRatio(parseFloat(item.carbDepth), parseFloat(item.carbCover)) : null;
+                return [item.no, item.location, memberNameOut(item.component), item.carbDepth, item.carbCover,
+                    ratio != null && g ? g.formatCoverRatio(ratio) : '',
+                    ndtExportFmt(item.carbRemainMm, 2),
+                    typeof item.carbRemainingLifeYears === 'number' ? Math.round(item.carbRemainingLifeYears) : ''];
+            })
+        };
+    }
+    window.ndtStrengthCarbTable = ndtStrengthCarbTable;
+
     /** 한 층의 비파괴 결과를 조사 종류별 표로 — [{ key, label, header, rows: [[문자열]] }] */
     function buildNdtExportSections(buildingId, floorCode) {
         const key = `${buildingId}_${floorCode}`;
@@ -20119,48 +20196,12 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
 
         const strengthItems = ofCat(['강도']);
         if (strengthItems.length) {
-            const rows = [];
-            strengthItems.forEach((raw) => {
-                const item = refreshStrengthItemResults(raw, bldg || undefined);
-                const slots = Array.isArray(item.strengthSlots) && item.strengthSlots.length > 0
-                    ? item.strengthSlots
-                    : [{ location: item.location, finalStrength: item.strengthFinal, ratio: item.strengthRatio, grade: item.strengthGrade }];
-                slots.forEach((slot, si) => {
-                    const fin = typeof slot.finalStrength === 'number' ? slot.finalStrength : item.strengthFinal;
-                    const ratio = slot.ratio != null ? slot.ratio : item.strengthRatio;
-                    const grade = slot.grade != null ? slot.grade : item.strengthGrade;
-                    const no = ndtExportText(item.no);
-                    rows.push([slots.length > 1 && no ? `${no}-${si + 1}` : no,
-                        slot.location || item.location, memberNameOut(item.component),
-                        item.designStrength,
-                        typeof fin === 'number' ? fin.toFixed(1) : fin,
-                        ratio != null && Number.isFinite(Number(ratio)) ? `${Math.round(ratio)}%` : '',
-                        grade === 'a_or_b' ? 'a/b' : grade,
-                        item.damageStatus === '균열발생' ? '균열발생' : '']);
-                });
-            });
-            sections.push({
-                key: '강도', label: '콘크리트 강도',
-                header: ['조사번호', '측정위치', '부재명', '설계기준강도(MPa)', '추정강도(MPa)', '강도비(%)', '등급', '손상상태'],
-                rows
-            });
+            sections.push(Object.assign({ key: '강도', label: '콘크리트 강도' }, ndtStrengthCarbTable('강도', strengthItems, bldg)));
         }
 
         const carbItems = ofCat(['탄산화']);
         if (carbItems.length) {
-            const g = window.BSA && window.BSA.ndtGrade;
-            sections.push({
-                key: '탄산화', label: '콘크리트 탄산화',
-                header: ['조사번호', '측정위치', '부재명', '탄산화깊이(mm)', '피복두께(mm)', '깊이/피복비', '잔존피복(mm)', '잔존수명(년)'],
-                rows: carbItems.map((raw) => {
-                    const item = refreshCarbItemResults(raw, bldg || undefined);
-                    const ratio = g && typeof g.carbCoverRatio === 'function' ? g.carbCoverRatio(parseFloat(item.carbDepth), parseFloat(item.carbCover)) : null;
-                    return [item.no, item.location, memberNameOut(item.component), item.carbDepth, item.carbCover,
-                        ratio != null && g ? g.formatCoverRatio(ratio) : '',
-                        ndtExportFmt(item.carbRemainMm, 2),
-                        typeof item.carbRemainingLifeYears === 'number' ? Math.round(item.carbRemainingLifeYears) : ''];
-                })
-            });
+            sections.push(Object.assign({ key: '탄산화', label: '콘크리트 탄산화' }, ndtStrengthCarbTable('탄산화', carbItems, bldg)));
         }
 
         const fireproofItems = ofCat(['내화피복']);
@@ -52729,7 +52770,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         });
     }
 
-// @@app-part 11-cad-import.js sha=b22602776f7b — 원본은 app/11-cad-import.js (여기 말고 거기서 고칠 것)
+// @@app-part 11-cad-import.js sha=4238493791ef — 원본은 app/11-cad-import.js (여기 말고 거기서 고칠 것)
     // --- 9-1. CAD Defect Pins 2-Point Calibration Engine (v2.0) ---
     window.cadCalibrationState = null;
 
@@ -53716,7 +53757,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
     }
     window.clearDefectContentsChooseScope = clearDefectContentsChooseScope;
     document.getElementById('btnClearDefectContents')?.addEventListener('click', () => {
-        clearDefectContentsChooseScope().catch((e) => { console.warn('[내용 비우기] 실패', e); window.showToast?.('내용 비우기에 실패했습니다: ' + (e && e.message), 'error', 5000); });
+        clearDefectContentsChooseScope().catch((e) => { console.warn('[내용 비우기] 실패', e); window.showToast?.('내용 비우기에 실패했습니다: ' + bsaErrKo(e), 'error', 5000); });
     });
 
     // 2026-10-23 당긴 직후 진행 중이던 동기화가 옛 번호를 다시 얹으면 빈 칸이 되살아나 여러 번 눌러야 했다 —
@@ -53973,7 +54014,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
     document.getElementById('btnDefectRenumber')?.addEventListener('click', () => {
         renumberOpenDefect().catch((e) => {
             console.warn('[번호 바꾸기] 실패', e);
-            window.showToast?.('번호 바꾸기에 실패했습니다: ' + (e && e.message), 'error', 5000);
+            window.showToast?.('번호 바꾸기에 실패했습니다: ' + bsaErrKo(e), 'error', 5000);
         });
     });
 
@@ -55298,7 +55339,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         on('dabConfirm', 'click', () => {
             confirmDrawingAlign().catch((e) => {
                 console.error('[마킹 맞추기] 확정 실패', e);
-                window.showToast?.('마킹 위치 맞추기에 실패했습니다: ' + (e && e.message), 'error', 6000);
+                window.showToast?.('마킹 위치 맞추기에 실패했습니다: ' + bsaErrKo(e), 'error', 6000);
             });
         });
     }
@@ -55812,7 +55853,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             measureUndoLast();
         }
     }, true);
-// @@app-part 12-survey-table.js sha=9deb157bd3db — 원본은 app/12-survey-table.js (여기 말고 거기서 고칠 것)
+// @@app-part 12-survey-table.js sha=f7b2bba9b3f4 — 원본은 app/12-survey-table.js (여기 말고 거기서 고칠 것)
     // --- 10. SURVEY TABLE & ALBUM RENDERING ---
 
     // 상태조사표 컬럼 기본 정의 (화면/PDF/엑셀 공통). size와 crackWidth/crackLength는 상호 배타적으로
@@ -56941,7 +56982,9 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
 
     // 화면(스크린) 상태조사표 한 셀의 스타일 있는 HTML을 만든다 (읽기 전용 표시용)
     function renderScreenSurveyCellHtml(colKey, d, ctx) {
-        const text = getSurveyCellText(colKey, d, ctx);
+        // 2026-12-13 [B53] 글자를 그대로 HTML에 넣어 「<0.1mm」「<A구역>」이 깨지거나 사라지고,
+        // 가져온 엑셀·한글·공유 데이터의 태그가 실행될 수 있었다(XSS) → 칸 글자는 늘 이스케이프
+        const text = escapeSurveyAttr(getSurveyCellText(colKey, d, ctx));
         switch (colKey) {
             case 'no': return `<strong style="color:#2a2a2a; font-size:0.95rem;">${text}</strong>`;
             case 'location': {
@@ -57020,7 +57063,8 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             case 'floorGroup':
             case 'remark': {
                 const roText = renderScreenSurveyCellHtml(colKey, d, ctx);
-                const roDisplay = colWrap ? surveyWrapAtSpace(String(roText).replace(/<[^>]+>/g, ''), colCh) : roText;
+                // 줄바꿈 칸은 원래 글자(이스케이프 전)로 접은 뒤 한 번만 이스케이프 — 태그 벗기기로 글자가 사라지지 않게
+                const roDisplay = colWrap ? surveyWrapAtSpace(String(getSurveyCellText(colKey, d, ctx) == null ? '' : getSurveyCellText(colKey, d, ctx)), colCh) : roText;
                 return `<span class="survey-cell-readonly${colWrap ? ' survey-inline-multiline' : ''}">${colWrap ? escapeSurveyAttr(roDisplay).replace(/\n/g, '<br>') : roText}</span>`;
             }
             case 'category': {
@@ -57556,19 +57600,30 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         inspectionContent: '점검<br>내용'
     };
 
+    /** 2026-12-13 [B55] 사용자가 이름을 바꾼 열인지 — 바꿨으면 고정 두 줄 이름·짧은 이름 대신 그 이름을 쓴다 */
+    function isSurveyColumnRenamed(col) {
+        if (!col || !col.key) return false;
+        const defs = (typeof isGrade3Building === 'function' && isGrade3Building()) ? GRADE3_SURVEY_COLUMNS : DEFAULT_SURVEY_COLUMNS;
+        const def = (defs || []).find((c) => c.key === col.key)
+            || (DEFAULT_SURVEY_COLUMNS || []).concat(GRADE3_SURVEY_COLUMNS || []).find((c) => c.key === col.key);
+        return !!def && String(col.label || '').trim() !== '' && String(col.label).trim() !== String(def.label).trim();
+    }
+
     function formatSurveyHeaderHtml(col) {
-        if (SURVEY_HEADER_TWO_LINE[col.key]) {
+        const renamed = isSurveyColumnRenamed(col);
+        if (!renamed && SURVEY_HEADER_TWO_LINE[col.key]) {
             return SURVEY_HEADER_TWO_LINE[col.key];
         }
-        const label = getSurveyColumnHeaderLabel(col).replace(/\s/g, '');
+        const raw = getSurveyColumnHeaderLabel(col);
+        const label = raw.replace(/\s/g, '');
         if (label.length === 4) {
-            return `${label.slice(0, 2)}<br>${label.slice(2)}`;
+            return `${escapeSurveyAttr(label.slice(0, 2))}<br>${escapeSurveyAttr(label.slice(2))}`;
         }
-        return getSurveyColumnHeaderLabel(col);
+        return escapeSurveyAttr(raw);
     }
 
     function getSurveyColumnHeaderLabel(col) {
-        if (isSurveyPortraitCompact()) {
+        if (isSurveyPortraitCompact() && !isSurveyColumnRenamed(col)) {
             return SURVEY_HEADER_SHORT[col.key] || col.label;
         }
         return col.label;
@@ -61233,7 +61288,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         }
     }
 
-// @@app-part 13-report-export.js sha=7215a37eac17 — 원본은 app/13-report-export.js (여기 말고 거기서 고칠 것)
+// @@app-part 13-report-export.js sha=f6fc5b1a780b — 원본은 app/13-report-export.js (여기 말고 거기서 고칠 것)
     // --- REPORT PREVIEW MODAL (Instant Modal Open & Pure White Paper Theme) ---
     window.openReportPreviewModalFunc = async function(opts) {
         const manageLoading = !(opts && opts.skipLoading);
@@ -61255,15 +61310,22 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                 modal.style.display = 'none';
                 return false; // 로딩창은 아래 finally가 한 번만 닫는다(여기서도 닫으면 두 번 — B17)
             }
-            const bldg = window.state.currentBuilding || { id: 'default', name: '건축물', address: '서울특별시 강남구', inspector: '홍길동', date: '2026-07-29' };
+            // 2026-12-13 [T27] 건물·회사 정보가 비면 예시값(서울특별시 강남구·홍길동·(주)한국안전진단기술원)이 보고서에 들어갔다 → 빈칸
+            if (!window.state.currentBuilding) {
+                modal.classList.remove('open');
+                modal.style.display = 'none';
+                if (typeof window.showToast === 'function') window.showToast('보고서를 만들 건물을 먼저 열어 주세요.', 'warning', 3500);
+                return false;
+            }
+            const bldg = window.state.currentBuilding;
             const currentBldgId = bldg.id || state.currentBuildingId || 'default';
 
-            const compName = window.state.companyName || localStorage.getItem('building_company_name') || bldg.companyName || '(주)한국안전진단기술원';
+            const compName = window.state.companyName || localStorage.getItem('building_company_name') || bldg.companyName || '';
             const iType = (document.getElementById('selectInspectionType') ? document.getElementById('selectInspectionType').value : null) || bldg.inspectionType || '정밀안전점검';
             const iYear = (document.getElementById('selectInspectionYear') ? document.getElementById('selectInspectionYear').value : null) || bldg.inspectionYear || '2026년';
             const iPeriod = (document.getElementById('selectInspectionPeriod') ? document.getElementById('selectInspectionPeriod').value : null) || bldg.inspectionPeriod || '하반기';
 
-            const cleanBldgName = bldg.name.replace(/^🏢\s*/,'');
+            const cleanBldgName = String(bldg.name || '').replace(/^🏢\s*/,'');
             const reportTitleHeader = `${cleanBldgName} ${iYear} ${iPeriod} ${iType}`;
 
             // 2. Preload all floor drawing images asynchronously BEFORE rendering report pages!
@@ -61635,30 +61697,23 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                                 ${curSecNo1}. 비파괴 장비 조사 (${catLabel}) 결과표
                             </h2>
 
-                            <table style="width: 100%; border-collapse: collapse; font-size: 0.81rem; text-align: center; margin-bottom: 0.4rem;">
+                            ${(() => {
+                                // 2026-12-13 [B50] 엑셀과 같은 칸 — 강도: 설계기준·추정강도·강도비·등급, 탄산화: 깊이·피복·잔존피복·잔존수명
+                                const tb = (typeof window.ndtStrengthCarbTable === 'function')
+                                    ? window.ndtStrengthCarbTable(catLabel, stdItems, bldg)
+                                    : { header: ['조사번호', '측정위치', '부재명'], rows: stdItems.map((it) => [it.no, it.location, memberNameOut(it.component)]) };
+                                const cell = (v) => escapeReportHtml(v == null || v === '' ? '-' : String(v));
+                                return `<table style="width: 100%; border-collapse: collapse; font-size: 0.76rem; text-align: center; margin-bottom: 0.4rem;">
                                 <thead>
                                     <tr style="background: #f8fafc; color: #1e293b; border-bottom: 2px solid #cbd5e1;">
-                                        <th style="padding: 0.45rem 0.3rem; border: 1px solid #cbd5e1;">관리번호</th>
-                                        <th style="padding: 0.45rem 0.3rem; border: 1px solid #cbd5e1;">측정위치</th>
-                                        <th style="padding: 0.45rem 0.3rem; border: 1px solid #cbd5e1;">부재명</th>
-                                        <th style="padding: 0.45rem 0.3rem; border: 1px solid #cbd5e1;">측정수치</th>
-                                        <th style="padding: 0.45rem 0.3rem; border: 1px solid #cbd5e1;">평균결과</th>
-                                        <th style="padding: 0.45rem 0.3rem; border: 1px solid #cbd5e1;">상태판정</th>
+                                        ${tb.header.map((h) => `<th style="padding: 0.4rem 0.25rem; border: 1px solid #cbd5e1;">${escapeReportHtml(h)}</th>`).join('')}
                                     </tr>
                                 </thead>
                                 <tbody>
-                                    ${stdItems.map(item => `
-                                        <tr>
-                                            <td style="padding:0.4rem 0.3rem; border:1px solid #e2e8f0; font-weight:800; color:#2a2a2a;">${escapeReportHtml(item.no || 'NO.01')}</td>
-                                            <td style="padding:0.4rem 0.3rem; border:1px solid #e2e8f0;">${escapeReportHtml(item.location || '위치미지정')}</td>
-                                            <td style="padding:0.4rem 0.3rem; border:1px solid #e2e8f0;">${escapeReportHtml(memberNameOut(item.component) || '')}</td>
-                                            <td style="padding:0.4rem 0.3rem; border:1px solid #e2e8f0; font-family:monospace;">${escapeReportHtml(item.valuesText || '-')}</td>
-                                            <td style="padding:0.4rem 0.3rem; border:1px solid #e2e8f0; font-weight:800; color:#16a34a;">${escapeReportHtml(item.avgValue || '-')}</td>
-                                            <td style="padding:0.4rem 0.3rem; border:1px solid #e2e8f0; font-weight:700;">${escapeReportHtml(item.status || '양호')}</td>
-                                        </tr>
-                                    `).join('')}
+                                    ${tb.rows.map((r) => `<tr>${r.map((v, ci) => `<td style="padding:0.35rem 0.25rem; border:1px solid #e2e8f0;${ci === 0 ? ' font-weight:800; color:#2a2a2a;' : ''}">${cell(v)}</td>`).join('')}</tr>`).join('')}
                                 </tbody>
-                            </table>
+                            </table>`;
+                            })()}
 
                             <div style="margin-top: auto; padding-top: 0.6rem; border-top: 1px solid #e2e8f0; display: flex; justify-content: space-between; align-items: center; font-size: 0.8rem; color: #475569;">
                                 <span>🏢 점검수행기관: <strong style="color: #1f1f1f; font-weight: 800;">${escapeReportHtml(compName)}</strong></span>
@@ -62054,7 +62109,11 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             const bldg = window.state.currentBuilding || { name: '건축물_점검보고서' };
             const bldgName = (bldg.name || '건축물').replace(/^🏢\s*/, '').replace(/[^a-zA-Z0-9가-힣_-]/g, '_');
             const dateStr = bsaKoreaDateStr().replace(/-/g, '');
-            const filename = `${bldgName}_정밀안전점검_보고서_${dateStr}.pdf`;
+            // 2026-12-13 [T28] 정기점검·3종 보고서도 「정밀안전점검」으로 저장되던 것 — 미리보기 제목과 같은 점검 종류를 쓴다
+            const typeSel = document.getElementById('selectInspectionType');
+            const typeName = String((typeSel && typeSel.value) || bldg.inspectionType || '안전점검')
+                .replace(/\s+/g, '').replace(/[^a-zA-Z0-9가-힣_-]/g, '_') || '안전점검';
+            const filename = `${bldgName}_${typeName}_보고서_${dateStr}.pdf`;
 
             const element = document.getElementById('printableReportArea') || document.getElementById('modalReportPreviewBody');
             if (!element) {
@@ -62081,7 +62140,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                     const pageH = pdf.internal.pageSize.getHeight();
 
                     const loadingTextEl = document.querySelector('#globalLoadingOverlay .loading-text');
-                    let failedPages = 0;
+                    const failedPageNos = [];
                     for (let i = 0; i < pageBlocks.length; i++) {
                         // showLoading()을 반복 호출하면 내부 카운터(_loadingDepth)가 계속 올라가
                         // 끝나고 hideLoading()을 한 번만 불러선 로딩창이 영영 안 사라지므로,
@@ -62095,14 +62154,27 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                             if (i > 0) pdf.addPage();
                             pdf.addImage(imgData, 'JPEG', 0, 0, pageW, imgHeight);
                         } catch (pageErr) {
-                            failedPages++;
+                            // 2026-12-13 [I24] 실패한 쪽을 조용히 빼면 쪽 번호·목차가 어긋난다 → 빈 쪽에 안내를 넣어 자리를 지킨다
+                            failedPageNos.push(i + 1);
                             console.error(`PDF page ${i + 1} render error:`, pageErr);
+                            try {
+                                if (i > 0) pdf.addPage();
+                                const msg = document.createElement('canvas');
+                                msg.width = 1240; msg.height = 1754;
+                                const mc = msg.getContext('2d');
+                                mc.fillStyle = '#ffffff'; mc.fillRect(0, 0, msg.width, msg.height);
+                                mc.fillStyle = '#b91c1c'; mc.font = 'bold 44px "Malgun Gothic", sans-serif'; mc.textAlign = 'center';
+                                mc.fillText(`${i + 1}쪽을 그림으로 만들지 못했습니다.`, msg.width / 2, msg.height / 2 - 30);
+                                mc.fillStyle = '#475569'; mc.font = '32px "Malgun Gothic", sans-serif';
+                                mc.fillText('미리보기에서 이 쪽을 확인한 뒤 PDF를 다시 만들어 주세요.', msg.width / 2, msg.height / 2 + 40);
+                                pdf.addImage(msg.toDataURL('image/jpeg', 0.9), 'JPEG', 0, 0, pageW, pageH);
+                            } catch (_blankErr) { /* 빈 쪽도 못 넣으면 건너뜀 */ }
                         }
                     }
 
                     pdf.save(filename);
-                    if (failedPages && typeof window.showToast === 'function') {
-                        window.showToast(`PDF ${failedPages}개 페이지 캡처에 실패했습니다. 파일을 확인해 주세요.`, 'warning', 5000);
+                    if (failedPageNos.length && typeof window.showToast === 'function') {
+                        window.showToast(`PDF ${failedPageNos.length}개 쪽(${failedPageNos.slice(0, 10).join('·')}${failedPageNos.length > 10 ? '…' : ''}쪽)을 그림으로 만들지 못해 빈 쪽으로 넣었습니다. 미리보기에서 그 쪽을 확인해 주세요.`, 'warning', 9000);
                     }
                 } else {
                     window.print();
@@ -64292,7 +64364,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             }
         } catch (err) {
             console.error('HWPX export error:', err);
-            window.showToast('hwpx 생성 중 오류가 발생했습니다: ' + err.message, 'error', 5000);
+            window.showToast('hwpx 생성 중 오류가 발생했습니다: ' + bsaErrKo(err), 'error', 5000);
         } finally {
             _hwpxRenderBldgOverride = null;
             window.hideLoading();
@@ -64463,7 +64535,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                 : { bldgId, token, name, round, at: Date.now(), error: '앱에서 상태조사표를 만들지 못했습니다(취소했거나 결함이 없음).' });
             if (got) window.showToast('보고서 요약 창으로 보냈습니다.', 'success', 3000);
         } catch (e) {
-            window.showToast('보고서 요약으로 보내지 못했습니다: ' + (e.message || e), 'error', 5000);
+            window.showToast('보고서 요약으로 보내지 못했습니다: ' + bsaErrKo(e), 'error', 5000);
         }
     };
 
@@ -64565,7 +64637,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             }
         } catch (err) {
             console.error('HWPX export error:', err);
-            window.showToast('hwpx 생성 중 오류가 발생했습니다: ' + err.message, 'error', 5000);
+            window.showToast('hwpx 생성 중 오류가 발생했습니다: ' + bsaErrKo(err), 'error', 5000);
         } finally {
             window.hideLoading();
         }
@@ -70557,7 +70629,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             .map((id) => document.getElementById(id))
             .filter(Boolean);
         if (!reviewBtns.length || !panel) return;
-        const safeRun = () => { try { runReportReview(); } catch (err) { window.showToast?.('검토하지 못했습니다: ' + (err && err.message ? err.message : err), 'error', 4000); } };
+        const safeRun = () => { try { runReportReview(); } catch (err) { window.showToast?.('검토하지 못했습니다: ' + bsaErrKo(err), 'error', 4000); } };
         const safeTrigger = async () => {
             try {
                 const bldg = state.currentBuilding;
@@ -70575,7 +70647,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                 }
                 safeRun();
             } catch (err) {
-                window.showToast?.('검토하지 못했습니다: ' + (err && err.message ? err.message : err), 'error', 4000);
+                window.showToast?.('검토하지 못했습니다: ' + bsaErrKo(err), 'error', 4000);
             }
         };
         reviewBtns.forEach((b) => b.addEventListener('click', safeTrigger));
@@ -70702,7 +70774,12 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
     const btnSaveHomeCompany = document.getElementById('btnSaveHomeCompanyName');
     if (btnSaveHomeCompany) {
         btnSaveHomeCompany.addEventListener('click', () => {
-            const val = (document.getElementById('inputHomeCompanyName')?.value || '').trim() || '(주)한국안전진단기술원';
+            // 2026-12-13 [T27] 비우면 예시 회사명((주)한국안전진단기술원)이 저장돼 보고서 표지에 나갔다 → 이름을 받는다
+            const val = (document.getElementById('inputHomeCompanyName')?.value || '').trim();
+            if (!val) {
+                window.showToast('점검 수행회사명을 입력해 주세요.', 'warning', 3000);
+                return;
+            }
             window.state.companyName = val;
             localStorage.setItem('building_company_name', val);
             window.showToast(`점검 수행회사명이 '${val}'(으)로 저장되었습니다.`, 'success');
@@ -70856,7 +70933,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         }
     });
 
-// @@app-part 14-extras.js sha=dd2dc298c575 — 원본은 app/14-extras.js (여기 말고 거기서 고칠 것)
+// @@app-part 14-extras.js sha=f0100261f2da — 원본은 app/14-extras.js (여기 말고 거기서 고칠 것)
     // ==========================================================================
     // 🛠️ 6대 추천 개선 및 신규 기능 모듈 (100% 한글 주석 & 독립 보조엔진)
     // ==========================================================================
@@ -71432,7 +71509,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                 resetSpeechBtn();
             };
         } catch (e) {
-            window.showToast('음성 인식 시작 실패: ' + e.message, 'error');
+            window.showToast('음성 인식 시작 실패: ' + bsaErrKo(e), 'error');
         }
     };
 
@@ -71546,7 +71623,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             // 바로 해제하면 모바일 WebView에서 다운로드가 시작되기 전에 주소가 사라진다
             setTimeout(() => URL.revokeObjectURL(url), 4000);
         } catch (e) {
-            window.showToast('엑셀 내보내기 중 오류가 발생했습니다: ' + e.message, 'error', 5000);
+            window.showToast('엑셀 내보내기 중 오류가 발생했습니다: ' + bsaErrKo(e), 'error', 5000);
         }
     };
 
@@ -71674,7 +71751,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             setTimeout(() => URL.revokeObjectURL(url), 4000);
             window.showToast(`전체 ${sheets.length}개 층을 한 파일(층마다 탭)로 저장했습니다.`, 'success', 4000);
         } catch (e) {
-            window.showToast('전체 층 엑셀 저장 중 오류: ' + (e && e.message ? e.message : e), 'error', 5000);
+            window.showToast('전체 층 엑셀 저장 중 오류: ' + bsaErrKo(e), 'error', 5000);
         } finally {
             if (typeof window.hideLoading === 'function') window.hideLoading();
             if (btn) btn.disabled = false;
@@ -71932,7 +72009,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                 window._importExcelFloors = floors;
                 openImportDefectExcelModal();
             } catch (err) {
-                window.showToast('엑셀 파일을 읽는 중 오류가 발생했습니다: ' + err.message, 'error', 5000);
+                window.showToast('엑셀 파일을 읽는 중 오류가 발생했습니다: ' + bsaErrKo(err), 'error', 5000);
             } finally {
                 event.target.value = '';
             }
@@ -72112,7 +72189,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             openImportDefectExcelModal();
         } catch (err) {
             console.error('HWPX 가져오기 실패:', err);
-            window.showToast('한글 파일을 읽는 중 오류: ' + err.message, 'error', 6000);
+            window.showToast('한글 파일을 읽는 중 오류: ' + bsaErrKo(err), 'error', 6000);
         } finally {
             if (typeof window.hideLoading === 'function') window.hideLoading();
         }
@@ -72787,7 +72864,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         e.preventDefault();
         toggleShortcutHelp();
     });
-// @@app-part 15-firebase-sync.js sha=76baa968475c — 원본은 app/15-firebase-sync.js (여기 말고 거기서 고칠 것)
+// @@app-part 15-firebase-sync.js sha=02644a47ff65 — 원본은 app/15-firebase-sync.js (여기 말고 거기서 고칠 것)
     // ==========================================================================
     // 🌐 FIREBASE REALTIME SYNC ENGINE (구글 파이어베이스 실시간 1초 동기화)
     // ==========================================================================
@@ -80438,13 +80515,20 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         }
         const diff = previewBulkSnapshotDiff(snap);
         const ids = Array.isArray(options.ids) ? options.ids.filter(Boolean) : bulkRestoreSelectionFor(snap).selected;
+        // 2026-12-13 [B49] 비파괴만 지워진 층(층 도면 삭제·비파괴 중복 정리)도 되살릴 수 있게 — 비파괴 후보를 따로 센다
+        let ndtIds;
+        if (Array.isArray(options.ndtIds)) ndtIds = options.ndtIds.filter(Boolean);
+        else if (typeof health.ndtRestoreCandidates === 'function') {
+            ndtIds = health.ndtRestoreCandidates(snap, readBulkFloorSlice(snap.floorKey))
+                .filter((c) => c.selected || options.restoreNdt === true).map((c) => c.id);
+        } else ndtIds = [];
         if (!options.apply) {
-            console.log('[일괄 백업] 미리보기 — 대상 ' + ids.length + '건. 적용하려면 { apply: true }');
-            return { preview: true, snapshot: snap, diff: diff, ids: ids };
+            console.log('[일괄 백업] 미리보기 — 결함 ' + ids.length + '건 · 비파괴 ' + ndtIds.length + '건. 적용하려면 { apply: true }');
+            return { preview: true, snapshot: snap, diff: diff, ids: ids, ndtIds: ndtIds };
         }
-        if (!ids.length) {
+        if (!ids.length && !ndtIds.length) {
             window.showToast('되살릴 행이 없습니다.', 'warning');
-            return { preview: false, restoredIds: [] };
+            return { preview: false, restoredIds: [], restoredNdtIds: [] };
         }
         // 되살리기 중복 실행 방지(백업을 기다리는 사이 버튼을 또 누르면 두 번 돌 수 있음)
         if (_bulkRestoreInFlight) {
@@ -80463,8 +80547,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         const result = health.applyRestoreToFloor(slice, snap, {
             ids: ids,
             now: Date.now(),
-            restoreNdt: options.restoreNdt === true,
-            ndtIds: options.ndtIds
+            ndtIds: ndtIds
         });
         writeBulkFloorSlice(snap.floorKey, slice);
         (result.restored || []).forEach((d) => {
@@ -80480,12 +80563,15 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         if (typeof renderSurveyTable === 'function') renderSurveyTable();
         if (typeof drawCanvas === 'function') drawCanvas();
         if (typeof renderDefectListPanel === 'function') renderDefectListPanel();
+        refreshNdtViewsAfterDataChange();
         if (typeof window.refreshSurveyBulkRestoreButton === 'function') {
             window.refreshSurveyBulkRestoreButton();
         }
         const n = (result.restoredIds || []).length;
-        window.showToast(snap.floorCode + '에서 ' + n + '건을 백업 내용으로 되살렸습니다. 동기화 대상에 넣었습니다.', 'success', 6000);
-        console.log('[일괄 백업] 되살리기 적용 ' + n + '건', result.restoredIds);
+        const nNdt = (result.restoredNdtIds || []).length;
+        const what = [n ? '결함 ' + n + '건' : '', nNdt ? '비파괴 ' + nNdt + '건' : ''].filter(Boolean).join(' · ') || '0건';
+        window.showToast(snap.floorCode + '에서 ' + what + '을 백업 내용으로 되살렸습니다. 동기화 대상에 넣었습니다.', 'success', 6000);
+        console.log('[일괄 백업] 되살리기 적용 결함 ' + n + '건 · 비파괴 ' + nNdt + '건', result.restoredIds, result.restoredNdtIds);
         return result;
         } finally {
             _bulkRestoreInFlight = false;
@@ -80493,6 +80579,18 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
     };
 
     let _bulkRestoreInFlight = false;
+
+    /** 2026-12-13 [B49·I23] 비파괴 데이터를 바꾼 뒤(되살리기·중복 정리) 비파괴 도면·결과표를 다시 그린다 */
+    function refreshNdtViewsAfterDataChange() {
+        try {
+            if (typeof selectedNdtIds !== 'undefined' && selectedNdtIds && typeof selectedNdtIds.clear === 'function') selectedNdtIds.clear();
+        } catch (_e) { /* 선택 없음 */ }
+        if (typeof updateNdtSelectionBar === 'function') updateNdtSelectionBar();
+        if (typeof renderNdtSummaryTable === 'function') renderNdtSummaryTable();
+        if (typeof drawNdtCanvas === 'function') drawNdtCanvas();
+        if (typeof renderNdtCrackMonitorSection === 'function') renderNdtCrackMonitorSection();
+    }
+    window.refreshNdtViewsAfterDataChange = refreshNdtViewsAfterDataChange;
 
     /** 되살리기 기본 선택 — 그 작업이 바꾼 행 중 이후 아무도 안 건드린 행만 (data-health 규칙) */
     function bulkRestoreSelectionFor(snap) {
@@ -80552,7 +80650,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         document.getElementById('btnBulkRestoreCancel').addEventListener('click', close);
         wrap.addEventListener('click', (e) => { if (e.target === wrap) close(); });
         document.getElementById('bulkRestoreCheckAll').addEventListener('change', (e) => {
-            wrap.querySelectorAll('.bulk-restore-row-check').forEach((cb) => {
+            wrap.querySelectorAll('.bulk-restore-row-check, .bulk-restore-ndt-check').forEach((cb) => {
                 cb.checked = e.target.checked;
             });
         });
@@ -80561,14 +80659,18 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             const ids = Array.from(wrap.querySelectorAll('.bulk-restore-row-check:checked'))
                 .map((cb) => cb.value)
                 .filter(Boolean);
-            if (!ids.length) {
+            const ndtIds = Array.from(wrap.querySelectorAll('.bulk-restore-ndt-check:checked'))
+                .map((cb) => cb.value)
+                .filter(Boolean);
+            if (!ids.length && !ndtIds.length) {
                 window.showToast('되살릴 행을 선택해 주세요.', 'warning');
                 return;
             }
-            const ok = await window.appConfirm('선택한 ' + ids.length + '건을 백업 내용으로 되돌립니다. 계속할까요?');
+            const what = [ids.length ? '결함 ' + ids.length + '건' : '', ndtIds.length ? '비파괴 ' + ndtIds.length + '건' : ''].filter(Boolean).join(' · ');
+            const ok = await window.appConfirm('선택한 ' + what + '을 백업 내용으로 되돌립니다. 계속할까요?');
             if (!ok) return;
             close();
-            await window.restoreBulkSnapshot(snapId, { ids: ids, apply: true });
+            await window.restoreBulkSnapshot(snapId, { ids: ids, ndtIds: ndtIds, apply: true });
         });
     }
 
@@ -80625,11 +80727,28 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                 <td>—</td>
             </tr>`;
         }).join('');
-        body.innerHTML = rowHtml || addedHtml
-            ? (rowHtml + addedHtml)
+        // 2026-12-13 [B49] 비파괴(측정·측정 구역)도 비교 — 층 도면 삭제·비파괴 중복 정리는 비파괴만 지우기도 한다
+        const ndtCands = (typeof health.ndtRestoreCandidates === 'function')
+            ? health.ndtRestoreCandidates(snap, readBulkFloorSlice(floorKey))
+            : [];
+        const ndtHtml = ndtCands.map((c) => {
+            const r = c.rec || {};
+            const label = c.kind === 'group'
+                ? ('측정 구역 ' + [r.category, r.groupNo != null ? r.groupNo + '번' : '', r.locationType].filter(Boolean).join(' · '))
+                : ([r.category, r.location || r.memberLocation || r.member, r.no != null ? r.no + '번' : ''].filter(Boolean).join(' · ') || '비파괴 측정');
+            return `<tr class="bulk-restore-ndt">
+                <td><input type="checkbox" class="bulk-restore-ndt-check" value="${escapeBulkRestoreHtml(c.id)}"${c.selected ? ' checked' : ''}></td>
+                <td>${escapeBulkRestoreHtml(r.no || r.seq || c.id)}</td>
+                <td>${c.selected ? '작업이 지운 비파괴' : '비파괴 — 지금 없음(확인)'}</td>
+                <td>없음</td>
+                <td>${escapeBulkRestoreHtml(label)}</td>
+            </tr>`;
+        }).join('');
+        body.innerHTML = rowHtml || addedHtml || ndtHtml
+            ? (rowHtml + ndtHtml + addedHtml)
             : '<tr><td colspan="5" style="text-align:center;padding:1.5rem;color:#64748b;">백업과 지금이 같습니다. 되살릴 변경이 없습니다.</td></tr>';
         const checkAll = document.getElementById('bulkRestoreCheckAll');
-        const boxes = modal.querySelectorAll('.bulk-restore-row-check');
+        const boxes = modal.querySelectorAll('.bulk-restore-row-check, .bulk-restore-ndt-check');
         checkAll.checked = boxes.length > 0 && Array.from(boxes).every((cb) => cb.checked);
         modal.classList.add('open');
     }
@@ -80681,7 +80800,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         }
     };
 
-// @@app-part 16-backup-auth-init.js sha=5d71eecb31f5 — 원본은 app/16-backup-auth-init.js (여기 말고 거기서 고칠 것)
+// @@app-part 16-backup-auth-init.js sha=2c59e15f86e9 — 원본은 app/16-backup-auth-init.js (여기 말고 거기서 고칠 것)
     // ==========================================================================
     // 건물 백업(체크포인트) — 2026-09-27
     // safety_app/{회사}/buildingCheckpoints/{id}          요약 + 이 백업이 쓰는 사진 id(photoIds)
@@ -81607,7 +81726,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             window.showToast(`이 기기 자료 ${keys.length}개 층을 서버에 올렸습니다. 다른 기기에서 「최신으로 다시 받기」를 눌러 주세요.`, 'success', 7000);
         } catch (e) {
             console.error('[전부 올리기] 실패', e);
-            window.showToast('올리기가 끝나지 않았습니다: ' + ((e && e.message) || e), 'error', 7000);
+            window.showToast('올리기가 끝나지 않았습니다: ' + bsaErrKo(e), 'error', 7000);
         } finally {
             window.hideLoading?.();
             scheduleSyncProgressRender();
@@ -82225,7 +82344,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         try {
             list = await listBuildingBackups(bldg.id);
         } catch (e) {
-            body.innerHTML = `<p class="bulk-restore-meta">백업 목록을 불러오지 못했습니다. 인터넷 연결을 확인해 주세요. (${escapeBulkRestoreHtml(e.message)})</p>`;
+            body.innerHTML = `<p class="bulk-restore-meta">백업 목록을 불러오지 못했습니다. 인터넷 연결을 확인해 주세요. (${escapeBulkRestoreHtml(bsaErrKo(e))})</p>`;
             return;
         }
         const rows = list.map((b) => `<tr>
@@ -82259,7 +82378,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                 window.showToast(`백업했습니다. (결함 ${made.defectCount} · 비파괴 ${made.ndtCount} · 사진 ${made.photoIds.length})`, 'success', 5000);
                 await renderBuildingBackupList(bldg);
             } catch (err) {
-                window.showToast('백업하지 못했습니다: ' + err.message, 'error', 7000);
+                window.showToast('백업하지 못했습니다: ' + bsaErrKo(err), 'error', 7000);
                 btn.disabled = false;
             } finally {
                 window.hideLoading();
@@ -82277,7 +82396,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                 const removed = await deleteBuildingBackup(b, bldg);
                 window.showToast(`백업을 지웠습니다.${removed ? ` (정리한 사진 ${removed}장)` : ''}`, 'success', 4500);
             } catch (err) {
-                window.showToast('백업을 지우지 못했습니다: ' + err.message, 'error', 7000);
+                window.showToast('백업을 지우지 못했습니다: ' + bsaErrKo(err), 'error', 7000);
             } finally {
                 window.hideLoading();
                 await renderBuildingBackupList(bldg);
@@ -82302,7 +82421,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             for (const fb of await readBuildingBundlesFromServer(bldg)) current[fb.floorCode] = fb.bundle;
             plans = (payload.floors || []).map((f) => health.planFloorRestore(f, current[f.floorCode] || {}));
         } catch (err) {
-            body.innerHTML = `<p class="bulk-restore-meta">비교하지 못했습니다: ${escapeBulkRestoreHtml(err.message)}</p>`;
+            body.innerHTML = `<p class="bulk-restore-meta">비교하지 못했습니다: ${escapeBulkRestoreHtml(bsaErrKo(err))}</p>`;
             footer.innerHTML = '<button type="button" class="btn btn-outline" id="btnBuildingBackupBack">목록으로</button>';
             footer.querySelector('#btnBuildingBackupBack').addEventListener('click', () => renderBuildingBackupList(bldg));
             return;
@@ -82365,7 +82484,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                 window.showToast(`결함 ${r.defectN}건, 비파괴 ${r.ndtN}건을 되돌렸습니다. 다른 기기에도 동기화됩니다.`, 'success', 6000);
                 wrap.classList.remove('open');
             } catch (err) {
-                window.showToast('되돌리지 못했습니다: ' + err.message, 'error', 7000);
+                window.showToast('되돌리지 못했습니다: ' + bsaErrKo(err), 'error', 7000);
                 applyBtn.disabled = false;
             } finally {
                 window.hideLoading();
@@ -82510,6 +82629,10 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         if (typeof markFloorKeyDirty === 'function') markFloorKeyDirty(floorKey);
         if (typeof saveStateToLocalStorage === 'function') saveStateToLocalStorage();
         if (typeof recordAfterBulkOp === 'function') recordAfterBulkOp(ndtCleanSnaps);
+        // 2026-12-13 [I23] 지운 항목이 화면에 계속 보이지 않게 비파괴 도면·결과표를 다시 그린다
+        if (typeof window.refreshNdtViewsAfterDataChange === 'function') window.refreshNdtViewsAfterDataChange();
+        if (typeof window.refreshSurveyBulkRestoreButton === 'function') window.refreshSurveyBulkRestoreButton();
+        if (typeof scheduleSyncToFirebase === 'function') scheduleSyncToFirebase();
         console.log(`${code}에서 비파괴 ${nItems}건`
             + (nGroups ? `, 측정 구역 ${nGroups}건` : '')
             + '을 지웠습니다. 동기화하면 다른 기기에도 반영됩니다.');
@@ -82520,7 +82643,9 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
      * 2026-12-13 [U18] 의심 층을 화면 위 작은 배너로도 알린다 — 예전엔 콘솔(F12)에만 남아 태블릿·폰에선 볼 수 없었다.
      * 층 이름을 누르면 그 층 상태조사표로 간다. ✕ 로 닫거나 25초 뒤 저절로 사라진다(작업을 막지 않음).
      */
-    function showDataHealthBanner(bldg, bad) {
+    function showDataHealthBanner(bldg, bad, ndtDupFloors) {
+        bad = bad || [];
+        ndtDupFloors = ndtDupFloors || [];
         const old = document.getElementById('bsaDataHealthBanner');
         if (old) old.remove();
         const bar = document.createElement('div');
@@ -82534,7 +82659,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         const title = document.createElement('div');
         title.style.fontWeight = '800';
         title.textContent = '⚠ 결함 내용이 비어 보이는 층이 있습니다 — 눌러서 확인';
-        body.appendChild(title);
+        if (bad.length) body.appendChild(title);
         const chips = document.createElement('div');
         chips.style.cssText = 'display:flex;flex-wrap:wrap;gap:6px;margin-top:4px;';
         bad.slice(0, 8).forEach((r) => {
@@ -82559,7 +82684,26 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             });
             chips.appendChild(b);
         });
-        body.appendChild(chips);
+        if (bad.length) body.appendChild(chips);
+        // 2026-12-13 [U31] 다른 층과 번호가 겹친 비파괴 — 예전엔 F12 콘솔 cleanDuplicateNdt로만 정리할 수 있었다
+        if (ndtDupFloors.length) {
+            const t2 = document.createElement('div');
+            t2.style.cssText = 'font-weight:800;' + (bad.length ? 'margin-top:8px;' : '');
+            t2.textContent = '⚠ 비파괴 측정이 다른 층에도 똑같이 들어 있습니다(보고서에 두 번 나옴) — 복사본이 든 층을 골라 정리';
+            body.appendChild(t2);
+            const row2 = document.createElement('div');
+            row2.style.cssText = 'display:flex;flex-wrap:wrap;gap:6px;margin-top:4px;';
+            ndtDupFloors.slice(0, 8).forEach((f) => {
+                const b = document.createElement('button');
+                b.type = 'button';
+                const label = (typeof window.getFloorLabelFromCode === 'function' ? window.getFloorLabelFromCode(f.floorCode, bldg) : '') || f.floorCode;
+                b.textContent = label + ' 겹친 ' + f.count + '건 정리…';
+                b.style.cssText = 'min-height:32px;padding:4px 10px;border-radius:999px;border:1px solid #b45309;background:#fff;color:#92400e;font-weight:700;cursor:pointer;';
+                b.addEventListener('click', () => { previewAndCleanDuplicateNdt(bldg, f.floorCode, label, bar); });
+                row2.appendChild(b);
+            });
+            body.appendChild(row2);
+        }
         const x = document.createElement('button');
         x.type = 'button';
         x.textContent = '✕';
@@ -82572,6 +82716,41 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         setTimeout(() => { if (bar.parentNode) bar.remove(); }, 25000);
     }
 
+    /** 2026-12-13 [U31] 비파괴 중복 정리: 미리보기(무엇을 지울지) → 확인 → 정리. 다른 층 원본은 그대로, 지우기 전 자동 백업 */
+    async function previewAndCleanDuplicateNdt(bldg, floorCode, label, bar) {
+        if (!window.state || window.state.currentBuildingId !== bldg.id) {
+            window.showToast?.('이 건물을 연 상태에서 정리할 수 있습니다.', 'warning', 3500);
+            return;
+        }
+        const targets = await window.cleanDuplicateNdt(floorCode);
+        if (!targets || !targets.length) {
+            window.showToast?.(label + ': 다른 층과 겹치는 비파괴 항목이 없습니다.', 'info', 3000);
+            if (bar) bar.remove();
+            return;
+        }
+        const names = targets.slice(0, 12).map((t) => [t.category, t.location || t.name || ''].filter(Boolean).join(' ') || t.id).join('\n· ');
+        const ok = await window.appConfirm(label + '에서 다른 층과 똑같은 비파괴 ' + targets.length + '건을 지웁니다.\n· ' + names
+            + (targets.length > 12 ? '\n… 외 ' + (targets.length - 12) + '건' : '')
+            + '\n\n다른 층에 있는 원본은 그대로 둡니다. 지우기 전 내용은 이 기기에 자동 백업되어 「비파괴 중복 정리 전으로 되살리기」로 되돌릴 수 있습니다.');
+        if (!ok) return;
+        await window.cleanDuplicateNdt(floorCode, { apply: true });
+        window.showToast?.(label + '에서 겹친 비파괴 ' + targets.length + '건을 정리했습니다. 동기화하면 다른 기기에도 반영됩니다.', 'success', 5000);
+        if (bar) bar.remove();
+    }
+    function ndtDuplicateFloorsFor(bldgId) {
+        const health = window.BSA && window.BSA.dataHealth;
+        if (!health || typeof health.crossFloorDuplicateIds !== 'function' || typeof health.duplicatedRecordsOnFloor !== 'function') return [];
+        const dup = health.crossFloorDuplicateIds(window.state.ndtData, bldgId)
+            .concat(health.crossFloorDuplicateIds(window.state.ndtDisplacementGroups, bldgId));
+        const codes = new Set();
+        dup.forEach((d) => (d.floorCodes || []).forEach((c) => codes.add(c)));
+        return Array.from(codes).map((code) => ({
+            floorCode: code,
+            count: health.duplicatedRecordsOnFloor(window.state.ndtData, bldgId, code).length
+                + health.duplicatedRecordsOnFloor(window.state.ndtDisplacementGroups, bldgId, code).length
+        })).filter((f) => f.count > 0);
+    }
+
     /** 건물에 들어갈 때 조용히 한 번 확인해서 콘솔에 남기고, 화면 위 작은 배너로도 알린다 */
     const _dataHealthWarned = new Set();
     function warnIfBuildingDataLooksHollow(bldg) {
@@ -82579,13 +82758,17 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             const health = window.BSA && window.BSA.dataHealth;
             if (!health || !bldg || !bldg.id || _dataHealthWarned.has(bldg.id)) return;
             const bad = health.suspiciousFloors(window.state.defects, bldg.id);
-            if (!bad.length) return;
+            let ndtDupFloors = [];
+            try { ndtDupFloors = ndtDuplicateFloorsFor(bldg.id); } catch (_e) { ndtDupFloors = []; }
+            if (!bad.length && !ndtDupFloors.length) return;
             _dataHealthWarned.add(bldg.id);
-            console.warn('[데이터 점검] ' + (bldg.name || bldg.id)
-                + ' — 내용이 비어 보이는 층이 있습니다: '
-                + bad.map((r) => r.floorCode + '(' + r.reason + ')').join(' / ')
-                + '\n자세히 보려면 콘솔에 checkDataHealth()를 입력하세요.');
-            try { showDataHealthBanner(bldg, bad); } catch (_e) { /* 배너 실패는 무시 */ }
+            if (bad.length) {
+                console.warn('[데이터 점검] ' + (bldg.name || bldg.id)
+                    + ' — 내용이 비어 보이는 층이 있습니다: '
+                    + bad.map((r) => r.floorCode + '(' + r.reason + ')').join(' / ')
+                    + '\n자세히 보려면 콘솔에 checkDataHealth()를 입력하세요.');
+            }
+            try { showDataHealthBanner(bldg, bad, ndtDupFloors); } catch (_e) { /* 배너 실패는 무시 */ }
         } catch (e) {
             /* 점검이 앱을 막으면 안 된다 */
         }
@@ -86677,7 +86860,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             'auth/too-many-requests': '시도 횟수가 많습니다. 잠시 후 다시 시도해 주세요.'
         };
         const code = err && err.code;
-        box.textContent = (code && map[code]) ? map[code] : ((err && err.message) || '오류가 발생했습니다. 다시 시도해 주세요.');
+        box.textContent = (code && map[code]) ? map[code] : (bsaErrKo(err) || '오류가 발생했습니다. 다시 시도해 주세요.');
         box.style.display = 'block';
     }
 
@@ -87155,7 +87338,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                 if (!rows.length) $('adminPhotoRestoreSummary').textContent = '알맞은 사진 파일이 없습니다({층}_NO{번호}_{사진번호}.jpg).';
             } catch (e) {
                 console.warn('[사진 되살리기] 미리보기 실패:', e);
-                window.showToast('미리보기 실패: ' + (e && e.message ? e.message : e), 'error');
+                window.showToast('미리보기 실패: ' + bsaErrKo(e), 'error');
             }
             busy = false;
             if (rows.length) render();
@@ -87243,7 +87426,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             window.showToast(`「${cur}」을(를) 삭제(비활성)했습니다. 가입 검색에서 보이지 않습니다.`, 'success', 7000);
         } catch (e) {
             console.error('회사 비활성 실패:', e);
-            window.showToast('회사를 삭제하지 못했습니다: ' + (e && e.message ? e.message : e), 'error', 7000);
+            window.showToast('회사를 삭제하지 못했습니다: ' + bsaErrKo(e), 'error', 7000);
         } finally {
             window.hideLoading();
         }
@@ -87258,7 +87441,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             setCompanyRenameButtonVisible(true);
             window.showToast('회사를 복구했습니다.', 'success');
         } catch (e) {
-            window.showToast('복구하지 못했습니다: ' + (e && e.message ? e.message : e), 'error', 7000);
+            window.showToast('복구하지 못했습니다: ' + bsaErrKo(e), 'error', 7000);
         }
     };
 
@@ -87308,7 +87491,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             window.showToast(role === 'admin' ? `'${nm}'님을 관리자로 지정했습니다.` : `'${nm}'님의 관리자 권한을 해제했습니다.`, 'success');
         } catch (e) {
             console.error('관리자 지정/해제 오류:', e);
-            window.showToast('처리 중 오류가 발생했습니다: ' + (e && e.message ? e.message : e), 'error', 6000);
+            window.showToast('처리 중 오류가 발생했습니다: ' + bsaErrKo(e), 'error', 6000);
         }
     };
 
@@ -87341,7 +87524,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                 + (res.failed ? ` (직원 ${res.failed}명은 다음 로그인 때 맞춰집니다)` : ''), res.joinCodeFailed ? 'warning' : 'success', 9000);
         } catch (e) {
             console.error('회사 이름 변경 실패:', e);
-            window.showToast('회사 이름을 바꾸지 못했습니다: ' + (e && e.message ? e.message : e), 'error', 6000);
+            window.showToast('회사 이름을 바꾸지 못했습니다: ' + bsaErrKo(e), 'error', 6000);
         } finally {
             window.hideLoading();
         }
@@ -87869,7 +88052,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             showCompanyJoinOverlay('다른 회사를 검색해 다시 소속을 신청할 수 있습니다.');
         } catch (err) {
             console.error('회사 나가기 오류:', err);
-            window.showToast(err.message || '회사 나가기 중 오류가 발생했습니다.', 'error', 5000);
+            window.showToast(bsaErrKo(err) || '회사 나가기 중 오류가 발생했습니다.', 'error', 5000);
         } finally {
             window.hideLoading();
         }
@@ -87899,7 +88082,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             'auth/requires-recent-login': '보안을 위해 비밀번호를 다시 입력해 주세요.'
         };
         const code = err && err.code;
-        box.textContent = (code && map[code]) ? map[code] : ((err && err.message) || '계정 삭제 중 오류가 발생했습니다.');
+        box.textContent = (code && map[code]) ? map[code] : (bsaErrKo(err) || '계정 삭제 중 오류가 발생했습니다.');
         box.style.display = 'block';
     }
 

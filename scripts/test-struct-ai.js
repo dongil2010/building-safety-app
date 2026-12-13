@@ -112,7 +112,14 @@ assert.ok(fs.readFileSync(path.join(root, 'struct-plan.html'), 'utf8').includes(
     assert.ok(!AI.buildPrompt('기둥', [], null).includes('한 조각'));
     assert.ok(page.includes("if (step === '기둥' && AI.tileGrid) { runAiColumnsTiled(r, keep); return; }"), '페이지: AI ① 기둥은 조각으로');
     assert.ok(/var TILE_PX = 900, TILE_OVERLAP_PX = 80, TILE_PARALLEL = 3;/.test(page), '페이지: 조각 900px · 겹침 80px · 3개씩');
-    assert.ok(page.includes('/\\(429\\)/.test(String(err && err.message))'), '페이지: 429면 기다렸다 다시');
+    // 2026-12-13 [B51] 429 판단은 상태 코드로 — 한글 문구엔 「(429)」가 없다. 하루 한도는 다시 하지 않음
+    assert.ok(page.includes('AI.isRetryableRateLimit(err)'), '페이지: 분당 한도 429면 기다렸다 다시');
+    const mkErr = (status, message) => { const e = new Error(message); e.bsaGemini = { status, kind: 'retry' }; return e; };
+    assert.strictEqual(AI.isRetryableRateLimit(mkErr(429, '잠시(1분) 뒤 다시 시도해 주세요 — 1분에 20번까지입니다.')), true, '분당 한도(한글 문구)');
+    assert.strictEqual(AI.isRetryableRateLimit(mkErr(429, '오늘 AI 사용 한도(600번)를 넘었습니다. 내일 다시 쓸 수 있습니다.')), false, '하루 한도는 재시도 안 함');
+    assert.strictEqual(AI.isRetryableRateLimit(mkErr(429, 'AI 호출이 잠깐 많았습니다(1인 분당 20회·하루 600회). 1~2분 뒤 다시 시도해 주세요.')), true, '기본 429 문구');
+    assert.strictEqual(AI.isRetryableRateLimit(new Error('AI 오류 (429) — 잠시(1~2분) 뒤 다시 눌러 주세요: x')), true, '옛 문구(상태 없음)');
+    assert.strictEqual(AI.isRetryableRateLimit(mkErr(500, '서버 오류')), false, '429 아님');
 }
 
 console.log('test-struct-ai: ok');

@@ -9,6 +9,12 @@
 (function () {
     'use strict';
 
+    /** 2026-12-13 [T26] 오류를 한글 안내로(js/core/error-ko.js — 영어 원문이 그대로 나오지 않게) */
+    function errKoDE(e) {
+        if (typeof window !== 'undefined' && typeof window.describeErrorKo === 'function') return window.describeErrorKo(e);
+        return String((e && e.message) || e || '');
+    }
+
     var Z_INDEX = 20000; // 앱 창(12000)보다 위, 알림(100000)·로딩(100001)·확인창보다 아래
 
     // ---------- 샘플(기호) ----------
@@ -3933,7 +3939,7 @@
             hide();
         } catch (err) {
             console.error('[도면 편집] 저장 실패', err);
-            window.showToast && window.showToast('도면 저장 실패: ' + (err && err.message ? err.message : err), 'error', 6000);
+            window.showToast && window.showToast('도면 저장 실패: ' + errKoDE(err), 'error', 6000);
         } finally {
             if (S) S.saving = false;
             busy.hidden = true;
@@ -4011,7 +4017,7 @@
                 });
             }
         } catch (err) {
-            window.showToast && window.showToast(err && err.message ? err.message : String(err), 'warning', 5000);
+            window.showToast && window.showToast(errKoDE(err), 'warning', 5000);
             return;
         } finally {
             window.hideLoading && window.hideLoading();

@@ -20,7 +20,7 @@ assert.ok(hwpxStart > 0 && hwpxEnd > hwpxStart);
 const shared = ['function paginateSurveyDefects(', 'function formatSurveyReportNo(', 'function getReportSurveyRowValues(']
     .map((h) => extractFunction(app, h)).join('\n');
 const FP = {
-    "hwpxExport": "5013352c32993515", // 2026-12-13 내려받기 주소 해제를 10초 늦춤(큰 파일·모바일 끊김 방지) — 출력 내용은 그대로. 이전: 2026-12-10 비파괴 결과표 밑 마킹 메모 줄
+    "hwpxExport": "e28e9dee28f9d92e", // 2026-12-13 [T26] 실패 안내 3줄을 한글 오류 설명(bsaErrKo)으로 — 출력 내용은 그대로. 이전: 같은 날 내려받기 주소 해제 10초 늦춤
     "sharedRows": "0ce605cc38dd62c3", // 2026-11-11 번호 칸: 직접 준 하위번호(noManual, NO.74-2)는 꼬리 유지 — 일부러 바꿈
     "hwpx-survey-row-fit.js": "3d22dcdf170a4bc4",
     "hwpx-font-8pt.js": "792b4169159c5676",

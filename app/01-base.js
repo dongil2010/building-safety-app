@@ -1,4 +1,10 @@
 // @@app-part 01-base.js — app.js의 일부(단독 실행 안 됨). 고친 뒤 `node scripts/app-parts.js join`
+    /** 2026-12-13 [T26] 오류를 사람이 읽을 한글로(영어 원문이 안내에 그대로 나오지 않게) — js/core/error-ko.js */
+    function bsaErrKo(e) {
+        if (typeof window.describeErrorKo === 'function') return window.describeErrorKo(e);
+        return String((e && e.message) || e || '');
+    }
+    window.bsaErrKo = bsaErrKo;
 /* ==========================================================================
    스마트 건축물 안전점검 현장점검 시스템 — UI 부트스트랩
    전역 상태·IndexedDB·이미지 헬퍼: js/core/state.js

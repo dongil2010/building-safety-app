@@ -20,15 +20,22 @@
                 modal.style.display = 'none';
                 return false; // 로딩창은 아래 finally가 한 번만 닫는다(여기서도 닫으면 두 번 — B17)
             }
-            const bldg = window.state.currentBuilding || { id: 'default', name: '건축물', address: '서울특별시 강남구', inspector: '홍길동', date: '2026-07-29' };
+            // 2026-12-13 [T27] 건물·회사 정보가 비면 예시값(서울특별시 강남구·홍길동·(주)한국안전진단기술원)이 보고서에 들어갔다 → 빈칸
+            if (!window.state.currentBuilding) {
+                modal.classList.remove('open');
+                modal.style.display = 'none';
+                if (typeof window.showToast === 'function') window.showToast('보고서를 만들 건물을 먼저 열어 주세요.', 'warning', 3500);
+                return false;
+            }
+            const bldg = window.state.currentBuilding;
             const currentBldgId = bldg.id || state.currentBuildingId || 'default';
 
-            const compName = window.state.companyName || localStorage.getItem('building_company_name') || bldg.companyName || '(주)한국안전진단기술원';
+            const compName = window.state.companyName || localStorage.getItem('building_company_name') || bldg.companyName || '';
             const iType = (document.getElementById('selectInspectionType') ? document.getElementById('selectInspectionType').value : null) || bldg.inspectionType || '정밀안전점검';
             const iYear = (document.getElementById('selectInspectionYear') ? document.getElementById('selectInspectionYear').value : null) || bldg.inspectionYear || '2026년';
             const iPeriod = (document.getElementById('selectInspectionPeriod') ? document.getElementById('selectInspectionPeriod').value : null) || bldg.inspectionPeriod || '하반기';
 
-            const cleanBldgName = bldg.name.replace(/^🏢\s*/,'');
+            const cleanBldgName = String(bldg.name || '').replace(/^🏢\s*/,'');
             const reportTitleHeader = `${cleanBldgName} ${iYear} ${iPeriod} ${iType}`;
 
             // 2. Preload all floor drawing images asynchronously BEFORE rendering report pages!
@@ -400,30 +407,23 @@
                                 ${curSecNo1}. 비파괴 장비 조사 (${catLabel}) 결과표
                             </h2>
 
-                            <table style="width: 100%; border-collapse: collapse; font-size: 0.81rem; text-align: center; margin-bottom: 0.4rem;">
+                            ${(() => {
+                                // 2026-12-13 [B50] 엑셀과 같은 칸 — 강도: 설계기준·추정강도·강도비·등급, 탄산화: 깊이·피복·잔존피복·잔존수명
+                                const tb = (typeof window.ndtStrengthCarbTable === 'function')
+                                    ? window.ndtStrengthCarbTable(catLabel, stdItems, bldg)
+                                    : { header: ['조사번호', '측정위치', '부재명'], rows: stdItems.map((it) => [it.no, it.location, memberNameOut(it.component)]) };
+                                const cell = (v) => escapeReportHtml(v == null || v === '' ? '-' : String(v));
+                                return `<table style="width: 100%; border-collapse: collapse; font-size: 0.76rem; text-align: center; margin-bottom: 0.4rem;">
                                 <thead>
                                     <tr style="background: #f8fafc; color: #1e293b; border-bottom: 2px solid #cbd5e1;">
-                                        <th style="padding: 0.45rem 0.3rem; border: 1px solid #cbd5e1;">관리번호</th>
-                                        <th style="padding: 0.45rem 0.3rem; border: 1px solid #cbd5e1;">측정위치</th>
-                                        <th style="padding: 0.45rem 0.3rem; border: 1px solid #cbd5e1;">부재명</th>
-                                        <th style="padding: 0.45rem 0.3rem; border: 1px solid #cbd5e1;">측정수치</th>
-                                        <th style="padding: 0.45rem 0.3rem; border: 1px solid #cbd5e1;">평균결과</th>
-                                        <th style="padding: 0.45rem 0.3rem; border: 1px solid #cbd5e1;">상태판정</th>
+                                        ${tb.header.map((h) => `<th style="padding: 0.4rem 0.25rem; border: 1px solid #cbd5e1;">${escapeReportHtml(h)}</th>`).join('')}
                                     </tr>
                                 </thead>
                                 <tbody>
-                                    ${stdItems.map(item => `
-                                        <tr>
-                                            <td style="padding:0.4rem 0.3rem; border:1px solid #e2e8f0; font-weight:800; color:#2a2a2a;">${escapeReportHtml(item.no || 'NO.01')}</td>
-                                            <td style="padding:0.4rem 0.3rem; border:1px solid #e2e8f0;">${escapeReportHtml(item.location || '위치미지정')}</td>
-                                            <td style="padding:0.4rem 0.3rem; border:1px solid #e2e8f0;">${escapeReportHtml(memberNameOut(item.component) || '')}</td>
-                                            <td style="padding:0.4rem 0.3rem; border:1px solid #e2e8f0; font-family:monospace;">${escapeReportHtml(item.valuesText || '-')}</td>
-                                            <td style="padding:0.4rem 0.3rem; border:1px solid #e2e8f0; font-weight:800; color:#16a34a;">${escapeReportHtml(item.avgValue || '-')}</td>
-                                            <td style="padding:0.4rem 0.3rem; border:1px solid #e2e8f0; font-weight:700;">${escapeReportHtml(item.status || '양호')}</td>
-                                        </tr>
-                                    `).join('')}
+                                    ${tb.rows.map((r) => `<tr>${r.map((v, ci) => `<td style="padding:0.35rem 0.25rem; border:1px solid #e2e8f0;${ci === 0 ? ' font-weight:800; color:#2a2a2a;' : ''}">${cell(v)}</td>`).join('')}</tr>`).join('')}
                                 </tbody>
-                            </table>
+                            </table>`;
+                            })()}
 
                             <div style="margin-top: auto; padding-top: 0.6rem; border-top: 1px solid #e2e8f0; display: flex; justify-content: space-between; align-items: center; font-size: 0.8rem; color: #475569;">
                                 <span>🏢 점검수행기관: <strong style="color: #1f1f1f; font-weight: 800;">${escapeReportHtml(compName)}</strong></span>
@@ -819,7 +819,11 @@
             const bldg = window.state.currentBuilding || { name: '건축물_점검보고서' };
             const bldgName = (bldg.name || '건축물').replace(/^🏢\s*/, '').replace(/[^a-zA-Z0-9가-힣_-]/g, '_');
             const dateStr = bsaKoreaDateStr().replace(/-/g, '');
-            const filename = `${bldgName}_정밀안전점검_보고서_${dateStr}.pdf`;
+            // 2026-12-13 [T28] 정기점검·3종 보고서도 「정밀안전점검」으로 저장되던 것 — 미리보기 제목과 같은 점검 종류를 쓴다
+            const typeSel = document.getElementById('selectInspectionType');
+            const typeName = String((typeSel && typeSel.value) || bldg.inspectionType || '안전점검')
+                .replace(/\s+/g, '').replace(/[^a-zA-Z0-9가-힣_-]/g, '_') || '안전점검';
+            const filename = `${bldgName}_${typeName}_보고서_${dateStr}.pdf`;
 
             const element = document.getElementById('printableReportArea') || document.getElementById('modalReportPreviewBody');
             if (!element) {
@@ -846,7 +850,7 @@
                     const pageH = pdf.internal.pageSize.getHeight();
 
                     const loadingTextEl = document.querySelector('#globalLoadingOverlay .loading-text');
-                    let failedPages = 0;
+                    const failedPageNos = [];
                     for (let i = 0; i < pageBlocks.length; i++) {
                         // showLoading()을 반복 호출하면 내부 카운터(_loadingDepth)가 계속 올라가
                         // 끝나고 hideLoading()을 한 번만 불러선 로딩창이 영영 안 사라지므로,
@@ -860,14 +864,27 @@
                             if (i > 0) pdf.addPage();
                             pdf.addImage(imgData, 'JPEG', 0, 0, pageW, imgHeight);
                         } catch (pageErr) {
-                            failedPages++;
+                            // 2026-12-13 [I24] 실패한 쪽을 조용히 빼면 쪽 번호·목차가 어긋난다 → 빈 쪽에 안내를 넣어 자리를 지킨다
+                            failedPageNos.push(i + 1);
                             console.error(`PDF page ${i + 1} render error:`, pageErr);
+                            try {
+                                if (i > 0) pdf.addPage();
+                                const msg = document.createElement('canvas');
+                                msg.width = 1240; msg.height = 1754;
+                                const mc = msg.getContext('2d');
+                                mc.fillStyle = '#ffffff'; mc.fillRect(0, 0, msg.width, msg.height);
+                                mc.fillStyle = '#b91c1c'; mc.font = 'bold 44px "Malgun Gothic", sans-serif'; mc.textAlign = 'center';
+                                mc.fillText(`${i + 1}쪽을 그림으로 만들지 못했습니다.`, msg.width / 2, msg.height / 2 - 30);
+                                mc.fillStyle = '#475569'; mc.font = '32px "Malgun Gothic", sans-serif';
+                                mc.fillText('미리보기에서 이 쪽을 확인한 뒤 PDF를 다시 만들어 주세요.', msg.width / 2, msg.height / 2 + 40);
+                                pdf.addImage(msg.toDataURL('image/jpeg', 0.9), 'JPEG', 0, 0, pageW, pageH);
+                            } catch (_blankErr) { /* 빈 쪽도 못 넣으면 건너뜀 */ }
                         }
                     }
 
                     pdf.save(filename);
-                    if (failedPages && typeof window.showToast === 'function') {
-                        window.showToast(`PDF ${failedPages}개 페이지 캡처에 실패했습니다. 파일을 확인해 주세요.`, 'warning', 5000);
+                    if (failedPageNos.length && typeof window.showToast === 'function') {
+                        window.showToast(`PDF ${failedPageNos.length}개 쪽(${failedPageNos.slice(0, 10).join('·')}${failedPageNos.length > 10 ? '…' : ''}쪽)을 그림으로 만들지 못해 빈 쪽으로 넣었습니다. 미리보기에서 그 쪽을 확인해 주세요.`, 'warning', 9000);
                     }
                 } else {
                     window.print();
@@ -3057,7 +3074,7 @@
             }
         } catch (err) {
             console.error('HWPX export error:', err);
-            window.showToast('hwpx 생성 중 오류가 발생했습니다: ' + err.message, 'error', 5000);
+            window.showToast('hwpx 생성 중 오류가 발생했습니다: ' + bsaErrKo(err), 'error', 5000);
         } finally {
             _hwpxRenderBldgOverride = null;
             window.hideLoading();
@@ -3228,7 +3245,7 @@
                 : { bldgId, token, name, round, at: Date.now(), error: '앱에서 상태조사표를 만들지 못했습니다(취소했거나 결함이 없음).' });
             if (got) window.showToast('보고서 요약 창으로 보냈습니다.', 'success', 3000);
         } catch (e) {
-            window.showToast('보고서 요약으로 보내지 못했습니다: ' + (e.message || e), 'error', 5000);
+            window.showToast('보고서 요약으로 보내지 못했습니다: ' + bsaErrKo(e), 'error', 5000);
         }
     };
 
@@ -3330,7 +3347,7 @@
             }
         } catch (err) {
             console.error('HWPX export error:', err);
-            window.showToast('hwpx 생성 중 오류가 발생했습니다: ' + err.message, 'error', 5000);
+            window.showToast('hwpx 생성 중 오류가 발생했습니다: ' + bsaErrKo(err), 'error', 5000);
         } finally {
             window.hideLoading();
         }
@@ -9322,7 +9339,7 @@
             .map((id) => document.getElementById(id))
             .filter(Boolean);
         if (!reviewBtns.length || !panel) return;
-        const safeRun = () => { try { runReportReview(); } catch (err) { window.showToast?.('검토하지 못했습니다: ' + (err && err.message ? err.message : err), 'error', 4000); } };
+        const safeRun = () => { try { runReportReview(); } catch (err) { window.showToast?.('검토하지 못했습니다: ' + bsaErrKo(err), 'error', 4000); } };
         const safeTrigger = async () => {
             try {
                 const bldg = state.currentBuilding;
@@ -9340,7 +9357,7 @@
                 }
                 safeRun();
             } catch (err) {
-                window.showToast?.('검토하지 못했습니다: ' + (err && err.message ? err.message : err), 'error', 4000);
+                window.showToast?.('검토하지 못했습니다: ' + bsaErrKo(err), 'error', 4000);
             }
         };
         reviewBtns.forEach((b) => b.addEventListener('click', safeTrigger));
@@ -9467,7 +9484,12 @@
     const btnSaveHomeCompany = document.getElementById('btnSaveHomeCompanyName');
     if (btnSaveHomeCompany) {
         btnSaveHomeCompany.addEventListener('click', () => {
-            const val = (document.getElementById('inputHomeCompanyName')?.value || '').trim() || '(주)한국안전진단기술원';
+            // 2026-12-13 [T27] 비우면 예시 회사명((주)한국안전진단기술원)이 저장돼 보고서 표지에 나갔다 → 이름을 받는다
+            const val = (document.getElementById('inputHomeCompanyName')?.value || '').trim();
+            if (!val) {
+                window.showToast('점검 수행회사명을 입력해 주세요.', 'warning', 3000);
+                return;
+            }
             window.state.companyName = val;
             localStorage.setItem('building_company_name', val);
             window.showToast(`점검 수행회사명이 '${val}'(으)로 저장되었습니다.`, 'success');
