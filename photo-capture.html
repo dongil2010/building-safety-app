@@ -193,6 +193,9 @@
     // 아직 못 보낸 사진 — { id, dataUrl, wrap, badge, state: 'sending'|'failed' }
     const pending = new Map();
     const SEND_TIMEOUT_MS = 30000;
+    // 2026-12-13 [B26] 중계 사진은 임시 — expireAt(TTL)이 지나면 Firestore가 지운다(약 900KB 문서가 영구히 쌓이던 것).
+    //   연동은 30분이면 끊기므로 하루면 넉넉하다. TTL 정책: firestore.indexes.json fieldOverrides(photos.expireAt)
+    const RELAY_TTL_MS = 24 * 60 * 60 * 1000;
 
     function updateCounter() {
         const counterEl = document.getElementById('counter');
@@ -271,7 +274,8 @@
             try {
                 await withTimeout(ref.set({
                     dataUrl: entry.dataUrl,
-                    createdAt: firebase.firestore.FieldValue.serverTimestamp()
+                    createdAt: firebase.firestore.FieldValue.serverTimestamp(),
+                    expireAt: firebase.firestore.Timestamp.fromMillis(Date.now() + RELAY_TTL_MS)
                 }), SEND_TIMEOUT_MS);
             } catch (err) {
                 // 규칙상 사진 문서는 새로 만들기만 된다(고치기 불가). 앞서 시간 초과로 보인 전송이 실제로는 들어갔으면

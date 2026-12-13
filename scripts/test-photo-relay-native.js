@@ -160,6 +160,8 @@ function mockPlugin(inbox) {
         assert.strictEqual(relay.validateHotspotInput('Galaxy Tab S9', 'abcd1234'), null);
         assert.strictEqual(relay.validateHotspotInput('열린핫스팟', ''), null, '암호 없는 핫스팟 허용');
         assert.ok(relay.validateHotspotInput('가'.repeat(11), 'abcd1234'), '33바이트 이상 이름 거부');
+        assert.ok(/한글 약 10자/.test(relay.validateHotspotInput('가'.repeat(11), 'abcd1234')), '[T14] 한글 길이 안내');
+        assert.ok(/한글 불가/.test(relay.validateHotspotInput('Galaxy', '비밀번호1234')), '[T14] 암호는 ASCII만');
         const mem = { v: {}, getItem(k) { return this.v[k] || null; }, setItem(k, x) { this.v[k] = x; } };
         assert.strictEqual(relay.loadManualHotspot(mem), null);
         relay.saveManualHotspot(mem, { ssid: 'Galaxy Tab S9', password: 'abcd1234', security: 'SAE' });

@@ -9247,6 +9247,8 @@
         if (!target) return;
         openAddDefectModal(target.x, target.y, target.targetX, target.targetY, target, null, { revealMarkingAboveDrawer: true });
     }
+    // 2026-12-13 [U15] 통계 탭 「입력 확인이 필요한 결함」도 검토 패널처럼 번호 → 층 이동 + 수정창
+    window.openDefectEditFromReportReview = openDefectEditFromReportReview;
     (function bindReportReview() {
         const panel = document.getElementById('reportReviewPanel');
         const reviewBtns = ['btnModalReportReview', 'btnHeaderReportReview']

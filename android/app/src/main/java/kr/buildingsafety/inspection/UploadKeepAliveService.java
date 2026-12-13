@@ -205,6 +205,30 @@ public class UploadKeepAliveService extends Service {
             .build();
     }
 
+    /**
+     * 2026-12-13 [I10] Android 15(API 35)부터 dataSync 전경 서비스는 하루 6시간을 넘기면 이 콜백이 오고,
+     * 몇 초 안에 stopSelf 하지 않으면 OS가 앱을 강제 종료한다(ForegroundServiceDidNotStopInTimeException).
+     * 지금 compileSdk(34)에는 이 메서드가 없어 @Override 를 달지 못한다 — 시그니처가 같아서 API 35 기기에서는
+     * 그대로 재정의로 불린다. targetSdk 를 35로 올리면 @Override 를 붙인다.
+     * 남은 사진은 기기에 그대로 있고, 다음에 앱을 열면(전경) 다시 올린다.
+     */
+    @SuppressWarnings("unused")
+    public void onTimeout(int startId, int fgsType) {
+        onForegroundTimeout();
+    }
+
+    /** API 34 shortService 형 콜백(같은 처리) */
+    @SuppressWarnings("unused")
+    public void onTimeout(int startId) {
+        onForegroundTimeout();
+    }
+
+    private void onForegroundTimeout() {
+        android.util.Log.w("BsaBgUpload", "foreground service time limit reached — stopping");
+        stoppedByUser = true;   // 뒤에서 곧장 다시 띄우지 않는다(「중지」와 같게 — 다 올리거나 앱을 새로 켜면 풀림)
+        shutdown();
+    }
+
     @Override
     public void onDestroy() {
         releaseWake();

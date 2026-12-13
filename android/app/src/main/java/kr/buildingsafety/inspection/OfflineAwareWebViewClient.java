@@ -126,20 +126,29 @@ public class OfflineAwareWebViewClient extends BridgeWebViewClient {
             try {
                 c = (HttpURLConnection) new URL(u.toString()).openConnection();
                 // 2026-11-06 saved copy exists: don't make a weak signal hold up app start, use the copy
-                boolean hasCopy = body.exists();
-                c.setConnectTimeout(hasCopy ? FAST_CONNECT_MS : 8000);
-                c.setReadTimeout(hasCopy ? FAST_READ_MS : 20000);
+                // 2026-12-13 [B23] ...but only if the copy is the version the page asked for (?v=).
+                //   A new index.html asks app.js?v=NEW; if the saved app.js is from ?v=OLD, cutting the 5MB download
+                //   at FAST_READ_MS on a weak signal served the old app.js under the new HTML (version mix-up errors).
+                //   So a known-stale copy gets the full timeouts.
+                String[] old = readMeta(meta);
+                String wantVer = versionOf(u);
+                boolean copyIsCurrent = body.exists() && (wantVer.isEmpty() || wantVer.equals(old[3]));
+                c.setConnectTimeout(copyIsCurrent ? FAST_CONNECT_MS : 8000);
+                c.setReadTimeout(copyIsCurrent ? FAST_READ_MS : 20000);
                 c.setInstanceFollowRedirects(true);
                 for (Map.Entry<String, String> h : request.getRequestHeaders().entrySet()) {
                     String k = h.getKey();
                     if (k == null || !FORWARD_HEADERS.contains(k.toLowerCase(Locale.ROOT))) continue;
                     c.setRequestProperty(k, h.getValue());
                 }
-                String[] old = readMeta(meta);
                 if (body.exists() && old[1].length() > 0) c.setRequestProperty("If-None-Match", old[1]);
                 if (body.exists() && old[2].length() > 0) c.setRequestProperty("If-Modified-Since", old[2]);
                 int code = c.getResponseCode();
                 if (code == 304 && body.exists()) {
+                    // the server says the saved copy IS this version — remember that
+                    if (!wantVer.isEmpty() && !wantVer.equals(old[3])) {
+                        writeMeta(meta, old[0], old[1], old[2], wantVer);
+                    }
                     return respond(u, readAll(new FileInputStream(body)), old[0]);
                 }
                 if (code == 200) {
@@ -147,7 +156,7 @@ public class OfflineAwareWebViewClient extends BridgeWebViewClient {
                     if (c.getContentLength() > MAX_BODY_BYTES) return null; // 너무 크면 WebView 가 직접 받게
                     byte[] data = readAll(c.getInputStream(), MAX_BODY_BYTES);
                     if (data == null) return null;
-                    save(body, meta, data, mime, c.getHeaderField("ETag"), c.getHeaderField("Last-Modified"));
+                    save(body, meta, data, mime, c.getHeaderField("ETag"), c.getHeaderField("Last-Modified"), wantVer);
                     return respond(u, data, mime);
                 }
                 if (code >= 400 && code < 500) return null; // let the WebView show the real error
@@ -180,12 +189,14 @@ public class OfflineAwareWebViewClient extends BridgeWebViewClient {
 
     private WebResourceResponse respond(Uri u, byte[] data, String mimeFull) {
         String mime = mimeFull == null ? guessMime(u.getPath()) : mimeFull.split(";")[0].trim();
-        String enc = "UTF-8";
+        if (mime.isEmpty() || "application/octet-stream".equals(mime)) mime = guessMime(u.getPath());
         InputStream in = new ByteArrayInputStream(data);
         if (isAppUrl(u) && isHtml(u, mime)) {
             mime = "text/html";
             in = inject(in);
         }
+        // 2026-12-13 [B23] 글자 파일만 UTF-8 — .hwpx·.woff2·.png·.wasm 같은 바이너리에 문자 인코딩을 붙이지 않는다
+        String enc = isTextMime(mime) ? "UTF-8" : null;
         Map<String, String> headers = new HashMap<>();
         headers.put("Cache-Control", "no-cache");
         // 앱 자기 파일은 같은 출처라 필요 없다. 바깥 라이브러리(CDN)는 원래 서버도 * 를 주고, 글꼴·모듈은 이게 있어야 읽힌다.
@@ -209,7 +220,23 @@ public class OfflineAwareWebViewClient extends BridgeWebViewClient {
         }
     }
 
-    private static String guessMime(String path) {
+    static boolean isTextMime(String mime) {
+        String m = mime == null ? "" : mime.toLowerCase(Locale.ROOT);
+        return m.startsWith("text/") || m.endsWith("/json") || m.endsWith("+json") || m.endsWith("/xml") || m.endsWith("+xml")
+            || m.equals("application/javascript") || m.equals("application/x-javascript") || m.equals("application/ecmascript");
+    }
+
+    /** ?v= 값(배포 버전 토큰). 없으면 "" */
+    static String versionOf(Uri u) {
+        try {
+            String v = u == null ? null : u.getQueryParameter("v");
+            return v == null ? "" : v.trim();
+        } catch (Exception e) {
+            return "";
+        }
+    }
+
+    static String guessMime(String path) {
         String p = path == null ? "" : path.toLowerCase(Locale.ROOT);
         if (p.endsWith("/") || p.endsWith(".html")) return "text/html";
         if (p.endsWith(".js") || p.endsWith(".mjs")) return "application/javascript";
@@ -223,16 +250,24 @@ public class OfflineAwareWebViewClient extends BridgeWebViewClient {
         if (p.endsWith(".woff")) return "font/woff";
         if (p.endsWith(".ttf")) return "font/ttf";
         if (p.endsWith(".wasm")) return "application/wasm";
+        if (p.endsWith(".pdf")) return "application/pdf";
+        if (p.endsWith(".xlsx")) return "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+        if (p.endsWith(".xls")) return "application/vnd.ms-excel";
+        if (p.endsWith(".gif")) return "image/gif";
+        if (p.endsWith(".ico")) return "image/x-icon";
+        if (p.endsWith(".txt")) return "text/plain";
+        if (p.endsWith(".xml")) return "application/xml";
         if (p.endsWith(".hwpx") || p.endsWith(".zip")) return "application/octet-stream";
         return "application/octet-stream";
     }
 
+    /** mime, etag, last-modified, ?v= of the saved copy (2026-12-13: 4th line; older metas have 3 → "") */
     private static String[] readMeta(File meta) {
-        String[] out = new String[] { "", "", "" };
+        String[] out = new String[] { "", "", "", "" };
         try {
             if (!meta.exists()) return out;
             String[] parts = new String(readAll(new FileInputStream(meta)), "UTF-8").split("\n", -1);
-            for (int i = 0; i < 3 && i < parts.length; i++) out[i] = parts[i].trim();
+            for (int i = 0; i < 4 && i < parts.length; i++) out[i] = parts[i].trim();
         } catch (Exception ignored) { }
         return out;
     }
@@ -242,9 +277,18 @@ public class OfflineAwareWebViewClient extends BridgeWebViewClient {
      * 이름 바꾸기 실패도 보지 않았다. 요청마다 다른 임시 이름에 다 쓴 뒤 바꾼다(실패하면 임시 파일을 지우고 예전 사본 유지).
      */
     static void save(File body, File meta, byte[] data, String mime, String etag, String lastMod) {
-        writeAtomically(body, data);
+        save(body, meta, data, mime, etag, lastMod, "");
+    }
+
+    static void save(File body, File meta, byte[] data, String mime, String etag, String lastMod, String ver) {
+        if (!writeAtomically(body, data)) return; // body not replaced → keep the old meta that describes it
+        writeMeta(meta, mime, etag, lastMod, ver);
+    }
+
+    static void writeMeta(File meta, String mime, String etag, String lastMod, String ver) {
         try {
-            writeAtomically(meta, ((mime == null ? "" : mime) + "\n" + (etag == null ? "" : etag) + "\n" + (lastMod == null ? "" : lastMod)).getBytes("UTF-8"));
+            writeAtomically(meta, ((mime == null ? "" : mime) + "\n" + (etag == null ? "" : etag) + "\n"
+                + (lastMod == null ? "" : lastMod) + "\n" + (ver == null ? "" : ver)).getBytes("UTF-8"));
         } catch (Exception ignored) { }
     }
 

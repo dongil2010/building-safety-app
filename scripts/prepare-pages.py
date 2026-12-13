@@ -24,6 +24,10 @@ FILES = [
     "report-summary.html",
     "struct-plan.html",
     "web-version.json",
+    "offline.html",  # 2026-12-13 [B20] 현장 앱 오프라인 안내 화면 — 빠지면 offline-precache가 404로 매번 실패
+    # 2026-12-13 [I11] PWA 설치 아이콘(manifest.json icons)
+    "branding/dongil-app-icon-192.png",
+    "branding/dongil-app-icon-512.png",
 ]
 DIRS = ["js", "templates", "vendor"]  # vendor: 밖에서 만든 번들 자리(2026-11-04 평가 탭·SAFETY357 삭제로 지금은 비어 있음 — 없으면 건너뜀)
 
@@ -62,6 +66,7 @@ def main() -> None:
     for name in FILES:
         src = ROOT / name
         if src.exists():
+            (OUT / name).parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(src, OUT / name)
 
     for name in DIRS:

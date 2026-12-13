@@ -276,8 +276,16 @@ public final class SnapProtocol {
     /** 휴대폰 핫스팟 이름·암호 검사. 문제 없으면 null, 있으면 고칠 말. */
     public static String checkHotspotInput(String ssid, String password) {
         if (ssid == null || ssid.trim().isEmpty()) return "핫스팟 이름을 넣어 주세요.";
-        if (ssid.trim().getBytes(StandardCharsets.UTF_8).length > 32) return "핫스팟 이름이 너무 깁니다(영문 32자까지).";
-        if (password != null && !password.isEmpty() && (password.length() < 8 || password.length() > 63)) return "암호는 8~63자입니다.";
+        // 2026-12-13 [T14] 이름 한도는 32바이트 — 한글은 한 자에 3바이트라 10자까지만 들어간다
+        if (ssid.trim().getBytes(StandardCharsets.UTF_8).length > 32) return "핫스팟 이름이 너무 깁니다(영문 32자, 한글 약 10자까지).";
+        if (password != null && !password.isEmpty()) {
+            // WPA2 암호는 영문·숫자·기호(ASCII) 8~63자 — 한글·이모지는 쓸 수 없다
+            for (int i = 0; i < password.length(); i++) {
+                char ch = password.charAt(i);
+                if (ch < 0x20 || ch > 0x7e) return "암호에는 영문·숫자·기호만 쓸 수 있습니다(한글 불가).";
+            }
+            if (password.length() < 8 || password.length() > 63) return "암호는 영문·숫자·기호 8~63자입니다.";
+        }
         return null;
     }
 

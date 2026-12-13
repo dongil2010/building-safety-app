@@ -171,4 +171,12 @@ assert.ok(!/\.bsa-mkp-landscape/.test(css), '가로 8×2 스타일 없음');
     assert.strictEqual(fn(other), false, '다른 곳');
 }
 
+// [I12] 모달이 숨어 칸이 화면에서 사라지면 키패드를 닫는다(값은 보내지 않음)
+{
+    const src = require('fs').readFileSync(require('path').join(__dirname, '..', 'js', 'shared', 'measure-keypad.js'), 'utf8');
+    assert.ok(/function isFieldGone\(el\)[\s\S]{0,400}getClientRects\(\)\.length === 0/.test(src), '숨은 칸 판정');
+    assert.ok(/if \(isFieldGone\(state\.field\)\) close\(false\);/.test(src), '열린 동안 감시');
+    assert.ok(/function close\(commit, blur\) \{\s*stopRepeat\(\);\s*stopWatch\(\);/.test(src), '닫으면 감시 멈춤');
+}
+
 console.log('test-measure-keypad: ok');

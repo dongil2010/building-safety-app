@@ -269,8 +269,35 @@
         raf: 0,
         lastPointerType: '',
         lastPointerAt: 0,
-        downInPad: false
+        downInPad: false,
+        watchTimer: 0
     };
+
+    /**
+     * 2026-12-13 [I12] 칸이 화면에서 사라졌는지 — 떼어졌거나(!isConnected) 칸·조상이 숨겨짐(display:none).
+     * 모달을 ESC·닫기·뒤로가기로 숨기면 칸은 문서에 남아 있어서 예전엔 키패드만 떠 있었다.
+     * (offsetParent는 position:fixed 칸에서 늘 null이라 getClientRects로 본다)
+     */
+    function isFieldGone(el) {
+        if (!el || !el.isConnected) return true;
+        try {
+            if (typeof el.getClientRects === 'function' && el.getClientRects().length === 0) return true;
+        } catch (_e) { /* 판정 못 하면 있다고 본다 */ }
+        return false;
+    }
+
+    function startWatch() {
+        stopWatch();
+        state.watchTimer = setInterval(function () {
+            if (!state.field) { stopWatch(); return; }
+            // 숨겨진 칸에는 change를 보내지 않는다 — 취소로 닫은 창에 값이 다시 들어가지 않게
+            if (isFieldGone(state.field)) close(false);
+        }, 250);
+    }
+
+    function stopWatch() {
+        if (state.watchTimer) { clearInterval(state.watchTimer); state.watchTimer = 0; }
+    }
 
     function prepField(el) {
         if (el.dataset.mkpPrepared === '1') return;
@@ -487,7 +514,7 @@
         var el = state.field;
         var pad = state.pad;
         if (!el || !pad || pad.hidden) return;
-        if (!el.isConnected) { close(false); return; }
+        if (isFieldGone(el)) { close(false); return; }
         renderKeys();
         var vp = viewportBox();
         var r = el.getBoundingClientRect();
@@ -529,6 +556,7 @@
         state.pad.hidden = false;
         document.documentElement.classList.add('bsa-mkp-open');
         el.classList.add('bsa-mkp-active');
+        startWatch();
         position();
         // 칸이 든 창이 아직 미끄러져 들어오는 중이면 위 위치는 틀리다 — 멈춘 뒤 다시 잡는다
         setTimeout(function () { if (state.field === el) { state.scrolled = false; schedulePosition(); } }, 340);
@@ -537,6 +565,7 @@
     /** commit: 값이 바뀌었으면 change 발송. blur: 칸 포커스도 뺀다(완료 키) */
     function close(commit, blur) {
         stopRepeat();
+        stopWatch();
         var el = state.field;
         state.field = null;
         if (state.pad) state.pad.hidden = true;
@@ -655,6 +684,7 @@
     api.close = function () { close(true, false); };
     api.isOpen = function () { return !!(state.field && state.pad && !state.pad.hidden); };
     api.activeField = function () { return state.field; };
+    api.isFieldGone = isFieldGone;
 
     // mobile-keyboard.js보다 먼저 focusin을 잡도록 index.html에서 그보다 앞에 로드한다
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);

@@ -53,7 +53,7 @@ public class AppUpdatePlugin extends Plugin {
             ret.put("packageName", activity.getPackageName());
             call.resolve(ret);
         } catch (Exception e) {
-            call.reject("버전 조회 실패: " + e.getMessage(), e);
+            call.reject("앱 버전 정보를 읽지 못했습니다.", e);
         }
     }
 
@@ -83,7 +83,7 @@ public class AppUpdatePlugin extends Plugin {
             }
             call.resolve();
         } catch (Exception e) {
-            call.reject("설정 화면을 열 수 없습니다: " + e.getMessage(), e);
+            call.reject("설정 화면을 열 수 없습니다. 휴대폰 설정에서 직접 「알 수 없는 앱 설치」를 허용해 주세요.", e);
         }
     }
 
@@ -108,7 +108,7 @@ public class AppUpdatePlugin extends Plugin {
         String rawSha = call.getString("sha256");
         String wantSha = UpdateSafety.normalizeSha256(rawSha);
         if (rawSha != null && !rawSha.trim().isEmpty() && wantSha == null) {
-            call.reject("업데이트 정보의 sha256 형식이 이상합니다", "BAD_SHA256");
+            call.reject("업데이트 파일 검증값(SHA-256) 형식이 올바르지 않습니다.", "BAD_SHA256");
             return;
         }
 
@@ -139,12 +139,12 @@ public class AppUpdatePlugin extends Plugin {
                 conn.connect();
                 int code = conn.getResponseCode();
                 if (code < 200 || code >= 300) {
-                    call.reject("APK 다운로드 실패 (HTTP " + code + ")");
+                    call.reject("업데이트 파일을 받지 못했습니다(서버 응답 " + code + "). 잠시 뒤 다시 시도해 주세요.");
                     return;
                 }
                 long declared = Build.VERSION.SDK_INT >= Build.VERSION_CODES.N ? conn.getContentLengthLong() : conn.getContentLength();
                 if (declared > UpdateSafety.MAX_APK_BYTES) {
-                    call.reject("APK 가 너무 큽니다", "TOO_LARGE");
+                    call.reject("APK가 너무 큽니다.", "TOO_LARGE");
                     return;
                 }
 
@@ -157,7 +157,7 @@ public class AppUpdatePlugin extends Plugin {
                     int n;
                     while ((n = in.read(buf)) >= 0) {
                         total += n;
-                        if (total > UpdateSafety.MAX_APK_BYTES) throw new java.io.IOException("APK 가 너무 큽니다");
+                        if (total > UpdateSafety.MAX_APK_BYTES) throw new ApkTooLargeException();
                         md.update(buf, 0, n);
                         out.write(buf, 0, n);
                     }
@@ -165,12 +165,12 @@ public class AppUpdatePlugin extends Plugin {
                 }
                 final String gotSha = UpdateSafety.hex(md.digest());
                 if (wantSha != null && !UpdateSafety.sameHex(wantSha, gotSha)) {
-                    call.reject("받은 APK 가 업데이트 정보와 다릅니다(SHA-256 불일치) — 설치하지 않습니다", "SHA256_MISMATCH");
+                    call.reject("받은 APK가 업데이트 정보와 다릅니다(SHA-256 불일치) — 설치하지 않습니다.", "SHA256_MISMATCH");
                     return;
                 }
                 String apkProblem = checkArchive(tmp);
                 if (apkProblem != null) {
-                    call.reject("받은 APK 를 설치하지 않습니다: " + apkProblem, "UNTRUSTED_APK");
+                    call.reject("받은 APK를 설치하지 않습니다: " + apkProblem, "UNTRUSTED_APK");
                     return;
                 }
                 final File outFile = new File(dir, "bsa-update.apk");
@@ -193,11 +193,11 @@ public class AppUpdatePlugin extends Plugin {
                         ret.put("sha256", gotSha);
                         call.resolve(ret);
                     } catch (Exception e) {
-                        call.reject("설치 화면 실행 실패: " + e.getMessage(), e);
+                        call.reject("설치 화면을 열지 못했습니다. 앱을 다시 연 뒤 업데이트를 눌러 주세요.", e);
                     }
                 });
             } catch (Exception e) {
-                call.reject("다운로드 실패: " + e.getMessage(), e);
+                call.reject(downloadErrorMessage(e), e);
             } finally {
                 if (conn != null) conn.disconnect();
                 if (tmp != null) //noinspection ResultOfMethodCallIgnored
@@ -205,6 +205,34 @@ public class AppUpdatePlugin extends Plugin {
                 downloading.set(false);
             }
         }).start();
+    }
+
+    /** 받는 중 크기 상한을 넘었다는 표시 */
+    static final class ApkTooLargeException extends java.io.IOException {
+        ApkTooLargeException() { super("APK too large"); }
+    }
+
+    /**
+     * 2026-12-13 [T13] 받기 실패를 사람 말로 — 예전엔 "다운로드 실패: Unable to resolve host …"처럼 영문 예외를 그대로 보였다.
+     * 원래 예외는 call.reject(…, e)로 같이 넘겨 로그에는 남는다.
+     */
+    static String downloadErrorMessage(Exception e) {
+        if (e instanceof ApkTooLargeException) return "APK가 너무 큽니다.";
+        if (e instanceof java.net.UnknownHostException || e instanceof java.net.ConnectException
+                || e instanceof java.net.NoRouteToHostException) {
+            return "인터넷에 연결되지 않아 업데이트 파일을 받지 못했습니다. 와이파이나 데이터 연결을 확인한 뒤 다시 시도해 주세요.";
+        }
+        if (e instanceof java.net.SocketTimeoutException) {
+            return "인터넷 신호가 약해 업데이트 파일 받기가 멈췄습니다. 신호가 좋은 곳에서 다시 시도해 주세요.";
+        }
+        if (e instanceof javax.net.ssl.SSLException) {
+            return "보안 연결을 만들지 못해 업데이트 파일을 받지 못했습니다. 휴대폰 날짜·시간이 맞는지 확인해 주세요.";
+        }
+        String m = e == null || e.getMessage() == null ? "" : e.getMessage().toLowerCase(java.util.Locale.ROOT);
+        if (m.contains("enospc") || m.contains("no space")) {
+            return "휴대폰 저장 공간이 부족해 업데이트 파일을 받지 못했습니다. 공간을 비운 뒤 다시 시도해 주세요.";
+        }
+        return "업데이트 파일을 받지 못했습니다. 잠시 뒤 다시 시도해 주세요.";
     }
 
     /** 받은 APK 검사. 문제 없으면 null. */
@@ -216,7 +244,7 @@ public class AppUpdatePlugin extends Plugin {
                 ? PackageManager.GET_SIGNING_CERTIFICATES
                 : PackageManager.GET_SIGNATURES;
         PackageInfo archive = pm.getPackageArchiveInfo(apk.getAbsolutePath(), flags);
-        if (archive == null) return "APK 를 읽을 수 없습니다(손상)";
+        if (archive == null) return "APK를 읽을 수 없습니다(파일 손상)";
         if (!myPkg.equals(archive.packageName)) return "다른 앱의 설치 파일입니다(" + archive.packageName + ")";
         try {
             PackageInfo installed = pm.getPackageInfo(myPkg, flags);
@@ -224,7 +252,7 @@ public class AppUpdatePlugin extends Plugin {
             Boolean trusted = UpdateSafety.signerTrusted(signerHashes(installed, false), signerHashes(archive, true));
             if (Boolean.FALSE.equals(trusted)) return "서명 인증서가 이 앱과 다릅니다";
         } catch (Exception e) {
-            return "설치된 앱 정보를 읽지 못했습니다: " + e.getMessage();
+            return "설치된 앱 정보를 읽지 못했습니다";
         }
         return null;
     }

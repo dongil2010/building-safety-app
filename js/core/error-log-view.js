@@ -8,8 +8,10 @@
  * - 같은 오류(숫자만 다른 것 포함 — error-log.js signatureOf)는 한 줄로 묶어 "몇 번·몇 대·언제"를 보인다.
  * - errorLogs는 회사 구분 없는 컬렉션이다. 규칙이 "그 기록의 회사 직원만 읽기"라서(2026-09-29)
  *   쿼리도 반드시 where('companyId','==',우리회사)로 좁힌다 — 안 좁히면 규칙이 쿼리 전체를 거부한다.
- * - 정렬(orderBy at)은 서버에서 하지 않는다. where와 섞으면 복합 색인이 필요한데 CI는 규칙만 게시한다.
- *   오류는 기기당 하루 30건으로 막혀 있어 회사 전체를 받아 화면에서 정렬해도 양이 적다(FETCH_LIMIT가 안전장치).
+ * - 2026-12-13 [B21] 서버에서 최신순(orderBy at desc)으로 받는다. 정렬 없이 limit만 걸면 Firestore가
+ *   문서 ID(무작위) 순으로 앞에서 자르므로, 회사 누적 기록이 FETCH_LIMIT를 넘으면 오늘 난 오류가 대부분 빠졌다.
+ *   where+orderBy는 복합 색인(errorLogs: companyId ↑, at ↓ — firestore.indexes.json)이 필요하다.
+ *   CI는 규칙만 게시하므로 색인이 아직 없으면(failed-precondition) 예전 쿼리로 받고 화면에 알린다.
  */
 (function (root) {
     'use strict';
@@ -111,14 +113,25 @@
         return String(kind || '오류');
     }
 
-    /** 규칙(그 회사 직원만)을 통과하는 쿼리 — 회사로 좁히고, 정렬은 받은 뒤 화면에서 */
-    function buildQuery(db, companyId) {
-        return db.collection('errorLogs').where('companyId', '==', companyId).limit(FETCH_LIMIT);
+    /**
+     * 규칙(그 회사 직원만)을 통과하는 쿼리 — 회사로 좁히고 최신순으로 FETCH_LIMIT건.
+     * unordered=true: 복합 색인이 아직 없을 때의 예비 쿼리(정렬은 받은 뒤 화면에서).
+     */
+    function buildQuery(db, companyId, unordered) {
+        const q = db.collection('errorLogs').where('companyId', '==', companyId);
+        return (unordered ? q : q.orderBy('at', 'desc')).limit(FETCH_LIMIT);
+    }
+
+    /** 색인이 없다는 오류인지 (Firestore: failed-precondition / "requires an index") */
+    function isMissingIndex(e) {
+        const code = String((e && e.code) || '');
+        return /failed-precondition/i.test(code) || /requires an index/i.test(String((e && e.message) || ''));
     }
 
     const api = {
         FETCH_LIMIT: FETCH_LIMIT,
         buildQuery: buildQuery,
+        isMissingIndex: isMissingIndex,
         timeOf: timeOf,
         deviceLabel: deviceLabel,
         filterLogs: filterLogs,
@@ -132,6 +145,7 @@
         const doc = root.document;
         let cache = null;        // 마지막으로 받은 원본 목록
         let loading = false;
+        let unorderedFallback = false; // 색인이 없어 정렬 없이 받았는지
 
         function esc(s) {
             return String(s == null ? '' : s)
@@ -160,7 +174,11 @@
             const devices = new Set(logs.map(function (l) { return l.deviceId || l.device || '?'; }));
             setStatus(logs.length
                 ? '오류 ' + logs.length + '건 · 종류 ' + groups.length + '가지 · 기기 ' + devices.size + '대'
-                    + (cache.length >= FETCH_LIMIT ? ' (기록이 ' + FETCH_LIMIT + '건을 넘어 일부만 받았습니다 — 최근 것이 빠졌을 수 있음)' : '')
+                    + (cache.length >= FETCH_LIMIT
+                        ? (unorderedFallback
+                            ? ' (기록이 ' + FETCH_LIMIT + '건을 넘어 일부만 받았습니다 — 최신순 색인이 아직 없어 최근 것이 빠졌을 수 있음)'
+                            : ' (최근 ' + FETCH_LIMIT + '건까지만 받았습니다)')
+                        : '')
                 : '이 기간에 기록된 오류가 없습니다. 👍');
             list.innerHTML = groups.map(function (g, i) {
                 const users = g.users.length ? g.users.slice(0, 3).join(', ') + (g.users.length > 3 ? ' 외' : '') : '로그인 전';
@@ -206,7 +224,15 @@
             loading = true;
             setStatus('불러오는 중…');
             try {
-                const snap = await buildQuery(fb.firestore(), companyId).get();
+                let snap;
+                unorderedFallback = false;
+                try {
+                    snap = await buildQuery(fb.firestore(), companyId).get();
+                } catch (e1) {
+                    if (!isMissingIndex(e1)) throw e1;
+                    unorderedFallback = true;
+                    snap = await buildQuery(fb.firestore(), companyId, true).get();
+                }
                 cache = snap.docs.map(function (d) { return Object.assign({ _id: d.id }, d.data()); });
                 cache.sort(function (a, b) { return timeOf(b) - timeOf(a); });
                 render();

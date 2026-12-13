@@ -161,8 +161,13 @@
         return loadImage(file).then(function (loaded) {
             return new Promise(function (resolve) {
                 injectStyle();
+                // 2026-12-13 [B24] 이미 떠 있는 창은 정식으로 취소한다 — DOM만 지우면 그 창의 사진 URL이 안 풀리고
+                //   앞 호출자의 await가 영영 안 끝났다
                 var old = document.getElementById('bsaPhotoCrop');
-                if (old) old.remove();
+                if (old) {
+                    if (typeof old._bsaCancel === 'function') { try { old._bsaCancel(); } catch (_e) { /* ignore */ } }
+                    if (old.parentNode) old.remove();
+                }
 
                 var quarter = 0;
                 var fine = 0;          // 미세 회전(도) — 「∠ 기울기」로 두 점을 끌어 맞춘다
@@ -177,7 +182,7 @@
                 wrap.setAttribute('role', 'dialog');
                 wrap.setAttribute('aria-label', '사진 자르기');
                 wrap.innerHTML =
-                    '<div class="bpc-top">' + titleText + '</div>' +
+                    '<div class="bpc-top"></div>' +
                     '<div class="bpc-stage">' +
                     '<canvas class="bpc-img"></canvas>' +
                     '<div class="bpc-shade" data-s="t"></div><div class="bpc-shade" data-s="b"></div>' +
@@ -196,6 +201,8 @@
                     '<button type="button" data-act="original">원본 그대로</button>' +
                     '<button type="button" class="bpc-ok" data-act="ok">✂ 잘라서 적용</button>' +
                     '</div>';
+                // 제목은 글자로만 넣는다(opts.title에 꺾쇠가 있어도 태그로 해석되지 않게)
+                wrap.querySelector('.bpc-top').textContent = titleText;
                 document.body.appendChild(wrap);
 
                 var stage = wrap.querySelector('.bpc-stage');
@@ -352,6 +359,7 @@
                     try { URL.revokeObjectURL(loaded.url); } catch (_e) { /* ignore */ }
                     resolve(result);
                 }
+                wrap._bsaCancel = function () { finish(null); };
 
                 function exportCrop() {
                     var px = rectToPixels(rect, work.width, work.height);

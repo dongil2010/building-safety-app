@@ -32,6 +32,7 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(PhotoRelayPlugin.class);
         registerPlugin(BsaCameraPlugin.class);
         registerPlugin(BackgroundUploadPlugin.class);
+        registerPlugin(DisplayPlugin.class);
         super.onCreate(savedInstanceState);
         enterFullscreen();
         try {
@@ -97,13 +98,15 @@ public class MainActivity extends BridgeActivity {
             WebView webView = getBridge().getWebView();
             if (webView == null) return;
             WebSettings settings = webView.getSettings();
-            settings.setTextZoom(85);
+            // 2026-12-13 [U16] 기본 85%, 설정 「글자 크기」로 고른 값(100·115%)이 있으면 그것(DisplayPlugin)
+            final int zoom = DisplayPlugin.storedZoom(this);
+            settings.setTextZoom(zoom);
             settings.setMinimumFontSize(1);
             settings.setMinimumLogicalFontSize(1);
             // Re-assert after load; Pages content can inherit OEM text inflation.
             webView.post(() -> {
                 try {
-                    settings.setTextZoom(85);
+                    settings.setTextZoom(zoom);
                     webView.evaluateJavascript(
                         "(function(){try{document.documentElement.style.webkitTextSizeAdjust='100%';" +
                         "document.documentElement.style.textSizeAdjust='100%';" +

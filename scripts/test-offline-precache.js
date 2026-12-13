@@ -21,6 +21,13 @@ assert.deepStrictEqual(P.localAssetsOf('<script src="js/a.js?v=1"></script><link
     assert.ok(asked.includes('js/page.js') && asked.includes('templates/hwpx_survey_template_grade3.hwpx'), '화면 파일과 양식을 받음');
     const bad = async () => { throw new Error('끊김'); };
     assert.strictEqual(await P.run(bad), false, '끊기면 완료로 표시 안 함');
+    // [B20] 보조 화면(offline.html) 하나가 404여도 완료 표시는 찍힌다 · 배포 목록에 offline.html
+    const no404 = async (u) => (u === 'offline.html' ? { ok: false, status: 404, text: async () => '' } : fake(u));
+    assert.strictEqual(await P.run(no404), true, '보조 파일 404로 전체 스탬프가 막히면 안 됨');
+    const pages = fs.readFileSync(path.join(root, 'scripts/prepare-pages.py'), 'utf8');
+    assert.ok(/"offline\.html"/.test(pages), 'prepare-pages FILES에 offline.html');
+    const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
+    assert.ok(pkg.build.files.includes('offline.html'), 'Electron files에 offline.html');
 
     // 받기 속도: 층을 동시에, 지난번 받은 사진은 통째로 안 읽음, 서버 확인에서 읽은 층 재사용
     assert.ok(app.includes('await runPool(floorCodes, FLOOR_READ_CONCURRENCY,'));

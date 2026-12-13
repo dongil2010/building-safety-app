@@ -50,6 +50,7 @@
       "report-summary.html",
       "struct-plan.html",
       "web-version.json",
+      "offline.html",
       "js/**/*",
       "vendor/**/*",
       "templates/**/*",

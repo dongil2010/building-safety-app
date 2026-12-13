@@ -2551,6 +2551,19 @@
         const src = el.getAttribute('data-photo-src');
         const title = el.getAttribute('data-photo-title') || '현장 결함 사진';
         if (!src) return;
+        // 2026-12-13 [U14] 두 손가락 확대(최대 8배)·좌우 넘기기 보기 창으로 — 사진첩(또는 전차/현차 비교) 전체를 이어서 본다
+        const viewer = window.BSA && window.BSA.photoZoomViewer;
+        if (viewer && typeof viewer.open === 'function') {
+            const group = el.closest('#photoAlbumGrid, #surveyPriorityCompareGrid') || el.parentElement;
+            const cards = group ? Array.from(group.querySelectorAll('[data-photo-src]')) : [el];
+            const photos = cards.map((c) => c.getAttribute('data-photo-src')).filter(Boolean);
+            const index = Math.max(0, cards.indexOf(el));
+            // 글머리는 묶음 이름(넘겨도 맞게) — 한 장뿐이면 그 사진 제목
+            const label = photos.length > 1
+                ? (group && group.id === 'surveyPriorityCompareGrid' ? '전차·현차 비교' : '사진첩')
+                : title;
+            if (photos.length && viewer.open({ photos, index, label })) return;
+        }
         const box = document.getElementById('drawingPreviewLightbox');
         if (!box) {
             if (typeof window.openDrawingPreviewLightbox === 'function') {

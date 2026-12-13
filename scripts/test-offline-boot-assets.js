@@ -27,5 +27,10 @@ HOSTS.forEach((h) => assert.ok(java.includes(`host.equals("${h}")`), '앱이 가
 
 assert.ok(java.includes('"public/_cdn/"'), '저장 사본이 없으면 APK 안 외부 라이브러리를 쓴다');
 assert.ok(pkg.scripts['cap:sync'].includes('bundle-cdn-assets.js'), 'APK 빌드 때 함께 묶는다');
-assert.ok(java.indexOf('hasCopy ? FAST_CONNECT_MS') > 0, '사본이 있으면 약한 신호에서 오래 기다리지 않는다');
+assert.ok(java.indexOf('copyIsCurrent ? FAST_CONNECT_MS') > 0, '사본이 있으면 약한 신호에서 오래 기다리지 않는다');
+// [B23] 단, 사본이 요청한 ?v= 와 다른 옛 버전이면 짧게 끊지 않는다(새 HTML + 옛 app.js 섞임 방지)
+assert.ok(/copyIsCurrent = body\.exists\(\) && \(wantVer\.isEmpty\(\) \|\| wantVer\.equals\(old\[3\]\)\)/.test(java), '버전 맞을 때만 빠른 길');
+// [B23] 바이너리엔 문자 인코딩을 붙이지 않고, pdf·xlsx 등 MIME
+assert.ok(java.includes('String enc = isTextMime(mime) ? "UTF-8" : null;'), '글자 파일만 UTF-8');
+['".pdf"', '".xlsx"', '".xls"', '".gif"', '".ico"'].forEach((ext) => assert.ok(java.includes('p.endsWith(' + ext + ')'), 'guessMime ' + ext));
 console.log('test-offline-boot-assets: ok');

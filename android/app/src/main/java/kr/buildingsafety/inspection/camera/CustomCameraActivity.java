@@ -219,6 +219,9 @@ public class CustomCameraActivity extends AppCompatActivity {
     private boolean portraitHeld;
     private int portraitRotation = Surface.ROTATION_0; // 세로로 세웠을 때 사진 방향(거꾸로 들면 180)
     private TextView portraitWarning;
+    /** 2026-12-13 [U17] 지금 찍으면 저장될 방향(가로/세로) 작은 배지 — 천장·바닥을 찍을 때 헷갈리지 않게 */
+    private TextView orientBadge;
+    private boolean flatHeld;  // 바닥·천장을 향해 눕혀 듦(방향을 알 수 없어 가로로 저장)
     private float shutterFx = DEF_FX;
     private float shutterFy = DEF_FY;
     private boolean shutterDragging;
@@ -249,11 +252,17 @@ public class CustomCameraActivity extends AppCompatActivity {
         io = Executors.newSingleThreadExecutor();
         lenses.add(mainLens);
         buildUi();
+        updatePortraitWarning(); // 저장 방향 배지 첫 표시
         orientationListener = new OrientationEventListener(this) {
             @Override
             public void onOrientationChanged(int o) {
                 int rot;
                 boolean portrait = false;
+                boolean flat = o < 0;
+                if (flat != flatHeld) {
+                    flatHeld = flat;
+                    updatePortraitWarning();
+                }
                 if (o < 0) {
                     rot = Surface.ROTATION_90;      // 바닥·천장을 향함: 오른손으로 든 방향 기준
                 } else if (o >= 45 && o < 135) {
@@ -263,7 +272,11 @@ public class CustomCameraActivity extends AppCompatActivity {
                 } else {
                     rot = landRotation;             // 세로로 세움: 경고는 띄우되 찍히면 세로 사진으로 저장
                     portrait = true;
-                    portraitRotation = o >= 135 && o < 225 ? Surface.ROTATION_180 : Surface.ROTATION_0;
+                    int pr = o >= 135 && o < 225 ? Surface.ROTATION_180 : Surface.ROTATION_0;
+                    if (pr != portraitRotation) {
+                        portraitRotation = pr;
+                        if (portraitHeld) updatePortraitWarning(); // 배지 글자를 거꾸로 든 쪽으로
+                    }
                 }
                 if (portrait != portraitHeld) {
                     portraitHeld = portrait;
@@ -272,6 +285,7 @@ public class CustomCameraActivity extends AppCompatActivity {
                 if (rot != landRotation) {
                     landRotation = rot;
                     applyUiRotation();
+                    updatePortraitWarning();
                 }
             }
         };
@@ -386,6 +400,22 @@ public class CustomCameraActivity extends AppCompatActivity {
         portraitWarning.setBackground(warnBg);
         portraitWarning.setVisibility(View.GONE);
         root.addView(portraitWarning, new FrameLayout.LayoutParams(dp(250), dp(52), Gravity.CENTER));
+
+        // 저장 방향 배지(위쪽 가운데). 글자는 든 방향에 맞춰 돌린다.
+        orientBadge = new TextView(this);
+        orientBadge.setTextColor(Color.WHITE);
+        orientBadge.setTypeface(Typeface.DEFAULT_BOLD);
+        orientBadge.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 12);
+        orientBadge.setGravity(Gravity.CENTER);
+        orientBadge.setPadding(dp(10), dp(4), dp(10), dp(4));
+        GradientDrawable badgeBg = new GradientDrawable();
+        badgeBg.setCornerRadius(dp(14));
+        badgeBg.setColor(Color.argb(170, 0, 0, 0));
+        badgeBg.setStroke(Math.max(1, dp(1)), Color.argb(150, 255, 255, 255));
+        orientBadge.setBackground(badgeBg);
+        FrameLayout.LayoutParams badgeLp = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.CENTER_HORIZONTAL);
+        badgeLp.topMargin = dp(64);
+        root.addView(orientBadge, badgeLp);
 
         // 맨 아래(화면 1/5 안): 배율 글자 · 배율 버튼 · 그 아래 줌 막대
         zoomArea = new LinearLayout(this);
@@ -628,8 +658,23 @@ public class CustomCameraActivity extends AppCompatActivity {
     }
 
     private void updatePortraitWarning() {
-        boolean show = portraitHeld && !settingsMode && reviewBar.getVisibility() != View.VISIBLE;
+        boolean idle = !settingsMode && reviewBar.getVisibility() != View.VISIBLE;
+        boolean show = portraitHeld && idle;
         portraitWarning.setVisibility(show ? View.VISIBLE : View.GONE);
+        updateOrientBadge(idle);
+    }
+
+    /** 지금 셔터를 누르면 저장될 방향. 세로로 세웠으면 세로, 눕혀 들었으면 가로(오른손 기준) */
+    private void updateOrientBadge(boolean idle) {
+        if (orientBadge == null) return;
+        String text;
+        if (portraitHeld) text = "▯ 세로로 저장";
+        else if (flatHeld) text = "▭ 가로로 저장 (눕혀 듦)";
+        else text = "▭ 가로로 저장";
+        orientBadge.setText(text);
+        orientBadge.setContentDescription("저장 방향: " + (portraitHeld ? "세로" : "가로"));
+        orientBadge.setRotation(portraitHeld ? (portraitRotation == Surface.ROTATION_180 ? 180f : 0f) : uiAngle());
+        orientBadge.setVisibility(idle ? View.VISIBLE : View.GONE);
     }
 
     // ───────── 촬영 버튼 자리 ─────────

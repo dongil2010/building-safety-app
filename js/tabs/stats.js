@@ -369,7 +369,7 @@
         };
     }
 
-    /** 측정불가 부위는 빼고, 한 부재의 플렌지+웨브 실측값(최대 6개소)을 모은다 */
+    /** 측정불가 부위는 빼고, 한 부재의 플랜지+웨브 실측값(최대 6개소)을 모은다 */
     function collectFireproofReadings(item) {
         var out = [];
         function addPart(part) {
@@ -385,7 +385,7 @@
         return out;
     }
 
-    /** 한 부재 평균: 플렌지/웨브 나눠 평균하지 않고 유효 개소 전체를 한 번 평균 */
+    /** 한 부재 평균: 플랜지/웨브 나눠 평균하지 않고 유효 개소 전체를 한 번 평균 */
     function fireproofMemberAvg(item) {
         var readings = collectFireproofReadings(item);
         if (readings.length) {
@@ -1760,7 +1760,8 @@
             + '<th>층</th><th>번호</th><th>부재·결함</th><th>규모</th><th>구분</th><th>확인할 내용</th></tr></thead><tbody>' + body + '</tbody></table></div>';
         root.querySelectorAll('[data-defect-id]').forEach(function (btn) {
             btn.addEventListener('click', function () {
-                goToDefectOnMap(btn.getAttribute('data-floor-code'), btn.getAttribute('data-defect-id'));
+                // 2026-12-13 [U15] 위치로 가고 수정창까지 바로 연다(상단 검토 패널과 같게) — 마커를 한 번 더 누르지 않게
+                goToDefectOnMap(btn.getAttribute('data-floor-code'), btn.getAttribute('data-defect-id'), { openEdit: true });
             });
         });
     }
@@ -1785,7 +1786,11 @@
         var title = document.getElementById('statsPanelTitle');
         if (!head || !body || !payload) return;
 
-        var typeKeys = payload.typeKeys.slice(0, 16);
+        // 2026-12-13 [B22] 열은 상위 16종까지. 17번째부터는 버리지 않고 '기타(외 N종)' 한 열로 합쳐
+        //   가로로 더한 값이 '합계'와 맞게 한다.
+        var MAX_TYPE_COLS = 16;
+        var typeKeys = payload.typeKeys.slice(0, MAX_TYPE_COLS);
+        var restKeys = payload.typeKeys.slice(MAX_TYPE_COLS);
         var rowLabel = view === 'group' ? '층묶음' : (view === 'overall' ? '전체' : '층');
         if (title) {
             title.textContent = view === 'floor' ? '층별 결함 종류' : (view === 'group' ? '층묶음별 결함 종류' : '전체 결함 종류');
@@ -1799,7 +1804,9 @@
 
         head.innerHTML = '<tr><th>' + esc(rowLabel) + '</th><th>합계</th>' + typeKeys.map(function (t) {
             return '<th>' + esc(t) + '</th>';
-        }).join('') + '</tr>';
+        }).join('') + (restKeys.length
+            ? '<th title="' + esc(restKeys.join(', ')) + '">기타(외 ' + restKeys.length + '종)</th>'
+            : '') + '</tr>';
 
         var rows = [];
         if (view === 'floor') rows = payload.floorRows;
@@ -1823,6 +1830,10 @@
                 var n = row.typeCounts[t] || 0;
                 return '<td class="' + (n ? 'stats-cell-hit' : 'stats-cell-zero') + '">' + (n || '-') + '</td>';
             }).join('');
+            if (restKeys.length) {
+                var rest = restKeys.reduce(function (sum, t) { return sum + (row.typeCounts[t] || 0); }, 0);
+                cells += '<td class="' + (rest ? 'stats-cell-hit' : 'stats-cell-zero') + '">' + (rest || '-') + '</td>';
+            }
             return '<tr' + trCls + '><th scope="row">' + esc(label) + '</th><td class="stats-cell-sum">' + esc(row.rowCount) + '</td>' + cells + '</tr>';
         }).join('');
     }
@@ -2344,7 +2355,7 @@
     }
 
     /** 통계탭의 특정 결함을 결함위치도 작성 화면으로 이동해 선택 표시한다 */
-    function goToDefectOnMap(floorCode, defectId) {
+    function goToDefectOnMap(floorCode, defectId, opts) {
         if (!floorCode || !defectId || !window.state) return;
         if (window.state.currentFloor !== floorCode && typeof window.loadFloorDrawing === 'function') {
             window.loadFloorDrawing(floorCode);
@@ -2353,6 +2364,9 @@
             window.viewDefectOnMapFromSurvey(defectId);
         } else if (typeof window.switchTab === 'function') {
             window.switchTab('tab-map');
+        }
+        if (opts && opts.openEdit && typeof window.openDefectEditFromReportReview === 'function') {
+            try { window.openDefectEditFromReportReview(defectId); } catch (_e) { /* 위치 이동은 이미 됨 */ }
         }
     }
 

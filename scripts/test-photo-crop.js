@@ -77,4 +77,11 @@ assert.ok(/ndt-strength-slot-scan-btn" data-slot="\$\{idx\}" data-mode="gallery"
 assert.ok(/BsaPhotoCrop\.open\(picked\)[\s\S]{0,120}scanRValuesFromImage\(file, idx\)/.test(app), '자른 사진으로 인식');
 assert.ok(/<script src="js\/shared\/photo-crop\.js\?v=/.test(html), 'index.html 로드');
 
+// [B24] 다시 열면 앞 창을 정식 취소(URL 해제·resolve(null)), 제목은 textContent
+{
+    const src = fs.readFileSync(path.join(__dirname, '..', 'js', 'shared', 'photo-crop.js'), 'utf8');
+    assert.ok(/old\._bsaCancel\(\)/.test(src) && /wrap\._bsaCancel = function \(\) \{ finish\(null\); \}/.test(src), '앞 창 정식 취소');
+    assert.ok(!/'<div class="bpc-top">' \+ titleText/.test(src) && /\.bpc-top'\)\.textContent = titleText/.test(src), '제목 이스케이프');
+}
+
 console.log('test-photo-crop: OK');

@@ -75,9 +75,20 @@ assert.ok(/resource\.data\.companyId != ''/.test(readRule), '회사 빈 기록(�
         orderBy(f, d) { calls.push(['orderBy', f, d]); return q; },
         limit(n) { calls.push(['limit', n]); return q; }
     };
-    view.buildQuery({ collection(name) { calls.push(['collection', name]); return q; } }, 'c1');
+    const db = { collection(name) { calls.push(['collection', name]); return q; } };
+    view.buildQuery(db, 'c1');
+    assert.deepStrictEqual(calls, [['collection', 'errorLogs'], ['where', 'companyId', '==', 'c1'], ['orderBy', 'at', 'desc'], ['limit', view.FETCH_LIMIT]],
+        '[B21] 최신순으로 잘라야 누적이 많아도 오늘 오류가 보인다');
+    calls.length = 0;
+    view.buildQuery(db, 'c1', true);
     assert.deepStrictEqual(calls, [['collection', 'errorLogs'], ['where', 'companyId', '==', 'c1'], ['limit', view.FETCH_LIMIT]],
-        'where + orderBy는 복합 색인이 필요해 쓰지 않는다(정렬은 화면에서)');
+        '색인이 없을 때의 예비 쿼리');
+    assert.ok(view.isMissingIndex({ code: 'failed-precondition', message: 'The query requires an index' }));
+    assert.ok(!view.isMissingIndex({ code: 'permission-denied' }));
+    const idx = JSON.parse(fs.readFileSync(path.join(root, 'firestore.indexes.json'), 'utf8'));
+    assert.ok(idx.indexes.some((i) => i.collectionGroup === 'errorLogs'
+        && JSON.stringify(i.fields) === JSON.stringify([{ fieldPath: 'companyId', order: 'ASCENDING' }, { fieldPath: 'at', order: 'DESCENDING' }])),
+        'errorLogs 복합 색인 정의');
 }
 
 console.log('test-error-log-view: ok');

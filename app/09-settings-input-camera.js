@@ -5701,12 +5701,16 @@
             statusEl.style.color = '';
         }
 
+        // 2026-12-13 [B26] 받은 사진 문서 이름을 기억한다 — 다시 연결되며 같은 문서가 'added'로 또 와도 두 번 붙이지 않게
+        const receivedRelayIds = new Set();
         phoneRelayUnsubscribe = db.collection('photoRelay').doc(sessionId).collection('photos')
             .onSnapshot((snapshot) => {
                 snapshot.docChanges().forEach((change) => {
                     if (change.type === 'added') {
+                        if (receivedRelayIds.has(change.doc.id)) return;
                         const data = change.doc.data();
                         if (data && data.dataUrl) {
+                            receivedRelayIds.add(change.doc.id);
                             receivePhoneRelayPhoto(data.dataUrl);
                             if (statusEl) {
                                 statusEl.textContent = '휴대폰과 연결되어 있습니다. 창을 닫아도 계속 받습니다.';

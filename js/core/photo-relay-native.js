@@ -236,8 +236,10 @@
         const pw = String(password == null ? '' : password);
         if (!name) return '핫스팟 이름을 넣어 주세요.';
         const bytes = (typeof TextEncoder !== 'undefined') ? new TextEncoder().encode(name).length : unescape(encodeURIComponent(name)).length;
-        if (bytes > 32) return '핫스팟 이름이 너무 깁니다(영문 32자까지).';
-        if (pw && (pw.length < 8 || pw.length > 63)) return '암호는 8~63자입니다.';
+        // 2026-12-13 [T14] 이름 한도는 32바이트(한글 한 자 = 3바이트), 암호는 영문·숫자·기호(ASCII) 8~63자
+        if (bytes > 32) return '핫스팟 이름이 너무 깁니다(영문 32자, 한글 약 10자까지).';
+        if (pw && /[^\x20-\x7e]/.test(pw)) return '암호에는 영문·숫자·기호만 쓸 수 있습니다(한글 불가).';
+        if (pw && (pw.length < 8 || pw.length > 63)) return '암호는 영문·숫자·기호 8~63자입니다.';
         return null;
     }
 
@@ -478,7 +480,7 @@
             pass.autocomplete = 'off';
             pass.spellcheck = false;
             pass.setAttribute('autocapitalize', 'off');
-            pass.placeholder = '8자 이상 (암호 없으면 비움)';
+            pass.placeholder = '영문·숫자·기호 8자 이상 (암호 없으면 비움)';
             const eye = btn('relay-eye', '보기');
             passRow.appendChild(pass);
             passRow.appendChild(eye);

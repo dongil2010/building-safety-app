@@ -26,6 +26,10 @@
     ];
     // 별도 화면: 화면 파일 + 그 화면이 부르는 이 앱의 script·stylesheet
     var PAGES = ['report-summary.html', 'struct-plan.html', 'photo-capture.html', 'offline.html'];
+    // 2026-12-13 [B20] 보조 파일: 없거나(404) 못 받아도 '완료' 표시를 막지 않는다.
+    //   예전엔 offline.html이 배포 목록에서 빠져 늘 404 → 스탬프가 영영 안 찍혀 앱을 켤 때마다
+    //   양식·pdf.worker(~4.5MB)를 모바일 데이터로 다시 받았다.
+    var OPTIONAL = ['offline.html'];
     var STAMP_KEY = 'bsa_offline_precache_version';
 
     /** HTML에서 이 앱의 파일 주소만 (외부 주소·data: 제외, ?v= 제거) */
@@ -51,11 +55,12 @@
         var queue = FILES.slice();
         var ok = true;
         for (var i = 0; i < PAGES.length; i++) {
+            var optional = OPTIONAL.indexOf(PAGES[i]) >= 0;
             try {
                 var res = await get(PAGES[i], { cache: 'no-store' });
-                if (!res.ok) { ok = false; continue; }
+                if (!res.ok) { if (!optional) ok = false; continue; }
                 localAssetsOf(await res.text()).forEach(function (a) { if (queue.indexOf(a) < 0) queue.push(a); });
-            } catch (_e) { ok = false; }
+            } catch (_e) { if (!optional) ok = false; }
         }
         await Promise.all([0, 1].map(async function () {
             while (queue.length) {
@@ -101,7 +106,7 @@
         return ok;
     }
 
-    var api = { FILES: FILES, PAGES: PAGES, localAssetsOf: localAssetsOf, run: run, prefetchApp: prefetchApp };
+    var api = { FILES: FILES, PAGES: PAGES, OPTIONAL: OPTIONAL, localAssetsOf: localAssetsOf, run: run, prefetchApp: prefetchApp };
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
     if (root) root.BsaOfflinePrecache = api;
     if (root && root.addEventListener) {

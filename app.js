@@ -40083,7 +40083,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         }
     }
 
-// @@app-part 09-settings-input-camera.js sha=471f92388954 — 원본은 app/09-settings-input-camera.js (여기 말고 거기서 고칠 것)
+// @@app-part 09-settings-input-camera.js sha=c2d696d8dc4d — 원본은 app/09-settings-input-camera.js (여기 말고 거기서 고칠 것)
     // --- 카테고리별 핀/박스 색상 설정 모달 ---
     // 결함 색상은 getDefectColor()가 쓰는 등급·상태 키와 맞춰야 도면에 바로 반영됨
     const STYLE_COLOR_FIELDS = [
@@ -45786,12 +45786,16 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             statusEl.style.color = '';
         }
 
+        // 2026-12-13 [B26] 받은 사진 문서 이름을 기억한다 — 다시 연결되며 같은 문서가 'added'로 또 와도 두 번 붙이지 않게
+        const receivedRelayIds = new Set();
         phoneRelayUnsubscribe = db.collection('photoRelay').doc(sessionId).collection('photos')
             .onSnapshot((snapshot) => {
                 snapshot.docChanges().forEach((change) => {
                     if (change.type === 'added') {
+                        if (receivedRelayIds.has(change.doc.id)) return;
                         const data = change.doc.data();
                         if (data && data.dataUrl) {
+                            receivedRelayIds.add(change.doc.id);
                             receivePhoneRelayPhoto(data.dataUrl);
                             if (statusEl) {
                                 statusEl.textContent = '휴대폰과 연결되어 있습니다. 창을 닫아도 계속 받습니다.';
@@ -55648,7 +55652,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             measureUndoLast();
         }
     }, true);
-// @@app-part 12-survey-table.js sha=d945b7708ce9 — 원본은 app/12-survey-table.js (여기 말고 거기서 고칠 것)
+// @@app-part 12-survey-table.js sha=65ddcab69a0e — 원본은 app/12-survey-table.js (여기 말고 거기서 고칠 것)
     // --- 10. SURVEY TABLE & ALBUM RENDERING ---
 
     // 상태조사표 컬럼 기본 정의 (화면/PDF/엑셀 공통). size와 crackWidth/crackLength는 상호 배타적으로
@@ -58201,6 +58205,19 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         const src = el.getAttribute('data-photo-src');
         const title = el.getAttribute('data-photo-title') || '현장 결함 사진';
         if (!src) return;
+        // 2026-12-13 [U14] 두 손가락 확대(최대 8배)·좌우 넘기기 보기 창으로 — 사진첩(또는 전차/현차 비교) 전체를 이어서 본다
+        const viewer = window.BSA && window.BSA.photoZoomViewer;
+        if (viewer && typeof viewer.open === 'function') {
+            const group = el.closest('#photoAlbumGrid, #surveyPriorityCompareGrid') || el.parentElement;
+            const cards = group ? Array.from(group.querySelectorAll('[data-photo-src]')) : [el];
+            const photos = cards.map((c) => c.getAttribute('data-photo-src')).filter(Boolean);
+            const index = Math.max(0, cards.indexOf(el));
+            // 글머리는 묶음 이름(넘겨도 맞게) — 한 장뿐이면 그 사진 제목
+            const label = photos.length > 1
+                ? (group && group.id === 'surveyPriorityCompareGrid' ? '전차·현차 비교' : '사진첩')
+                : title;
+            if (photos.length && viewer.open({ photos, index, label })) return;
+        }
         const box = document.getElementById('drawingPreviewLightbox');
         if (!box) {
             if (typeof window.openDrawingPreviewLightbox === 'function') {
@@ -60970,7 +60987,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         }
     }
 
-// @@app-part 13-report-export.js sha=6951a7a0e8a0 — 원본은 app/13-report-export.js (여기 말고 거기서 고칠 것)
+// @@app-part 13-report-export.js sha=8199a7c6188d — 원본은 app/13-report-export.js (여기 말고 거기서 고칠 것)
     // --- REPORT PREVIEW MODAL (Instant Modal Open & Pure White Paper Theme) ---
     window.openReportPreviewModalFunc = async function(opts) {
         const manageLoading = !(opts && opts.skipLoading);
@@ -70219,6 +70236,8 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         if (!target) return;
         openAddDefectModal(target.x, target.y, target.targetX, target.targetY, target, null, { revealMarkingAboveDrawer: true });
     }
+    // 2026-12-13 [U15] 통계 탭 「입력 확인이 필요한 결함」도 검토 패널처럼 번호 → 층 이동 + 수정창
+    window.openDefectEditFromReportReview = openDefectEditFromReportReview;
     (function bindReportReview() {
         const panel = document.getElementById('reportReviewPanel');
         const reviewBtns = ['btnModalReportReview', 'btnHeaderReportReview']

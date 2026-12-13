@@ -151,6 +151,8 @@ public class SnapProtocolTest {
         assertNull(SnapProtocol.checkHotspotInput("Galaxy", ""));
         assertTrue(SnapProtocol.checkHotspotInput("", "abcd1234") != null);
         assertTrue(SnapProtocol.checkHotspotInput("Galaxy", "short") != null);
+        assertTrue(SnapProtocol.checkHotspotInput("Galaxy", "비밀번호1234").contains("한글 불가"));
+        assertTrue(SnapProtocol.checkHotspotInput("가가가가가가가가가가가", "abcd1234").contains("한글 약 10자"));
         assertTrue(SnapProtocol.checkHotspotInput(new String(new char[11]).replace('\0', '가'), "abcd1234") != null);
     }
 
