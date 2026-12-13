@@ -197,7 +197,9 @@
             if (selD && isLineType(selD.type)) {
                 // 고른 거더·빔 양 끝 손잡이(잡고 끌면 그 끝만 늘이고 줄임)
                 var px10 = Math.hypot(B.screenToImg(10, 0).x - B.screenToImg(0, 0).x, B.screenToImg(10, 0).y - B.screenToImg(0, 0).y);
-                var th2 = Math.min(selD.w, selD.h), hs = Math.max(th2 * 1.8, px10);   // 화면에서 적어도 10px
+                // 2026-12-13 두께×1.8 이던 손잡이가 두꺼운 보에선 기둥보다 커서 도면을 가렸다 → 보 두께의 0.8배, 화면 10~16px.
+                // 잡는 범위(grabEnd)는 그대로 넉넉하다 — 그림만 작게.
+                var th2 = Math.min(selD.w, selD.h), hs = Math.max(px10, Math.min(th2 * 0.8, px10 * 1.6));
                 api.barEnds(selD).map(function (q) { return [q.x, q.y]; }).forEach(function (q) {   // 비스듬한 보도 양 끝
                     var hr = document.createElementNS(NS, 'rect');
                     hr.setAttribute('x', q[0] - hs / 2); hr.setAttribute('y', q[1] - hs / 2);
