@@ -116,7 +116,8 @@ public class QrScanActivity extends AppCompatActivity {
                 provider.unbindAll();
                 provider.bindToLifecycle(this, CameraSelector.DEFAULT_BACK_CAMERA, preview, analysis);
             } catch (Exception e) {
-                Intent data = new Intent().putExtra("error", "카메라를 열지 못했습니다: " + e.getMessage());
+                android.util.Log.w("BsaQrScan", "camera open failed", e);
+                Intent data = new Intent().putExtra("error", "카메라를 열지 못했습니다. 다른 카메라 앱을 닫고 다시 눌러 주세요.");
                 setResult(RESULT_CANCELED, data);
                 finish();
             }

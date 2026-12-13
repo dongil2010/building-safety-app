@@ -1641,7 +1641,12 @@
             return `
                 <div class="overview-photo-item" data-overview-id="${escapeHtml(p.id)}">
                     <div class="overview-photo-thumb-wrap">
-                        ${src ? `<img src="${escapeHtml(src)}" alt="전경사진 ${idx + 1}">` : '<div style="display:flex;align-items:center;justify-content:center;height:100%;color:#94a3b8;">불러오는 중…</div>'}
+                        ${src ? `<img src="${escapeHtml(src)}" alt="전경사진 ${idx + 1}" data-action="zoom-overview" data-overview-id="${escapeHtml(p.id)}" title="눌러서 크게 보기" style="cursor:zoom-in;">` : '<div style="display:flex;align-items:center;justify-content:center;height:100%;color:#94a3b8;">불러오는 중…</div>'}
+                        <span class="overview-photo-order">
+                            <b>${idx + 1}</b>
+                            <button type="button" data-action="move-overview" data-overview-id="${escapeHtml(p.id)}" data-move-dir="-1" title="앞으로(보고서에 먼저)"${idx === 0 ? ' disabled' : ''}>▲</button>
+                            <button type="button" data-action="move-overview" data-overview-id="${escapeHtml(p.id)}" data-move-dir="1" title="뒤로"${idx === list.length - 1 ? ' disabled' : ''}>▼</button>
+                        </span>
                         <button type="button" class="overview-photo-delete" data-action="delete-overview" data-overview-id="${escapeHtml(p.id)}" title="삭제"><i class="fa-solid fa-trash"></i></button>
                         ${src ? buildPhotoRotateButtonsHtml(`data-action="rotate-overview" data-overview-id="${escapeHtml(p.id)}" data-rotate-dir="-1"`, `data-action="rotate-overview" data-overview-id="${escapeHtml(p.id)}" data-rotate-dir="1"`) : ''}
                     </div>
@@ -1724,6 +1729,39 @@
                 if (typeof saveStateToLocalStorage === 'function') saveStateToLocalStorage();
                 renderOverviewPhotosList({ force: true });
                 if (typeof window.showToast === 'function') window.showToast('전경사진을 삭제했습니다.', 'info');
+            });
+        });
+        // 2026-12-13 [U26] 순서 바꾸기 — 한글 보고서 전경사진 표·보고서 요약은 이 순서대로 들어간다
+        listEl.querySelectorAll('[data-action="move-overview"]').forEach((btn) => {
+            btn.addEventListener('click', (e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                const id = btn.getAttribute('data-overview-id');
+                const dir = Number(btn.getAttribute('data-move-dir')) < 0 ? -1 : 1;
+                const liveBldg = (window.state.buildings || []).find((b) => b.id === window._overviewPhotosBuildingId);
+                if (!id || !liveBldg) return;
+                flushOverviewCaptionsFromDom();
+                const arr = getBuildingOverviewPhotos(liveBldg);
+                const i = arr.findIndex((x) => x && x.id === id);
+                const j = i + dir;
+                if (i < 0 || j < 0 || j >= arr.length) return;
+                const tmp = arr[i]; arr[i] = arr[j]; arr[j] = tmp;
+                liveBldg.overviewPhotosOrderAt = typeof bsaSyncNow === 'function' ? bsaSyncNow() : Date.now();
+                if (typeof saveStateToLocalStorage === 'function') saveStateToLocalStorage();
+                renderOverviewPhotosList({ force: true });
+            });
+        });
+        // 2026-12-13 [U26] 사진을 누르면 크게 보기(확대·이동, 여러 장 넘기기)
+        listEl.querySelectorAll('[data-action="zoom-overview"]').forEach((img) => {
+            img.addEventListener('click', () => {
+                const liveBldg = (window.state.buildings || []).find((b) => b.id === window._overviewPhotosBuildingId);
+                if (!liveBldg) return;
+                const items = getBuildingOverviewPhotos(liveBldg).map((p) => ({
+                    id: p.id,
+                    src: p.dataUrl || (window._photoCache && window._photoCache[getOverviewPhotoDocId(liveBldg.id, p.id)]) || ''
+                })).filter((x) => x.src);
+                const at = Math.max(0, items.findIndex((x) => x.id === img.getAttribute('data-overview-id')));
+                if (typeof window.bsaOpenPhotoZoomViewer === 'function') window.bsaOpenPhotoZoomViewer(items.map((x) => x.src), at, '전경사진', null);
             });
         });
         listEl.querySelectorAll('[data-action="rotate-overview"]').forEach((btn) => {

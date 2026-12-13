@@ -1,5 +1,5 @@
 // @@app-parts 자동 생성 파일 — 여기를 고치지 말고 app/ 조각을 고친 뒤 `node scripts/app-parts.js join` (CLAUDE.md 「app.js 조각」)
-// @@app-part 01-base.js sha=64e4ab7cc3f0 — 원본은 app/01-base.js (여기 말고 거기서 고칠 것)
+// @@app-part 01-base.js sha=728afe19f714 — 원본은 app/01-base.js (여기 말고 거기서 고칠 것)
 /* ==========================================================================
    스마트 건축물 안전점검 현장점검 시스템 — UI 부트스트랩
    전역 상태·IndexedDB·이미지 헬퍼: js/core/state.js
@@ -4351,7 +4351,11 @@ document.addEventListener('DOMContentLoaded', () => {
             stripDeletedDrawingFloorsFromBuilding(merged);
             // 2026-12-02 B-5: 지운 전경사진 표시(overviewPhotosDeleted)는 합집합, 지운 사진은 어느 쪽에 있어도 뺀다
             merged.overviewPhotosDeleted = mergeOverviewPhotoTombs(localMatch?.overviewPhotosDeleted, b.overviewPhotosDeleted);
-            merged.overviewPhotos = mergeOverviewPhotoLists(localMatch?.overviewPhotos, b.overviewPhotos, merged.overviewPhotosDeleted);
+            // 2026-12-13 [U26] 순서를 바꾼 시각(overviewPhotosOrderAt)이 더 나중인 쪽 순서를 따른다
+            const ovLocalAt = Number(localMatch?.overviewPhotosOrderAt) || 0;
+            const ovRemoteAt = Number(b.overviewPhotosOrderAt) || 0;
+            merged.overviewPhotos = mergeOverviewPhotoLists(localMatch?.overviewPhotos, b.overviewPhotos, merged.overviewPhotosDeleted, ovRemoteAt > ovLocalAt);
+            if (ovLocalAt || ovRemoteAt) merged.overviewPhotosOrderAt = Math.max(ovLocalAt, ovRemoteAt);
             // 전차 종합결론: 합집합 + 지운 표시(다른 기기의 옛 목록이 지운 그림을 되살리지 않게)
             if (window.BSA && window.BSA.prevSummary && (localMatch?.prevSummaryImages || b.prevSummaryImages
                 || localMatch?.prevSummaryDeleted || b.prevSummaryDeleted)) {
@@ -4450,7 +4454,7 @@ document.addEventListener('DOMContentLoaded', () => {
      * 전경사진 목록 합치기. 2026-12-02 B-5: 예전엔 합집합만 해서, 한 기기에서 지운 사진이 옛 목록을 가진
      * 다른 기기와 합치면 다시 나타났다(사진 파일은 이미 지워져 깨진 칸). 지운 표시(tombs)에 있는 사진은 뺀다.
      */
-    function mergeOverviewPhotoLists(localList, remoteList, tombs) {
+    function mergeOverviewPhotoLists(localList, remoteList, tombs, remoteOrderFirst) {
         const dead = tombs || {};
         const byId = new Map();
         (remoteList || []).forEach((p) => {
@@ -4474,16 +4478,12 @@ document.addEventListener('DOMContentLoaded', () => {
         });
         const ordered = [];
         const seen = new Set();
-        (localList || []).forEach((p) => {
+        const take = (list) => (list || []).forEach((p) => {
             if (!p?.id || seen.has(p.id) || !byId.has(p.id)) return;
             ordered.push(byId.get(p.id));
             seen.add(p.id);
         });
-        (remoteList || []).forEach((p) => {
-            if (!p?.id || seen.has(p.id) || !byId.has(p.id)) return;
-            ordered.push(byId.get(p.id));
-            seen.add(p.id);
-        });
+        if (remoteOrderFirst) { take(remoteList); take(localList); } else { take(localList); take(remoteList); }
         return ordered.map((p) => {
             const out = { id: p.id, caption: p.caption || '' };
             if (p.dataUrl) out.dataUrl = p.dataUrl;
@@ -5201,7 +5201,7 @@ document.addEventListener('DOMContentLoaded', () => {
             });
 
         // 동기화 병합(preserveOrder): 번호는 절대 다시 매기지 않는다.
-        // (빈칸 땡기기·CAD 원본·수동 번호가 서버 스냅샷/재부여에 덮이지 않게)
+        // (빈 번호 당기기·CAD 원본·수동 번호가 서버 스냅샷/재부여에 덮이지 않게)
         if (preserveOrder) {
             defects.length = 0;
             ordered.forEach((d) => { if (d) defects.push(d); });
@@ -5258,7 +5258,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     
     /**
-     * 마킹번호 빈 칸 땡기기: 1..max 중 가장 작은 빈 번호로
+     * 마킹번호 빈 칸 당기기: 1..max 중 가장 작은 빈 번호로
      * 가장 큰 메인 번호를 옮기며 1부터 연속이 될 때까지 반복.
      * (1번을 지워 2,3,4만 남은 경우 → 끝번호가 1로 당겨짐)
      * CAD 가져오기 번호(isCadImported)도 포함. 그룹은 메인 1개로 취급.
@@ -52729,7 +52729,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         });
     }
 
-// @@app-part 11-cad-import.js sha=ff234e07c3bf — 원본은 app/11-cad-import.js (여기 말고 거기서 고칠 것)
+// @@app-part 11-cad-import.js sha=b22602776f7b — 원본은 app/11-cad-import.js (여기 말고 거기서 고칠 것)
     // --- 9-1. CAD Defect Pins 2-Point Calibration Engine (v2.0) ---
     window.cadCalibrationState = null;
 
@@ -53825,8 +53825,8 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
 
     async function compactGapsCurrentFloor(key, exteriorPool, askConfirm) {
         const confirmMsg = exteriorPool
-            ? '외부 도면(외부1·2·…) 전체를 한 번호로 보고 빈 칸을 뒤에서부터 앞으로 땡길까요?\n(한 도면의 빈 번호는 다른 외부 도면에 있을 수 있습니다.)'
-            : '현재 층의 마킹번호 빈 칸을 뒤에서부터 앞으로 땡길까요?\n(예: 1번 삭제 후 2,3,4 → 1,2,3 / 14,15,17,18 → 14,15,16,17)';
+            ? '외부 도면(외부1·2·…) 전체를 한 번호로 보고 빈 칸을 뒤에서부터 앞으로 당길까요?\n(한 도면의 빈 번호는 다른 외부 도면에 있을 수 있습니다.)'
+            : '현재 층의 마킹번호 빈 칸을 뒤에서부터 앞으로 당길까요?\n(예: 1번 삭제 후 2,3,4 → 1,2,3 / 14,15,17,18 → 14,15,16,17)';
         if (askConfirm && !await window.appConfirm(confirmMsg)) return;
         // 2026-10-23 확인창을 기다리는 사이 동기화가 층 결함을 새 객체로 바꿔 끼우면, 확인 전에 잡아 둔 목록을 고쳐도
         // 화면·저장에 안 남아 두세 번 눌러야 됐다 — 확인 뒤 목록을 다시 읽는다.
@@ -53887,7 +53887,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                 detail: `빈 번호 ${gapCount}개 · ${gapFloors.slice(0, 5).map((f) => f.label).join(', ')}${gapFloors.length > 5 ? ' …' : ''}`
             });
             const idx = await window.appChoose(
-                `「${describeBuildingForClear(bId)}」\n마킹번호 빈 칸을 뒤에서부터 앞으로 땡길 범위를 고르세요.\n` +
+                `「${describeBuildingForClear(bId)}」\n마킹번호 빈 칸을 뒤에서부터 앞으로 당길 범위를 고르세요.\n` +
                 '층마다 번호를 따로 당깁니다(외부 입면은 외부 전체를 한 번호로).\n되돌리기(Ctrl+Z) 한 번으로 모두 되돌릴 수 있습니다.',
                 choices.map((c) => ({ label: c.label, detail: c.detail })),
                 { title: '빈 번호 당기기', okText: '당기기', defaultIndex: 0 }
@@ -61233,7 +61233,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         }
     }
 
-// @@app-part 13-report-export.js sha=8199a7c6188d — 원본은 app/13-report-export.js (여기 말고 거기서 고칠 것)
+// @@app-part 13-report-export.js sha=7215a37eac17 — 원본은 app/13-report-export.js (여기 말고 거기서 고칠 것)
     // --- REPORT PREVIEW MODAL (Instant Modal Open & Pure White Paper Theme) ---
     window.openReportPreviewModalFunc = async function(opts) {
         const manageLoading = !(opts && opts.skipLoading);
@@ -70286,7 +70286,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         // CAD 최대번호 다음으로 수동 마킹을 밀어 기존 번호가 공란이 되고
         // 마지막 번호가 +1 되는 버그가 난다. 남은 마킹 번호는 유지하고,
         // 다음 신규 번호는 getNextDefectMainNumber(max+1)로 자연스럽게 이어간다.
-        // (빈 칸 채우기는 사용자가 '마킹번호 빈칸 땡기기'로 수행)
+        // (빈 칸 채우기는 사용자가 '빈 번호 당기기'로 수행)
         if (!skipRenumber && affectedGroupId) {
             normalizeDefectGroupNos(state.defects[key], affectedGroupId);
         }
@@ -70346,6 +70346,8 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
     let rrIssues = [];
     let rrRowCount = 0;
     let rrActiveKey = '';
+    // 2026-12-13 [U27] 목록 거르기: all | left(체크 안 한 것) | need(⛔ 확인 필요, 체크 안 한 것)
+    let rrFilter = 'all';
     const rrKey = (it) => [it.rule, it.floorCode, it.id, it.msg].join('|');
     function rrCheckedSet() {
         try { return new Set(JSON.parse(localStorage.getItem(RR_CHECK_KEY + (state.currentBuildingId || '')) || '[]')); } catch (_e) { return new Set(); }
@@ -70392,7 +70394,20 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             + '<button type="button" data-rr-act="fold" title="접기·펴기">' + (panel.classList.contains('is-folded') ? '▢' : '—') + '</button>'
             + '<button type="button" data-rr-act="close" title="닫기">✕</button></span></div>';
         if (rrIssues.length) {
-            html += '<ul class="report-review-list">' + rrIssues.map((it) => {
+            // 2026-12-13 [U27] 거르기 칩 + 회사 표기 오타 한꺼번에 고치기
+            const typoLeft = rrBulkTypoFixes(checked);
+            const chip = (f, label) => '<button type="button" data-rr-filter="' + f + '"' + (rrFilter === f ? ' class="on" aria-pressed="true"' : ' aria-pressed="false"') + '>' + label + '</button>';
+            html += '<div class="report-review-filter">'
+                + chip('all', '전체 ' + rrIssues.length) + chip('left', '남은 것만 ' + left) + chip('need', '⛔ 확인 필요만 ' + rrIssues.filter((it) => it.level === 'error' && !checked.has(rrKey(it))).length)
+                + (typoLeft.length ? '<button type="button" class="rr-bulk" data-rr-act="bulk-typo" title="오타·회사 표기 「바로 고치기」를 한 번에 적용합니다(확인창이 한 번 뜹니다)">표기 오타 일괄 고치기 (' + typoLeft.length + '가지)</button>' : '')
+                + '</div>';
+            const shown = rrIssues.filter((it) => {
+                if (rrFilter === 'all') return true;
+                if (checked.has(rrKey(it))) return false;
+                return rrFilter === 'left' || it.level === 'error';
+            });
+            if (!shown.length) html += '<div class="report-review-empty">이 조건에 맞는 줄이 없습니다.</div>';
+            html += '<ul class="report-review-list">' + shown.map((it) => {
                 const k = rrKey(it), done = checked.has(k);
                 return '<li class="rr-' + it.level + (done ? ' is-done' : '') + (k === rrActiveKey ? ' is-active' : '') + '">'
                     + '<label class="rr-check" title="다 봤으면 체크"><input type="checkbox" data-rr-check="' + esc(k) + '"' + (done ? ' checked' : '') + '></label>'
@@ -70445,9 +70460,12 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         const ids = rowMode ? new Set((mode === 'match' ? fix.ids : fix.otherIds) || []) : null;
         if (rowMode && mode !== 'match') hit = (v) => sq(v) !== key;
         const found = [];
+        // 2026-12-13 [B42] 고친 결함이 든 층 키 — 되돌리기·클라우드 업로드 대상(현재 층만이 아님)
+        const touchedKeys = new Set();
         reportReviewFloorCodes(bldg).forEach((fc) => {
-            (state.defects[`${bId}_${fc}`] || []).forEach((d) => {
-                if (d && (!ids || ids.has(d.id)) && hit(String(d[fix.field] == null ? '' : d[fix.field]).trim())) found.push(d);
+            const fk = `${bId}_${fc}`;
+            (state.defects[fk] || []).forEach((d) => {
+                if (d && (!ids || ids.has(d.id)) && hit(String(d[fix.field] == null ? '' : d[fix.field]).trim())) { found.push(d); touchedKeys.add(fk); }
             });
         });
         if (!found.length) { window.showToast?.('바꿀 결함을 찾지 못했습니다. 「다시 검사」를 눌러 주세요.', 'info', 3000); return 0; }
@@ -70459,12 +70477,61 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             : fix.label + '을(를) 「' + fix.from + '」로 통일합니다 — 다른 표기 ' + found.length + '곳을 바꿀까요?';
         const ok = await window.appConfirm(msg);
         if (!ok) return 0;
+        if (typeof pushDefectHistory === 'function') {
+            try { pushDefectHistory([...touchedKeys]); } catch (_e) { /* 되돌리기 기록 실패는 수정을 막지 않음 */ }
+        }
         found.forEach((d) => { d[fix.field] = target; touchDefectUpdatedAt(d); });
+        if (typeof markFloorKeyDirty === 'function') touchedKeys.forEach((k) => markFloorKeyDirty(k));
         saveStateToLocalStorage();
         if (typeof renderSurveyTable === 'function') renderSurveyTable();
         if (typeof renderDefectListPanel === 'function') renderDefectListPanel();
         if (typeof drawCanvas === 'function') drawCanvas();
         window.showToast?.(fix.label + ' ' + found.length + '곳을 「' + target + '」로 바꿨습니다.', 'success', 2500);
+        return found.length;
+    }
+    /** [U27] 아직 안 본 오타 줄의 「바로 고치기」(같은 칸·같은 글자 → 같은 결과)를 한 가지씩 */
+    function rrBulkTypoFixes(checked) {
+        const seen = new Map();
+        rrIssues.forEach((it) => {
+            if (it.rule !== 'typo' || !it.fix || it.fix.kind !== 'typo' || checked.has(rrKey(it))) return;
+            const k = it.fix.field + '\u0000' + it.fix.from;
+            if (!seen.has(k)) seen.set(k, it.fix);
+        });
+        return [...seen.values()];
+    }
+    async function rrApplyBulkTypoFix() {
+        const bldg = state.currentBuilding;
+        const fixes = rrBulkTypoFixes(rrCheckedSet());
+        if (!bldg || !fixes.length) return 0;
+        const bId = bldg.id || state.currentBuildingId;
+        const byField = {};
+        fixes.forEach((f) => { (byField[f.field] = byField[f.field] || new Map()).set(f.from, f.to); });
+        const found = [];
+        const touchedKeys = new Set();
+        reportReviewFloorCodes(bldg).forEach((fc) => {
+            const fk = `${bId}_${fc}`;
+            (state.defects[fk] || []).forEach((d) => {
+                if (!d) return;
+                Object.keys(byField).forEach((field) => {
+                    const v = String(d[field] == null ? '' : d[field]).trim();
+                    if (byField[field].has(v)) { found.push([d, field, byField[field].get(v)]); touchedKeys.add(fk); }
+                });
+            });
+        });
+        if (!found.length) { window.showToast?.('바꿀 결함을 찾지 못했습니다. 「다시 검사」를 눌러 주세요.', 'info', 3000); return 0; }
+        const sample = fixes.slice(0, 4).map((f) => '「' + f.from + '」→「' + f.to + '」').join('\n');
+        const ok = await window.appConfirm('표기 오타 ' + fixes.length + '가지를 한꺼번에 고칩니다(결함 칸 ' + found.length + '곳).\n' + sample + (fixes.length > 4 ? '\n…' : '') + '\n바꿀까요? (되돌리기 Ctrl+Z 가능)');
+        if (!ok) return 0;
+        if (typeof pushDefectHistory === 'function') {
+            try { pushDefectHistory([...touchedKeys]); } catch (_e) { /* ignore */ }
+        }
+        found.forEach(([d, field, to]) => { d[field] = to; touchDefectUpdatedAt(d); });
+        if (typeof markFloorKeyDirty === 'function') touchedKeys.forEach((k) => markFloorKeyDirty(k));
+        saveStateToLocalStorage();
+        if (typeof renderSurveyTable === 'function') renderSurveyTable();
+        if (typeof renderDefectListPanel === 'function') renderDefectListPanel();
+        if (typeof drawCanvas === 'function') drawCanvas();
+        window.showToast?.('표기 오타 ' + found.length + '곳을 고쳤습니다.', 'success', 2500);
         return found.length;
     }
     function openDefectEditFromReportReview(defectId) {
@@ -70540,9 +70607,12 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                 if (it && it.fix) rrApplyFix(it.fix, fixBtn.dataset.rrFix).then((n) => { if (n) safeRun(); });
                 return;
             }
+            const filt = e.target.closest('[data-rr-filter]');
+            if (filt) { rrFilter = filt.dataset.rrFilter || 'all'; drawReportReview(); return; }
             const act = e.target.closest('[data-rr-act]');
             if (act) {
                 const a = act.dataset.rrAct;
+                if (a === 'bulk-typo') { rrApplyBulkTypoFix().then((n) => { if (n) safeRun(); }); return; }
                 if (a === 'close') panel.hidden = true;
                 else if (a === 'rerun') safeRun();
                 else if (a === 'fold') { panel.classList.toggle('is-folded'); drawReportReview(); }
@@ -72717,7 +72787,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         e.preventDefault();
         toggleShortcutHelp();
     });
-// @@app-part 15-firebase-sync.js sha=32fef92f187c — 원본은 app/15-firebase-sync.js (여기 말고 거기서 고칠 것)
+// @@app-part 15-firebase-sync.js sha=da41defac65c — 원본은 app/15-firebase-sync.js (여기 말고 거기서 고칠 것)
     // ==========================================================================
     // 🌐 FIREBASE REALTIME SYNC ENGINE (구글 파이어베이스 실시간 1초 동기화)
     // ==========================================================================
@@ -74360,7 +74430,12 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             return `
                 <div class="overview-photo-item" data-overview-id="${escapeHtml(p.id)}">
                     <div class="overview-photo-thumb-wrap">
-                        ${src ? `<img src="${escapeHtml(src)}" alt="전경사진 ${idx + 1}">` : '<div style="display:flex;align-items:center;justify-content:center;height:100%;color:#94a3b8;">불러오는 중…</div>'}
+                        ${src ? `<img src="${escapeHtml(src)}" alt="전경사진 ${idx + 1}" data-action="zoom-overview" data-overview-id="${escapeHtml(p.id)}" title="눌러서 크게 보기" style="cursor:zoom-in;">` : '<div style="display:flex;align-items:center;justify-content:center;height:100%;color:#94a3b8;">불러오는 중…</div>'}
+                        <span class="overview-photo-order">
+                            <b>${idx + 1}</b>
+                            <button type="button" data-action="move-overview" data-overview-id="${escapeHtml(p.id)}" data-move-dir="-1" title="앞으로(보고서에 먼저)"${idx === 0 ? ' disabled' : ''}>▲</button>
+                            <button type="button" data-action="move-overview" data-overview-id="${escapeHtml(p.id)}" data-move-dir="1" title="뒤로"${idx === list.length - 1 ? ' disabled' : ''}>▼</button>
+                        </span>
                         <button type="button" class="overview-photo-delete" data-action="delete-overview" data-overview-id="${escapeHtml(p.id)}" title="삭제"><i class="fa-solid fa-trash"></i></button>
                         ${src ? buildPhotoRotateButtonsHtml(`data-action="rotate-overview" data-overview-id="${escapeHtml(p.id)}" data-rotate-dir="-1"`, `data-action="rotate-overview" data-overview-id="${escapeHtml(p.id)}" data-rotate-dir="1"`) : ''}
                     </div>
@@ -74443,6 +74518,39 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                 if (typeof saveStateToLocalStorage === 'function') saveStateToLocalStorage();
                 renderOverviewPhotosList({ force: true });
                 if (typeof window.showToast === 'function') window.showToast('전경사진을 삭제했습니다.', 'info');
+            });
+        });
+        // 2026-12-13 [U26] 순서 바꾸기 — 한글 보고서 전경사진 표·보고서 요약은 이 순서대로 들어간다
+        listEl.querySelectorAll('[data-action="move-overview"]').forEach((btn) => {
+            btn.addEventListener('click', (e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                const id = btn.getAttribute('data-overview-id');
+                const dir = Number(btn.getAttribute('data-move-dir')) < 0 ? -1 : 1;
+                const liveBldg = (window.state.buildings || []).find((b) => b.id === window._overviewPhotosBuildingId);
+                if (!id || !liveBldg) return;
+                flushOverviewCaptionsFromDom();
+                const arr = getBuildingOverviewPhotos(liveBldg);
+                const i = arr.findIndex((x) => x && x.id === id);
+                const j = i + dir;
+                if (i < 0 || j < 0 || j >= arr.length) return;
+                const tmp = arr[i]; arr[i] = arr[j]; arr[j] = tmp;
+                liveBldg.overviewPhotosOrderAt = typeof bsaSyncNow === 'function' ? bsaSyncNow() : Date.now();
+                if (typeof saveStateToLocalStorage === 'function') saveStateToLocalStorage();
+                renderOverviewPhotosList({ force: true });
+            });
+        });
+        // 2026-12-13 [U26] 사진을 누르면 크게 보기(확대·이동, 여러 장 넘기기)
+        listEl.querySelectorAll('[data-action="zoom-overview"]').forEach((img) => {
+            img.addEventListener('click', () => {
+                const liveBldg = (window.state.buildings || []).find((b) => b.id === window._overviewPhotosBuildingId);
+                if (!liveBldg) return;
+                const items = getBuildingOverviewPhotos(liveBldg).map((p) => ({
+                    id: p.id,
+                    src: p.dataUrl || (window._photoCache && window._photoCache[getOverviewPhotoDocId(liveBldg.id, p.id)]) || ''
+                })).filter((x) => x.src);
+                const at = Math.max(0, items.findIndex((x) => x.id === img.getAttribute('data-overview-id')));
+                if (typeof window.bsaOpenPhotoZoomViewer === 'function') window.bsaOpenPhotoZoomViewer(items.map((x) => x.src), at, '전경사진', null);
             });
         });
         listEl.querySelectorAll('[data-action="rotate-overview"]').forEach((btn) => {
@@ -80573,7 +80681,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         }
     };
 
-// @@app-part 16-backup-auth-init.js sha=4b2ec692f068 — 원본은 app/16-backup-auth-init.js (여기 말고 거기서 고칠 것)
+// @@app-part 16-backup-auth-init.js sha=5d71eecb31f5 — 원본은 app/16-backup-auth-init.js (여기 말고 거기서 고칠 것)
     // ==========================================================================
     // 건물 백업(체크포인트) — 2026-09-27
     // safety_app/{회사}/buildingCheckpoints/{id}          요약 + 이 백업이 쓰는 사진 id(photoIds)
@@ -80920,7 +81028,9 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             const refs = prep.collectDefectPhotoRefs(window.state.defects, bldg.id, urlsById, window._photoCache);
             const strengthKeys = Array.from(collectStrengthPhotoIdsInBuilding(bldg.id) || [])
                 .map((pid) => ({ key: getStrengthPhotoDocId(bldg.id, pid), url: null, kind: 'ndt' }));
-            const jobs = refs.concat(strengthKeys);
+            // 2026-12-13 [B44] 전경사진·전회차 요약/비파괴 그림도 받아 둔다(오프라인 현장에서 열기·한글 출력)
+            const assetKeys = buildingAssetPhotoKeys(bldg.id).map((key) => ({ key, url: null, kind: 'asset' }));
+            const jobs = refs.concat(strengthKeys, assetKeys);
             rec.photos.total = jobs.length;
             rec.photoKeys = jobs.map((j) => j.key);
             let doneCount = 0;
@@ -81042,7 +81152,41 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         if (!prep || !bldgId) return keys;
         prep.collectDefectPhotoRefs(window.state.defects, bldgId, null, null).forEach((r) => keys.add(r.key));
         Array.from(collectStrengthPhotoIdsInBuilding(bldgId) || []).forEach((pid) => keys.add(getStrengthPhotoDocId(bldgId, pid)));
+        buildingAssetPhotoKeys(bldgId).forEach((k) => keys.add(k));
         return keys;
+    }
+    /**
+     * 2026-12-13 [B44][I20] 건물 단위 그림 — 전경사진(ov_)·전회차 요약 그림(pvs_)·전회차 비파괴 그림(pndt_).
+     * 업로드 큐·영구 삭제와 같은 키를 오프라인 준비·서버 검증·미업로드 보호·용량 정리에서도 쓴다.
+     */
+    function buildingAssetPhotoKeys(bldgId) {
+        const out = [];
+        const b = bldgId && (window.state.buildings || []).find((x) => x && x.id === bldgId);
+        if (!b) return out;
+        (Array.isArray(b.overviewPhotos) ? b.overviewPhotos : []).forEach((p) => {
+            if (p && p.id) out.push(getOverviewPhotoDocId(b.id, p.id));
+        });
+        const ps = window.BSA && window.BSA.prevSummary;
+        if (ps && Array.isArray(b.prevSummaryImages)) b.prevSummaryImages.forEach((p) => { if (p && p.id) out.push(ps.docId(b.id, p.id)); });
+        const pn = window.BSA && window.BSA.prevNdt;
+        if (pn && Array.isArray(b.prevNdtImages)) b.prevNdtImages.forEach((p) => { if (p && p.id) out.push(pn.docId(b.id, p.id)); });
+        return out;
+    }
+    /** 이 기기에만 있는(서버 미확인) 그림의 기기 사본 — 메모리 캐시·건물 인라인 그림까지 본다 */
+    function buildingAssetInlineDataUrl(bldgId, key) {
+        const b = (window.state.buildings || []).find((x) => x && x.id === bldgId);
+        if (!b) return null;
+        const lists = [
+            [b.overviewPhotos, (p) => getOverviewPhotoDocId(b.id, p.id)],
+            [b.prevSummaryImages, (p) => window.BSA && window.BSA.prevSummary ? window.BSA.prevSummary.docId(b.id, p.id) : ''],
+            [b.prevNdtImages, (p) => window.BSA && window.BSA.prevNdt ? window.BSA.prevNdt.docId(b.id, p.id) : '']
+        ];
+        for (const [arr, idOf] of lists) {
+            if (!Array.isArray(arr)) continue;
+            const hit = arr.find((p) => p && p.id && idOf(p) === key);
+            if (hit && typeof hit.dataUrl === 'string' && hit.dataUrl.indexOf('data:') === 0) return hit.dataUrl;
+        }
+        return null;
     }
 
     /**
@@ -81187,6 +81331,10 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             let local = null;
             try { local = await idbGet('photos', key); } catch (_e) { local = null; }
             const prep = window.BSA && window.BSA.offlinePrep;
+            if (!(local && prep && prep.isDataUrl(local))) {
+                const mem = window._photoCache && window._photoCache[key];
+                local = (prep && prep.isDataUrl(mem)) ? mem : buildingAssetInlineDataUrl(bldg.id, key);
+            }
             if (local && prep && prep.isDataUrl(local)) photoMissing++;   // 이 기기에만 있는 사진
         }
         if (photoMissing) problems.push(`사진 ${photoMissing}장 아직 안 올라감`);
@@ -82846,9 +82994,15 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                 if (d.prevRoundPhotos) delete d.prevRoundPhotos;
             });
         });
+        // 2026-12-13 [I20] 비파괴·균열게이지(str_)·전경(ov_)·전회차 그림(pvs_·pndt_)도 정리 — 서버 확인된 것만(아래 보호)
+        const assetKeys = new Set();
+        try { Array.from(collectStrengthPhotoIdsInBuilding(buildingId) || []).forEach((pid) => assetKeys.add(getStrengthPhotoDocId(buildingId, pid))); } catch (_e) { /* ignore */ }
+        try { buildingAssetPhotoKeys(buildingId).forEach((k) => assetKeys.add(k)); } catch (_e) { /* ignore */ }
+        assetKeys.forEach((k) => photoKeysToDelete.add(k));
         for (const pid of photoKeysToDelete) {
             // 2026-10-19 오래된 캐시 정리에서는 서버에 안 올라간 이 기기 사진(data URL)은 절대 지우지 않는다
-            if (keepUnuploaded && !isPhotoMarkedOnStorage(pid)) {
+            //   (건물 그림·비파괴 사진은 정리 방식과 상관없이 늘 이 보호를 거친다)
+            if ((keepUnuploaded || assetKeys.has(pid)) && !isPhotoMarkedOnStorage(pid)) {
                 let localPhoto = null;
                 try { localPhoto = await idbGet('photos', pid); } catch (_e) { localPhoto = 'data:'; }
                 if (typeof localPhoto === 'string' && localPhoto.indexOf('data:') === 0) continue;
@@ -85251,10 +85405,15 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         const api = buildingDocsApi();
         return api ? api.resolveDoc(col, id, d, buildingDocsCtx()) : d;
     }
-    async function fetchAllBuildingDocs(docRef, getOpts) {
-        const r = await buildingDocsApi().loadAll(docRef, getOpts, buildingDocsCtx());
+    async function fetchAllBuildingDocs(docRef, getOpts, strict) {
+        const r = await buildingDocsApi().loadAll(docRef, getOpts, Object.assign(buildingDocsCtx(), { strict: !!strict }));
         _bldgDocs = r.docs;
-        _bldgDocsFromServer = r.fromServer;
+        // 2026-12-13 [I21] 못 읽은 건물이 있으면 서버본을 다 읽은 것이 아니다 — 쓰기 전 확인(strict)이 다시 읽게
+        _bldgDocsFromServer = r.fromServer && !(r.broken && r.broken.length);
+        if (r.broken && r.broken.length) {
+            const el = window.BSA && window.BSA.errorLog;
+            if (el && typeof el.record === 'function') el.record({ kind: 'building-doc-unreadable', message: '건물 문서 ' + r.broken.length + '개 읽기 실패: ' + r.broken.slice(0, 5).join(', '), source: 'fetchAllBuildingDocs' });
+        }
     }
     /**
      * 루트 데이터 → 펼친 보기(건물 문서·조각 칸 붙임). opts.strict: 못 읽으면 예외(쓰기 전 — 모르고 덮어쓰지 않게)
@@ -85275,7 +85434,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             } : {});
             if (!api) return data;
             if (data.rootSplit && (!Object.keys(_bldgDocs).length || (o.strict && !_bldgDocsFromServer))) {
-                await fetchAllBuildingDocs(docRef, o.strict ? { source: 'server' } : undefined);
+                await fetchAllBuildingDocs(docRef, o.strict ? { source: 'server' } : undefined, o.strict);
             }
             if (!data.rootSplit && !Object.keys(_bldgDocs).length) return data;
             return api.expandView(data, _bldgDocs);
@@ -88266,7 +88425,17 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                             closeResetModal();
                         })
                         .catch((err) => {
-                            window.showToast(`메일 발송에 실패했습니다: ${err.message || err.code || '알 수 없는 오류'}`, 'error', 5000);
+                            // 2026-12-13 [T23] 영문 FirebaseError 대신 한글 안내
+                            const code = err && err.code;
+                            const ko = {
+                                'auth/invalid-email': '이메일 형식이 올바르지 않습니다.',
+                                'auth/user-not-found': '가입되지 않은 이메일입니다.',
+                                'auth/missing-email': '이메일 주소를 입력해 주세요.',
+                                'auth/too-many-requests': '시도 횟수가 많습니다. 잠시 후 다시 시도해 주세요.',
+                                'auth/network-request-failed': '인터넷 연결을 확인한 뒤 다시 시도해 주세요.'
+                            }[code] || (typeof window.describeErrorKo === 'function' ? window.describeErrorKo(err) : '잠시 후 다시 시도해 주세요.');
+                            console.warn('[비밀번호 재설정 메일]', err);
+                            window.showToast(`메일 발송에 실패했습니다. ${ko}`, 'error', 5000);
                         });
                 } else {
                     window.showToast('인증 기능을 사용할 수 없습니다. 잠시 후 다시 시도해 주세요.', 'error');

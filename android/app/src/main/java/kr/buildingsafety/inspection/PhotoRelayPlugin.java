@@ -138,8 +138,9 @@ public class PhotoRelayPlugin extends Plugin implements RelayEvents {
 
     /** 어떤 예외가 나도 화면이 「켜는 중」에 멈추거나 그냥 「꺼져 있음」이 되지 않게: 받기 서버는 열고 이유를 남겨 답한다. */
     private void failSoft(PluginCall call, String code, Throwable e) {
-        String msg = "받기를 켜다 오류가 났습니다: " + e.getClass().getSimpleName() + (e.getMessage() == null ? "" : " " + e.getMessage());
-        RelayDiag.error(ctx(), code, msg);
+        // [T24] 영문 예외 이름·내용은 진단 기록에만 — 화면에는 한글 안내만
+        String msg = "받기를 켜다 오류가 났습니다";
+        RelayDiag.error(ctx(), code, e.getClass().getSimpleName() + (e.getMessage() == null ? "" : ": " + e.getMessage()));
         try { ReceiverHub.get().startServerOnly(ctx(), code, msg + " — 아래 「같은 Wi-Fi로 받기」나 휴대폰 핫스팟을 쓰세요."); } catch (Throwable ignored) { }
         try {
             JSObject s = ReceiverHub.get().status(ctx());
@@ -443,7 +444,7 @@ public class PhotoRelayPlugin extends Plugin implements RelayEvents {
             o.put("opened", "wifi_settings");
         } catch (Exception e) {
             o.put("opened", (String) null);
-            o.put("message", "Wi-Fi 설정을 못 열었습니다. 폰 설정 → Wi-Fi 에서 직접 연결해 주세요.");
+            o.put("message", "Wi-Fi 설정을 못 열었습니다. 폰 설정 → Wi-Fi에서 직접 연결해 주세요.");
         }
     }
 
@@ -524,7 +525,8 @@ public class PhotoRelayPlugin extends Plugin implements RelayEvents {
             SenderHub.get().start(ctx());
             startActivityForResult(call, intent, "captureResult");
         } catch (Exception e) {
-            call.reject("카메라를 열지 못했습니다: " + e.getMessage(), "CAMERA_ERROR");
+            RelayDiag.error(ctx(), "CAMERA_OPEN", e.getClass().getSimpleName() + ": " + e.getMessage());
+            call.reject("카메라를 열지 못했습니다. 다른 카메라 앱을 닫고 다시 눌러 주세요.", "CAMERA_ERROR");
         }
     }
 

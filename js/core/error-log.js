@@ -29,6 +29,11 @@
     const MAX_QUEUE = 20;
     /** 로그인·네트워크를 기다리며 다시 시도하는 주기 */
     const FLUSH_RETRY_MS = 15000;
+    /**
+     * 2026-12-13 [I22] 로그인 직후엔 users/{uid}를 읽어 state.companyId 가 채워지기 전이다. 그때 보내면 companyId '' 로
+     * 저장돼 앱의 「현장 오류 기록」(회사별 조회)에서 영영 안 보였다 — 회사가 정해질 때까지 이만큼은 기다린다.
+     */
+    const COMPANY_WAIT_MS = 30000;
 
     const QUOTA_KEY = 'bsa_error_log_quota';
     const DEVICE_KEY = 'bsa_device_id';
@@ -153,6 +158,8 @@
         const win = root;
         const queue = [];
         let retryTimer = null;
+        let companyWaitUid = null;
+        let companyWaitStart = 0;
         let recording = false;
 
         function readQuota(day) {
@@ -222,6 +229,11 @@
             if (!fb || !fb.apps || !fb.apps.length || !fb.firestore) { startRetry(); return; }
             const user = fb.auth && fb.auth().currentUser;
             if (!user) { startRetry(); return; }
+            const st0 = win.state || {};
+            if (!st0.companyId && queue.some(function (e) { return !e.companyId; })) {
+                if (companyWaitUid !== user.uid) { companyWaitUid = user.uid; companyWaitStart = Date.now(); }
+                if (Date.now() - companyWaitStart < COMPANY_WAIT_MS) { startRetry(); return; }
+            }
 
             let col;
             let stamp;

@@ -73,6 +73,18 @@ const pkg = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'package.json'
 assert.ok(pkg.build.files.includes('_cdn/**/*'), '설치본에 외부 라이브러리 사본');
 assert.ok(/bundle-cdn-assets\.js --src \. --out _cdn/.test(pkg.scripts['electron:dist']));
 
+// ---- 2026-12-13 [B46] 사본의 ?v=·설치 버전 ----
+vm.runInContext([sliceTop('function versionToken('), sliceTop('function copyMatchesRequest('), sliceTop('function preferBundledOverCopy(')].join('\n'), ctx);
+const appJs = (v) => 'https://dongil2010.github.io/building-safety-app/app.js' + (v ? '?v=' + v : '');
+assert.strictEqual(ctx.copyMatchesRequest({ v: 'A' }, appJs('A')), true, '같은 ?v= 사본은 짧게 기다림');
+assert.strictEqual(ctx.copyMatchesRequest({ v: 'A' }, appJs('B')), false, '새 ?v= 면 옛 사본을 믿지 않음');
+assert.strictEqual(ctx.copyMatchesRequest(null, appJs('B')), false, '메타 없는 옛 사본도');
+assert.strictEqual(ctx.copyMatchesRequest(null, appJs('')), true, '?v= 없는 요청은 사본 그대로');
+assert.strictEqual(ctx.preferBundledOverCopy({ appVersion: '1.0.19' }, true, '1.0.20'), true, '새 설치본이 옛 사본보다 먼저');
+assert.strictEqual(ctx.preferBundledOverCopy(null, true, '1.0.20'), true);
+assert.strictEqual(ctx.preferBundledOverCopy({ appVersion: '1.0.20' }, true, '1.0.20'), false, '같은 설치에서 받은 사본은 그대로');
+assert.strictEqual(ctx.preferBundledOverCopy({ appVersion: '1.0.19' }, false, '1.0.20'), false, '설치본에 없으면 사본');
+
 // ---- 연결 ----
 assert.ok(src.includes('const filePath = parsedUrl ? resolveServedPath(rootDir, parsedUrl.pathname) : null;'));
 assert.ok(/setWindowOpenHandler[\s\S]{0,400}isExternalOpenable\(details\.url\)/.test(src), '바깥 열기 전에 주소 확인');

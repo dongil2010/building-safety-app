@@ -4,6 +4,7 @@ import android.Manifest;
 import android.app.Activity;
 import android.content.Intent;
 import android.util.Base64;
+import android.util.Log;
 import androidx.activity.result.ActivityResult;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.PermissionState;
@@ -55,7 +56,8 @@ public class BsaCameraPlugin extends Plugin {
             intent.putExtra(CustomCameraActivity.EXTRA_QUALITY, call.getInt("quality", 90));
             startActivityForResult(call, intent, "photoResult");
         } catch (Exception e) {
-            call.reject("카메라를 열지 못했습니다: " + e.getMessage(), "CAMERA_ERROR");
+            Log.w("BsaCamera", "camera open failed", e);   // [T24] 영문 예외는 로그에만
+            call.reject("카메라를 열지 못했습니다. 다른 카메라 앱을 닫고 다시 눌러 주세요.", "CAMERA_ERROR");
         }
     }
 
@@ -84,7 +86,8 @@ public class BsaCameraPlugin extends Plugin {
             o.put("dataUrl", "data:image/jpeg;base64," + Base64.encodeToString(bos.toByteArray(), Base64.NO_WRAP));
             call.resolve(o);
         } catch (Throwable e) {
-            if (call != null) call.reject("사진을 읽지 못했습니다: " + e.getMessage(), "CAMERA_ERROR");
+            Log.w("BsaCamera", "photo read failed", e);
+            if (call != null) call.reject("사진을 읽지 못했습니다. 다시 찍어 주세요.", "CAMERA_ERROR");
         } finally {
             if (file != null) file.delete();
         }

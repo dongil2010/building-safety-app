@@ -13584,6 +13584,38 @@ html.layout-desktop #tab-ndt .canvas-hint {
     border-radius: 999px;
     cursor: pointer;
 }
+/* 2026-12-13 [U26] 전경사진 순서(번호 ▲ ▼) */
+.overview-photo-order {
+    position: absolute;
+    top: 0.4rem;
+    left: 0.4rem;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.2rem;
+    padding: 0.15rem;
+    border-radius: 999px;
+    background: rgba(15, 23, 42, 0.72);
+    color: #fff;
+}
+.overview-photo-order b {
+    min-width: 1.6rem;
+    text-align: center;
+    font-size: 0.85rem;
+}
+.overview-photo-order button {
+    width: 1.8rem;
+    height: 1.8rem;
+    border: none;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.18);
+    color: #fff;
+    cursor: pointer;
+    font-size: 0.8rem;
+}
+.overview-photo-order button:disabled {
+    opacity: 0.35;
+    cursor: default;
+}
 .overview-photo-caption {
     width: 100%;
     font-size: 0.92rem;
@@ -18940,6 +18972,12 @@ input.ndt-mo-locked { background: var(--bg-secondary, #f2f2f2); color: var(--tex
 .report-review-panel.is-folded .report-review-list,.report-review-panel.is-folded .report-review-foot{display:none}
 .report-review-head{cursor:move;user-select:none;position:sticky;top:-.55rem;background:#fffbeb;padding:.15rem 0 .3rem;z-index:1}
 .report-review-tools{margin-left:auto;display:flex;gap:4px}
+/* 2026-12-13 [U27] 검토 결과 거르기 칩·일괄 고치기 */
+.report-review-filter{display:flex;flex-wrap:wrap;gap:4px;margin:.15rem 0 .35rem}
+.report-review-filter button{border:1px solid #d6d3d1;background:#fff;border-radius:999px;padding:.12rem .55rem;font-size:.76rem;cursor:pointer;color:#374151}
+.report-review-filter button.on{background:#1d4ed8;border-color:#1d4ed8;color:#fff}
+.report-review-filter .rr-bulk{margin-left:auto;border-color:#15803d;color:#15803d;font-weight:700;border-radius:6px}
+.report-review-empty{padding:.6rem .2rem;color:#64748b;font-size:.8rem}
 .report-review-tools button{border:1px solid #d6d3d1;background:#fff;border-radius:6px;padding:.15rem .45rem;font-size:.78rem;cursor:pointer;color:#374151}
 .report-review-tools button:hover{border-color:#f59e0b}
 .report-review-head .rr-left{color:#1d4ed8;font-weight:700}

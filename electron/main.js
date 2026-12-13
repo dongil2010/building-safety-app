@@ -302,17 +302,49 @@ function copyResponse(data, mime, target) {
     if (target.kind === 'cdn') headers['access-control-allow-origin'] = '*'; // 글꼴·모듈은 이게 있어야 읽힌다(원래 서버도 * 를 준다)
     return new Response(data, { status: 200, headers: headers });
 }
+/** 2026-12-13 [B46] 요청 주소의 ?v= 토큰('' = 없음) */
+function versionToken(urlStr) {
+    try { return new URL(urlStr).searchParams.get('v') || ''; } catch (_) { return ''; }
+}
+function currentAppVersion() {
+    try { return String(app.getVersion() || ''); } catch (_) { return ''; }
+}
+/** 사본 메타 { v, appVersion } — 옛 사본(메타 없음)은 null */
+function readCopyMeta(body) {
+    try { return JSON.parse(fs.readFileSync(body + '.meta', 'utf8')); } catch (_) { return null; }
+}
+/**
+ * 사본이 이 요청에 딱 맞나 — 요청에 ?v= 가 있으면 같은 토큰으로 받은 사본만.
+ * 순수 판단(scripts/test-electron-guards.js): 다르면 약전계라도 새 파일을 끝까지(30초) 기다린다.
+ */
+function copyMatchesRequest(meta, urlStr) {
+    const want = versionToken(urlStr);
+    if (!want) return true;
+    return !!(meta && meta.v === want);
+}
+/**
+ * 사본보다 설치본을 먼저 줄까 — 사본이 다른 설치 버전에서(또는 메타 없이) 만들어졌고 설치본 파일이 있으면.
+ * 인터넷 없는 PC에 새 .exe 를 덮어 설치해도 옛 net-cache 코드로 부팅되지 않게.
+ */
+function preferBundledOverCopy(meta, bundledExists, appVersion) {
+    if (!bundledExists) return false;
+    return !(meta && meta.appVersion && meta.appVersion === appVersion);
+}
 function readOfflineCopy(cacheDir, rootDir, urlStr, target) {
+    const file = bundledFallbackPath(rootDir, target);
+    const bundledExists = !!(file && fs.existsSync(file));
     try {
         const key = copyKey(urlStr);
         const body = path.join(cacheDir, key);
         if (fs.existsSync(body)) {
-            let mime = '';
-            try { mime = fs.readFileSync(body + '.mime', 'utf8').trim(); } catch (_) { /* 없음 */ }
-            return { data: fs.readFileSync(body), mime: mime || mimeFor(target.rel || target.pathname) };
+            const meta = readCopyMeta(body);
+            if (!preferBundledOverCopy(meta, bundledExists, currentAppVersion())) {
+                let mime = (meta && meta.mime) || '';
+                if (!mime) { try { mime = fs.readFileSync(body + '.mime', 'utf8').trim(); } catch (_) { /* 없음 */ } }
+                return { data: fs.readFileSync(body), mime: mime || mimeFor(target.rel || target.pathname) };
+            }
         }
     } catch (_) { /* 아래로 */ }
-    const file = bundledFallbackPath(rootDir, target);
     if (file) {
         try { return { data: fs.readFileSync(file), mime: mimeFor(file) }; } catch (_) { /* 없음 */ }
     }
@@ -325,6 +357,7 @@ function writeOfflineCopy(cacheDir, urlStr, data, mime) {
         fs.writeFileSync(tmp, data);
         fs.renameSync(tmp, body);
         fs.writeFileSync(body + '.mime', mime || '');
+        fs.writeFileSync(body + '.meta', JSON.stringify({ mime: mime || '', v: versionToken(urlStr), appVersion: currentAppVersion(), at: Date.now() }));
     } catch (_) { /* 사본은 덤 — 못 써도 화면은 그대로 */ }
 }
 function withTimeout(promise, ms) {
@@ -340,7 +373,9 @@ function installOfflineFallback(rootDir) {
     session.defaultSession.protocol.handle('https', async function (request) {
         const target = request.method === 'GET' && !request.headers.get('range') ? offlineCopyTarget(request.url) : null;
         if (!target) return passThrough(request);
-        const haveCopy = fs.existsSync(path.join(cacheDir, copyKey(request.url)));
+        const copyBody = path.join(cacheDir, copyKey(request.url));
+        // 2026-12-13 [B46] 같은 ?v= 사본일 때만 짧게 기다린다 — 새 배포 직후 약전계에서 「새 HTML + 옛 app.js」가 섞이지 않게
+        const haveCopy = fs.existsSync(copyBody) && copyMatchesRequest(readCopyMeta(copyBody), request.url);
         try {
             // 사본이 있으면 약한 신호에 오래 매달리지 않는다
             const res = await withTimeout(passThrough(request), haveCopy ? 8000 : 30000);

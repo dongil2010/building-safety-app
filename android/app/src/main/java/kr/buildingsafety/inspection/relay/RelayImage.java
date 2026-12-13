@@ -35,13 +35,12 @@ public final class RelayImage {
             bounds.inJustDecodeBounds = true;
             BitmapFactory.decodeFile(file.getAbsolutePath(), bounds);
             if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null;
-            int sample = 1;
-            while (Math.max(bounds.outWidth, bounds.outHeight) / (sample * 2) >= targetW) sample *= 2;
+            int rot = exifRotation(file);
+            int sample = sampleFor(bounds.outWidth, bounds.outHeight, rot, targetW);
             BitmapFactory.Options opts = new BitmapFactory.Options();
             opts.inSampleSize = sample;
             src = BitmapFactory.decodeFile(file.getAbsolutePath(), opts);
             if (src == null) return null;
-            int rot = exifRotation(file);
             if (rot != 0) {
                 Matrix m = new Matrix();
                 m.postRotate(rot);
@@ -72,6 +71,19 @@ public final class RelayImage {
             if (src != null) src.recycle();
             if (out != null) out.recycle();
         }
+    }
+
+    /**
+     * 2026-12-13 [I19] 축소 배율 — 회전·4:3 자르기 뒤 남는 가로 폭이 targetW 이상이 되도록.
+     * 예전엔 긴 변(4000)만 봐서 세로 사진(4000×3000, 90°)을 2배 줄였다 → 회전 1500×2000 → 자르기 1500×1125 → 2000 으로 억지 확대.
+     */
+    static int sampleFor(int w, int h, int rot, int targetW) {
+        boolean swap = rot == 90 || rot == 270;
+        int rw = swap ? h : w, rh = swap ? w : h;
+        int cropW = Math.min(rw, Math.round(rh * 4f / 3f));
+        int sample = 1;
+        while (cropW / (sample * 2) >= targetW) sample *= 2;
+        return sample;
     }
 
     private static int exifRotation(File file) {

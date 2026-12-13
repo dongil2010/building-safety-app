@@ -51,6 +51,9 @@ function testFormatUnits() {
     assert.strictEqual(api.formatWidthMm(0.30000000000000004), '0.3');
     assert.strictEqual(api.formatBadgeText(crack({ crackWidth: '0.29' })), '');
     assert.strictEqual(api.formatBadgeText(crack({ crackWidth: '0.3' })), '0.3');
+    // 2026-12-13 [U29] 시작 폭이 같은 두 범위는 둘 다 온전히, 완전히 같은 줄만 합침
+    assert.strictEqual(api.formatBadgeText(crack({ crackWidth: '0.3~0.5 / 0.3~0.7' })), '0.3~0.5 / 0.3~0.7');
+    assert.strictEqual(api.formatBadgeText(crack({ crackWidth: '0.3 / 0.3' })), '0.3');
     assert.strictEqual(api.formatBadgeText(crack({ crackWidth: '0.31' })), '0.31');
     assert.strictEqual(api.formatBadgeText(crack({ crackWidth: '0.3mm' })), '0.3');
     assert.strictEqual(api.formatBadgeText(crack({ crackWidth: '0.3 / 0.5' })), '0.3 / 0.5');

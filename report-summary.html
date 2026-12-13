@@ -190,6 +190,17 @@
     .p3thumb.on { border-color: #0284c7; box-shadow: 0 0 0 2px #7dd3fc; }
     .p3thumb.full { opacity: 0.55; }
     .p3thumb .no { position: absolute; top: 4px; left: 4px; background: #0284c7; color: #ffffff; border-radius: 999px; min-width: 1.4rem; text-align: center; font-size: 0.8rem; }
+    /* 2026-12-13 [U28] 후보 사진 크게 보기·5장 여러 줄 칸·3장→5장 */
+    .p3thumb .p3zoom { position: absolute; top: 4px; right: 4px; width: 1.7rem; height: 1.7rem; line-height: 1.7rem; text-align: center; border-radius: 999px; background: rgba(15, 23, 42, 0.7); color: #ffffff; font-size: 0.85rem; }
+    .p3thumb .p3zoom:hover { background: #0284c7; }
+    .p3zoomview { position: fixed; inset: 0; z-index: 9999; background: rgba(15, 23, 42, 0.92); display: flex; align-items: center; justify-content: center; cursor: zoom-out; }
+    .p3zoomview img { max-width: 96vw; max-height: 92vh; object-fit: contain; box-shadow: 0 6px 30px rgba(0, 0, 0, 0.5); }
+    .p3zoomview button { position: absolute; top: 12px; right: 12px; }
+    table.p3edit textarea.p3auto { resize: vertical; overflow: hidden; min-height: 1.6rem; line-height: 1.35; font: inherit; }
+    table.p3edit td.edited textarea { background: #fef9c3; }
+    table.p3edit td.shared textarea { background: #e0f2fe; }
+    table.p3edit select.p3sug { width: 100%; margin-top: 2px; font-size: 0.75rem; color: #475569; }
+    .p3next { text-align: right; margin: 0.8rem 0 0.4rem; }
     .nophoto { display: flex; align-items: center; justify-content: center; aspect-ratio: 4 / 3; background: #f1f5f9; color: #94a3b8; font-size: 0.75rem; }
     .p3right { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 0.6rem 0.7rem; }
     .p3field { display: flex; flex-direction: column; gap: 0.2rem; margin-bottom: 0.5rem; }

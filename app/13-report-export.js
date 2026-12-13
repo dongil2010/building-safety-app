@@ -9051,7 +9051,7 @@
         // CAD 최대번호 다음으로 수동 마킹을 밀어 기존 번호가 공란이 되고
         // 마지막 번호가 +1 되는 버그가 난다. 남은 마킹 번호는 유지하고,
         // 다음 신규 번호는 getNextDefectMainNumber(max+1)로 자연스럽게 이어간다.
-        // (빈 칸 채우기는 사용자가 '마킹번호 빈칸 땡기기'로 수행)
+        // (빈 칸 채우기는 사용자가 '빈 번호 당기기'로 수행)
         if (!skipRenumber && affectedGroupId) {
             normalizeDefectGroupNos(state.defects[key], affectedGroupId);
         }
@@ -9111,6 +9111,8 @@
     let rrIssues = [];
     let rrRowCount = 0;
     let rrActiveKey = '';
+    // 2026-12-13 [U27] 목록 거르기: all | left(체크 안 한 것) | need(⛔ 확인 필요, 체크 안 한 것)
+    let rrFilter = 'all';
     const rrKey = (it) => [it.rule, it.floorCode, it.id, it.msg].join('|');
     function rrCheckedSet() {
         try { return new Set(JSON.parse(localStorage.getItem(RR_CHECK_KEY + (state.currentBuildingId || '')) || '[]')); } catch (_e) { return new Set(); }
@@ -9157,7 +9159,20 @@
             + '<button type="button" data-rr-act="fold" title="접기·펴기">' + (panel.classList.contains('is-folded') ? '▢' : '—') + '</button>'
             + '<button type="button" data-rr-act="close" title="닫기">✕</button></span></div>';
         if (rrIssues.length) {
-            html += '<ul class="report-review-list">' + rrIssues.map((it) => {
+            // 2026-12-13 [U27] 거르기 칩 + 회사 표기 오타 한꺼번에 고치기
+            const typoLeft = rrBulkTypoFixes(checked);
+            const chip = (f, label) => '<button type="button" data-rr-filter="' + f + '"' + (rrFilter === f ? ' class="on" aria-pressed="true"' : ' aria-pressed="false"') + '>' + label + '</button>';
+            html += '<div class="report-review-filter">'
+                + chip('all', '전체 ' + rrIssues.length) + chip('left', '남은 것만 ' + left) + chip('need', '⛔ 확인 필요만 ' + rrIssues.filter((it) => it.level === 'error' && !checked.has(rrKey(it))).length)
+                + (typoLeft.length ? '<button type="button" class="rr-bulk" data-rr-act="bulk-typo" title="오타·회사 표기 「바로 고치기」를 한 번에 적용합니다(확인창이 한 번 뜹니다)">표기 오타 일괄 고치기 (' + typoLeft.length + '가지)</button>' : '')
+                + '</div>';
+            const shown = rrIssues.filter((it) => {
+                if (rrFilter === 'all') return true;
+                if (checked.has(rrKey(it))) return false;
+                return rrFilter === 'left' || it.level === 'error';
+            });
+            if (!shown.length) html += '<div class="report-review-empty">이 조건에 맞는 줄이 없습니다.</div>';
+            html += '<ul class="report-review-list">' + shown.map((it) => {
                 const k = rrKey(it), done = checked.has(k);
                 return '<li class="rr-' + it.level + (done ? ' is-done' : '') + (k === rrActiveKey ? ' is-active' : '') + '">'
                     + '<label class="rr-check" title="다 봤으면 체크"><input type="checkbox" data-rr-check="' + esc(k) + '"' + (done ? ' checked' : '') + '></label>'
@@ -9210,9 +9225,12 @@
         const ids = rowMode ? new Set((mode === 'match' ? fix.ids : fix.otherIds) || []) : null;
         if (rowMode && mode !== 'match') hit = (v) => sq(v) !== key;
         const found = [];
+        // 2026-12-13 [B42] 고친 결함이 든 층 키 — 되돌리기·클라우드 업로드 대상(현재 층만이 아님)
+        const touchedKeys = new Set();
         reportReviewFloorCodes(bldg).forEach((fc) => {
-            (state.defects[`${bId}_${fc}`] || []).forEach((d) => {
-                if (d && (!ids || ids.has(d.id)) && hit(String(d[fix.field] == null ? '' : d[fix.field]).trim())) found.push(d);
+            const fk = `${bId}_${fc}`;
+            (state.defects[fk] || []).forEach((d) => {
+                if (d && (!ids || ids.has(d.id)) && hit(String(d[fix.field] == null ? '' : d[fix.field]).trim())) { found.push(d); touchedKeys.add(fk); }
             });
         });
         if (!found.length) { window.showToast?.('바꿀 결함을 찾지 못했습니다. 「다시 검사」를 눌러 주세요.', 'info', 3000); return 0; }
@@ -9224,12 +9242,61 @@
             : fix.label + '을(를) 「' + fix.from + '」로 통일합니다 — 다른 표기 ' + found.length + '곳을 바꿀까요?';
         const ok = await window.appConfirm(msg);
         if (!ok) return 0;
+        if (typeof pushDefectHistory === 'function') {
+            try { pushDefectHistory([...touchedKeys]); } catch (_e) { /* 되돌리기 기록 실패는 수정을 막지 않음 */ }
+        }
         found.forEach((d) => { d[fix.field] = target; touchDefectUpdatedAt(d); });
+        if (typeof markFloorKeyDirty === 'function') touchedKeys.forEach((k) => markFloorKeyDirty(k));
         saveStateToLocalStorage();
         if (typeof renderSurveyTable === 'function') renderSurveyTable();
         if (typeof renderDefectListPanel === 'function') renderDefectListPanel();
         if (typeof drawCanvas === 'function') drawCanvas();
         window.showToast?.(fix.label + ' ' + found.length + '곳을 「' + target + '」로 바꿨습니다.', 'success', 2500);
+        return found.length;
+    }
+    /** [U27] 아직 안 본 오타 줄의 「바로 고치기」(같은 칸·같은 글자 → 같은 결과)를 한 가지씩 */
+    function rrBulkTypoFixes(checked) {
+        const seen = new Map();
+        rrIssues.forEach((it) => {
+            if (it.rule !== 'typo' || !it.fix || it.fix.kind !== 'typo' || checked.has(rrKey(it))) return;
+            const k = it.fix.field + '\u0000' + it.fix.from;
+            if (!seen.has(k)) seen.set(k, it.fix);
+        });
+        return [...seen.values()];
+    }
+    async function rrApplyBulkTypoFix() {
+        const bldg = state.currentBuilding;
+        const fixes = rrBulkTypoFixes(rrCheckedSet());
+        if (!bldg || !fixes.length) return 0;
+        const bId = bldg.id || state.currentBuildingId;
+        const byField = {};
+        fixes.forEach((f) => { (byField[f.field] = byField[f.field] || new Map()).set(f.from, f.to); });
+        const found = [];
+        const touchedKeys = new Set();
+        reportReviewFloorCodes(bldg).forEach((fc) => {
+            const fk = `${bId}_${fc}`;
+            (state.defects[fk] || []).forEach((d) => {
+                if (!d) return;
+                Object.keys(byField).forEach((field) => {
+                    const v = String(d[field] == null ? '' : d[field]).trim();
+                    if (byField[field].has(v)) { found.push([d, field, byField[field].get(v)]); touchedKeys.add(fk); }
+                });
+            });
+        });
+        if (!found.length) { window.showToast?.('바꿀 결함을 찾지 못했습니다. 「다시 검사」를 눌러 주세요.', 'info', 3000); return 0; }
+        const sample = fixes.slice(0, 4).map((f) => '「' + f.from + '」→「' + f.to + '」').join('\n');
+        const ok = await window.appConfirm('표기 오타 ' + fixes.length + '가지를 한꺼번에 고칩니다(결함 칸 ' + found.length + '곳).\n' + sample + (fixes.length > 4 ? '\n…' : '') + '\n바꿀까요? (되돌리기 Ctrl+Z 가능)');
+        if (!ok) return 0;
+        if (typeof pushDefectHistory === 'function') {
+            try { pushDefectHistory([...touchedKeys]); } catch (_e) { /* ignore */ }
+        }
+        found.forEach(([d, field, to]) => { d[field] = to; touchDefectUpdatedAt(d); });
+        if (typeof markFloorKeyDirty === 'function') touchedKeys.forEach((k) => markFloorKeyDirty(k));
+        saveStateToLocalStorage();
+        if (typeof renderSurveyTable === 'function') renderSurveyTable();
+        if (typeof renderDefectListPanel === 'function') renderDefectListPanel();
+        if (typeof drawCanvas === 'function') drawCanvas();
+        window.showToast?.('표기 오타 ' + found.length + '곳을 고쳤습니다.', 'success', 2500);
         return found.length;
     }
     function openDefectEditFromReportReview(defectId) {
@@ -9305,9 +9372,12 @@
                 if (it && it.fix) rrApplyFix(it.fix, fixBtn.dataset.rrFix).then((n) => { if (n) safeRun(); });
                 return;
             }
+            const filt = e.target.closest('[data-rr-filter]');
+            if (filt) { rrFilter = filt.dataset.rrFilter || 'all'; drawReportReview(); return; }
             const act = e.target.closest('[data-rr-act]');
             if (act) {
                 const a = act.dataset.rrAct;
+                if (a === 'bulk-typo') { rrApplyBulkTypoFix().then((n) => { if (n) safeRun(); }); return; }
                 if (a === 'close') panel.hidden = true;
                 else if (a === 'rerun') safeRun();
                 else if (a === 'fold') { panel.classList.toggle('is-folded'); drawReportReview(); }

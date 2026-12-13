@@ -266,7 +266,7 @@ public final class ReceiverHub {
             if (!answered[0]) { answered[0] = true; cb.done(true, null, null); }
         } catch (Exception e) {
             hotspotStarting = false;
-            hotspotError = "전용 Wi-Fi를 켜지 못했습니다: " + e.getMessage();
+            hotspotError = "전용 Wi-Fi를 켜지 못했습니다. 아래 「같은 Wi-Fi로 받기」나 휴대폰 핫스팟을 쓰세요.";
             hotspotErrorCode = "HOTSPOT_ERROR";
             RelayDiag.error(app, hotspotErrorCode, e.getClass().getSimpleName() + ": " + e.getMessage());
             cb.done(false, "HOTSPOT_ERROR", hotspotError);
@@ -385,9 +385,9 @@ public final class ReceiverHub {
             ss = holder[0];
         }
         if (ss == null) {
-            serverError = "사진 받기 통로(포트 8888)를 열지 못했습니다. 앱을 완전히 닫았다 다시 열어 주세요. (" + (err[0] == null ? "시간 초과" : err[0]) + ")";
+            serverError = "사진 받기 통로(포트 8888)를 열지 못했습니다. 앱을 완전히 닫았다 다시 열어 주세요." + (err[0] == null ? " (시간 초과)" : "");
             serverErrorCode = "SERVER_PORT";
-            if (app != null) RelayDiag.error(app, serverErrorCode, serverError);
+            if (app != null) RelayDiag.error(app, serverErrorCode, err[0] == null ? "timeout" : err[0]);
             return;
         }
         serverError = null;
@@ -423,7 +423,7 @@ public final class ReceiverHub {
                     synchronized (this) {
                         if (gen == generation) {
                             running = false;
-                            serverError = "사진 받기 통로가 닫혔습니다: " + e.getMessage() + " 「핫스팟 다시 켜기」를 눌러 주세요.";
+                            serverError = "사진 받기 통로가 닫혔습니다. 「핫스팟 다시 켜기」를 눌러 주세요.";
                             serverErrorCode = "SERVER_CLOSED";
                         }
                     }
@@ -453,19 +453,19 @@ public final class ReceiverHub {
             } catch (SnapProtocol.EmptyConnectionException e) {
                 return; // 찾기용 두드림
             } catch (SnapProtocol.ProtocolException e) {
-                ack(out, false);
+                reject(out, SnapProtocol.REJECT_BAD_FILE);
                 return;
             }
             // 토큰이 붙어 왔으면 이번 받기 토큰과 맞아야 한다(틀리면 거절). 안 붙은 SnapSync 연결은 호환 설정에 따라.
             if (!SnapProtocol.acceptConnection(h, SnapProtocol.tokenBytes(sessionToken), SnapProtocol.ALLOW_UNTOKENED)) {
-                ack(out, false);
-                lastError = "확인되지 않은 기기의 사진 전송을 거절했습니다(QR 을 다시 찍어 연결하세요).";
+                reject(out, SnapProtocol.REJECT_TOKEN);
+                lastError = "확인되지 않은 기기의 사진 전송을 거절했습니다(QR을 다시 찍어 연결하세요).";
                 emitStatus();
                 return;
             }
             File dir = inboxDir(app);
             if (dir.getUsableSpace() < h.size + MIN_FREE_BYTES) {
-                ack(out, false);
+                reject(out, SnapProtocol.REJECT_NO_SPACE);
                 lastError = "저장 공간이 부족해 사진을 못 받았습니다.";
                 emitStatus();
                 return;
@@ -477,7 +477,7 @@ public final class ReceiverHub {
             }
             // 사진이 아닌 내용(아무 바이트나 밀어 넣기)은 갤러리·앱에 넣지 않는다
             if (!isImageFile(part)) {
-                ack(out, false);
+                reject(out, SnapProtocol.REJECT_BAD_FILE);
                 lastError = "사진(JPEG·PNG·HEIC)이 아닌 파일이라 받지 않았습니다.";
                 emitStatus();
                 return;
@@ -492,7 +492,8 @@ public final class ReceiverHub {
             PhotoRelayService.refresh(app);
             afterReceive(done, h.fileName);
         } catch (Exception e) {
-            lastError = "사진 받는 중 끊겼습니다: " + e.getMessage();
+            lastError = "사진 받는 중 연결이 끊겼습니다. 보내는 기기가 곧 다시 보냅니다.";
+            if (app != null) RelayDiag.error(app, "RECEIVE_FAIL", e.getClass().getSimpleName() + ": " + e.getMessage());
             emitStatus();
         } finally {
             if (part != null) part.delete();
@@ -519,6 +520,15 @@ public final class ReceiverHub {
         } catch (Exception ignored) { }
     }
 
+    /** 2026-12-13 [B47] 거절 + 사유 바이트 — 보내는 쪽이 일시 끊김과 구분해 같은 사진만 끝없이 다시 보내지 않게 */
+    private static void reject(DataOutputStream out, int reason) {
+        try {
+            out.writeByte(SnapProtocol.ACK_FAILURE);
+            out.writeByte(reason);
+            out.flush();
+        } catch (Exception ignored) { }
+    }
+
     private void afterReceive(File file, String name) {
         saveGalleryCopy(file, name);
         JSObject item = itemFor(file, true);
@@ -538,16 +548,27 @@ public final class ReceiverHub {
             v.put(MediaStore.MediaColumns.IS_PENDING, 1);
             Uri uri = cr.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, v);
             if (uri == null) return;
-            try (OutputStream os = cr.openOutputStream(uri); InputStream is = new FileInputStream(file)) {
-                if (os == null) return;
-                byte[] buf = new byte[64 * 1024];
-                int n;
-                while ((n = is.read(buf)) > 0) os.write(buf, 0, n);
+            // 2026-12-13 [B47] 쓰다 실패하면 만든 항목을 지운다 — 예전엔 IS_PENDING=1 빈 항목(고아)이 갤러리 저장소에 남았다
+            boolean written = false;
+            try {
+                try (OutputStream os = cr.openOutputStream(uri); InputStream is = new FileInputStream(file)) {
+                    if (os == null) throw new java.io.IOException("no output stream");
+                    byte[] buf = new byte[64 * 1024];
+                    int n;
+                    while ((n = is.read(buf)) > 0) os.write(buf, 0, n);
+                }
+                ContentValues done = new ContentValues();
+                done.put(MediaStore.MediaColumns.IS_PENDING, 0);
+                cr.update(uri, done, null, null);
+                written = true;
+            } finally {
+                if (!written) {
+                    try { cr.delete(uri, null, null); } catch (Exception ignored) { }
+                }
             }
-            ContentValues done = new ContentValues();
-            done.put(MediaStore.MediaColumns.IS_PENDING, 0);
-            cr.update(uri, done, null, null);
-        } catch (Exception ignored) { }
+        } catch (Exception e) {
+            if (app != null) RelayDiag.error(app, "GALLERY_COPY", e.getClass().getSimpleName() + ": " + e.getMessage());
+        }
     }
 
     private JSObject itemFor(File file, boolean withData) {

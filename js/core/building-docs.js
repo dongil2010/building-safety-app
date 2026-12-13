@@ -228,13 +228,24 @@
         var list = [];
         qs.forEach(function (doc) { list.push(doc); });
         var docs = {};
-        for (var i = 0; i < list.length; i++) {
-            var d = await resolveDoc(col, list[i].id, list[i].data() || {}, ctx);
-            if (!d) throw new Error('BUILDING_DOC_UNREADABLE: 건물 문서 조각을 읽지 못함 ' + list[i].id);
-            docs[list[i].id] = d;
-        }
-        return { docs: docs, fromServer: !(qs.metadata && qs.metadata.fromCache) };
+        var broken = [];
+        var c = ctx || {};
+        var prevDocs = c.docs || {};
+        // 2026-12-13 [I21] 한 건물씩 기다리지 않고 몇 개씩 함께 읽는다(건물이 쌓이면 진입이 느렸다).
+        //   못 읽은 건물: strict(쓰기 전 확인)면 예전처럼 멈춘다 — 모르고 덮어쓰지 않게.
+        //   보통 읽기면 그 건물만 빼고(전에 읽어 둔 것이 있으면 그것으로) 나머지 현장은 그대로 연다.
+        await runPool(list, LOAD_CONCURRENCY, async function (doc) {
+            var d = null, err = null;
+            try { d = await resolveDoc(col, doc.id, doc.data() || {}, ctx); } catch (e) { err = e; }
+            if (d) { docs[doc.id] = d; return; }
+            if (c.strict) throw (err || new Error('BUILDING_DOC_UNREADABLE: 건물 문서 조각을 읽지 못함 ' + doc.id));
+            broken.push(doc.id);
+            if (prevDocs[doc.id]) docs[doc.id] = prevDocs[doc.id];
+            if (typeof console !== 'undefined') console.warn('[건물 문서] 읽지 못해 이 건물만 빼고 엽니다', doc.id, err);
+        });
+        return { docs: docs, broken: broken, fromServer: !(qs.metadata && qs.metadata.fromCache) };
     }
+    var LOAD_CONCURRENCY = 5;
 
     async function runPool(items, limit, fn) {
         var i = 0;

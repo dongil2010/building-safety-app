@@ -6,6 +6,11 @@
 (function () {
   'use strict';
 
+  /** 2026-12-13 [T23] 출력 실패 토스트에 영문 예외(Failed to fetch 등) 대신 한글 설명 */
+  function errKo(err) {
+    if (typeof window.describeErrorKo === 'function') return window.describeErrorKo(err);
+    return '잠시 후 다시 시도해 주세요.';
+  }
   function toast(msg, type, ms) {
     if (typeof window.showToast === 'function') window.showToast(msg, type, ms);
   }
@@ -418,7 +423,7 @@
       toast(`SVG 출력 완료 — 마킹 ${info.count}개 (${svgBackgroundLabel(info.background)})`, 'success', 6000);
     } catch (err) {
       console.error(err);
-      toast(`SVG 출력 실패: ${err.message || err}`, 'error', 6000);
+      toast(`SVG 출력 실패: ${errKo(err)}`, 'error', 6000);
     } finally {
       if (typeof window.hideLoading === 'function') window.hideLoading();
     }
@@ -473,7 +478,7 @@
       toast(`전층 SVG 완료 — ${ok}층 zip 묶음${skipped.length ? ` (제외 ${skipped.length}층: 도면·마킹 없음 등)` : ''}`, 'success', 6000);
     } catch (err) {
       console.error(err);
-      toast(`전층 SVG 실패: ${err.message || err}`, 'error', 6000);
+      toast(`전층 SVG 실패: ${errKo(err)}`, 'error', 6000);
     } finally {
       if (typeof window.hideLoading === 'function') window.hideLoading();
     }
@@ -630,7 +635,7 @@
       toast(`EMF 출력 완료 — 마킹 ${info.count}개 (${svgBackgroundLabel(info.background)})`, 'success', 6000);
     } catch (err) {
       console.error(err);
-      toast(`EMF 출력 실패: ${err.message || err}`, 'error', 6000);
+      toast(`EMF 출력 실패: ${errKo(err)}`, 'error', 6000);
     } finally {
       if (typeof window.hideLoading === 'function') window.hideLoading();
     }
@@ -685,7 +690,7 @@
       toast(`전층 EMF 완료 — ${ok}층 zip 묶음${skipped.length ? ` (제외 ${skipped.length}층: 도면·마킹 없음 등)` : ''}`, 'success', 6000);
     } catch (err) {
       console.error(err);
-      toast(`전층 EMF 실패: ${err.message || err}`, 'error', 6000);
+      toast(`전층 EMF 실패: ${errKo(err)}`, 'error', 6000);
     } finally {
       if (typeof window.hideLoading === 'function') window.hideLoading();
     }
@@ -840,7 +845,7 @@
       toast(`비파괴 DXF 내보내기 완료 — 도면 ${sheets.length}장(${sheets.map((s) => s.sh.name).join(', ')}), 마킹 ${total}개 (좌표: ${systemLabel(first.system)}${first.withDrawing ? ', 원본 도면 포함' : ''})`, 'success', 7000);
     } catch (err) {
       console.error(err);
-      toast(`비파괴 DXF 내보내기 실패: ${err.message || err}`, 'error', 6000);
+      toast(`비파괴 DXF 내보내기 실패: ${errKo(err)}`, 'error', 6000);
     } finally {
       window._ndtOutputNoOverride = null;
       if (typeof window.hideLoading === 'function') window.hideLoading();
@@ -897,7 +902,7 @@
       toast(`비파괴 DXF 완료 — ${dongs.length}개 동, 도면 ${sheets.length}장, 마킹 ${total}개 (좌표: ${sys})${failMsg}`, failed.length ? 'warning' : 'success', 8000);
     } catch (err) {
       console.error(err);
-      toast(`비파괴 DXF 내보내기 실패: ${err.message || err}`, 'error', 6000);
+      toast(`비파괴 DXF 내보내기 실패: ${errKo(err)}`, 'error', 6000);
     } finally {
       window._ndtOutputNoOverride = null;
       if (typeof window.hideLoading === 'function') window.hideLoading();
@@ -939,7 +944,7 @@
       toast(`마킹 DXF 내보내기 완료 (좌표: ${systemLabel(info.system)}${info.withDrawing ? ', 원본 도면 포함' : ', 마킹만 — 캐드에서 원본 도면에 겹쳐 쓰세요'})`, 'success', 6000);
     } catch (err) {
       console.error(err);
-      toast(`마킹 DXF 내보내기 실패: ${err.message || err}`, 'error', 6000);
+      toast(`마킹 DXF 내보내기 실패: ${errKo(err)}`, 'error', 6000);
     } finally {
       if (typeof window.hideLoading === 'function') window.hideLoading();
     }
@@ -1000,7 +1005,7 @@
       toast(`전층 마킹 DXF 완료 — ${res.ok}층을 한 파일에 나란히, 좌표: ${sys}${skipMsg}`, 'success', 6000);
     } catch (err) {
       console.error(err);
-      toast(`전층 마킹 DXF 실패: ${err.message || err}`, 'error', 6000);
+      toast(`전층 마킹 DXF 실패: ${errKo(err)}`, 'error', 6000);
     } finally {
       if (typeof window.hideLoading === 'function') window.hideLoading();
     }
@@ -1192,7 +1197,7 @@
       toast(`전층 출력 완료 — ${parts.join(' + ')} zip 묶음${skip ? ` (제외 ${skip}층: 마킹·도면 없음 등)` : ''}`, 'success', 7000);
     } catch (err) {
       console.error(err);
-      toast(`전층 출력 실패: ${err.message || err}`, 'error', 6000);
+      toast(`전층 출력 실패: ${errKo(err)}`, 'error', 6000);
     } finally {
       if (typeof window.hideLoading === 'function') window.hideLoading();
     }
@@ -1273,7 +1278,7 @@
       toast(`${dongs.length}개 동 결함위치도 완료 — ${parts.join(' + ')}${files.length > 1 ? ' zip 묶음' : ''}${skip ? ` (제외 ${skip}층: 마킹·도면 없음 등)` : ''}`, 'success', 8000);
     } catch (err) {
       console.error(err);
-      toast(`결함위치도 출력 실패: ${err.message || err}`, 'error', 6000);
+      toast(`결함위치도 출력 실패: ${errKo(err)}`, 'error', 6000);
     } finally {
       if (typeof window.hideLoading === 'function') window.hideLoading();
     }

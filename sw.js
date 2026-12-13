@@ -12,7 +12,7 @@
     하면 그날 작업이 막히는 문제라 고쳤다.)
    ========================================================================== */
 
-const CACHE_NAME = 'building-safety-v20261213_140522';
+const CACHE_NAME = 'building-safety-v20261213_203921';
 
 /**
  * 오프라인 부팅용 앱 셸 캐시.
@@ -171,8 +171,27 @@ async function warmShell() {
 
     const urls = new Set();
     const re = /(?:src|href)="((?:\.\/)?(?:app\.js|styles\.css|js\/[^"?]+)(?:\?[^"]*)?)"/g;
-    let m;
-    while ((m = re.exec(html)) !== null) urls.add(new URL(m[1], self.location.href).href);
+    const collect = (text) => {
+        let m;
+        re.lastIndex = 0;
+        while ((m = re.exec(text)) !== null) urls.add(new URL(m[1], self.location.href).href);
+    };
+    collect(html);
+
+    // 2026-12-13 [B45] 보고서 요약·구조도 화면과 그 전용 스크립트도 같이 채운다 — 예전엔 index.html만 읽어서
+    // 한 번도 연 적 없는 화면은 오프라인에서 503이 나고, 본 앱만 새로 받은 뒤 옛 보조 HTML과 새 공용 스크립트가 섞였다.
+    // 보조 화면을 못 받으면(옛 서버 등) 그 화면만 빼고 본 셸은 그대로 진행한다.
+    const sidePages = [];
+    await Promise.all(SIDE_PAGES.map(async (name) => {
+        try {
+            const r = await fetch('./' + name, { cache: 'no-store' });
+            if (!r || !r.ok) return;
+            const text = await r.clone().text();
+            collect(text);
+            const u = new URL('./' + name, self.location.href);
+            sidePages.push([u.origin + u.pathname, r]);
+        } catch (e) { /* 이 화면만 건너뜀 */ }
+    }));
 
     // 2026-12-02 D-2: 전부 받은 뒤에만 한꺼번에 바꾼다. 예전엔 새 HTML을 먼저 넣고 파일을 하나씩 받다가
     // 중간에 끊기면 「새 HTML + 옛 스크립트」 셸이 남아 오프라인에서 백지가 될 수 있었다.
@@ -214,6 +233,7 @@ async function warmShell() {
         /* 정리는 실패해도 저장 자체는 진행한다 */
     }
     for (const [url, r] of got) await cache.put(url, r);
+    for (const [key, r] of sidePages) await cache.put(key, r);
     await cache.put(SHELL_HTML_KEY, res); // HTML은 맨 마지막
 }
 

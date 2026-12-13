@@ -462,10 +462,22 @@
                     st.causeEdits = s.causeEdits || {};
                 }
                 // 2026-12-08 「외부」「부대시설」은 줄 앞에 붙이지 않게 바뀜 — 그 전에 고른 줄에서도 뗀다
+                // 2026-12-13 [B48] 단, 결함 조사내용 자체가 「외부 …」「부대시설 …」이면 그 말은 남긴다
+                //   (예전엔 매 로드마다 떼서 「외부 창호 실링 열화」가 「창호 실링 열화」로 잘렸다)
+                const contentById = {};
+                ((host.data() || {}).defects || []).forEach(function (d) { if (d && d.id) contentById[d.id] = String(d.content || '').trim(); });
                 Object.keys(st.picks).forEach(function (k) {
                     (st.picks[k] || []).forEach(function (p) {
-                        if (!p.id) return;
-                        ['line', 'caption'].forEach(function (f) { p[f] = String(p[f] || '').replace(/^(외부|부대시설)\s+/, ''); });
+                        if (!p.id || /^ov:/.test(p.id)) return;
+                        const own = contentById[p.id] || '';
+                        ['line', 'caption'].forEach(function (f) {
+                            const v = String(p[f] || '');
+                            const m = v.match(/^(외부|부대시설)\s+/);
+                            if (!m) return;
+                            if (own && own.indexOf(m[1]) === 0) return;   // 원래 조사내용의 말
+                            if (!own && p.id && !contentById.hasOwnProperty(p.id)) return;   // 결함을 못 찾으면 건드리지 않음
+                            p[f] = v.slice(m[0].length);
+                        });
                     });
                 });
                 reconcilePicks();
@@ -478,6 +490,8 @@
                 + ' data-act="toggle" data-id="' + esc(d.id) + '" data-photo="' + esc(photoKey) + '" title="' + esc(title) + '">'
                 + (url ? '<img src="' + esc(url) + '" alt="">' : '<span class="nophoto">사진 없음</span>')
                 + (pickedNo ? '<b class="no">' + pickedNo + '</b>' : '')
+                // 2026-12-13 [U28] 크게 보기(고르기와 따로) — 버튼 안이라 span 으로
+                + (url ? '<span class="p3zoom" role="button" tabindex="0" data-act="zoom" data-src="' + esc(url) + '" title="크게 보기">🔍</span>' : '')
                 + '<span class="cap">' + (d.width != null && !d.widthSuspicious ? '<b class="w">' + d.width + 'mm</b> ' : '')
                 + (d.floor ? esc(d.floor) + ' · ' : '') + esc(d.content) + '</span></button>';
         }
@@ -547,7 +561,9 @@
             const data = host.data();
             if (!data.defects.length) { el.innerHTML = '<p class="muted">위에서 상태조사표 파일을 먼저 골라 주세요.</p>'; return; }
             if (storeKey() !== st.key) load();
-            el.innerHTML = core.CATEGORIES.map(function (cat) { return catHtml(cat, data); }).join('');
+            el.innerHTML = core.CATEGORIES.map(function (cat) { return catHtml(cat, data); }).join('')
+                // 2026-12-13 [U28] 3장을 다 고르면 바로 5장으로
+                + (host.causeEl ? '<div class="p3next"><button type="button" class="btn small" data-act="gocause">5장 원인·보수방안 확인 →</button></div>' : '');
             renderPart();
             renderAna();
             renderCause();
@@ -578,12 +594,35 @@
                     const cls = ed[i] != null ? 'edited' : (i === 3 && r.shared ? 'shared' : '');
                     const tip = i === 3 && r.sug && r.sug.list.length
                         ? ' title="회사 문구 후보 ' + r.sug.list.length + '개 — 칸을 눌러 목록에서 고르세요' + (r.shared ? ' (지금 문구: ' + r.sug.list[0].n + '개 보고서에서 씀)' : '') + '"' : '';
-                    return '<td' + (cls ? ' class="' + cls + '"' : '') + tip + '><input type="text" data-act="cedit" data-c="' + i + '" value="' + esc(v) + '"'
-                        + (i === 3 && opts.length ? ' list="p3rp' + ri + '"' : '') + '></td>';
+                    // 2026-12-13 [U28] 긴 보수방안(50~100자)이 한 줄에 잘리지 않게 — 저절로 높아지는 여러 줄 칸.
+                    //   회사 문구 후보는 칸 아래 「후보」 목록에서 고른다(여러 줄 칸에는 datalist 가 안 붙는다).
+                    return '<td' + (cls ? ' class="' + cls + '"' : '') + tip + '><textarea class="p3auto" rows="1" data-act="cedit" data-c="' + i + '">' + esc(v) + '</textarea>'
+                        + (i === 3 && opts.length ? '<select class="p3sug" data-act="cpick" data-c="3" title="회사 문구 후보"><option value="">후보 ' + opts.length + '개…</option>'
+                            + opts.map(function (t) { return '<option value="' + esc(t) + '">' + esc(t.length > 40 ? t.slice(0, 40) + '…' : t) + '</option>'; }).join('') + '</select>' : '')
+                        + '</td>';
                 }).join('') + '</tr>';
             });
             if (!rows.length) h += '<tr><td colspan="5" class="c">3. 부분별 점검결과에 남긴 결함 줄이 없습니다.</td></tr>';
             ce.innerHTML = h + '</table>' + lists;
+            ce.querySelectorAll('textarea.p3auto').forEach(autoGrow);
+        }
+        function autoGrow(t) {
+            t.style.height = 'auto';
+            t.style.height = Math.max(t.scrollHeight + 2, 24) + 'px';
+        }
+        /** [U28] 후보 사진 크게 보기 — 화면 전체, 누르거나 Esc 로 닫기 */
+        function openZoom(src) {
+            if (!src) return;
+            const ov = document.createElement('div');
+            ov.className = 'p3zoomview';
+            ov.setAttribute('role', 'dialog');
+            ov.innerHTML = '<img alt="크게 보기"><button type="button" class="btn small" aria-label="닫기">✕ 닫기</button>';
+            ov.querySelector('img').src = src;
+            const close = function () { ov.remove(); document.removeEventListener('keydown', onKey, true); };
+            const onKey = function (e) { if (e.key === 'Escape') { e.stopPropagation(); close(); } };
+            ov.addEventListener('click', close);
+            document.addEventListener('keydown', onKey, true);
+            document.body.appendChild(ov);
         }
 
         /* ── 3. 부분별 점검결과 ── */
@@ -721,7 +760,18 @@
                 const i = parseInt(t.getAttribute('data-c'), 10);
                 (st.causeEdits[k] = st.causeEdits[k] || {})[i] = t.value;
                 t.parentNode.classList.add('edited');
+                if (t.tagName === 'TEXTAREA') autoGrow(t);
                 save();
+            });
+            host.causeEl.addEventListener('change', function (ev) {
+                const sel = ev.target;
+                if (sel.getAttribute('data-act') !== 'cpick' || !sel.value) return;
+                const box = sel.parentNode.querySelector('textarea[data-act="cedit"]');
+                if (box) {
+                    box.value = sel.value;
+                    box.dispatchEvent(new Event('input', { bubbles: true }));
+                }
+                sel.value = '';
             });
         }
         if (host.anaEl) {
@@ -766,6 +816,8 @@
             if (!b || b.tagName === 'INPUT' || b.tagName === 'TEXTAREA') return;
             const catKey = catOf(b);
             const act = b.getAttribute('data-act');
+            if (act === 'zoom') { ev.preventDefault(); ev.stopPropagation(); openZoom(b.getAttribute('data-src')); return; }
+            if (act === 'gocause') { if (host.causeEl) host.causeEl.scrollIntoView({ behavior: 'smooth', block: 'start' }); return; }
             if (act === 'more') { st.more[b.getAttribute('data-g')] = true; render(); return; }
             if (!catKey) return;
             const list = st.picks[catKey] = st.picks[catKey] || [];

@@ -9,7 +9,7 @@
  *  - 결함 내용·사진은 옮기지 않고 원래 마킹(화살표)에 그대로 둔다. 결함표 행에는 mergeSourceId로
  *    원래 마킹을 가리키게 하고, 보고서 행은 원래 마킹의 내용·사진으로 만든다(사진 저장소는 결함 id 기준이라 옮기면 위험).
  *  - 원래 번호·위치는 mergedFrom에 남겨 두어 「통합 해제」로 되돌린다.
- *  - 다른 마킹 번호는 당기지 않는다(빈 번호는 새 마킹이 먼저 채우고, 「빈 칸 땡기기」로 정리 가능).
+ *  - 다른 마킹 번호는 당기지 않는다(빈 번호는 새 마킹이 먼저 채우고, 「빈 번호 당기기」로 정리 가능).
  */
 (function (root) {
     'use strict';
@@ -159,9 +159,10 @@
             arrow: a,
             extras: arr.filter((e) => e && e.surveyExtra && e.groupId === groupId && e.mergeSourceId === a.id)
         }));
-        const withPhotos = pairs.find((p) => p.extras.some((e) => (Array.isArray(e.photos) && e.photos.filter(Boolean).length)
-            || (Array.isArray(e.photoIds) && e.photoIds.length)
-            || (Array.isArray(e.prevRoundPhotos) && e.prevRoundPhotos.filter(Boolean).length)));
+        // 2026-12-13 [B43] 동기화·재접속 뒤엔 인라인 사진이 비고 id·주소만 남는다 — 전회차 id·주소·사진 주소도 본다
+        const has = (v) => Array.isArray(v) && v.filter(Boolean).length > 0;
+        const withPhotos = pairs.find((p) => p.extras.some((e) => has(e.photos) || has(e.photoIds) || has(e.photoUrls)
+            || has(e.prevRoundPhotos) || has(e.prevRoundPhotoIds) || has(e.prevRoundPhotoUrls)));
         if (withPhotos) {
             return { ok: false, reason: '통합 뒤 결함표 행에 따로 넣은 사진이 있어 통합 해제할 수 없습니다. 그 사진을 먼저 지워 주세요.' };
         }

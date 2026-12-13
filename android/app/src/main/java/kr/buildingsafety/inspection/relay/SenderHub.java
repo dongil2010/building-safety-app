@@ -373,7 +373,7 @@ public final class SenderHub {
             emitStatus();
             return true;
         } catch (SecurityException e) {
-            goManual("WIFI_PERMISSION", "권한이 없어 자동 연결을 못 합니다(" + e.getMessage() + "). 앱 권한에서 「근처 기기」·「위치」를 허용하거나, 아래에서 직접 연결하세요.");
+            goManual("WIFI_PERMISSION", "권한이 없어 자동 연결을 못 합니다. 앱 권한에서 「근처 기기」·「위치」를 허용하거나, 아래에서 직접 연결하세요.");
             return false;
         } catch (Exception e) {
             if (app != null) RelayDiag.error(app, "WIFI_REQUEST", e.getClass().getSimpleName() + ": " + e.getMessage());
@@ -672,6 +672,7 @@ public final class SenderHub {
         Socket s = null;
         String err = null;
         boolean ok = false;
+        int rejectReason = -2;   // -2: 거절 아님(끊김 등), -1: 사유 없는 거절(옛 받는 기기), 그 밖: SnapProtocol.REJECT_*
         try {
             s = factory(net).createSocket();
             s.setSoTimeout(30000);
@@ -686,11 +687,23 @@ public final class SenderHub {
             out.flush();
             int ack = in.read();
             ok = ack == SnapProtocol.ACK_SUCCESS;
-            if (!ok) err = ack < 0 ? "받는 기기가 답 없이 끊었습니다." : "받는 기기가 거절했습니다(저장 공간 등).";
+            if (!ok && ack == SnapProtocol.ACK_FAILURE) {
+                // 2026-12-13 [B47] 명시적 거절 — 사유 바이트를 잠깐 기다린다(옛 받는 기기는 안 보내고 끊는다)
+                try { s.setSoTimeout(1500); rejectReason = in.read(); } catch (Exception ignored) { rejectReason = -1; }
+                if (rejectReason < 0) rejectReason = -1;
+            }
+            if (!ok) {
+                if (ack < 0) err = "받는 기기가 답 없이 끊었습니다.";
+                else if (rejectReason == SnapProtocol.REJECT_TOKEN) err = "받는 기기가 이 폰을 알아보지 못합니다(받는 기기가 다시 시작됨). 받는 기기의 QR을 다시 찍어 주세요.";
+                else if (rejectReason == SnapProtocol.REJECT_NO_SPACE) err = "받는 기기의 저장 공간이 부족합니다. 공간을 비우면 다시 보냅니다.";
+                else if (rejectReason == SnapProtocol.REJECT_BAD_FILE) err = "받는 기기가 사진이 아닌(손상된) 파일이라며 거절했습니다.";
+                else err = "받는 기기가 거절했습니다(저장 공간 등).";
+            }
         } catch (SocketTimeoutException e) {
             err = "시간이 초과됐습니다.";
         } catch (Exception e) {
-            err = "보내지 못했습니다: " + e.getMessage();
+            err = "보내지 못했습니다(연결이 끊겼습니다).";   // [T24] 영문 예외는 진단 기록에만
+            if (app != null) RelayDiag.error(app, "SEND_FAIL", e.getClass().getSimpleName() + ": " + e.getMessage());
         } finally {
             if (s != null) try { s.close(); } catch (Exception ignored) { }
             sendingName = null;
@@ -707,6 +720,17 @@ public final class SenderHub {
             sent++;
             lastSentName = name;
             message = null;
+        } else if (rejectReason == SnapProtocol.REJECT_BAD_FILE) {
+            // 2026-12-13 [B47] 다시 보내도 소용없는 파일 — 따로 옮겨 두고 뒤 사진을 이어 보낸다
+            quarantine(file);
+            attempts.remove(file.getName());
+            failed++;
+            r.put("message", err + " 이 사진은 따로 옮겨 두고 다음 사진을 보냅니다.");
+            message = null;
+            emit("sendResult", r);
+            PhotoRelayService.refresh(app);
+            emitStatus();
+            return true;
         } else {
             Integer a = attempts.get(file.getName());
             int n = a == null ? 1 : a + 1;
@@ -714,13 +738,39 @@ public final class SenderHub {
             if (n == 1) failed++;
             r.put("attempt", n);
             r.put("message", err);
-            message = err + " 연결되면 다시 보냅니다.";
-            receiverIp = null; // 다시 찾기
+            if (rejectReason == SnapProtocol.REJECT_TOKEN) {
+                message = err;   // QR 다시 찍기 전엔 모든 사진이 거절되므로 기다린다
+            } else if (rejectReason == -1 && n >= SnapProtocol.MAX_REJECTS_BEFORE_ROTATE) {
+                // 사유 모르는 거절이 이어짐 — 이 사진을 줄 맨 뒤로 보내 뒤에 찍은 사진이 막히지 않게
+                File moved = new File(file.getParentFile(), System.currentTimeMillis() + "_" + name);
+                if (file.renameTo(moved)) attempts.remove(file.getName());
+                message = err + " 이 사진은 나중에 다시 보내고 다음 사진을 먼저 보냅니다.";
+            } else {
+                message = err + " 연결되면 다시 보냅니다.";
+            }
+            if (rejectReason == -2) receiverIp = null; // 끊김이면 다시 찾기(명시적 거절은 받는 기기가 살아 있음)
         }
         emit("sendResult", r);
         PhotoRelayService.refresh(app);
         emitStatus();
         return ok;
+    }
+
+    /** 받는 기기가 사진이 아니라고 거절한 파일을 보낼함 밖으로 — 최근 20장만 보관 */
+    private void quarantine(File file) {
+        if (app == null) { file.delete(); return; }
+        try {
+            File d = new File(app.getFilesDir(), "photo-relay-rejected");
+            if (!d.exists()) d.mkdirs();
+            if (!file.renameTo(new File(d, file.getName()))) file.delete();
+            File[] old = d.listFiles();
+            if (old != null && old.length > 20) {
+                Arrays.sort(old, (a, b) -> a.getName().compareTo(b.getName()));
+                for (int i = 0; i < old.length - 20; i++) old[i].delete();
+            }
+        } catch (Exception e) {
+            file.delete();
+        }
     }
 
     /** UDP 8889 알림 듣기. 그 Wi-Fi 에 소켓을 묶어(Android 6+) 기본 망이 LTE 여도 핫스팟 쪽 알림을 받는다. */

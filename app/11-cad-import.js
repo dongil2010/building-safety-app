@@ -1094,8 +1094,8 @@
 
     async function compactGapsCurrentFloor(key, exteriorPool, askConfirm) {
         const confirmMsg = exteriorPool
-            ? '외부 도면(외부1·2·…) 전체를 한 번호로 보고 빈 칸을 뒤에서부터 앞으로 땡길까요?\n(한 도면의 빈 번호는 다른 외부 도면에 있을 수 있습니다.)'
-            : '현재 층의 마킹번호 빈 칸을 뒤에서부터 앞으로 땡길까요?\n(예: 1번 삭제 후 2,3,4 → 1,2,3 / 14,15,17,18 → 14,15,16,17)';
+            ? '외부 도면(외부1·2·…) 전체를 한 번호로 보고 빈 칸을 뒤에서부터 앞으로 당길까요?\n(한 도면의 빈 번호는 다른 외부 도면에 있을 수 있습니다.)'
+            : '현재 층의 마킹번호 빈 칸을 뒤에서부터 앞으로 당길까요?\n(예: 1번 삭제 후 2,3,4 → 1,2,3 / 14,15,17,18 → 14,15,16,17)';
         if (askConfirm && !await window.appConfirm(confirmMsg)) return;
         // 2026-10-23 확인창을 기다리는 사이 동기화가 층 결함을 새 객체로 바꿔 끼우면, 확인 전에 잡아 둔 목록을 고쳐도
         // 화면·저장에 안 남아 두세 번 눌러야 됐다 — 확인 뒤 목록을 다시 읽는다.
@@ -1156,7 +1156,7 @@
                 detail: `빈 번호 ${gapCount}개 · ${gapFloors.slice(0, 5).map((f) => f.label).join(', ')}${gapFloors.length > 5 ? ' …' : ''}`
             });
             const idx = await window.appChoose(
-                `「${describeBuildingForClear(bId)}」\n마킹번호 빈 칸을 뒤에서부터 앞으로 땡길 범위를 고르세요.\n` +
+                `「${describeBuildingForClear(bId)}」\n마킹번호 빈 칸을 뒤에서부터 앞으로 당길 범위를 고르세요.\n` +
                 '층마다 번호를 따로 당깁니다(외부 입면은 외부 전체를 한 번호로).\n되돌리기(Ctrl+Z) 한 번으로 모두 되돌릴 수 있습니다.',
                 choices.map((c) => ({ label: c.label, detail: c.detail })),
                 { title: '빈 번호 당기기', okText: '당기기', defaultIndex: 0 }

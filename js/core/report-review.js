@@ -165,6 +165,25 @@
         [/(배수구|배수로|맨홀|집수정|기둥|배관|창호|문틀)\s*주의/, '$1 주위', '오타']
     ];
     function hasTypo(v) { return TYPOS.some(function (t) { return t[0].test(s(v)); }); }
+    /**
+     * 2026-12-13 [T25] 한 칸의 표기 오타를 모두 고친 글자. 예전엔 한 가지만 고친 뒤 남은 오타가 있으면
+     * 「바로 고치기」 단추를 아예 숨겼다(「설계또는 시공미흡」·「시공미흡, 경과 년 수 증대」).
+     */
+    function fixAllTypos(v) {
+        var x = s(v);
+        for (var round = 0; round < 4; round++) {
+            var before = x;
+            TYPOS.forEach(function (t) {
+                for (var i = 0; i < 8 && t[0].test(x); i++) {
+                    var next = x.replace(t[0], t[1]);
+                    if (next === x) break;
+                    x = next;
+                }
+            });
+            if (x === before) break;
+        }
+        return x;
+    }
 
     // 2026-12-08 바로 고치기 단추: 칸 전체 글자 vt → fixTo 를 건물 전체에서(결함 종류·원인·부재 칸만)
     var FIX_FIELDS = ['defectType', 'cause', 'component'];
@@ -270,7 +289,7 @@
                     var m = v.match(t[0]);
                     if (!m) return;
                     // 2026-12-08 오타·회사 표기도 바로 고치기 단추(「회사 표기로 바꾸기」) — 칸 전체 글자가 같은 결함을 건물 전체에서 바꾼다
-                    var vt = v.trim(), fixTo = vt.replace(t[0], t[1]);
+                    var vt = v.trim(), fixTo = fixAllTypos(vt).trim();
                     push(out, r, 'info', 'typo', f[1] + ' 「' + m[0] + '」 → 「' + m[0].replace(t[0], t[1]) + '」' + (t[2] ? '(' + t[2] + ')' : '') + '.',
                         hasTypo(fixTo) ? null : cellFix(rows, f, vt, fixTo));
                 });
@@ -408,7 +427,7 @@
         return out.sort(function (x, y) { return (order[x.level] - order[y.level]); });
     }
 
-    var api = { reviewRows: reviewRows, findRepeat: findRepeat, num: num, nums: nums, isMemberWallJoint: isMemberWallJoint, isHeavyLoad: isHeavyLoad, CRACK_WIDTH_MAX_MM: CRACK_WIDTH_MAX_MM, CRACK_LENGTH_MAX_M: CRACK_LENGTH_MAX_M };
+    var api = { reviewRows: reviewRows, fixAllTypos: fixAllTypos, findRepeat: findRepeat, num: num, nums: nums, isMemberWallJoint: isMemberWallJoint, isHeavyLoad: isHeavyLoad, CRACK_WIDTH_MAX_MM: CRACK_WIDTH_MAX_MM, CRACK_LENGTH_MAX_M: CRACK_LENGTH_MAX_M };
     root.BsaReportReview = api;
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

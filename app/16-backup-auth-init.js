@@ -345,7 +345,9 @@
             const refs = prep.collectDefectPhotoRefs(window.state.defects, bldg.id, urlsById, window._photoCache);
             const strengthKeys = Array.from(collectStrengthPhotoIdsInBuilding(bldg.id) || [])
                 .map((pid) => ({ key: getStrengthPhotoDocId(bldg.id, pid), url: null, kind: 'ndt' }));
-            const jobs = refs.concat(strengthKeys);
+            // 2026-12-13 [B44] 전경사진·전회차 요약/비파괴 그림도 받아 둔다(오프라인 현장에서 열기·한글 출력)
+            const assetKeys = buildingAssetPhotoKeys(bldg.id).map((key) => ({ key, url: null, kind: 'asset' }));
+            const jobs = refs.concat(strengthKeys, assetKeys);
             rec.photos.total = jobs.length;
             rec.photoKeys = jobs.map((j) => j.key);
             let doneCount = 0;
@@ -467,7 +469,41 @@
         if (!prep || !bldgId) return keys;
         prep.collectDefectPhotoRefs(window.state.defects, bldgId, null, null).forEach((r) => keys.add(r.key));
         Array.from(collectStrengthPhotoIdsInBuilding(bldgId) || []).forEach((pid) => keys.add(getStrengthPhotoDocId(bldgId, pid)));
+        buildingAssetPhotoKeys(bldgId).forEach((k) => keys.add(k));
         return keys;
+    }
+    /**
+     * 2026-12-13 [B44][I20] 건물 단위 그림 — 전경사진(ov_)·전회차 요약 그림(pvs_)·전회차 비파괴 그림(pndt_).
+     * 업로드 큐·영구 삭제와 같은 키를 오프라인 준비·서버 검증·미업로드 보호·용량 정리에서도 쓴다.
+     */
+    function buildingAssetPhotoKeys(bldgId) {
+        const out = [];
+        const b = bldgId && (window.state.buildings || []).find((x) => x && x.id === bldgId);
+        if (!b) return out;
+        (Array.isArray(b.overviewPhotos) ? b.overviewPhotos : []).forEach((p) => {
+            if (p && p.id) out.push(getOverviewPhotoDocId(b.id, p.id));
+        });
+        const ps = window.BSA && window.BSA.prevSummary;
+        if (ps && Array.isArray(b.prevSummaryImages)) b.prevSummaryImages.forEach((p) => { if (p && p.id) out.push(ps.docId(b.id, p.id)); });
+        const pn = window.BSA && window.BSA.prevNdt;
+        if (pn && Array.isArray(b.prevNdtImages)) b.prevNdtImages.forEach((p) => { if (p && p.id) out.push(pn.docId(b.id, p.id)); });
+        return out;
+    }
+    /** 이 기기에만 있는(서버 미확인) 그림의 기기 사본 — 메모리 캐시·건물 인라인 그림까지 본다 */
+    function buildingAssetInlineDataUrl(bldgId, key) {
+        const b = (window.state.buildings || []).find((x) => x && x.id === bldgId);
+        if (!b) return null;
+        const lists = [
+            [b.overviewPhotos, (p) => getOverviewPhotoDocId(b.id, p.id)],
+            [b.prevSummaryImages, (p) => window.BSA && window.BSA.prevSummary ? window.BSA.prevSummary.docId(b.id, p.id) : ''],
+            [b.prevNdtImages, (p) => window.BSA && window.BSA.prevNdt ? window.BSA.prevNdt.docId(b.id, p.id) : '']
+        ];
+        for (const [arr, idOf] of lists) {
+            if (!Array.isArray(arr)) continue;
+            const hit = arr.find((p) => p && p.id && idOf(p) === key);
+            if (hit && typeof hit.dataUrl === 'string' && hit.dataUrl.indexOf('data:') === 0) return hit.dataUrl;
+        }
+        return null;
     }
 
     /**
@@ -612,6 +648,10 @@
             let local = null;
             try { local = await idbGet('photos', key); } catch (_e) { local = null; }
             const prep = window.BSA && window.BSA.offlinePrep;
+            if (!(local && prep && prep.isDataUrl(local))) {
+                const mem = window._photoCache && window._photoCache[key];
+                local = (prep && prep.isDataUrl(mem)) ? mem : buildingAssetInlineDataUrl(bldg.id, key);
+            }
             if (local && prep && prep.isDataUrl(local)) photoMissing++;   // 이 기기에만 있는 사진
         }
         if (photoMissing) problems.push(`사진 ${photoMissing}장 아직 안 올라감`);
@@ -2271,9 +2311,15 @@
                 if (d.prevRoundPhotos) delete d.prevRoundPhotos;
             });
         });
+        // 2026-12-13 [I20] 비파괴·균열게이지(str_)·전경(ov_)·전회차 그림(pvs_·pndt_)도 정리 — 서버 확인된 것만(아래 보호)
+        const assetKeys = new Set();
+        try { Array.from(collectStrengthPhotoIdsInBuilding(buildingId) || []).forEach((pid) => assetKeys.add(getStrengthPhotoDocId(buildingId, pid))); } catch (_e) { /* ignore */ }
+        try { buildingAssetPhotoKeys(buildingId).forEach((k) => assetKeys.add(k)); } catch (_e) { /* ignore */ }
+        assetKeys.forEach((k) => photoKeysToDelete.add(k));
         for (const pid of photoKeysToDelete) {
             // 2026-10-19 오래된 캐시 정리에서는 서버에 안 올라간 이 기기 사진(data URL)은 절대 지우지 않는다
-            if (keepUnuploaded && !isPhotoMarkedOnStorage(pid)) {
+            //   (건물 그림·비파괴 사진은 정리 방식과 상관없이 늘 이 보호를 거친다)
+            if ((keepUnuploaded || assetKeys.has(pid)) && !isPhotoMarkedOnStorage(pid)) {
                 let localPhoto = null;
                 try { localPhoto = await idbGet('photos', pid); } catch (_e) { localPhoto = 'data:'; }
                 if (typeof localPhoto === 'string' && localPhoto.indexOf('data:') === 0) continue;
@@ -4676,10 +4722,15 @@
         const api = buildingDocsApi();
         return api ? api.resolveDoc(col, id, d, buildingDocsCtx()) : d;
     }
-    async function fetchAllBuildingDocs(docRef, getOpts) {
-        const r = await buildingDocsApi().loadAll(docRef, getOpts, buildingDocsCtx());
+    async function fetchAllBuildingDocs(docRef, getOpts, strict) {
+        const r = await buildingDocsApi().loadAll(docRef, getOpts, Object.assign(buildingDocsCtx(), { strict: !!strict }));
         _bldgDocs = r.docs;
-        _bldgDocsFromServer = r.fromServer;
+        // 2026-12-13 [I21] 못 읽은 건물이 있으면 서버본을 다 읽은 것이 아니다 — 쓰기 전 확인(strict)이 다시 읽게
+        _bldgDocsFromServer = r.fromServer && !(r.broken && r.broken.length);
+        if (r.broken && r.broken.length) {
+            const el = window.BSA && window.BSA.errorLog;
+            if (el && typeof el.record === 'function') el.record({ kind: 'building-doc-unreadable', message: '건물 문서 ' + r.broken.length + '개 읽기 실패: ' + r.broken.slice(0, 5).join(', '), source: 'fetchAllBuildingDocs' });
+        }
     }
     /**
      * 루트 데이터 → 펼친 보기(건물 문서·조각 칸 붙임). opts.strict: 못 읽으면 예외(쓰기 전 — 모르고 덮어쓰지 않게)
@@ -4700,7 +4751,7 @@
             } : {});
             if (!api) return data;
             if (data.rootSplit && (!Object.keys(_bldgDocs).length || (o.strict && !_bldgDocsFromServer))) {
-                await fetchAllBuildingDocs(docRef, o.strict ? { source: 'server' } : undefined);
+                await fetchAllBuildingDocs(docRef, o.strict ? { source: 'server' } : undefined, o.strict);
             }
             if (!data.rootSplit && !Object.keys(_bldgDocs).length) return data;
             return api.expandView(data, _bldgDocs);
@@ -7691,7 +7742,17 @@
                             closeResetModal();
                         })
                         .catch((err) => {
-                            window.showToast(`메일 발송에 실패했습니다: ${err.message || err.code || '알 수 없는 오류'}`, 'error', 5000);
+                            // 2026-12-13 [T23] 영문 FirebaseError 대신 한글 안내
+                            const code = err && err.code;
+                            const ko = {
+                                'auth/invalid-email': '이메일 형식이 올바르지 않습니다.',
+                                'auth/user-not-found': '가입되지 않은 이메일입니다.',
+                                'auth/missing-email': '이메일 주소를 입력해 주세요.',
+                                'auth/too-many-requests': '시도 횟수가 많습니다. 잠시 후 다시 시도해 주세요.',
+                                'auth/network-request-failed': '인터넷 연결을 확인한 뒤 다시 시도해 주세요.'
+                            }[code] || (typeof window.describeErrorKo === 'function' ? window.describeErrorKo(err) : '잠시 후 다시 시도해 주세요.');
+                            console.warn('[비밀번호 재설정 메일]', err);
+                            window.showToast(`메일 발송에 실패했습니다. ${ko}`, 'error', 5000);
                         });
                 } else {
                     window.showToast('인증 기능을 사용할 수 없습니다. 잠시 후 다시 시도해 주세요.', 'error');

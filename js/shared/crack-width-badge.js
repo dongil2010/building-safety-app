@@ -138,9 +138,12 @@
         if (!isCrackDefect(d)) return '';
         var groups = collectWidthGroups(d);
         var out = [];
-        var seen = Object.create(null);
+        // 2026-12-13 [U29] 같은 값 합치기는 한 범위 안(0.3~0.3 → 0.3)과 완전히 같은 줄(0.3 / 0.3 → 0.3)만.
+        //   예전엔 모든 줄이 한 목록을 같이 써서 「0.3~0.5」「0.3~0.7」이 「0.3~0.5 / 0.7」(0.7 단일처럼)로 잘렸다.
+        var seenGroup = Object.create(null);
         for (var gi = 0; gi < groups.length; gi++) {
             var labels = [];
+            var seen = Object.create(null);
             for (var i = 0; i < groups[gi].length; i++) {
                 var n = parseCrackWidthMm(groups[gi][i]);
                 if (!meetsMinWidth(n)) continue;
@@ -149,7 +152,10 @@
                 seen[label] = true;
                 labels.push(label);
             }
-            if (labels.length) out.push(labels.join('~'));
+            var text = labels.join('~');
+            if (!text || seenGroup[text]) continue;
+            seenGroup[text] = true;
+            out.push(text);
         }
         return out.join(' / ');
     }

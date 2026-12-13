@@ -40,6 +40,15 @@ public final class SnapProtocol {
     public static final boolean ALLOW_UNTOKENED = true;
     public static final int ACK_SUCCESS = 0x01;
     public static final int ACK_FAILURE = 0x00;
+    /**
+     * 2026-12-13 [B47] 거절(0x00) 뒤에 붙는 사유 바이트. 옛 SnapSync 보내는 쪽은 첫 바이트만 읽고 끊으니 호환된다.
+     * 사유가 없으면(옛 받는 기기) 보내는 쪽은 사유 모름으로 다룬다.
+     */
+    public static final int REJECT_TOKEN = 0x10;      // 이번 받기 토큰과 다름 — QR 다시 찍기 전엔 계속 거절
+    public static final int REJECT_BAD_FILE = 0x11;   // 사진이 아니거나 머리가 깨짐 — 다시 보내도 소용없음
+    public static final int REJECT_NO_SPACE = 0x12;   // 받는 기기 저장 공간 부족 — 비우면 다시
+    /** 사유 모르는 명시적 거절이 이 횟수만큼 이어지면 그 사진을 줄 맨 뒤로 보내 뒤 사진을 먼저 보낸다. */
+    public static final int MAX_REJECTS_BEFORE_ROTATE = 3;
     public static final String BEACON_PREFIX = "SNAP_SYNC_SERVER|";
     public static final String PROBE_PREFIX = "SNAP_SYNC_DISCOVER";
 

@@ -326,7 +326,9 @@
                 if (n <= 8900000 || n >= 8910000 || !/rowCnt="2"/.test(tbl) || !/colCnt="1"/.test(tbl)) return tbl;
                 const ref = (tbl.match(/binaryItemIDRef="([^"]+)"/) || [])[1];
                 if (!ref) return tbl;
-                const caption = (tbl.match(/<hp:t>([^<]*)<\/hp:t>/g) || []).map((t) => t.replace(/<[^>]*>/g, '')).join(' ')
+                // 2026-12-13 [B48] <hp:t> 안에 <hp:lineBreak/>·<hp:tab/> 같은 태그가 섞여도 잡게 — 태그를 지우는 방식
+                const caption = (tbl.match(/<hp:t(?:\s[^>]*[^/>])?>[\s\S]*?<\/hp:t>/g) || [])
+                    .map((t) => t.replace(/<hp:(?:lineBreak|tab)\b[^>]*\/>/g, ' ').replace(/<[^>]*>/g, '')).join(' ').replace(/\s+/g, ' ')
                     .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&amp;/g, '&').trim();
                 overview.push({ key: ref, caption: caption || '전경사진' });
                 used.add(ref);

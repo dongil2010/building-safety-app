@@ -341,4 +341,14 @@ assert.strictEqual(R.reviewRows([row({ component: '부재' })]).find((x) => x.ru
     assert.ok(R.reviewRows([row({ component: '난간', defectType: '난간 미설치', cause: '', widths: [], crackLength: '' })]).some((x) => x.rule === 'empty-cause'), '미설치는 원인 필요');
 }
 
+// 2026-12-13 [T25] 한 칸에 표기 오타가 둘 이상이어도 바로 고치기 단추가 남는다(한꺼번에 고친 글자로)
+{
+    assert.strictEqual(R.fixAllTypos('설계또는 시공미흡'), '설계 또는 시공 미흡');
+    assert.strictEqual(R.fixAllTypos('시공미흡, 경과 년 수 증가'), '시공 미흡, 경과년수 증대');
+    const rows = [Object.assign({}, base, { id: 't1', no: 1, cause: '설계또는 시공미흡' })];
+    const typos = R.reviewRows(rows).filter((x) => x.rule === 'typo' && x.fix);
+    assert.ok(typos.length >= 2, '두 오타 모두 단추');
+    typos.forEach((x) => assert.strictEqual(x.fix.to, '설계 또는 시공 미흡'));
+}
+
 console.log('test-report-review: ok');

@@ -4350,7 +4350,11 @@ document.addEventListener('DOMContentLoaded', () => {
             stripDeletedDrawingFloorsFromBuilding(merged);
             // 2026-12-02 B-5: 지운 전경사진 표시(overviewPhotosDeleted)는 합집합, 지운 사진은 어느 쪽에 있어도 뺀다
             merged.overviewPhotosDeleted = mergeOverviewPhotoTombs(localMatch?.overviewPhotosDeleted, b.overviewPhotosDeleted);
-            merged.overviewPhotos = mergeOverviewPhotoLists(localMatch?.overviewPhotos, b.overviewPhotos, merged.overviewPhotosDeleted);
+            // 2026-12-13 [U26] 순서를 바꾼 시각(overviewPhotosOrderAt)이 더 나중인 쪽 순서를 따른다
+            const ovLocalAt = Number(localMatch?.overviewPhotosOrderAt) || 0;
+            const ovRemoteAt = Number(b.overviewPhotosOrderAt) || 0;
+            merged.overviewPhotos = mergeOverviewPhotoLists(localMatch?.overviewPhotos, b.overviewPhotos, merged.overviewPhotosDeleted, ovRemoteAt > ovLocalAt);
+            if (ovLocalAt || ovRemoteAt) merged.overviewPhotosOrderAt = Math.max(ovLocalAt, ovRemoteAt);
             // 전차 종합결론: 합집합 + 지운 표시(다른 기기의 옛 목록이 지운 그림을 되살리지 않게)
             if (window.BSA && window.BSA.prevSummary && (localMatch?.prevSummaryImages || b.prevSummaryImages
                 || localMatch?.prevSummaryDeleted || b.prevSummaryDeleted)) {
@@ -4449,7 +4453,7 @@ document.addEventListener('DOMContentLoaded', () => {
      * 전경사진 목록 합치기. 2026-12-02 B-5: 예전엔 합집합만 해서, 한 기기에서 지운 사진이 옛 목록을 가진
      * 다른 기기와 합치면 다시 나타났다(사진 파일은 이미 지워져 깨진 칸). 지운 표시(tombs)에 있는 사진은 뺀다.
      */
-    function mergeOverviewPhotoLists(localList, remoteList, tombs) {
+    function mergeOverviewPhotoLists(localList, remoteList, tombs, remoteOrderFirst) {
         const dead = tombs || {};
         const byId = new Map();
         (remoteList || []).forEach((p) => {
@@ -4473,16 +4477,12 @@ document.addEventListener('DOMContentLoaded', () => {
         });
         const ordered = [];
         const seen = new Set();
-        (localList || []).forEach((p) => {
+        const take = (list) => (list || []).forEach((p) => {
             if (!p?.id || seen.has(p.id) || !byId.has(p.id)) return;
             ordered.push(byId.get(p.id));
             seen.add(p.id);
         });
-        (remoteList || []).forEach((p) => {
-            if (!p?.id || seen.has(p.id) || !byId.has(p.id)) return;
-            ordered.push(byId.get(p.id));
-            seen.add(p.id);
-        });
+        if (remoteOrderFirst) { take(remoteList); take(localList); } else { take(localList); take(remoteList); }
         return ordered.map((p) => {
             const out = { id: p.id, caption: p.caption || '' };
             if (p.dataUrl) out.dataUrl = p.dataUrl;
@@ -5200,7 +5200,7 @@ document.addEventListener('DOMContentLoaded', () => {
             });
 
         // 동기화 병합(preserveOrder): 번호는 절대 다시 매기지 않는다.
-        // (빈칸 땡기기·CAD 원본·수동 번호가 서버 스냅샷/재부여에 덮이지 않게)
+        // (빈 번호 당기기·CAD 원본·수동 번호가 서버 스냅샷/재부여에 덮이지 않게)
         if (preserveOrder) {
             defects.length = 0;
             ordered.forEach((d) => { if (d) defects.push(d); });
@@ -5257,7 +5257,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     
     /**
-     * 마킹번호 빈 칸 땡기기: 1..max 중 가장 작은 빈 번호로
+     * 마킹번호 빈 칸 당기기: 1..max 중 가장 작은 빈 번호로
      * 가장 큰 메인 번호를 옮기며 1부터 연속이 될 때까지 반복.
      * (1번을 지워 2,3,4만 남은 경우 → 끝번호가 1로 당겨짐)
      * CAD 가져오기 번호(isCadImported)도 포함. 그룹은 메인 1개로 취급.
