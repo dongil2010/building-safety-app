@@ -4114,9 +4114,9 @@
             const gaugeMarks = getCurrentFloorCrackGaugeMarks();
             if (thead) {
                 thead.innerHTML = `
-                    <th>번호</th>
-                    <th>부재·조사내용</th>
                     <th>게이지</th>
+                    <th>결함 번호</th>
+                    <th>부재·조사내용</th>
                     <th>최근 X/Y (Δ)</th>
                     <th>팁 길이 (누적)</th>
                     <th>관리</th>
@@ -4126,7 +4126,7 @@
                 tbody.innerHTML = '<tr><td colspan="6" style="text-align:center;color:#a3a3a3;padding:1.5rem;">이 층에 균열 게이지가 없습니다. [📍 마킹] 모드에서 게이지 위치를 도면에 찍으면 새 게이지가 만들어집니다.</td></tr>';
                 return;
             }
-            tbody.innerHTML = renderNdtCrackMonitorSummaryRows(crackDefects) + renderNdtCrackGaugeMarkSummaryRows(gaugeMarks);
+            tbody.innerHTML = renderCrackGaugeSummaryRows(crackDefects, gaugeMarks, 'ndt-crack-monitor-open');
             return;
         }
 

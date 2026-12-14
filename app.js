@@ -15706,7 +15706,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         return 'ndtStrength';
     }
 
-// @@app-part 04-ndt-disp.js sha=5908d12577cb — 원본은 app/04-ndt-disp.js (여기 말고 거기서 고칠 것)
+// @@app-part 04-ndt-disp.js sha=132dbe9232ca — 원본은 app/04-ndt-disp.js (여기 말고 거기서 고칠 것)
     // --- 바닥 수직변위: 그룹(NO.박스) + 다중 레벨 포인트 데이터 ---
     const NDT_DISPLACEMENT_COLORS = ['#ef4444', '#525252', '#f97316', '#22c55e', '#a855f7', '#eab308', '#06b6d4', '#ec4899'];
     // 등급 배지 — 색은 styles.css의 .ndt-grade-badge.g-a~e(라이트·다크 테마별)로 칠한다.
@@ -19822,9 +19822,9 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             const gaugeMarks = getCurrentFloorCrackGaugeMarks();
             if (thead) {
                 thead.innerHTML = `
-                    <th>번호</th>
-                    <th>부재·조사내용</th>
                     <th>게이지</th>
+                    <th>결함 번호</th>
+                    <th>부재·조사내용</th>
                     <th>최근 X/Y (Δ)</th>
                     <th>팁 길이 (누적)</th>
                     <th>관리</th>
@@ -19834,7 +19834,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                 tbody.innerHTML = '<tr><td colspan="6" style="text-align:center;color:#a3a3a3;padding:1.5rem;">이 층에 균열 게이지가 없습니다. [📍 마킹] 모드에서 게이지 위치를 도면에 찍으면 새 게이지가 만들어집니다.</td></tr>';
                 return;
             }
-            tbody.innerHTML = renderNdtCrackMonitorSummaryRows(crackDefects) + renderNdtCrackGaugeMarkSummaryRows(gaugeMarks);
+            tbody.innerHTML = renderCrackGaugeSummaryRows(crackDefects, gaugeMarks, 'ndt-crack-monitor-open');
             return;
         }
 
@@ -35353,7 +35353,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         refreshDefectQuickPickBar();
     }
 
-// @@app-part 08-defect-presets.js sha=79e56d25ca03 — 원본은 app/08-defect-presets.js (여기 말고 거기서 고칠 것)
+// @@app-part 08-defect-presets.js sha=3d2edc7aa3fc — 원본은 app/08-defect-presets.js (여기 말고 거기서 고칠 것)
     // --- Dynamic Defect Type Presets & Custom Adding ---
     const STEEL_MEMBER_DEFECTS = [
         '상태양호',
@@ -37657,59 +37657,63 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         }
     }
 
-    function renderNdtCrackMonitorSummaryRows(defects) {
+    /**
+     * 게이지 표 한 줄씩 — 게이지 번호(G-01, G-02 …) 순으로, 첫 칸이 게이지 번호.
+     * 결함 체크로 만든 게이지(결함 연결)와 도면에 직접 찍은 게이지를 한데 섞어 번호 순으로 (2026-12-14).
+     */
+    function buildCrackGaugeSummaryEntries(defects, marks) {
         const bldg = state.currentBuilding;
         const floorCode = state.currentFloor;
-        return (defects || []).map((d) => {
+        const fromDefects = (defects || []).map((d) => {
             const ctx = {
                 floorCode,
                 gradeNo: formatSurveyReportNo(d, true, floorCode),
                 floorDisplayLabel: getGrade3FloorDisplayLabel(floorCode, bldg)
             };
-            const no = getSurveyCellText('no', d, ctx) || (d.no || '').replace(/^NO\.?\s*/i, '');
-            const title = `${memberNameOut(d.component) || '부재'} ${d.defectType || ''}`.trim();
             const gauge = normalizeCrackGaugeLog(d.crackGaugeLog);
-            const gaugeLabel = gauge.gaugeNo ? `No.${gauge.gaugeNo}` : '-';
-            const lastGauge = gauge.readings.length ? gauge.readings[gauge.readings.length - 1] : null;
-            const gDelta = lastGauge ? computeGaugeDeltas(gauge, lastGauge) : { dx: null, dy: null };
-            const xyText = lastGauge
-                ? `${lastGauge.xMm || '-'}/${lastGauge.yMm || '-'} (Δ${formatGaugeDelta('x', gDelta.dx, gauge)}/${formatGaugeDelta('y', gDelta.dy, gauge)})`
-                : '-';
-            const tipSum = summarizeCrackTipLog(d.crackTipLog);
-            return `<tr>
-                <td>${escapeSurveyAttr(no)}</td>
-                <td>${escapeSurveyAttr(title)}</td>
-                <td>${escapeSurveyAttr(gaugeLabel)}</td>
-                <td>${escapeSurveyAttr(xyText)}</td>
-                <td>${escapeSurveyAttr(tipSum)}</td>
-                <td><button type="button" class="btn btn-sm btn-outline ndt-crack-monitor-open" onclick="window.openNdtCrackMonitorDefect(${jsArgAttr(d.id)})">기록</button></td>
-            </tr>`;
-        }).join('');
+            return {
+                id: d.id,
+                gaugeNo: gauge.gaugeNo,
+                defectNo: getSurveyCellText('no', d, ctx) || (d.no || '').replace(/^NO\.?\s*/i, ''),
+                title: `${memberNameOut(d.component) || '부재'} ${d.defectType || ''}`.trim(),
+                gauge,
+                tipLog: d.crackTipLog
+            };
+        });
+        const fromMarks = (marks || []).map((item) => {
+            const gauge = normalizeCrackGaugeLog(item.crackGaugeLog);
+            return {
+                id: item.id,
+                gaugeNo: gauge.gaugeNo || getCrackGaugeMarkDisplayNo(item),
+                defectNo: '',
+                title: [memberNameOut(item.component), item.location].filter((s) => s && String(s).trim()).join(' ') || '균열 게이지',
+                gauge,
+                tipLog: item.crackTipLog
+            };
+        });
+        return sortCrackGaugesByNo(fromDefects.concat(fromMarks), (e) => e.gaugeNo);
     }
 
-    function renderCrackGaugeMarkSummaryRow(item, btnClass) {
-        const no = getCrackGaugeMarkDisplayNo(item) || '-';
-        const title = [memberNameOut(item.component), item.location].filter((s) => s && String(s).trim()).join(' ') || '균열 게이지';
-        const gauge = normalizeCrackGaugeLog(item.crackGaugeLog);
-        const gaugeLabel = gauge.gaugeNo ? `No.${gauge.gaugeNo}` : '-';
+    function renderCrackGaugeSummaryEntryRow(e, btnClass) {
+        const gauge = e.gauge;
         const lastGauge = gauge.readings.length ? gauge.readings[gauge.readings.length - 1] : null;
         const gDelta = lastGauge ? computeGaugeDeltas(gauge, lastGauge) : { dx: null, dy: null };
         const xyText = lastGauge
             ? `${lastGauge.xMm || '-'}/${lastGauge.yMm || '-'} (Δ${formatGaugeDelta('x', gDelta.dx, gauge)}/${formatGaugeDelta('y', gDelta.dy, gauge)})`
             : '-';
-        const tipSum = summarizeCrackTipLog(item.crackTipLog);
+        const tipSum = summarizeCrackTipLog(e.tipLog);
         return `<tr>
-                <td>${escapeSurveyAttr(no)}</td>
-                <td>${escapeSurveyAttr(title)}</td>
-                <td>${escapeSurveyAttr(gaugeLabel)}</td>
+                <td>${escapeSurveyAttr(e.gaugeNo || '-')}</td>
+                <td>${escapeSurveyAttr(e.defectNo || '-')}</td>
+                <td>${escapeSurveyAttr(e.title)}</td>
                 <td>${escapeSurveyAttr(xyText)}</td>
                 <td>${escapeSurveyAttr(tipSum)}</td>
-                <td><button type="button" class="btn btn-sm btn-outline ${btnClass}" onclick="window.openNdtCrackMonitorDefect(${jsArgAttr(item.id)})">기록</button></td>
+                <td><button type="button" class="btn btn-sm btn-outline ${btnClass}" onclick="window.openNdtCrackMonitorDefect(${jsArgAttr(e.id)})">기록</button></td>
             </tr>`;
     }
 
-    function renderNdtCrackGaugeMarkSummaryRows(items) {
-        return (items || []).map((it) => renderCrackGaugeMarkSummaryRow(it, 'ndt-crack-monitor-open')).join('');
+    function renderCrackGaugeSummaryRows(defects, marks, btnClass) {
+        return buildCrackGaugeSummaryEntries(defects, marks).map((e) => renderCrackGaugeSummaryEntryRow(e, btnClass)).join('');
     }
 
     function renderNdtCrackMonitorSection() {
@@ -38206,32 +38210,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             return;
         }
         section.hidden = false;
-        const floorCode = state.currentFloor;
-        body.innerHTML = items.map((d) => {
-            const ctx = {
-                floorCode,
-                gradeNo: formatSurveyReportNo(d, true, floorCode),
-                floorDisplayLabel: getGrade3FloorDisplayLabel(floorCode, state.currentBuilding)
-            };
-            const no = getSurveyCellText('no', d, ctx) || (d.no || '').replace(/^NO\.?\s*/i, '');
-            const title = `${memberNameOut(d.component) || '부재'} ${d.defectType || ''}`.trim();
-            const gauge = normalizeCrackGaugeLog(d.crackGaugeLog);
-            const gaugeLabel = gauge.gaugeNo ? `No.${gauge.gaugeNo}` : '-';
-            const lastGauge = gauge.readings.length ? gauge.readings[gauge.readings.length - 1] : null;
-            const gDelta = lastGauge ? computeGaugeDeltas(gauge, lastGauge) : { dx: null, dy: null };
-            const xyText = lastGauge
-                ? `${lastGauge.xMm || '-'}/${lastGauge.yMm || '-'} (Δ${formatGaugeDelta('x', gDelta.dx, gauge)}/${formatGaugeDelta('y', gDelta.dy, gauge)})`
-                : '-';
-            const tipSum = summarizeCrackTipLog(d.crackTipLog);
-            return `<tr>
-                <td>${escapeSurveyAttr(no)}</td>
-                <td>${escapeSurveyAttr(title)}</td>
-                <td>${escapeSurveyAttr(gaugeLabel)}</td>
-                <td>${escapeSurveyAttr(xyText)}</td>
-                <td>${escapeSurveyAttr(tipSum)}</td>
-                <td><button type="button" class="btn btn-sm btn-outline survey-crack-monitor-open" onclick="window.openNdtCrackMonitorDefect(${jsArgAttr(d.id)})">기록</button></td>
-            </tr>`;
-        }).join('') + gaugeMarks.map((it) => renderCrackGaugeMarkSummaryRow(it, 'survey-crack-monitor-open')).join('');
+        body.innerHTML = renderCrackGaugeSummaryRows(items, gaugeMarks, 'survey-crack-monitor-open');
     }
 
     window.openSurveyCrackMonitorDefect = window.openNdtCrackMonitorDefect;
