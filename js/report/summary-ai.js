@@ -97,7 +97,9 @@
         try {
             obj = JSON.parse(m[0]);
         } catch (e) {
-            throw new Error('AI 답을 읽지 못했습니다: ' + e.message);
+            // 2026-12-14 [T39] 영문 SyntaxError 대신 한글 안내([T30] parsePureOpinion과 같게) — 원문은 콘솔에만
+            console.warn('[AI 요약] 답 해석 실패:', e);
+            throw new Error('AI 답을 읽지 못했습니다. 다시 시도해 주세요.');
         }
         const out = { opinion: {}, note: {}, repair: {}, groupRepair: {} };
         const gr = obj.groupRepairs && typeof obj.groupRepairs === 'object' ? obj.groupRepairs : {};
@@ -216,7 +218,9 @@
         try {
             obj = JSON.parse(m[0]);
         } catch (e) {
-            throw new Error('AI 답을 읽지 못했습니다: ' + e.message);
+            // 2026-12-14 [T39] 영문 SyntaxError 대신 한글 안내([T30] parsePureOpinion과 같게) — 원문은 콘솔에만
+            console.warn('[AI 요약] 답 해석 실패:', e);
+            throw new Error('AI 답을 읽지 못했습니다. 다시 시도해 주세요.');
         }
         const out = {};
         Object.keys(allowed || {}).forEach(function (k) {
@@ -250,7 +254,20 @@
         const data = await res.json();
         const cand = data.candidates && data.candidates[0];
         const text = ((cand && cand.content && cand.content.parts) || []).map(function (p) { return p.text || ''; }).join('');
-        if (!text) throw new Error('Gemini가 빈 답을 보냈습니다' + (cand && cand.finishReason ? ' (' + cand.finishReason + ')' : '') + '.');
+        if (!text) {
+            // [T39] 끝난 까닭(finishReason)을 한글로
+            const FINISH_KO = {
+                MAX_TOKENS: '답이 너무 길어 중간에 끊겼습니다 — 고른 항목을 줄여 다시 시도해 주세요',
+                SAFETY: 'AI 안전 기준에 걸려 답을 받지 못했습니다',
+                RECITATION: '저작물 인용 제한으로 답을 받지 못했습니다',
+                BLOCKLIST: '금지어 때문에 답을 받지 못했습니다',
+                PROHIBITED_CONTENT: '금지된 내용으로 판단되어 답을 받지 못했습니다',
+                SPII: '개인정보가 들어 있어 답을 받지 못했습니다',
+                OTHER: '알 수 없는 까닭으로 답이 비었습니다'
+            };
+            const why = cand && cand.finishReason ? (FINISH_KO[cand.finishReason] || '') : '';
+            throw new Error('AI가 빈 답을 보냈습니다' + (why ? ' (' + why + ')' : '') + '. 다시 시도해 주세요.');
+        }
         return text;
     }
 

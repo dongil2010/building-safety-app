@@ -114,12 +114,14 @@ async function handleGeminiRequest(req, res, deps) {
         if (size > MAX_BODY_BYTES) throw new HttpError(413, '요청이 너무 큽니다(사진을 줄여 주세요).');
         const { uid } = await authorize(deps.admin, deps.db, req.headers.authorization);
         const { model, request } = sanitizeRequest(req.body);
-        await checkQuota(deps.db, uid, deps.now ? deps.now() : Date.now());
+        // 2026-12-14 [I38] 키가 없으면 호출 수를 깎기 전에 멈춘다(예전엔 503이어도 분·일 횟수가 줄었다)
         if (!deps.apiKey) throw new HttpError(503, '서버에 AI 키가 설정되지 않았습니다.');
+        await checkQuota(deps.db, uid, deps.now ? deps.now() : Date.now());
 
         const ctrl = new AbortController();
         const timer = setTimeout(() => ctrl.abort(), UPSTREAM_TIMEOUT_MS);
         let upstream;
+        let text;
         try {
             upstream = await (deps.fetch || fetch)(
                 'https://generativelanguage.googleapis.com/v1beta/models/' + model + ':generateContent',
@@ -131,12 +133,13 @@ async function handleGeminiRequest(req, res, deps) {
                     signal: ctrl.signal
                 }
             );
+            // [I38] 본문 받기까지 시간 제한 안에서 — 머리글만 오고 본문이 멈추면 예전엔 제한이 풀려 끝없이 기다렸다
+            text = await upstream.text();
         } catch (e) {
             throw new HttpError(504, 'AI 응답이 늦어 중단했습니다. 다시 시도해 주세요.');
         } finally {
             clearTimeout(timer);
         }
-        const text = await upstream.text();
         res.status(upstream.status).set('Content-Type', 'application/json; charset=utf-8').send(text);
     } catch (e) {
         const status = e instanceof HttpError ? e.status : 500;

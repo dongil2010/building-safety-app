@@ -165,12 +165,66 @@
             if (s) s.textContent = text || '';
         }
 
+        // 2026-12-14 [U45] 오류 묶음마다 「복사」 — 태블릿·폰에서 스택을 손으로 끌어 고르지 않게
+        let lastGroups = [];
+        function groupCopyText(g) {
+            const s0 = (g.samples && g.samples[0]) || {};
+            const lines = [
+                '[오류] ' + (g.message || ''),
+                '횟수: ' + g.count + '회 · 종류: ' + kindLabel(g.kind) + ' · 기기 ' + g.devices + '대',
+                '사용자: ' + (g.users.length ? g.users.join(', ') : '로그인 전'),
+                '마지막: ' + formatTime(g.last) + (g.versions.length ? ' · 버전: v' + g.versions.join(', v') : ''),
+                '기기: ' + deviceLabel(s0.device) + (s0.online === false ? ' (오프라인)' : '')
+            ];
+            if (s0.source) lines.push('위치: ' + s0.source);
+            if (s0.url) lines.push('화면: ' + s0.url);
+            if (s0.stack) lines.push('스택:\n' + String(s0.stack).slice(0, 2000));
+            return lines.join('\n');
+        }
+        async function copyText(text) {
+            try {
+                if (root.navigator && root.navigator.clipboard && root.navigator.clipboard.writeText) {
+                    await root.navigator.clipboard.writeText(text);
+                    return true;
+                }
+            } catch (_e) { /* 아래 */ }
+            try {
+                const ta = document.createElement('textarea');
+                ta.value = text;
+                ta.setAttribute('readonly', '');
+                ta.style.cssText = 'position:fixed;left:-9999px;top:0;opacity:0;';
+                document.body.appendChild(ta);
+                ta.select();
+                const ok = document.execCommand('copy');
+                ta.remove();
+                return !!ok;
+            } catch (_e) { return false; }
+        }
+        function bindCopyOnce(list) {
+            if (list.dataset.copyBound) return;
+            list.dataset.copyBound = '1';
+            list.addEventListener('click', async function (e) {
+                const b = e.target && e.target.closest && e.target.closest('[data-errlog-copy]');
+                if (!b) return;
+                e.preventDefault();
+                e.stopPropagation();
+                const g = lastGroups[Number(b.getAttribute('data-errlog-copy'))];
+                if (!g) return;
+                const ok = await copyText(groupCopyText(g));
+                if (typeof root.showToast === 'function') {
+                    root.showToast(ok ? '오류 내용을 복사했습니다. 메신저에 붙여 넣어 보내 주세요.' : '복사가 안 됩니다. 화면을 캡처해 보내 주세요.', ok ? 'success' : 'warning', 3000);
+                }
+            });
+        }
+
         function render() {
             const list = el('errorLogList');
             if (!list) return;
+            bindCopyOnce(list);
             if (!cache) { list.innerHTML = ''; return; }
             const logs = filterLogs(cache, currentOpts());
             const groups = groupLogs(logs);
+            lastGroups = groups;
             const devices = new Set(logs.map(function (l) { return l.deviceId || l.device || '?'; }));
             setStatus(logs.length
                 ? '오류 ' + logs.length + '건 · 종류 ' + groups.length + '가지 · 기기 ' + devices.size + '대'
@@ -199,6 +253,7 @@
                     + ' · 마지막 ' + esc(formatTime(g.last))
                     + (g.versions.length ? ' · v' + esc(g.versions[0]) : '') + '</span>'
                     + '</summary>'
+                    + '<div class="error-log-actions" style="margin:0.3rem 0;"><button type="button" class="btn btn-sm btn-outline" data-errlog-copy="' + i + '"><i class="fa-solid fa-copy"></i> 복사</button></div>'
                     + samples
                     + '</details>';
             }).join('');
@@ -237,7 +292,7 @@
                 cache.sort(function (a, b) { return timeOf(b) - timeOf(a); });
                 render();
             } catch (e) {
-                setStatus('불러오지 못했습니다: ' + ((e && e.message) || e));
+                setStatus('불러오지 못했습니다: ' + (typeof window.describeErrorKo === 'function' ? window.describeErrorKo(e) : ((e && e.message) || e)));   // [T39]
             } finally {
                 loading = false;
             }

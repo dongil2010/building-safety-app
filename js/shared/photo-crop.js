@@ -174,6 +174,15 @@
                 var leveling = false;  // 기울기 맞추기 중(끌면 선을 긋는다)
                 var titleText = opts.title || '측정지 부분만 남도록 모서리를 끌어 맞추세요';
                 var work = drawWorkCanvas(loaded.img, quarter, fine);
+                // 2026-12-14 [B88] 작업 캔버스(최대 4000px, 약 64MB)는 바꿀 때마다 바로 비운다 — 회전·기울기를 여러 번 하면
+                // 옛 캔버스가 쌓여 폰 WebView 메모리가 모자랐다
+                function releaseCanvas(c) { if (c) { try { c.width = 0; c.height = 0; } catch (_e) { /* ignore */ } } }
+                function replaceWork() {
+                    var old = work;
+                    work = drawWorkCanvas(loaded.img, quarter, fine);
+                    if (old && old !== work) releaseCanvas(old);
+                }
+                var exporting = false;
                 var rect = { x: INITIAL_INSET, y: INITIAL_INSET, w: 1 - 2 * INITIAL_INSET, h: 1 - 2 * INITIAL_INSET };
                 var view = { left: 0, top: 0, w: 1, h: 1 }; // 화면 위 사진 위치(px, stage 기준)
 
@@ -232,7 +241,7 @@
                 function setFine(next) {
                     fine = normDeg(next);
                     if (Math.abs(fine) < 0.05) fine = 0;
-                    work = drawWorkCanvas(loaded.img, quarter, fine);
+                    replaceWork();
                     layout();
                     syncLevel();
                 }
@@ -355,6 +364,7 @@
                     if (finished) return;
                     finished = true;
                     root.removeEventListener('resize', onResize);
+                    releaseCanvas(work);
                     try { wrap.remove(); } catch (_e) { /* ignore */ }
                     try { URL.revokeObjectURL(loaded.url); } catch (_e) { /* ignore */ }
                     resolve(result);
@@ -362,6 +372,11 @@
                 wrap._bsaCancel = function () { finish(null); };
 
                 function exportCrop() {
+                    // [B88] 두 번 눌러도 한 번만(4000px 캔버스·JPEG 만들기가 겹치지 않게)
+                    if (exporting || finished) return;
+                    exporting = true;
+                    var okBtn = wrap.querySelector('button[data-act="ok"]');
+                    if (okBtn) { okBtn.disabled = true; okBtn.textContent = '만드는 중…'; }
                     var px = rectToPixels(rect, work.width, work.height);
                     var out = document.createElement('canvas');
                     out.width = px.sw; out.height = px.sh;
@@ -370,6 +385,7 @@
                     ctx.fillRect(0, 0, out.width, out.height);
                     ctx.drawImage(work, px.sx, px.sy, px.sw, px.sh, 0, 0, px.sw, px.sh);
                     out.toBlob(function (blob) {
+                        releaseCanvas(out);
                         if (!blob) { finish(file); return; }
                         var base = String(file.name || 'photo').replace(/\.[^.]+$/, '');
                         finish(new File([blob], base + '_crop.jpg', { type: 'image/jpeg' }));
@@ -385,7 +401,7 @@
                     else if (act === 'ok') exportCrop();
                     else if (act === 'rotate') {
                         quarter = (quarter + 1) % 4;
-                        work = drawWorkCanvas(loaded.img, quarter, fine);
+                        replaceWork();
                         rect = rotateRectCW(rect);
                         layout();
                     } else if (act === 'level') {

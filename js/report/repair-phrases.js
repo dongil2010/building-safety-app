@@ -96,7 +96,8 @@
             state.loaded = true;
             return true;
         } catch (e) {
-            state.error = (e && e.message) || String(e);
+            // 2026-12-14 [T39] Firestore 영문 오류 대신 한글 원인(js/core/error-ko.js)
+            state.error = typeof window.describeErrorKo === 'function' ? window.describeErrorKo(e) : ((e && e.message) || String(e));
             return false;
         }
     }

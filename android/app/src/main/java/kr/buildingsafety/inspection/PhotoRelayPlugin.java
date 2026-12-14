@@ -503,9 +503,9 @@ public class PhotoRelayPlugin extends Plugin implements RelayEvents {
         try {
             File dir = new File(getContext().getCacheDir(), "relay-capture");
             if (!dir.exists()) dir.mkdirs();
-            String stamp = new SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(new Date());
-            File file = new File(dir, "SNAP_" + stamp + ".jpg");
-            if (!file.exists()) file.createNewFile();
+            // 2026-12-14 [I39] 같은 초에 다시 찍어도 겹치지 않게 — 밀리초 + 고유 임시 파일(createTempFile가 빈 이름을 보장)
+            String stamp = new SimpleDateFormat("yyyyMMdd_HHmmss_SSS", Locale.US).format(new Date());
+            File file = File.createTempFile("SNAP_" + stamp + "_", ".jpg", dir);
             Uri uri = FileProvider.getUriForFile(getContext(), getContext().getPackageName() + ".fileprovider", file);
             Intent intent = new Intent(MediaStore.ACTION_IMAGE_CAPTURE);
             intent.putExtra(MediaStore.EXTRA_OUTPUT, uri);

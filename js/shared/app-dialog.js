@@ -331,8 +331,11 @@
         }
         if (e.key === 'Enter' && !e.isComposing) {
             var onBtn = e.target && e.target.closest && e.target.closest('[data-bsa-dialog]');
+            // 2026-12-14 [B87] 「전체 선택/해제」에서 Enter는 그 버튼만 — 예전엔 확인으로 창이 닫혔다
+            var onToggle = e.target && e.target.closest && e.target.closest('[data-bsa-many-toggle]');
             e.preventDefault();
             e.stopImmediatePropagation();
+            if (onToggle) { onToggle.click(); return; }
             finish(onBtn ? onBtn.getAttribute('data-bsa-dialog') === 'ok' : true);
             return;
         }

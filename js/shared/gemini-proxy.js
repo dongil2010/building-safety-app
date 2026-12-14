@@ -184,12 +184,26 @@
     }
 
     var _signInPromise = null;
+    var _signInNoPrompt = false;
     /** 로그인된(익명 아닌) 사용자. 없으면 로그인 창. 끝내 없으면 null */
     function ensureSignedIn(opts) {
         var auth = authOrNull();
         if (!auth) return Promise.resolve(null);
         if (usable(auth.currentUser)) return Promise.resolve(auth.currentUser);
-        if (_signInPromise) return _signInPromise;
+        var wantPrompt = !(opts && opts.noPrompt);
+        if (_signInPromise) {
+            // 2026-12-14 [B83] 창 없이 확인하는 중(noPrompt — 보수방안 문구 미리 읽기 등)에 AI 버튼을 누르면 같은 확인을
+            // 받아 로그인 창 없이 「401 로그인이 필요합니다」로 끝났다 — 확인이 끝나도 사용자가 없으면 이어서 로그인 창
+            if (_signInNoPrompt && wantPrompt) {
+                return _signInPromise.then(function (u) {
+                    if (usable(u)) return u;
+                    var side2 = geminiAuthOrNull();
+                    return side2 ? promptLogin(side2) : null;
+                });
+            }
+            return _signInPromise;
+        }
+        _signInNoPrompt = !wantPrompt;
         // 1) 본 앱 로그인(기본 앱)을 그대로 쓰고, 2) 없으면 AI 전용 앱의 이 탭 로그인, 3) 그래도 없으면 AI 전용 앱으로 로그인 창
         _signInPromise = waitForAuthReady(auth, 4000).then(function (u) {
             if (usable(u)) return u;
@@ -242,7 +256,16 @@
         var o = opts || {};
         var user = await ensureSignedIn({ noPrompt: !!o.noPrompt });
         if (!user) return errorResponse(401, '로그인이 필요합니다 — 로그인한 뒤 다시 눌러 주세요.');
-        var token = await user.getIdToken();
+        var token;
+        try {
+            token = await user.getIdToken();
+        } catch (e) {
+            // 2026-12-14 [B83] 오프라인·토큰 갱신 실패도 Response 모양으로 — 원시 FirebaseError가 그대로 던져져 안내가 깨졌다
+            var offline = typeof navigator !== 'undefined' && navigator.onLine === false;
+            return errorResponse(offline ? 0 : 401, offline
+                ? '인터넷에 연결되어 있지 않아 AI를 부를 수 없습니다. 연결한 뒤 다시 눌러 주세요.'
+                : '로그인 정보를 새로 받지 못했습니다 — 다시 로그인한 뒤 눌러 주세요.');
+        }
         try {
             return await (o.fetch || fetch)(ENDPOINT, {
                 method: 'POST',

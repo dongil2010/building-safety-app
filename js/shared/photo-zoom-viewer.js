@@ -113,14 +113,7 @@
         st.stage = el.querySelector('.bsa-pv-stage');
         st.img = el.querySelector('.bsa-pv-img');
 
-        st.img.addEventListener('load', function () {
-            st.iw = st.img.naturalWidth || 0;
-            st.ih = st.img.naturalHeight || 0;
-            st.img.style.width = st.iw + 'px';
-            st.img.style.height = st.ih + 'px';
-            st.el.classList.remove('bsa-pv-loading');
-            resetView();
-        });
+        st.img.addEventListener('load', onImgLoaded);
         st.img.addEventListener('error', function () { st.el.classList.remove('bsa-pv-loading'); });
         st.img.addEventListener('dragstart', function (e) { e.preventDefault(); });
 
@@ -187,6 +180,15 @@
         setView(zoomAt(st.view, factor, stageW() / 2, stageH() / 2, st.iw, st.ih, stageW(), stageH()));
     }
 
+    function onImgLoaded() {
+        st.iw = st.img.naturalWidth || 0;
+        st.ih = st.img.naturalHeight || 0;
+        st.img.style.width = st.iw + 'px';
+        st.img.style.height = st.ih + 'px';
+        st.el.classList.remove('bsa-pv-loading');
+        resetView();
+    }
+
     function show(index) {
         var n = st.photos.length;
         st.index = Math.max(0, Math.min(n - 1, index));
@@ -196,7 +198,11 @@
         st.img.style.width = '';
         st.img.style.height = '';
         st.img.alt = (st.label ? st.label + ' ' : '사진 ') + (st.index + 1);
-        st.img.src = st.photos[st.index];
+        // 2026-12-14 [B86] 옆 칸과 같은 주소면 브라우저가 load를 다시 안 띄워 「불러오는 중」에 멈췄다 —
+        // 같은 그림이 이미 다 읽혀 있으면 바로 크기를 잡는다
+        var url = st.photos[st.index];
+        if (st.img.getAttribute('src') === url && st.img.complete && st.img.naturalWidth > 0) onImgLoaded();
+        else st.img.src = url;
         st.el.querySelector('.bsa-pv-count').textContent = (st.label ? st.label + ' ' : '') + (n > 1 ? (st.index + 1) + ' / ' + n : '');
         st.el.querySelector('.bsa-pv-prev').hidden = !(n > 1 && st.index > 0);
         st.el.querySelector('.bsa-pv-next').hidden = !(n > 1 && st.index < n - 1);
@@ -272,6 +278,9 @@
 
     function onCancel(e) {
         delete st.pointers[e.pointerId];
+        // [B86] 시스템 제스처·알림으로 취소된 뒤 끌기·두 손가락 표시가 남아 바깥 탭 닫기가 막혔다
+        try { if (e.target && e.target.releasePointerCapture) e.target.releasePointerCapture(e.pointerId); } catch (_e) { /* 이미 풀림 */ }
+        if (!Object.keys(st.pointers).length) { st.moved = false; st.wasPinch = false; }
     }
 
     function pointInsidePhoto(p) {

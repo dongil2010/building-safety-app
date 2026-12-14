@@ -1803,15 +1803,18 @@
         });
         const html = clone.innerHTML;
         const text = body.innerText;
-        const done = () => {
+        const done = (failed) => {
             const el = document.querySelector('[data-copied="' + id + '"]');
-            if (el) { el.textContent = '복사했습니다'; setTimeout(() => { el.textContent = ''; }, 1800); }
+            if (!el) return;
+            // 2026-12-14 [U46] 실패면 「복사했습니다」 대신 직접 복사 안내(예전엔 늘 성공으로 보여 한글에 옛 내용이 붙었다)
+            el.textContent = failed === true ? '자동 복사가 안 됩니다 — 표를 선택해 두었으니 Ctrl+C(길게 눌러 복사) 해 주세요' : '복사했습니다';
+            setTimeout(() => { el.textContent = ''; }, failed === true ? 5000 : 1800);
         };
         if (navigator.clipboard && window.ClipboardItem) {
             navigator.clipboard.write([new ClipboardItem({
                 'text/html': new Blob([html], { type: 'text/html' }),
                 'text/plain': new Blob([text], { type: 'text/plain' })
-            })]).then(done).catch(() => fallbackCopy(body, done));
+            })]).then(() => done()).catch(() => fallbackCopy(body, done));
         } else {
             fallbackCopy(body, done);
         }
@@ -1823,8 +1826,10 @@
         const sel = window.getSelection();
         sel.removeAllRanges();
         sel.addRange(range);
-        try { document.execCommand('copy'); done(); } catch (e) { /* 직접 선택해 복사 */ }
-        sel.removeAllRanges();
+        let ok = false;
+        try { ok = !!document.execCommand('copy'); } catch (e) { ok = false; }
+        if (ok) sel.removeAllRanges();   // 실패면 표를 선택한 채로 둔다 — 바로 Ctrl+C 하면 된다
+        done(!ok);   // [U46] 성공일 때만 「복사했습니다」
     }
 
     /* ───────── 이벤트 ───────── */

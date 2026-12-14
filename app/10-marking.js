@@ -4457,9 +4457,23 @@
         const bldg = state.currentBuilding || (state.buildings || []).find((b) => b && b.id === bId);
         const sk = `${bId}_${srcFc}`;
         const dk = `${bId}_${dstFc}`;
-        // 받는 층을 서버 최신으로 받아 번호가 다른 사람 새 마킹과 겹치지 않게(오프라인이면 기기 것으로)
-        if (bldg && typeof refreshBuildingFloorsFromServer === 'function' && navigator.onLine !== false) {
-            try { await refreshBuildingFloorsFromServer(bldg, { force: true }); } catch (e) { console.warn('[층 복사·이동] 층 받기 실패:', e); }
+        // 받는 층을 서버 최신으로 받아 번호가 다른 사람 새 마킹과 겹치지 않게(오프라인이면 기기 것으로).
+        // 2026-12-14 사용자 「다른 층 복사가 너무 오래 걸린다」: 예전엔 건물 **모든 층**을 서버에서 다시 받았다.
+        // 번호에 필요한 건 받는 층(외부면 다른 외부 면도)뿐 — 그것만, 최대 5초. 늦으면 기기 것으로 진행한다
+        // (번호가 겹치면 동기화 때 번호 충돌 정리가 다시 맞춘다 — js/core/no-conflict.js).
+        if (bldg && navigator.onLine !== false && typeof readFloorBundleStrict === 'function' && typeof mergeFloorBundleIntoState === 'function') {
+            const codes = [dstFc].concat(isExteriorFc(dstFc) && typeof listExteriorFloorCodesForBuilding === 'function'
+                ? listExteriorFloorCodesForBuilding(bId).filter((c) => c !== dstFc && c !== srcFc) : []);
+            const pull = (async () => {
+                for (let i = 0; i < 6 && (_syncInFlight || isRemoteSyncing); i++) await new Promise((r) => setTimeout(r, 300));
+                await runPool(codes, 4, async (code) => {
+                    try {
+                        const bundle = await readFloorBundleStrict(bldg, code);
+                        if (bundle) mergeFloorBundleIntoState(bldg, code, bundle);
+                    } catch (e) { console.warn('[층 복사·이동] 받는 층 읽기 실패 — 기기 것으로:', code, e); }
+                });
+            })();
+            await Promise.race([pull, new Promise((r) => setTimeout(r, 5000))]);
         }
         if (!state.defects) state.defects = {};
         const srcList = state.defects[sk] || [];
@@ -4473,6 +4487,7 @@
         const now = Date.now();
         const dstList = (state.defects[dk] || []).slice();
         const outDefects = [];
+        const photoJobs = [];   // 사진 복사는 모아서 한꺼번에(예전엔 마킹마다 차례로 기다렸다)
         for (const u of plan.units) {
             const newGroupIds = new Map();
             const idMap = new Map();      // [B76] 원본 id → 복사본 id
@@ -4493,9 +4508,7 @@
                     // 상관없고, 게이지는 번호(G-01)·비교사진 ID가 원본과 겹친다(게이지는 원본 층에만)
                     delete c.photoState; delete c.prevPhotoState; delete c.photoOrderAt;
                     delete c.crackGaugeLog; delete c.crackTipLog;
-                    if (typeof cloneDefectPhotosForNewId === 'function') {
-                        try { Object.assign(c, await cloneDefectPhotosForNewId(d, c.id)); } catch (e) { console.warn('[층 복사] 사진 복사 실패:', d.id, e); }
-                    }
+                    if (typeof cloneDefectPhotosForNewId === 'function') photoJobs.push({ d, c });
                     c.mapMarkedAt = now;
                     unitCopies.push(c);
                 } else {
@@ -4515,6 +4528,11 @@
                 else delete c.mergeSourceId;
             });
         }
+        if (photoJobs.length) {
+            await runPool(photoJobs, 6, async (job) => {
+                try { Object.assign(job.c, await cloneDefectPhotosForNewId(job.d, job.c.id)); } catch (e) { console.warn('[층 복사] 사진 복사 실패:', job.d.id, e); }
+            });
+        }
         if (mode === 'move') {
             const movedIds = new Set(plan.members.map((d) => d.id));
             plan.members.forEach((d) => trackDefectDeletion(sk, d.id, d, { wallClock: true }));
@@ -4531,9 +4549,8 @@
         markFloorKeyDirty(sk);
         markFloorKeyDirty(dk);
         if (bldg && typeof markBuildingMetaDirty === 'function') markBuildingMetaDirty(bldg);
-        if (mode === 'copy' && typeof uploadInlineDefectPhotosForSync === 'function') {
-            try { await uploadInlineDefectPhotosForSync({ [dk]: outDefects }); } catch (e) { console.warn('[층 복사] 사진 올리기 실패:', e); }
-        }
+        // 사진 올리기는 기다리지 않는다 — 받는 층을 동기화 대상으로 표시했으니 이어지는 동기화가 올린다
+        // (syncStateToFirebase → uploadInlineDefectPhotosForSync). 화면은 바로 끝난다.
         saveStateToLocalStorage();
         if (typeof scheduleSyncToFirebase === 'function') scheduleSyncToFirebase();
         const mains = plan.units.map((u) => u.newMain).filter((n) => n > 0);

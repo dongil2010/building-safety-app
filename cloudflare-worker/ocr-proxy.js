@@ -182,7 +182,15 @@ export default {
           error: '파일이 커서 dataUrl 형식은 지원하지 않습니다. format을 생략하세요.',
         }, 413, corsHeaders);
       }
-      const buf = new Uint8Array(await new Response(limitStream(upstream.body, 2 * 1024 * 1024 + 1)).arrayBuffer());
+      // 2026-12-14 [B84] 크기를 안 알려 준 2MB 넘는 응답은 읽다가 끊긴다 — 잡아서 413 JSON(CORS 포함)으로
+      let buf;
+      try {
+        buf = new Uint8Array(await new Response(limitStream(upstream.body, 2 * 1024 * 1024 + 1)).arrayBuffer());
+      } catch (_e) {
+        return json({
+          error: '파일이 커서 dataUrl 형식은 지원하지 않습니다. format을 생략하세요.',
+        }, 413, corsHeaders);
+      }
       if (!buf.length) {
         return json({ error: '빈 이미지 응답' }, 502, corsHeaders);
       }

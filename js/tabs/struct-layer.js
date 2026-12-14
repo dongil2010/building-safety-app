@@ -266,9 +266,24 @@
         syncBar();
     }
 
-    function commit() {
-        B.commit(B.floorKey());
+    // 2026-12-14 [B82] 올릴 층을 직접 받는다 — 기다리는 사이 층을 옮기면 지금 층을 올리고 원래 층은 안 올라갔다
+    function commit(fk) {
+        B.commit(fk || B.floorKey());
         sync();
+    }
+
+    /** [B82] innerHTML에 넣을 글자(층 이름·코드에 < " 가 있어도 깨지지 않게) */
+    function escHtml(v) {
+        return String(v == null ? '' : v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+    }
+
+    /** [T40] 조사 (으)로 — 기둥으로·거더로·빔으로 */
+    function josaRo(w) {
+        if (typeof window.bsaJosaRo === 'function') return window.bsaJosaRo(w);
+        var ch = String(w || '').slice(-1), code = ch ? ch.charCodeAt(0) : 0;
+        if (code >= 0xac00 && code <= 0xd7a3) { var j = (code - 0xac00) % 28; return (j === 0 || j === 8) ? '로' : '으로'; }
+        return '로';
     }
 
     // ---------- 되돌리기·다시 하기(층마다, 바뀐 부재만 기록) ----------
@@ -935,6 +950,7 @@
         var hadOverlay = api.overlayFor(state(), floorKey);
         var ask = (typeof window.appConfirm === 'function') ? window.appConfirm : function (m) { return Promise.resolve(window.confirm(m)); };
         if ((had || hadOverlay) && !(await ask('이 층에 있던 구조도' + (had ? '(부재 ' + had + '개)' : '') + '를 지우고 새로 넣습니다. 계속할까요?'))) { syncBar(); return; }
+        if (B.floorKey() !== floorKey) { toast('층이 바뀌어 가져오기를 취소했습니다. 그 층에서 다시 해 주세요.', 'warning', 4000); syncBar(); return; }   // [B82]
         var n = api.importMembers(state(), floorKey, (d.members || []).filter(active), fit);
         // 통째로 바꿨으니 이 층의 되돌리기 기록은 버린다(되돌리면 새로 넣은 것과 섞인다)
         if (ui.hist) delete ui.hist[floorKey];
@@ -945,13 +961,13 @@
             if (ui.tempOverlay && ui.tempOverlay.floorKey === floorKey) dropTempOverlay(ui.tempOverlay);
             if (hadOverlay && api.removeOverlay(state(), floorKey) && hadOverlay.storagePath) B.deleteStoragePath(hadOverlay.storagePath);
             ui.builtSig = '';
-            commit();
+            commit(floorKey);
             var cnt = api.countsByType(list());
             toast('구조 부재를 넣었습니다: ' + ACTIVE.map(function (t) { return t + ' ' + cnt[t]; }).join(' · '), 'success', 4500);
             return;
         }
         ui.builtSig = '';
-        commit();
+        commit(floorKey);
         // 구조도 그림: 먼저 이 화면에 바로 보이고, 클라우드에 올라가면 다른 기기에도 보인다
         var rec = { floorKey: floorKey, url: URL.createObjectURL(ov.blob), x0: ov.x0, y0: ov.y0, x1: ov.x1, y1: ov.y1, fit: fit, color: ov.color, updatedAt: Date.now() };
         if (ui.tempOverlay) dropTempOverlay(ui.tempOverlay);
@@ -965,10 +981,10 @@
             dropTempOverlay(rec);
             if (hadOverlay && hadOverlay.storagePath && hadOverlay.storagePath !== up.storagePath) B.deleteStoragePath(hadOverlay.storagePath);
             ui.builtSig = '';
-            commit();
+            commit(floorKey);   // [B82] 올리는 사이 다른 층으로 옮겨도 그림을 저장한 원래 층을 올린다
             toast('구조도를 이 층에 겹쳤습니다' + (n ? '(부재 ' + n + '개)' : '') + '. 「흐리게·진하게」로 농도를 맞추세요.', 'success', 4500);
         }).catch(function (err) {
-            toast('구조도 그림을 클라우드에 올리지 못해 이 화면에서만 보입니다: ' + (err && err.message ? err.message : err), 'warning', 6000);
+            toast('구조도 그림을 클라우드에 올리지 못해 이 화면에서만 보입니다: ' + (typeof window.bsaErrKo === 'function' ? window.bsaErrKo(err) : (err && err.message ? err.message : err)), 'warning', 6000);
         });
     }
 
@@ -1012,7 +1028,7 @@
             html += '<button type="button" data-act="edit" class="' + (ui.editing ? 'active' : '') + '" title="옮기기·지우기·추가 — 휠 버튼 끌기 = 화면 이동 · Alt 누른 채 찍기·끌기 = 줄·기둥에 안 붙임">편집</button>';
             if (ui.editing) {
                 html += ACTIVE.map(function (t) {
-                    return '<button type="button" data-act="type" data-type="' + t + '" class="map-count-type' + (ui.addType === t ? ' active' : '') + '" style="--mc-color:' + api.COLORS[t] + '" title="' + (ui.selId && !ui.addType ? '고른 부재를 ' + t + '(으)로' : (isLineType(t) ? '시작·끝 두 곳을 눌러 ' + t + ' 추가' : '빈 곳을 눌러 ' + t + ' 추가')) + '">' + t + ' <b><small>' + c[t] + '</small></b></button>';
+                    return '<button type="button" data-act="type" data-type="' + t + '" class="map-count-type' + (ui.addType === t ? ' active' : '') + '" style="--mc-color:' + api.COLORS[t] + '" title="' + (ui.selId && !ui.addType ? '고른 부재를 ' + t + josaRo(t) + ' 바꾸기' : (isLineType(t) ? '시작·끝 두 곳을 눌러 ' + t + ' 추가' : '빈 곳을 눌러 ' + t + ' 추가')) + '">' + t + ' <b><small>' + c[t] + '</small></b></button>';
                 }).join('')
                     + crossBtnHtml()
                     + '<button type="button" data-act="lines" class="' + (ui.lineMode ? 'active' : '') + '" title="기둥 줄 보이기 — 끝 동그라미를 끌면 줄을 기울이고, 가운데 네모를 끌면 그 줄 기둥을 통째로 옮깁니다">줄</button>'
@@ -1110,8 +1126,8 @@
         var boxes = floors.map(function (f) {
             var n = api.listFor(state(), B.floorKeyOf(f.code)).length;
             var on = sel.indexOf(f.code) >= 0;
-            return '<label class="map-struct-copy-floor' + (on ? ' active' : '') + '"><input type="checkbox" data-copy-floor="' + f.code + '"' + (on ? ' checked' : '') + '>'
-                + f.label + (n ? ' <small>(이미 ' + n + '개)</small>' : '') + '</label>';
+            return '<label class="map-struct-copy-floor' + (on ? ' active' : '') + '"><input type="checkbox" data-copy-floor="' + escHtml(f.code) + '"' + (on ? ' checked' : '') + '>'
+                + escHtml(f.label) + (n ? ' <small>(이미 ' + n + '개)</small>' : '') + '</label>';
         }).join('');
         var anyExisting = sel.some(function (c) { return api.listFor(state(), B.floorKeyOf(c)).length; });
         return '<div class="map-struct-copy">'
@@ -1133,6 +1149,11 @@
         // 안 열어 본 층은 이 기기 자료가 옛것일 수 있다 — 받는 층을 서버에서 먼저 받아 합친 뒤 넣는다(다른 기기 수정을 덮지 않게)
         Promise.resolve(B.refreshFloors()).catch(function () { return { ok: false, failed: codes }; }).then(function (res) {
             res = res || {};
+            // [B82] 받는 사이 층·건물을 바꿨으면 멈춘다 — 예전엔 옛 건물 부재를 새 건물 층 키로 복사했다
+            if (B.floorKey() !== from) {
+                toast('층이 바뀌어 복사를 취소했습니다. 그 층에서 다시 해 주세요.', 'warning', 4000);
+                return;
+            }
             if (!res.ok && res.skipped !== 'nologin' && res.skipped !== 'nobuilding') {
                 var failed = res.failed || [];
                 var bad = res.skipped === 'offline' ? codes : codes.filter(function (c) { return failed.indexOf(c) >= 0; });

@@ -58,9 +58,15 @@ const FIREBASE_PROJECT_ID = 'building-safety-app-46821';
 const JWK_URL = 'https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com';
 const JWK_TTL_MS = 60 * 60 * 1000;
 let jwkCache = { at: 0, keys: null };
+// 2026-12-14 [B84] 토큰의 kid가 캐시에 없으면(Google 키 교체) 캐시를 무시하고 한 번 다시 받는다 — 너무 잦지 않게 1분 간격
+const JWK_FORCE_COOLDOWN_MS = 60 * 1000;
+let jwkForcedAt = 0;
 
-async function fetchGoogleJwks() {
-  if (jwkCache.keys && Date.now() - jwkCache.at < JWK_TTL_MS) return jwkCache.keys;
+async function fetchGoogleJwks(force) {
+  if (force) {
+    if (Date.now() - jwkForcedAt < JWK_FORCE_COOLDOWN_MS && jwkCache.keys) return jwkCache.keys;
+    jwkForcedAt = Date.now();
+  } else if (jwkCache.keys && Date.now() - jwkCache.at < JWK_TTL_MS) return jwkCache.keys;
   const res = await fetch(JWK_URL);
   if (!res.ok) throw new Error('공개키 조회 실패 HTTP ' + res.status);
   const data = await res.json();
@@ -97,7 +103,8 @@ async function verifyFirebaseIdToken(token, opts) {
   const header = b64urlJson(parts[0]);
   const payload = b64urlJson(parts[1]);
   if (header.alg !== 'RS256' || !header.kid) throw new Error('토큰 알고리즘 오류');
-  const jwk = (await getKeys()).find((k) => k && k.kid === header.kid);
+  let jwk = (await getKeys()).find((k) => k && k.kid === header.kid);
+  if (!jwk) jwk = (await getKeys(true)).find((k) => k && k.kid === header.kid);   // [B84] 키 교체 직후
   if (!jwk) throw new Error('토큰 서명키 없음');
   const key = await crypto.subtle.importKey(
     'jwk',
@@ -306,7 +313,15 @@ export default {
           error: '파일이 커서 dataUrl 형식은 지원하지 않습니다. format을 생략하세요.',
         }, 413, corsHeaders);
       }
-      const buf = new Uint8Array(await new Response(limitStream(upstream.body, 2 * 1024 * 1024 + 1)).arrayBuffer());
+      // 2026-12-14 [B84] 크기를 안 알려 준 2MB 넘는 응답은 읽다가 끊긴다 — 잡아서 413 JSON(CORS 포함)으로
+      let buf;
+      try {
+        buf = new Uint8Array(await new Response(limitStream(upstream.body, 2 * 1024 * 1024 + 1)).arrayBuffer());
+      } catch (_e) {
+        return json({
+          error: '파일이 커서 dataUrl 형식은 지원하지 않습니다. format을 생략하세요.',
+        }, 413, corsHeaders);
+      }
       if (!buf.length) {
         return json({ error: '빈 이미지 응답' }, 502, corsHeaders);
       }

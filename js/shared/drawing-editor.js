@@ -3801,8 +3801,10 @@
         if (!mod && !e.altKey && (e.code === 'KeyT' || e.code === 'KeyE')) {
             S._keySeq = { code: e.code, at: Date.now(), tool: S.tool, cadOp: null };
         }
-        if (mod && (k === 'z' || k === 'Z') && !e.shiftKey) doUndo();
-        else if (mod && (k === 'y' || k === 'Y' || ((k === 'z' || k === 'Z') && e.shiftKey))) doRedo();
+        // 2026-12-14 [I37] Ctrl+Z·Y·D·S도 자판 위치(e.code)로 — 한글 입력 상태면 e.key가 ㅋ·ㅛ·ㅇ·ㄴ이라 안 먹었다
+        var isZ = k === 'z' || k === 'Z' || e.code === 'KeyZ';
+        if (mod && isZ && !e.shiftKey) doUndo();
+        else if (mod && (k === 'y' || k === 'Y' || e.code === 'KeyY' || (isZ && e.shiftKey))) doRedo();
         else if (mod && !e.shiftKey && !e.altKey && (e.code === 'KeyA' || k === 'a' || k === 'A')) {
             clearSelection();
             S.objs.forEach(function (_o, idx) { S.selSet.add(idx); });
@@ -3813,8 +3815,8 @@
         else if (mod && !e.shiftKey && !e.altKey && (e.code === 'KeyC' || k === 'c' || k === 'C')) copySel(false);
         else if (mod && !e.shiftKey && !e.altKey && (e.code === 'KeyX' || k === 'x' || k === 'X')) copySel(true);
         else if (mod && !e.shiftKey && !e.altKey && (e.code === 'KeyV' || k === 'v' || k === 'V')) paste();
-        else if (mod && (k === 'd' || k === 'D')) act('dup');
-        else if (mod && (k === 's' || k === 'S')) save();
+        else if (mod && (k === 'd' || k === 'D' || e.code === 'KeyD')) act('dup');
+        else if (mod && (k === 's' || k === 'S' || e.code === 'KeyS')) save();
         else if (k === 'F3' && !mod && !e.altKey) toggleSnap();
         else if (S.tool === 'poly' && S.polyDraft && k === 'Enter') finishPolyDraft(false);
         else if (S.tool === 'poly' && S.polyDraft && !mod && !e.altKey && e.code === 'KeyC') {
@@ -3932,6 +3934,12 @@
             await new Promise(function (r) { setTimeout(r, 30); });
             var payload = S.dxf ? { pdfFile: await buildDxfPdfFile() } : exportDataUrl();
             var res = await bridge.save(S.info.buildingId, S.info.floorCode, payload);
+            // 2026-12-14 [B85] 저장하는 사이 창이 닫혔으면(S 비움) 저장은 됐으니 알리고 끝 — 예전엔 여기서 오류가 나
+            // 실제로는 저장됐는데 「도면 저장 실패」가 떴다
+            if (!S) {
+                window.showToast && window.showToast('편집한 도면을 저장했습니다.', 'success', 4000);
+                return;
+            }
             S.savedJson = JSON.stringify(S.objs);
             S.savedStateJson = currentSaveSignature();
             window.showToast && window.showToast(res && res.uploaded
@@ -3949,6 +3957,8 @@
 
     async function close() {
         if (!S) return;
+        // [B85] 저장 중에는 닫지 않는다(끝나면 저절로 닫힌다)
+        if (S.saving) { window.showToast && window.showToast('도면을 저장하는 중입니다. 끝나면 저절로 닫힙니다.', 'info', 2500); return; }
         if (isDirty()) {
             var ok = typeof window.appConfirm === 'function'
                 ? await window.appConfirm('저장하지 않은 편집이 있습니다. 버리고 닫을까요?', { title: '도면 편집', okText: '버리고 닫기', danger: true })
