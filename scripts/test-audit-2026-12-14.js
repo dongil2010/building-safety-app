@@ -114,6 +114,11 @@ assert.throws(() => ai.parsePureOpinion('{"opinion": "- 균열'), /AI 답을 읽
 assert.throws(() => ai.parsePureOpinion('{"opinion": "- 상태등급 B\\n- 종합 평가: C등급"}'), /등급 판정만/);
 assert.strictEqual(ai.parsePureOpinion('{"opinion": "균열은 건조수축으로 판단됨."}'), '- 균열은 건조수축으로 판단됨.');
 
+// ---- [I25] photoRelay 목록 조회 차단 ----
+const rules = read('firestore.rules');
+const relay = rules.slice(rules.indexOf('match /photoRelay/{sessionId}'));
+assert.ok(/^\s*allow get, create: if request\.auth != null;/m.test(relay.split('match /photos/')[0]), '세션 문서는 get만');
+
 // ---- [U33] 체크 목록 전체 선택/해제 ----
 const dlg = read('js/shared/app-dialog.js');
 assert.ok(/data-bsa-many-toggle/.test(dlg) && /' 선택됨'/.test(dlg), '전체 선택/해제 + 선택 수');

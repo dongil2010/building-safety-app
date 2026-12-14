@@ -307,7 +307,9 @@ service cloud.firestore {
     // 휴대폰은 회사 계정 로그인 없이 Firebase 익명 인증(Anonymous Auth)만으로 접근.
     // 세션ID(QR코드)를 아는 사람만 쓸 수 있고, 임시 중계용이라 정식 결함 데이터에는 접근 불가.
     match /photoRelay/{sessionId} {
-      allow read, create: if request.auth != null;
+      // 2026-12-14 [I25] read → get: 세션 문서는 ID로 한 건씩만. 익명 로그인으로 collection('photoRelay').get()
+      // 전체 목록(다른 회사 세션 ID)을 훑지 못하게. 앱·photo-capture.html은 doc(sessionId)만 쓴다.
+      allow get, create: if request.auth != null;
       allow update, delete: if false;
 
       match /photos/{photoId} {
