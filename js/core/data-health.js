@@ -61,12 +61,37 @@
         return out;
     }
 
+    /**
+     * 2026-12-14 비어 있는 결함 개수 — 「화살표 추가」 묶음(같은 groupId, 결함표 행 surveyExtra 제외)은
+     * 묶음 하나로 센다. 화살표만 늘린 마킹은 칸이 비어 있어도 조사표·도면에서 첫 마킹 내용을 쓰는데,
+     * 예전엔 마킹마다 따로 봐서 화살표 2개 이상인 결함이 있으면 「결함 내용이 비어 보이는 층」 경고가 떴다.
+     * 도면 핀 색(03-canvas _mapGroupFill)과 같은 기준: 묶음 안 어느 마킹에라도 부재·조사내용이 있으면 채운 것.
+     */
+    function countBlankContent(arr) {
+        const groups = Object.create(null);
+        let count = 0;
+        arr.forEach(function (d) {
+            const gid = !d.surveyExtra && textOf(d.groupId);
+            if (!gid) {
+                if (isBlankContentDefect(d)) count += 1;
+                return;
+            }
+            const g = groups[gid] || (groups[gid] = { comp: false, type: false });
+            if (textOf(d.component)) g.comp = true;
+            if (textOf(d.defectType)) g.type = true;
+        });
+        Object.keys(groups).forEach(function (gid) {
+            if (!groups[gid].comp || !groups[gid].type) count += 1;
+        });
+        return count;
+    }
+
     function analyzeFloor(floorCode, defects) {
         const arr = Array.isArray(defects) ? defects.filter(Boolean) : [];
         const components = uniqueNonEmpty(arr.map(function (d) { return d.component; }));
         const defectTypes = uniqueNonEmpty(arr.map(function (d) { return d.defectType; }));
         const withMeasure = arr.filter(hasMeasurement).length;
-        const blankContent = arr.filter(isBlankContentDefect).length;
+        const blankContent = countBlankContent(arr);
 
         const row = {
             floorCode: floorCode,

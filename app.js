@@ -55936,7 +55936,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             measureUndoLast();
         }
     }, true);
-// @@app-part 12-survey-table.js sha=f7b2bba9b3f4 — 원본은 app/12-survey-table.js (여기 말고 거기서 고칠 것)
+// @@app-part 12-survey-table.js sha=c0459c5cca5f — 원본은 app/12-survey-table.js (여기 말고 거기서 고칠 것)
     // --- 10. SURVEY TABLE & ALBUM RENDERING ---
 
     // 상태조사표 컬럼 기본 정의 (화면/PDF/엑셀 공통). size와 crackWidth/crackLength는 상호 배타적으로
@@ -56739,8 +56739,16 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                 });
                 const baseNo = rep.groupNo || stripDefectNoSuffix(rep.no) || rep.no;
                 const listNo = extrasInGroup.length ? `${getDefectGroupMainNo(rep)}-1` : baseNo;
+                // 2026-12-14 대표 마킹 칸이 비었으면 같은 묶음의 다른 화살표 마킹 내용으로 채운다(도면 핀 색과 같은 기준)
+                const fillFromMembers = (f) => {
+                    if (String(rep[f] || '').trim()) return rep[f];
+                    const m = members.find((x) => String(x[f] || '').trim());
+                    return m ? m[f] : rep[f];
+                };
                 result.push({
                     ...rep,
+                    component: fillFromMembers('component'),
+                    defectType: fillFromMembers('defectType'),
                     no: listNo,
                     location: uniqLoc.length > 0 ? uniqLoc.join(' / ') : rep.location,
                     ...((typeof mergeGroupGridLocProp === 'function') ? mergeGroupGridLocProp(members) : {}),

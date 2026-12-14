@@ -238,6 +238,23 @@ function testBlankRowRuleSharedWithScreen() {
     ]);
     assert.strictEqual(row.blankContent, 2);
 
+    // 화살표 추가 묶음: 첫 마킹에만 내용이 있고 추가 화살표 2개는 칸이 비어도 빈 결함이 아니다
+    const arrows = api.analyzeFloor('2F', [
+        { id: 'a', groupId: 'g1', component: '기둥', defectType: '균열' },
+        { id: 'b', groupId: 'g1', component: '', defectType: '' },
+        { id: 'c', groupId: 'g1', component: '', defectType: '' },
+        { id: 'd', component: '보', defectType: '박리' }
+    ]);
+    assert.strictEqual(arrows.blankContent, 0, '화살표만 늘린 마킹은 묶음 내용으로 판정해야 한다');
+    assert.strictEqual(arrows.suspicious, false);
+    // 묶음 전체가 비면 화살표 개수와 상관없이 1개로 센다
+    const emptyGroup = api.analyzeFloor('3F', [
+        { id: 'a', groupId: 'g2', component: '', defectType: '' },
+        { id: 'b', groupId: 'g2', component: '', defectType: '' },
+        { id: 'c', groupId: 'g2', component: '', defectType: '' }
+    ]);
+    assert.strictEqual(emptyGroup.blankContent, 1);
+
     const fs = require('fs');
     const app = fs.readFileSync(path.join(__dirname, '..', 'app.js'), 'utf8');
     const start = app.indexOf('function renderSurveyTable()');
