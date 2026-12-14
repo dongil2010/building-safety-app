@@ -51,6 +51,8 @@ dependencies {
     implementation "androidx.camera:camera-camera2:1.3.4"
     implementation "androidx.camera:camera-lifecycle:1.3.4"
     implementation "androidx.camera:camera-view:1.3.4"
+    // 2026-12-14 어두운 곳 사진 뭉개짐: 기기 야간·자동 처리(Extensions)
+    implementation "androidx.camera:camera-extensions:1.3.4"
     testImplementation "junit:junit:$junitVersion"
     androidTestImplementation "androidx.test.ext:junit:$androidxJunitVersion"
     androidTestImplementation "androidx.test.espresso:espresso-core:$androidxEspressoCoreVersion"

@@ -54,6 +54,8 @@ import androidx.camera.core.CameraInfo;
 import androidx.camera.core.CameraSelector;
 import androidx.camera.core.FocusMeteringAction;
 import androidx.camera.core.ImageCapture;
+import androidx.camera.extensions.ExtensionMode;
+import androidx.camera.extensions.ExtensionsManager;
 import androidx.camera.core.ImageCaptureException;
 import androidx.camera.core.ImageProxy;
 import androidx.camera.core.MeteringPoint;
@@ -117,6 +119,7 @@ public class CustomCameraActivity extends AppCompatActivity {
     private static final String KEY_FLASH = "flashState";
     private static final String KEY_FAST = "fastCapture";
     private static final String KEY_DETAIL = "detailNr"; // 노이즈 제거를 약하게(디테일 우선)
+    private static final String KEY_NIGHT = "deviceNight"; // 기기 자체 야간·자동 처리(Extensions)
     private static final String KEY_REMOTE = "remoteKey";
     private static final String KEY_ZOOM_IN = "zoomInKey";
     private static final String KEY_ZOOM_OUT = "zoomOutKey";
@@ -207,6 +210,15 @@ public class CustomCameraActivity extends AppCompatActivity {
     private boolean settingsMode;
     private boolean fastCapture;
     private boolean detailFirst = true;
+    /**
+     * 2026-12-14: 어두운 곳 사진이 뭉개지는 것을 노이즈 제거 설정만으로는 못 막는 기기가 있다(기기가 무시).
+     * 순정 카메라처럼 여러 장을 합치는 기기 자체 처리(CameraX Extensions: AUTO, 없으면 NIGHT)를 기본 렌즈에 건다.
+     */
+    private boolean deviceNight = true;
+    private ExtensionsManager extMgr;
+    private int extMode = -1;          // 지금 걸린 확장(-1 = 없음)
+    private boolean extBroken;         // 확장으로 열다 실패 — 이 화면에서는 다시 쓰지 않는다
+    private TextView nightButton;
     private boolean centerAf;
     private int remoteKey = KeyEvent.KEYCODE_UNKNOWN; // 직접 지정한 리모컨 촬영 키(없으면 UNKNOWN)
     private int zoomInKey = KeyEvent.KEYCODE_UNKNOWN;
@@ -244,6 +256,7 @@ public class CustomCameraActivity extends AppCompatActivity {
         shutterFy = Math.max(0f, Math.min(1f, prefs().getFloat(KEY_SHUTTER_Y, DEF_FY)));
         fastCapture = prefs().getBoolean(KEY_FAST, false);
         detailFirst = prefs().getBoolean(KEY_DETAIL, true);
+        deviceNight = prefs().getBoolean(KEY_NIGHT, true);
         remoteKey = prefs().getInt(KEY_REMOTE, KeyEvent.KEYCODE_UNKNOWN);
         zoomInKey = prefs().getInt(KEY_ZOOM_IN, KeyEvent.KEYCODE_UNKNOWN);
         zoomOutKey = prefs().getInt(KEY_ZOOM_OUT, KeyEvent.KEYCODE_UNKNOWN);
@@ -522,6 +535,17 @@ public class CustomCameraActivity extends AppCompatActivity {
         LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(dp(226), dp(44));
         dlp.topMargin = dp(8);
         settingsBox.addView(detailButton, dlp);
+        // 어두운 곳: 기기 야간·자동 처리(기본) ↔ 끔
+        nightButton = pillButton(nightText(), 0xFF3A3A3C, Color.WHITE);
+        nightButton.setOnClickListener(v -> {
+            deviceNight = !deviceNight;
+            prefs().edit().putBoolean(KEY_NIGHT, deviceNight).apply();
+            if (provider != null) bind();
+            nightButton.setText(nightText());
+        });
+        LinearLayout.LayoutParams nlp = new LinearLayout.LayoutParams(dp(226), dp(44));
+        nlp.topMargin = dp(8);
+        settingsBox.addView(nightButton, nlp);
         // 버튼 지정: 칸을 누른 뒤 리모컨(음량) 버튼을 누르면 그 키로 촬영 / 줌아웃 / 줌인
         remoteButton = pillButton("", 0xFF3A3A3C, Color.WHITE);
         remoteButton.setOnClickListener(v -> toggleLearn(LEARN_SHUTTER));
@@ -802,9 +826,20 @@ public class CustomCameraActivity extends AppCompatActivity {
         future.addListener(() -> {
             try {
                 provider = future.get();
-                bind();
             } catch (Exception e) {
                 fail("카메라를 열지 못했습니다: " + e.getMessage());
+                return;
+            }
+            // 기기 야간·자동 처리 확장을 알아본 뒤 건다(안 되면 그냥 건다)
+            try {
+                ListenableFuture<ExtensionsManager> ef = ExtensionsManager.getInstanceAsync(this, provider);
+                ef.addListener(() -> {
+                    try { extMgr = ef.get(); } catch (Throwable ignored) { extMgr = null; }
+                    if (isFinishing() || isDestroyed()) return;
+                    bind();
+                }, ContextCompat.getMainExecutor(this));
+            } catch (Throwable t) {
+                bind();
             }
         }, ContextCompat.getMainExecutor(this));
     }
@@ -822,12 +857,20 @@ public class CustomCameraActivity extends AppCompatActivity {
                 .setFlashMode(captureFlashMode());
             if (lens.physicalId != null && Build.VERSION.SDK_INT >= 28) usePhysicalLens(pb, ib, lens.physicalId);
             CameraSelector selector = lens.selector != null ? lens.selector : CameraSelector.DEFAULT_BACK_CAMERA;
-            if (detailFirst) lightenStillNoise(ib, selector);
+            extMode = pickExtension(selector);
+            if (extMode >= 0) selector = extMgr.getExtensionEnabledCameraSelector(selector, extMode);
+            else if (detailFirst) lightenStillNoise(ib, selector); // 확장이 걸리면 기기 처리에 맡긴다
             preview = pb.build();
             preview.setSurfaceProvider(previewView.getSurfaceProvider());
             imageCapture = ib.build();
             camera = provider.bindToLifecycle(this, selector, preview, imageCapture);
         } catch (Exception e) {
+            if (extMode >= 0) { // 확장으로 못 열면 확장 없이 다시
+                extBroken = true;
+                extMode = -1;
+                bind();
+                return;
+            }
             if (lens != mainLens) {
                 dropLens(lens);
                 return;
@@ -859,6 +902,7 @@ public class CustomCameraActivity extends AppCompatActivity {
         }
         resetFocusToCenter();
         applyZoom();
+        if (nightButton != null) nightButton.setText(nightText());
     }
 
     /**
@@ -938,6 +982,24 @@ public class CustomCameraActivity extends AppCompatActivity {
 
     private String captureModeText() {
         return fastCapture ? "촬영 방식: 속도 우선" : "촬영 방식: 화질 우선";
+    }
+
+    private String nightText() {
+        if (!deviceNight) return "어두운 곳: 기기 처리 끔";
+        if (extMode == ExtensionMode.AUTO) return "어두운 곳: 기기 자동 처리";
+        if (extMode == ExtensionMode.NIGHT) return "어두운 곳: 기기 야간 모드";
+        if (extMgr == null || extBroken) return "어두운 곳: 이 기기 미지원";
+        return lens == mainLens ? "어두운 곳: 이 기기 미지원" : "어두운 곳: 기본 렌즈에서만";
+    }
+
+    /** 기본 렌즈에서 쓸 기기 확장: AUTO(밝기에 맞춰 기기가 고름) → NIGHT. 없으면 -1. 다른 렌즈는 확장 없이. */
+    private int pickExtension(CameraSelector selector) {
+        if (!deviceNight || extBroken || extMgr == null || lens != mainLens || lens.physicalId != null) return -1;
+        try {
+            if (extMgr.isExtensionAvailable(selector, ExtensionMode.AUTO)) return ExtensionMode.AUTO;
+            if (extMgr.isExtensionAvailable(selector, ExtensionMode.NIGHT)) return ExtensionMode.NIGHT;
+        } catch (Throwable ignored) { }
+        return -1;
     }
 
     private String detailText() {
@@ -1402,7 +1464,7 @@ public class CustomCameraActivity extends AppCompatActivity {
                     any = true;
                 }
             }
-            if (detailFirst) {
+            if (detailFirst && extMode < 0) {
                 int nr = lightNoiseReduction(info.getCameraCharacteristic(
                     CameraCharacteristics.NOISE_REDUCTION_AVAILABLE_NOISE_REDUCTION_MODES));
                 if (nr >= 0) {
