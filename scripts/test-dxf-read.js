@@ -366,4 +366,28 @@ function bbox(pts) {
     console.log('MTEXT Embedded Object 무시: ok');
 }
 
+// 2026-12-14 여러 줄(MLINE) — 벽을 여러 줄로 그린 도면은 벽이 통째로 빠졌다
+{
+    // L자 벽: (0,0)→(100,0)→(100,50), 위·아래 요소 거리 +5/-5, 직선 끝 마감 스타일
+    const ml = ent('MLINE', [[8, 'WALL'], [2, 'WALL200'], [340, 'AB'], [10, 0], [20, 0], [30, 0], [40, 10], [70, 1], [71, 1], [72, 3], [73, 2],
+        [11, 0], [21, 0], [31, 0], [12, 1], [22, 0], [32, 0], [13, 0], [23, 1], [33, 0], [74, 2], [41, 5], [41, 0], [75, 0], [74, 2], [41, -5], [41, 0], [75, 0],
+        [11, 100], [21, 0], [31, 0], [12, 0], [22, 1], [32, 0], [13, -0.7071067811865476], [23, 0.7071067811865476], [33, 0],
+        [74, 1], [41, 7.0710678118654755], [75, 0], [74, 1], [41, -7.0710678118654755], [75, 0],
+        [11, 100], [21, 50], [31, 0], [12, 0], [22, 1], [32, 0], [13, -1], [23, 0], [33, 0], [74, 1], [41, 5], [75, 0], [74, 1], [41, -5], [75, 0]]);
+    const objs = [[0, 'MLINESTYLE'], [5, 'AB'], [2, 'WALL200'], [70, 16 | 256], [71, 2]];
+    const f = flatOf([{ name: 'ENTITIES', items: ml }, { name: 'OBJECTS', items: objs }]);
+    assert.strictEqual(f.polylines.length, 4, '요소 2줄 + 양 끝 마감 2개');
+    const r = (a) => Array.from(a).map((v) => Math.round(v * 1e6) / 1e6);
+    assert.deepStrictEqual(r(f.polylines[0].pts), [0, 5, 95, 5, 95, 50]);
+    assert.deepStrictEqual(r(f.polylines[1].pts), [0, -5, 105, -5, 105, 50]);
+    assert.deepStrictEqual(r(f.polylines[2].pts), [0, -5, 0, 5]);
+    assert.deepStrictEqual(r(f.polylines[3].pts), [105, 50, 95, 50]);
+    assert.strictEqual(f.polylines[0].layer, 'WALL');
+    assert(!f.stats.skipped.unsupported.MLINE, 'MLINE이 빠진 것으로 세면 안 됨');
+    // 마감 없는 스타일(STANDARD 기본) → 두 줄만
+    const g = flatOf([{ name: 'ENTITIES', items: ml }]);
+    assert.strictEqual(g.polylines.length, 2);
+    console.log('MLINE(여러 줄): ok');
+}
+
 console.log('test-dxf-read: ok');

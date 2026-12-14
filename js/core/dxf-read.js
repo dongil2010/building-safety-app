@@ -172,7 +172,7 @@
     /** 글자 → { header, layers, blocks, entities } */
     function parseDxf(text) {
         var pairs = readPairs(text);
-        var doc = { header: {}, layers: {}, ltypes: {}, blocks: {}, entities: [] };
+        var doc = { header: {}, layers: {}, ltypes: {}, blocks: {}, mlineStyles: {}, entities: [] };
         var i = 0;
         var n = pairs.length;
         while (i < n) {
@@ -185,6 +185,7 @@
                 else if (name === 'TABLES') parseTables(pairs, i, endIdx, doc.layers, doc.ltypes);
                 else if (name === 'BLOCKS') parseBlocks(pairs, i, endIdx, doc.blocks);
                 else if (name === 'ENTITIES') doc.entities = groupEntities(collectEntities(pairs, i, endIdx));
+                else if (name === 'OBJECTS') parseMlineStyles(pairs, i, endIdx, doc.mlineStyles);
                 i = endIdx + 1;
             } else {
                 i++;
@@ -246,6 +247,26 @@
             }
         }
         flush();
+    }
+
+    /**
+     * 2026-12-14 여러 줄(MLINE) 스타일 — 끝 마감(70: 16·256 직선, 64·1024 둥글게)만 쓴다.
+     * 핸들(5)과 이름(2) 둘 다로 찾을 수 있게 넣는다.
+     */
+    function parseMlineStyles(pairs, a, b, out) {
+        collectEntities(pairs, a, b).forEach(function (o) {
+            if (o.type !== 'MLINESTYLE') return;
+            var st = { flags: 0 };
+            var name = '', handle = '';
+            for (var k = 0; k < o.pairs.length; k++) {
+                var p = o.pairs[k];
+                if (p[0] === 2 && !name) name = String(p[1]).trim();
+                else if (p[0] === 5 && !handle) handle = String(p[1]).trim();
+                else if (p[0] === 70) st.flags = parseInt(p[1], 10) || 0;
+            }
+            if (name) out['N:' + name.toUpperCase()] = st;
+            if (handle) out['H:' + handle.toUpperCase()] = st;
+        });
     }
 
     function collectEntities(pairs, a, b) {
@@ -603,6 +624,7 @@
         var header = doc.header || {};
         var layerTable = doc.layers || {};
         var blocks = doc.blocks || {};
+        var mlineStyles = doc.mlineStyles || {};
 
         var polylines = [];
         var texts = [];
@@ -876,6 +898,82 @@
                 var px = x - sn * off, py = y + cs * off;
                 addText(t, px, py, h, rDeg, col, 0, 1, m, layer);
             }
+        }
+
+        /**
+         * 2026-12-14 여러 줄(MLINE, 한글 캐드 「여러 줄」) — 벽을 이걸로 그린 도면은 벽이 통째로 빠졌다.
+         * 꼭짓점(11/21)마다 꺾임 방향(13/23)이 있고, 요소(선)마다 74개 값(41) 중 첫 값이 꺾임 방향으로 떨어진 거리.
+         * 요소별로 꼭짓점의 그 점들을 이어 한 선으로 그린다(요소 안 끊김·채움은 무시).
+         */
+        function doMLine(e, m, layer) {
+            var ps = e.pairs;
+            var flags = gi(e, 71, 0);
+            var closed = !!(flags & 2);
+            var nEl = gi(e, 73, 0);
+            var verts = []; // { x, y, mx, my, d: [요소별 거리] }
+            var v = null, mode = '';
+            for (var i = 0; i < ps.length; i++) {
+                var c = ps[i][0], val = parseFloat(ps[i][1]);
+                if (c === 11) { v = { x: val, y: 0, mx: 0, my: 0, d: [] }; verts.push(v); mode = ''; }
+                else if (!v) continue;
+                else if (c === 21) v.y = val;
+                else if (c === 13) v.mx = val;
+                else if (c === 23) v.my = val;
+                else if (c === 74) { v.d.push(null); mode = 'p'; }
+                else if (c === 41 && mode === 'p' && v.d.length && v.d[v.d.length - 1] === null) v.d[v.d.length - 1] = isFinite(val) ? val : 0;
+                else if (c === 75) mode = '';
+            }
+            verts = verts.filter(function (q) { return isFinite(q.x) && isFinite(q.y); });
+            if (verts.length < 2) return;
+            if (!nEl) nEl = verts[0].d.length;
+            if (!nEl) {
+                // 요소 정보가 없으면 가운데 한 줄이라도
+                var pc = [];
+                verts.forEach(function (q) { pc.push(q.x, q.y); });
+                addPoly(pc, m, closed, layer);
+                return;
+            }
+            var lines = [];
+            for (var j = 0; j < nEl; j++) {
+                var pts = [];
+                for (var k = 0; k < verts.length; k++) {
+                    var q = verts[k];
+                    var dd = q.d[j];
+                    if (dd == null || !isFinite(dd)) dd = 0;
+                    pts.push(q.x + q.mx * dd, q.y + q.my * dd);
+                }
+                lines.push(pts);
+                addPoly(pts, m, closed, layer);
+            }
+            if (closed || lines.length < 2) return;
+            var st = mlineStyles['H:' + String(gs(e, 340, '')).trim().toUpperCase()] ||
+                mlineStyles['N:' + String(gs(e, 2, 'STANDARD')).trim().toUpperCase()];
+            var sf = st ? st.flags : 0;
+            // 바깥 두 요소(거리 최소·최대)
+            var lo = 0, hi = 0;
+            for (var a = 1; a < lines.length; a++) {
+                var da = verts[0].d[a] || 0;
+                if (da < (verts[0].d[lo] || 0)) lo = a;
+                if (da > (verts[0].d[hi] || 0)) hi = a;
+            }
+            if (lo === hi) return;
+            function cap(idx, round, sx, sy) {
+                var A = lines[lo], B = lines[hi];
+                var ax = A[idx], ay = A[idx + 1], bx = B[idx], by = B[idx + 1];
+                if (!round) { addPoly([ax, ay, bx, by], m, false, layer); return; }
+                var cx = (ax + bx) / 2, cy = (ay + by) / 2, r = Math.hypot(bx - ax, by - ay) / 2;
+                if (!(r > 0)) return;
+                var a0 = Math.atan2(ay - cy, ax - cx);
+                // 바깥쪽(선이 이어지지 않는 쪽)으로 볼록하게
+                var mx = Math.cos(a0 + Math.PI / 2), my = Math.sin(a0 + Math.PI / 2);
+                var sweep = (mx * sx + my * sy) >= 0 ? Math.PI : -Math.PI;
+                addPoly(arcPoints(cx, cy, r, a0, sweep, tol, []), m, false, layer);
+            }
+            var n2 = verts.length;
+            var sdx = verts[0].x - verts[1].x, sdy = verts[0].y - verts[1].y;
+            var edx = verts[n2 - 1].x - verts[n2 - 2].x, edy = verts[n2 - 1].y - verts[n2 - 2].y;
+            if (!(flags & 4) && (sf & (16 | 64))) cap(0, !!(sf & 64), sdx, sdy);
+            if (!(flags & 8) && (sf & (256 | 1024))) cap((n2 - 1) * 2, !!(sf & 1024), edx, edy);
         }
 
         function lwPolylinePoints(e) {
@@ -1332,6 +1430,9 @@
                     else stats.skipped.unsupported[type] = (stats.skipped.unsupported[type] || 0) + 1;
                     break;
                 }
+                case 'MLINE':
+                    doMLine(e, ocsMatrix(e, m), layer);
+                    break;
                 case 'MULTILEADER':
                 case 'MLEADER':
                     doMultiLeader(e, m, layer, depth);
