@@ -517,7 +517,7 @@ public class CustomCameraActivity extends AppCompatActivity {
             detailFirst = !detailFirst;
             prefs().edit().putBoolean(KEY_DETAIL, detailFirst).apply();
             detailButton.setText(detailText());
-            applyRequestOptions();
+            if (provider != null) bind(); // 촬영 요청에 직접 거는 노이즈 제거도 바꾸려면 다시 건다
         });
         LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(dp(226), dp(44));
         dlp.topMargin = dp(8);
@@ -821,10 +821,11 @@ public class CustomCameraActivity extends AppCompatActivity {
                 .setCaptureMode(captureMode())
                 .setFlashMode(captureFlashMode());
             if (lens.physicalId != null && Build.VERSION.SDK_INT >= 28) usePhysicalLens(pb, ib, lens.physicalId);
+            CameraSelector selector = lens.selector != null ? lens.selector : CameraSelector.DEFAULT_BACK_CAMERA;
+            if (detailFirst) lightenStillNoise(ib, selector);
             preview = pb.build();
             preview.setSurfaceProvider(previewView.getSurfaceProvider());
             imageCapture = ib.build();
-            CameraSelector selector = lens.selector != null ? lens.selector : CameraSelector.DEFAULT_BACK_CAMERA;
             camera = provider.bindToLifecycle(this, selector, preview, imageCapture);
         } catch (Exception e) {
             if (lens != mainLens) {
@@ -956,6 +957,33 @@ public class CustomCameraActivity extends AppCompatActivity {
     private static void usePhysicalLens(Preview.Builder pb, ImageCapture.Builder ib, String physicalId) {
         new Camera2Interop.Extender<>(pb).setPhysicalCameraId(physicalId);
         new Camera2Interop.Extender<>(ib).setPhysicalCameraId(physicalId);
+    }
+
+    /**
+     * 2026-12-14: 어두운 곳에서 확인 화면 사진이 미리보기보다 젤처럼 뭉개졌다. 노이즈 제거 약하게를
+     * Camera2CameraControl(미리보기 반복 요청)로만 걸어, 기기에 따라 사진 한 장 촬영 요청에는 안 실리고
+     * 기기 기본(가장 센 노이즈 제거)이 그대로 걸렸다. 촬영 요청 자체에도 직접 건다. 가장자리 선명화는 고화질.
+     */
+    @OptIn(markerClass = ExperimentalCamera2Interop.class)
+    private void lightenStillNoise(ImageCapture.Builder ib, CameraSelector selector) {
+        try {
+            List<CameraInfo> infos = selector.filter(provider.getAvailableCameraInfos());
+            if (infos.isEmpty()) return;
+            Camera2CameraInfo c2 = Camera2CameraInfo.from(infos.get(0));
+            Camera2Interop.Extender<ImageCapture> ext = new Camera2Interop.Extender<>(ib);
+            int nr = lightNoiseReduction(c2.getCameraCharacteristic(
+                CameraCharacteristics.NOISE_REDUCTION_AVAILABLE_NOISE_REDUCTION_MODES));
+            if (nr >= 0) ext.setCaptureRequestOption(CaptureRequest.NOISE_REDUCTION_MODE, nr);
+            int[] edges = c2.getCameraCharacteristic(CameraCharacteristics.EDGE_AVAILABLE_EDGE_MODES);
+            if (edges != null) {
+                for (int m : edges) {
+                    if (m == CaptureRequest.EDGE_MODE_HIGH_QUALITY) {
+                        ext.setCaptureRequestOption(CaptureRequest.EDGE_MODE, m);
+                        break;
+                    }
+                }
+            }
+        } catch (Throwable ignored) { /* 못 걸면 기기 기본 */ }
     }
 
     /** 걸린 렌즈의 줌 범위를 읽는다. 처음 기본 렌즈 범위를 알게 되면 다른 렌즈를 찾고 줌 버튼을 만든다. */
