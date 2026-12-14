@@ -7,12 +7,17 @@
     // 2026-12-13 U9: 홈으로 나오면 마지막 위치 기록은 지워지지만(다음 로그인 때 홈에서 시작), 홈 화면의
     // 「최근 작업 이어서 열기」 배너용으로 따로 남겨 둔다. 계정·회사별.
     const RECENT_WORK_KEY = 'bsa_recent_work_v1';
+    /** 게이지 보기는 화면이 tab-ndt라 기록엔 tab-gauge로(다시 열 때 게이지 탭으로) */
+    function currentTabForRecord(s) {
+        const t = (s && s.currentTab) || 'tab-map';
+        return (t === 'tab-ndt' && document.body.classList.contains('bsa-gauge-view')) ? 'tab-gauge' : t;
+    }
     function saveRecentWork(s) {
         if (!s || !s.uid || !s.companyId || !s.currentBuildingId) return;
         try {
             localStorage.setItem(RECENT_WORK_KEY, JSON.stringify({
                 uid: s.uid, companyId: s.companyId, buildingId: s.currentBuildingId,
-                floor: s.currentFloor || '', tab: s.currentTab || 'tab-map', at: Date.now()
+                floor: s.currentFloor || '', tab: currentTabForRecord(s), at: Date.now()
             }));
         } catch (_e) { /* 부가 기능 */ }
     }
@@ -36,7 +41,7 @@
         try {
             if (r.floor && typeof window.getFloorLabelFromCode === 'function') floorLabel = stripFloorCodeSuffix(window.getFloorLabelFromCode(r.floor, bldg)) || r.floor;
         } catch (_e) { /* 코드 그대로 */ }
-        const tabName = { 'tab-map': '결함위치도', 'tab-ndt': '비파괴', 'tab-survey': '상태조사표' }[r.tab] || '';
+        const tabName = { 'tab-map': '결함위치도', 'tab-ndt': '비파괴', 'tab-gauge': '게이지', 'tab-survey': '상태조사표' }[r.tab] || '';
         const name = String(bldg.name || '').replace(/^🏢\s*/, '');
         el.innerHTML = `<i class="fa-solid fa-clock-rotate-left"></i>`
             + `<span class="home-resume-text">최근 작업: <strong>${escapeHtml(name)}</strong>${floorLabel ? ' · ' + escapeHtml(floorLabel) : ''}${tabName ? ' · ' + tabName : ''}</span>`
@@ -68,7 +73,7 @@
         try {
             LL.save(localStorage, {
                 uid: s.uid, companyId: s.companyId,
-                buildingId: s.currentBuildingId, floor: s.currentFloor, tab: s.currentTab
+                buildingId: s.currentBuildingId, floor: s.currentFloor, tab: currentTabForRecord(s)
             });
         } catch (_e) { /* 기록 실패가 작업을 막으면 안 된다 */ }
     }
@@ -203,6 +208,10 @@
             }
         } catch (_e) { /* ignore */ }
 
+        // 2026-12-14 「게이지」 탭: 비파괴 탭의 도면·팝업을 그대로 쓰되 균열 게이지·팁만 보여 준다(비파괴 탭엔 균열 항목 없음).
+        // 화면은 tab-ndt(state.currentTab도 tab-ndt) — 게이지 보기인지는 body.bsa-gauge-view로 구분.
+        const gaugeView = targetTabId === 'tab-gauge';
+        if (gaugeView) targetTabId = 'tab-ndt';
         window.state.currentTab = targetTabId;
 
         document.querySelectorAll('.tab-content').forEach(content => {
@@ -215,10 +224,16 @@
             }
         });
 
+        const activeTabBtn = gaugeView ? 'tab-gauge' : targetTabId;
         document.querySelectorAll('.tab-btn').forEach(btn => {
-            if (btn.dataset.tab === targetTabId) btn.classList.add('active');
+            if (btn.dataset.tab === activeTabBtn) btn.classList.add('active');
             else btn.classList.remove('active');
         });
+        document.body.classList.toggle('bsa-gauge-view', gaugeView);
+        {
+            const sub = document.querySelector('#tab-ndt .ndt-top-subtitle');
+            if (sub) sub.textContent = gaugeView ? '균열 게이지·팁' : '비파괴 조사';
+        }
 
         if (window.BSA && typeof window.BSA.applyTabChrome === 'function') {
             window.BSA.applyTabChrome(targetTabId);
@@ -236,6 +251,11 @@
             window.BSA.enterTab(targetTabId);
         } else if (targetTabId === 'tab-home' && typeof window.renderDashboard === 'function') {
             window.renderDashboard();
+        }
+        if (targetTabId === 'tab-ndt' && typeof window.setNdtCategory === 'function') {
+            const curCat = typeof window.getNdtCategory === 'function' ? window.getNdtCategory() : null;
+            if (gaugeView && curCat !== '균열모니터') window.setNdtCategory('균열모니터');
+            else if (!gaugeView && curCat === '균열모니터') window.setNdtCategory('실측');
         }
         if (typeof subscribeCurrentFloorSync === 'function') {
             if (targetTabId === 'tab-home') {

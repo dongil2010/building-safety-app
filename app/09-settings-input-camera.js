@@ -4179,6 +4179,7 @@
             setDefectOpeningPosUi(existingPin.openingPos || '');
             if (bookmarkEl) bookmarkEl.checked = !!existingPin.isBookmark;
             if (priorityManageEl) priorityManageEl.checked = !!existingPin.isPriorityManage;
+            syncDefectCrackGaugeCheckUi(existingPin);
             if (forceArrowDirEl) forceArrowDirEl.checked = !!existingPin.forceArrowDir;
             setDefectArrowOctant(existingPin.arrowOctant);
             syncDefectArrowDirUi();
@@ -4297,6 +4298,7 @@
             setDefectOpeningPosUi('');
             if (bookmarkEl) bookmarkEl.checked = false;
             if (priorityManageEl) priorityManageEl.checked = false;
+            syncDefectCrackGaugeCheckUi(null);
             if (tmpl && tmpl.groupId) {
                 if (forceArrowDirEl) forceArrowDirEl.checked = false;
                 setDefectArrowOctant(0);
@@ -6191,8 +6193,14 @@
         syncHiddenCrackFieldsFromMeasures();
         const crackMeasuresVal = isGoodType ? [] : getCrackMeasuresFromUi();
         const existingForCrack = pinId ? (state.defects[key] || []).find((d) => d.id === pinId) : null;
-        const crackGaugeLogVal = isGoodType ? null : (existingForCrack ? existingForCrack.crackGaugeLog : null);
-        const crackTipLogVal = isGoodType ? null : (existingForCrack ? existingForCrack.crackTipLog : null);
+        let crackGaugeLogVal = isGoodType ? null : (existingForCrack ? existingForCrack.crackGaugeLog : null);
+        let crackTipLogVal = isGoodType ? null : (existingForCrack ? existingForCrack.crackTipLog : null);
+        if (!isGoodType) {
+            // 2026-12-14 결함창 「균열 게이지」 체크 → 게이지 탭 마킹
+            const gr = resolveDefectCrackGaugeOnSave(crackGaugeLogVal, crackTipLogVal, dTypeVal);
+            crackGaugeLogVal = gr.crackGaugeLog;
+            crackTipLogVal = gr.crackTipLog;
+        }
         const crackWidthVal = isGoodType ? '' : (document.getElementById('defectCrackWidth')?.value || '');
         const crackLengthVal = isGoodType ? '' : (document.getElementById('defectCrackLength')?.value || '');
         const itemCountVal = isGoodType ? '' : (document.getElementById('defectItemCount')?.value || '');

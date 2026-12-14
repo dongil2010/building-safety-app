@@ -1525,6 +1525,7 @@
         if (canvas) canvas.style.cursor = mode === 'MARK' ? 'crosshair' : 'default';
     };
 
+    window.getNdtCategory = function() { return currentNdtCategory; };
     window.setNdtCategory = function(cat) {
         if (cat !== '균열모니터' && typeof closeNdtCrackMonitorModal === 'function') {
             closeNdtCrackMonitorModal();

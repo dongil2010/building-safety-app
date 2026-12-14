@@ -6370,7 +6370,7 @@ document.addEventListener('DOMContentLoaded', () => {
         }
     }
 
-// @@app-part 02-buildings.js sha=e99ef1910c59 — 원본은 app/02-buildings.js (여기 말고 거기서 고칠 것)
+// @@app-part 02-buildings.js sha=76af11ac45c2 — 원본은 app/02-buildings.js (여기 말고 거기서 고칠 것)
     // --- 5. TAB MANAGER (진입 로직은 js/tabs/*.js) ---
     // ---- 마지막 작업 위치 기억·복원 (js/core/last-location.js, 2026-10-28) ----
     // 로그인 직후 복원 시도가 끝나기 전에는 기록·삭제를 하지 않는다(부팅 중 switchTab('tab-home')이 기록을 지우지 않게).
@@ -6379,12 +6379,17 @@ document.addEventListener('DOMContentLoaded', () => {
     // 2026-12-13 U9: 홈으로 나오면 마지막 위치 기록은 지워지지만(다음 로그인 때 홈에서 시작), 홈 화면의
     // 「최근 작업 이어서 열기」 배너용으로 따로 남겨 둔다. 계정·회사별.
     const RECENT_WORK_KEY = 'bsa_recent_work_v1';
+    /** 게이지 보기는 화면이 tab-ndt라 기록엔 tab-gauge로(다시 열 때 게이지 탭으로) */
+    function currentTabForRecord(s) {
+        const t = (s && s.currentTab) || 'tab-map';
+        return (t === 'tab-ndt' && document.body.classList.contains('bsa-gauge-view')) ? 'tab-gauge' : t;
+    }
     function saveRecentWork(s) {
         if (!s || !s.uid || !s.companyId || !s.currentBuildingId) return;
         try {
             localStorage.setItem(RECENT_WORK_KEY, JSON.stringify({
                 uid: s.uid, companyId: s.companyId, buildingId: s.currentBuildingId,
-                floor: s.currentFloor || '', tab: s.currentTab || 'tab-map', at: Date.now()
+                floor: s.currentFloor || '', tab: currentTabForRecord(s), at: Date.now()
             }));
         } catch (_e) { /* 부가 기능 */ }
     }
@@ -6408,7 +6413,7 @@ document.addEventListener('DOMContentLoaded', () => {
         try {
             if (r.floor && typeof window.getFloorLabelFromCode === 'function') floorLabel = stripFloorCodeSuffix(window.getFloorLabelFromCode(r.floor, bldg)) || r.floor;
         } catch (_e) { /* 코드 그대로 */ }
-        const tabName = { 'tab-map': '결함위치도', 'tab-ndt': '비파괴', 'tab-survey': '상태조사표' }[r.tab] || '';
+        const tabName = { 'tab-map': '결함위치도', 'tab-ndt': '비파괴', 'tab-gauge': '게이지', 'tab-survey': '상태조사표' }[r.tab] || '';
         const name = String(bldg.name || '').replace(/^🏢\s*/, '');
         el.innerHTML = `<i class="fa-solid fa-clock-rotate-left"></i>`
             + `<span class="home-resume-text">최근 작업: <strong>${escapeHtml(name)}</strong>${floorLabel ? ' · ' + escapeHtml(floorLabel) : ''}${tabName ? ' · ' + tabName : ''}</span>`
@@ -6440,7 +6445,7 @@ document.addEventListener('DOMContentLoaded', () => {
         try {
             LL.save(localStorage, {
                 uid: s.uid, companyId: s.companyId,
-                buildingId: s.currentBuildingId, floor: s.currentFloor, tab: s.currentTab
+                buildingId: s.currentBuildingId, floor: s.currentFloor, tab: currentTabForRecord(s)
             });
         } catch (_e) { /* 기록 실패가 작업을 막으면 안 된다 */ }
     }
@@ -6575,6 +6580,10 @@ document.addEventListener('DOMContentLoaded', () => {
             }
         } catch (_e) { /* ignore */ }
 
+        // 2026-12-14 「게이지」 탭: 비파괴 탭의 도면·팝업을 그대로 쓰되 균열 게이지·팁만 보여 준다(비파괴 탭엔 균열 항목 없음).
+        // 화면은 tab-ndt(state.currentTab도 tab-ndt) — 게이지 보기인지는 body.bsa-gauge-view로 구분.
+        const gaugeView = targetTabId === 'tab-gauge';
+        if (gaugeView) targetTabId = 'tab-ndt';
         window.state.currentTab = targetTabId;
 
         document.querySelectorAll('.tab-content').forEach(content => {
@@ -6587,10 +6596,16 @@ document.addEventListener('DOMContentLoaded', () => {
             }
         });
 
+        const activeTabBtn = gaugeView ? 'tab-gauge' : targetTabId;
         document.querySelectorAll('.tab-btn').forEach(btn => {
-            if (btn.dataset.tab === targetTabId) btn.classList.add('active');
+            if (btn.dataset.tab === activeTabBtn) btn.classList.add('active');
             else btn.classList.remove('active');
         });
+        document.body.classList.toggle('bsa-gauge-view', gaugeView);
+        {
+            const sub = document.querySelector('#tab-ndt .ndt-top-subtitle');
+            if (sub) sub.textContent = gaugeView ? '균열 게이지·팁' : '비파괴 조사';
+        }
 
         if (window.BSA && typeof window.BSA.applyTabChrome === 'function') {
             window.BSA.applyTabChrome(targetTabId);
@@ -6608,6 +6623,11 @@ document.addEventListener('DOMContentLoaded', () => {
             window.BSA.enterTab(targetTabId);
         } else if (targetTabId === 'tab-home' && typeof window.renderDashboard === 'function') {
             window.renderDashboard();
+        }
+        if (targetTabId === 'tab-ndt' && typeof window.setNdtCategory === 'function') {
+            const curCat = typeof window.getNdtCategory === 'function' ? window.getNdtCategory() : null;
+            if (gaugeView && curCat !== '균열모니터') window.setNdtCategory('균열모니터');
+            else if (!gaugeView && curCat === '균열모니터') window.setNdtCategory('실측');
         }
         if (typeof subscribeCurrentFloorSync === 'function') {
             if (targetTabId === 'tab-home') {
@@ -15686,7 +15706,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         return 'ndtStrength';
     }
 
-// @@app-part 04-ndt-disp.js sha=feb5608ca972 — 원본은 app/04-ndt-disp.js (여기 말고 거기서 고칠 것)
+// @@app-part 04-ndt-disp.js sha=5908d12577cb — 원본은 app/04-ndt-disp.js (여기 말고 거기서 고칠 것)
     // --- 바닥 수직변위: 그룹(NO.박스) + 다중 레벨 포인트 데이터 ---
     const NDT_DISPLACEMENT_COLORS = ['#ef4444', '#525252', '#f97316', '#22c55e', '#a855f7', '#eab308', '#06b6d4', '#ec4899'];
     // 등급 배지 — 색은 styles.css의 .ndt-grade-badge.g-a~e(라이트·다크 테마별)로 칠한다.
@@ -17213,6 +17233,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         if (canvas) canvas.style.cursor = mode === 'MARK' ? 'crosshair' : 'default';
     };
 
+    window.getNdtCategory = function() { return currentNdtCategory; };
     window.setNdtCategory = function(cat) {
         if (cat !== '균열모니터' && typeof closeNdtCrackMonitorModal === 'function') {
             closeNdtCrackMonitorModal();
@@ -35332,7 +35353,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         refreshDefectQuickPickBar();
     }
 
-// @@app-part 08-defect-presets.js sha=b3f7f21599ef — 원본은 app/08-defect-presets.js (여기 말고 거기서 고칠 것)
+// @@app-part 08-defect-presets.js sha=79e56d25ca03 — 원본은 app/08-defect-presets.js (여기 말고 거기서 고칠 것)
     // --- Dynamic Defect Type Presets & Custom Adding ---
     const STEEL_MEMBER_DEFECTS = [
         '상태양호',
@@ -37213,6 +37234,61 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         return hasGauge || hasTip;
     }
 
+    /** 게이지 번호 말고 실제 측정(초기값·측정·사진)이 있는가 — 있으면 결함창 「균열 게이지」 체크를 끌 수 없다 */
+    function crackMonitorHasMeasurements(rec) {
+        if (!rec) return false;
+        const g = rec.crackGaugeLog && typeof rec.crackGaugeLog === 'object'
+            ? Object.assign({}, rec.crackGaugeLog, { gaugeNo: '' }) : rec.crackGaugeLog;
+        return crackMonitorLogsHaveData({ crackGaugeLog: g, crackTipLog: rec.crackTipLog });
+    }
+
+    /**
+     * 2026-12-14 결함 입력창 「균열 게이지」 체크 → 저장할 게이지·팁 기록.
+     * 켜면 게이지 번호(G-xx)를 붙여 「게이지」 탭에 마킹되고, 끄면(측정이 아직 없을 때만) 기록을 뗀다.
+     */
+    function resolveDefectCrackGaugeOnSave(gaugeLog, tipLog, defectType) {
+        const chk = document.getElementById('defectCrackGaugeCheck');
+        const rec = { crackGaugeLog: gaugeLog, crackTipLog: tipLog };
+        if (!chk) return rec;
+        const want = chk.checked && String(defectType || '').includes('균열');
+        if (want && !crackMonitorLogsHaveData(rec)) {
+            const g = Object.assign(emptyCrackGaugeLog(), gaugeLog && typeof gaugeLog === 'object' ? gaugeLog : {});
+            g.gaugeNo = getNextCrackGaugeLabel();
+            return { crackGaugeLog: g, crackTipLog: tipLog || emptyCrackTipLog() };
+        }
+        if (!want && crackMonitorLogsHaveData(rec) && !crackMonitorHasMeasurements(rec)) {
+            return { crackGaugeLog: null, crackTipLog: null };
+        }
+        return rec;
+    }
+
+    /** 결함 입력창 「균열 게이지」 칩 — 균열일 때만 보이고, 측정이 있으면 켠 채로 잠근다 */
+    function syncDefectCrackGaugeCheckUi(defect) {
+        const chk = document.getElementById('defectCrackGaugeCheck');
+        const chip = document.getElementById('defectCrackGaugeChip');
+        if (!chk) return;
+        if (defect !== undefined) {
+            chk.checked = !!(defect && crackMonitorLogsHaveData(defect));
+            chk.disabled = !!(defect && crackMonitorHasMeasurements(defect));
+        }
+        if (chip && typeof isDefectBulkEditMode === 'function' && isDefectBulkEditMode()) { chip.style.display = 'none'; return; }
+        if (chip) {
+            const type = getDefectComboValue(document.getElementById('defectType'), document.getElementById('defectTypeInput')) || '';
+            chip.style.display = (String(type).includes('균열') || chk.checked) ? '' : 'none';
+            chip.style.opacity = chk.disabled ? '0.7' : '';
+        }
+    }
+    window.syncDefectCrackGaugeCheckUi = syncDefectCrackGaugeCheckUi;
+    (function bindDefectCrackGaugeChip() {
+        ['defectType', 'defectTypeInput'].forEach((id) => {
+            const el = document.getElementById(id);
+            if (el) { el.addEventListener('change', () => syncDefectCrackGaugeCheckUi()); el.addEventListener('input', () => syncDefectCrackGaugeCheckUi()); }
+        });
+        document.addEventListener('click', (e) => {
+            if (e.target && e.target.closest && e.target.closest('#defectModal')) setTimeout(() => syncDefectCrackGaugeCheckUi(), 0);
+        }, true);
+    })();
+
     /** 예전 방식: 균열 결함에 게이지·팁 기록이 붙어 있는 것 (새로 고르는 목록은 더 없음) */
     function isLegacyCrackMonitorDefect(defect) {
         return defectNeedsCrackMonitorUi(defect) && crackMonitorLogsHaveData(defect);
@@ -37644,8 +37720,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         if (window._ndtCrackMonitorDefectId && window._ndtCrackMonitorDefectId !== defectId) {
             saveNdtCrackMonitorForSelectedDefect({ silent: true });
         }
-        if (typeof window.switchTab === 'function') window.switchTab('tab-ndt');
-        if (typeof window.setNdtCategory === 'function') window.setNdtCategory('균열모니터');
+        if (typeof window.switchTab === 'function') window.switchTab('tab-gauge');
         setTimeout(() => {
             openNdtCrackMonitorModal(defectId, floorCode || state.currentFloor);
         }, 120);
@@ -40284,7 +40359,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         }
     }
 
-// @@app-part 09-settings-input-camera.js sha=c2d696d8dc4d — 원본은 app/09-settings-input-camera.js (여기 말고 거기서 고칠 것)
+// @@app-part 09-settings-input-camera.js sha=b877f1c7bd2c — 원본은 app/09-settings-input-camera.js (여기 말고 거기서 고칠 것)
     // --- 카테고리별 핀/박스 색상 설정 모달 ---
     // 결함 색상은 getDefectColor()가 쓰는 등급·상태 키와 맞춰야 도면에 바로 반영됨
     const STYLE_COLOR_FIELDS = [
@@ -44465,6 +44540,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             setDefectOpeningPosUi(existingPin.openingPos || '');
             if (bookmarkEl) bookmarkEl.checked = !!existingPin.isBookmark;
             if (priorityManageEl) priorityManageEl.checked = !!existingPin.isPriorityManage;
+            syncDefectCrackGaugeCheckUi(existingPin);
             if (forceArrowDirEl) forceArrowDirEl.checked = !!existingPin.forceArrowDir;
             setDefectArrowOctant(existingPin.arrowOctant);
             syncDefectArrowDirUi();
@@ -44583,6 +44659,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             setDefectOpeningPosUi('');
             if (bookmarkEl) bookmarkEl.checked = false;
             if (priorityManageEl) priorityManageEl.checked = false;
+            syncDefectCrackGaugeCheckUi(null);
             if (tmpl && tmpl.groupId) {
                 if (forceArrowDirEl) forceArrowDirEl.checked = false;
                 setDefectArrowOctant(0);
@@ -46477,8 +46554,14 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         syncHiddenCrackFieldsFromMeasures();
         const crackMeasuresVal = isGoodType ? [] : getCrackMeasuresFromUi();
         const existingForCrack = pinId ? (state.defects[key] || []).find((d) => d.id === pinId) : null;
-        const crackGaugeLogVal = isGoodType ? null : (existingForCrack ? existingForCrack.crackGaugeLog : null);
-        const crackTipLogVal = isGoodType ? null : (existingForCrack ? existingForCrack.crackTipLog : null);
+        let crackGaugeLogVal = isGoodType ? null : (existingForCrack ? existingForCrack.crackGaugeLog : null);
+        let crackTipLogVal = isGoodType ? null : (existingForCrack ? existingForCrack.crackTipLog : null);
+        if (!isGoodType) {
+            // 2026-12-14 결함창 「균열 게이지」 체크 → 게이지 탭 마킹
+            const gr = resolveDefectCrackGaugeOnSave(crackGaugeLogVal, crackTipLogVal, dTypeVal);
+            crackGaugeLogVal = gr.crackGaugeLog;
+            crackTipLogVal = gr.crackTipLog;
+        }
         const crackWidthVal = isGoodType ? '' : (document.getElementById('defectCrackWidth')?.value || '');
         const crackLengthVal = isGoodType ? '' : (document.getElementById('defectCrackLength')?.value || '');
         const itemCountVal = isGoodType ? '' : (document.getElementById('defectItemCount')?.value || '');

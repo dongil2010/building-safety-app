@@ -1879,6 +1879,61 @@
         return hasGauge || hasTip;
     }
 
+    /** 게이지 번호 말고 실제 측정(초기값·측정·사진)이 있는가 — 있으면 결함창 「균열 게이지」 체크를 끌 수 없다 */
+    function crackMonitorHasMeasurements(rec) {
+        if (!rec) return false;
+        const g = rec.crackGaugeLog && typeof rec.crackGaugeLog === 'object'
+            ? Object.assign({}, rec.crackGaugeLog, { gaugeNo: '' }) : rec.crackGaugeLog;
+        return crackMonitorLogsHaveData({ crackGaugeLog: g, crackTipLog: rec.crackTipLog });
+    }
+
+    /**
+     * 2026-12-14 결함 입력창 「균열 게이지」 체크 → 저장할 게이지·팁 기록.
+     * 켜면 게이지 번호(G-xx)를 붙여 「게이지」 탭에 마킹되고, 끄면(측정이 아직 없을 때만) 기록을 뗀다.
+     */
+    function resolveDefectCrackGaugeOnSave(gaugeLog, tipLog, defectType) {
+        const chk = document.getElementById('defectCrackGaugeCheck');
+        const rec = { crackGaugeLog: gaugeLog, crackTipLog: tipLog };
+        if (!chk) return rec;
+        const want = chk.checked && String(defectType || '').includes('균열');
+        if (want && !crackMonitorLogsHaveData(rec)) {
+            const g = Object.assign(emptyCrackGaugeLog(), gaugeLog && typeof gaugeLog === 'object' ? gaugeLog : {});
+            g.gaugeNo = getNextCrackGaugeLabel();
+            return { crackGaugeLog: g, crackTipLog: tipLog || emptyCrackTipLog() };
+        }
+        if (!want && crackMonitorLogsHaveData(rec) && !crackMonitorHasMeasurements(rec)) {
+            return { crackGaugeLog: null, crackTipLog: null };
+        }
+        return rec;
+    }
+
+    /** 결함 입력창 「균열 게이지」 칩 — 균열일 때만 보이고, 측정이 있으면 켠 채로 잠근다 */
+    function syncDefectCrackGaugeCheckUi(defect) {
+        const chk = document.getElementById('defectCrackGaugeCheck');
+        const chip = document.getElementById('defectCrackGaugeChip');
+        if (!chk) return;
+        if (defect !== undefined) {
+            chk.checked = !!(defect && crackMonitorLogsHaveData(defect));
+            chk.disabled = !!(defect && crackMonitorHasMeasurements(defect));
+        }
+        if (chip && typeof isDefectBulkEditMode === 'function' && isDefectBulkEditMode()) { chip.style.display = 'none'; return; }
+        if (chip) {
+            const type = getDefectComboValue(document.getElementById('defectType'), document.getElementById('defectTypeInput')) || '';
+            chip.style.display = (String(type).includes('균열') || chk.checked) ? '' : 'none';
+            chip.style.opacity = chk.disabled ? '0.7' : '';
+        }
+    }
+    window.syncDefectCrackGaugeCheckUi = syncDefectCrackGaugeCheckUi;
+    (function bindDefectCrackGaugeChip() {
+        ['defectType', 'defectTypeInput'].forEach((id) => {
+            const el = document.getElementById(id);
+            if (el) { el.addEventListener('change', () => syncDefectCrackGaugeCheckUi()); el.addEventListener('input', () => syncDefectCrackGaugeCheckUi()); }
+        });
+        document.addEventListener('click', (e) => {
+            if (e.target && e.target.closest && e.target.closest('#defectModal')) setTimeout(() => syncDefectCrackGaugeCheckUi(), 0);
+        }, true);
+    })();
+
     /** 예전 방식: 균열 결함에 게이지·팁 기록이 붙어 있는 것 (새로 고르는 목록은 더 없음) */
     function isLegacyCrackMonitorDefect(defect) {
         return defectNeedsCrackMonitorUi(defect) && crackMonitorLogsHaveData(defect);
@@ -2310,8 +2365,7 @@
         if (window._ndtCrackMonitorDefectId && window._ndtCrackMonitorDefectId !== defectId) {
             saveNdtCrackMonitorForSelectedDefect({ silent: true });
         }
-        if (typeof window.switchTab === 'function') window.switchTab('tab-ndt');
-        if (typeof window.setNdtCategory === 'function') window.setNdtCategory('균열모니터');
+        if (typeof window.switchTab === 'function') window.switchTab('tab-gauge');
         setTimeout(() => {
             openNdtCrackMonitorModal(defectId, floorCode || state.currentFloor);
         }, 120);

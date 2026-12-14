@@ -22994,3 +22994,13 @@ body.theme-dark .home-resume-banner { background: rgba(37, 99, 235, 0.15); borde
 .keep-last-input-toggle input { width: 0.95rem; height: 0.95rem; accent-color: #2563eb; margin: 0; }
 .keep-last-input-toggle:has(input:checked) { border-color: #2563eb; background: #eff6ff; color: #1d4ed8; }
 body.theme-dark .keep-last-input-toggle:has(input:checked) { background: rgba(37, 99, 235, 0.2); color: #bfdbfe; }
+
+/* 2026-12-14 「게이지」 탭 = 비파괴 화면의 균열 게이지·팁 보기. 비파괴 탭엔 균열 항목을 숨기고, 게이지 탭엔 다른 비파괴 항목을 숨긴다 */
+body:not(.bsa-gauge-view) #btnNdtCatCrackMonitor,
+body:not(.bsa-gauge-view) #tab-ndt [data-ndt-cat="균열모니터"],
+body.bsa-gauge-view #tab-ndt .ndt-top-cats,
+body.bsa-gauge-view #tab-ndt #ndtTouchCatBar,
+body.bsa-gauge-view #tab-ndt .ndt-cat-rail-btn[data-ndt-cat],
+body.bsa-gauge-view #btnOpenPrevNdt {
+    display: none !important;
+}

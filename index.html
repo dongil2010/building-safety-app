@@ -172,6 +172,11 @@
                     <span class="tab-label-long">비파괴조사</span>
                     <span class="tab-label-short">비파괴</span>
                 </button>
+                <button type="button" class="tab-btn" data-tab="tab-gauge" onclick="window.switchTab('tab-gauge')" title="균열 게이지·팁 — 결함창에서 「균열 게이지」를 체크한 균열과 이 탭 도면에 직접 찍은 게이지">
+                    <i class="fa-solid fa-chart-line"></i>
+                    <span class="tab-label-long">게이지</span>
+                    <span class="tab-label-short">게이지</span>
+                </button>
                 <!-- 탭이 아니라 별도 페이지(report-summary.html)를 새 창으로 연다. AI 키가 배포본에만 있어 배포 주소로 고정. PC 화면 전용. -->
                 <button type="button" class="tab-btn tab-btn-report-summary" title="보고서 본문 요약 — 지금 연 건물의 상태조사표를 바로 넘겨 보고서 본문 표를 만드는 사무실용 페이지 (새 창)" onclick="if (window.openReportSummaryFromApp) window.openReportSummaryFromApp(); else window.open('https://dongil2010.github.io/building-safety-app/report-summary.html', '_blank', 'noopener')">
                     <i class="fa-solid fa-file-lines"></i>
@@ -1722,6 +1727,7 @@
                         <label class="checkbox-chip" style="color:#a3a3a3; border-color:rgba(148,163,184,0.45);"><input type="checkbox" id="defectCarriedOver"> 전회차</label>
                         <label class="checkbox-chip" style="border-color:#facc15; color:#facc15;"><input type="checkbox" id="defectBookmark"> 중요</label>
                         <label class="checkbox-chip" style="border-color:#16a34a; color:#16a34a;"><input type="checkbox" id="defectPriorityManage"> 중점관리</label>
+                        <label class="checkbox-chip" id="defectCrackGaugeChip" style="border-color:#7c3aed; color:#7c3aed;" title="체크하면 이 균열에 게이지 번호(G-01…)가 붙고 「게이지」 탭 도면에 마킹되어 게이지·팁 측정을 적을 수 있습니다. 측정을 적은 뒤에는 끌 수 없습니다(게이지 탭에서 기록을 지운 뒤 끄기)."><input type="checkbox" id="defectCrackGaugeCheck"> 균열 게이지</label>
                     </div>
                     <div class="defect-flag-grid defect-opening-pos-row" id="defectOpeningPosRow" style="display:none;" title="개구부 위치 — 한글·표 조사내용에 「창 상부 벽체 ○○」 식으로 붙습니다(여러 개 고를 수 있음 — 창 상부 + 창 하부 → 「창 상부·하부 벽체 ○○」, 다시 누르면 해제). 결함 내용에 창 상부·문 측면 등을 쓰면 자동으로 체크됩니다">
                         <input type="hidden" id="defectOpeningPos" value="">
