@@ -2572,13 +2572,26 @@
         });
     }
 
+    // 2026-12-14 [B68] 확정 중 오류(백업 스냅샷·IDB 등)가 나도 잠금을 푼다 — 예전엔 「✅ 확정」이 영영 안 눌렸다
     async function confirmDrawingAlign() {
         const st = window.drawingAlignState;
+        if (!st || st.busy) return;
+        st.busy = true;
+        try {
+            await confirmDrawingAlignNow(st);
+        } catch (e) {
+            console.error('[마킹 맞추기] 확정 실패', e);
+            window.showToast?.('마킹 위치를 맞추지 못했습니다. 다시 눌러 주세요.' + (typeof bsaErrKo === 'function' ? ' (' + bsaErrKo(e) + ')' : ''), 'error', 6000);
+        } finally {
+            st.busy = false;
+        }
+    }
+
+    async function confirmDrawingAlignNow(st) {
         const MA = window.BSA && window.BSA.markingAlign;
-        if (!st || !st.T || !MA || st.busy) return;
+        if (!st.T || !MA) return;
         const floorKey = st.floorKey;
         if (floorKey !== drawingAlignFloorKey()) { endDrawingAlign(); return; }
-        st.busy = true;
         const T = st.T;
         const moveNdt = st.moveNdt;
         let snaps = [];
@@ -2626,6 +2639,7 @@
     }
 
     window.startDrawingAlign = startDrawingAlign;
+    window.endDrawingAlign = endDrawingAlign;   // 2026-12-14 [B68] 탭을 옮기면 닫는다(switchTab)
     window.countFloorAlignableMarkings = countFloorAlignableMarkings;
     window.hasPendingDrawingAlign = (floorKey) => !!(floorKey && (_drawingAlignPendingKeys.has(floorKey) || _drawingAlignAutoStartKeys.has(floorKey)));
 
@@ -2929,6 +2943,29 @@
         return '축척 없음 — 길이를 아는 곳을 재고 「축척 맞추기」';
     }
 
+    /** 2026-12-14 [U38] 측정값 복사 — 클립보드 API가 안 되면(옛 WebView·http) 임시 입력칸으로 */
+    async function copyMeasureText(text) {
+        const t = String(text || '').trim();
+        if (!t) return;
+        let ok = false;
+        try {
+            if (navigator.clipboard && navigator.clipboard.writeText) { await navigator.clipboard.writeText(t); ok = true; }
+        } catch (_e) { /* 아래로 */ }
+        if (!ok) {
+            try {
+                const ta = document.createElement('textarea');
+                ta.value = t;
+                ta.setAttribute('readonly', '');
+                ta.style.cssText = 'position:fixed;left:-9999px;top:0;opacity:0;';
+                document.body.appendChild(ta);
+                ta.select();
+                ok = document.execCommand('copy');
+                ta.remove();
+            } catch (_e) { ok = false; }
+        }
+        window.showToast?.(ok ? `복사했습니다: ${t}` : '복사하지 못했습니다. 값을 직접 적어 주세요.', ok ? 'success' : 'warning', 2500);
+    }
+
     function renderMeasureBar() {
         const st = window.measureState;
         let bar = document.getElementById('measureBar');
@@ -2940,6 +2977,9 @@
             document.body.appendChild(bar);
             ['mousedown', 'touchstart', 'pointerdown', 'wheel'].forEach((t) => bar.addEventListener(t, (e) => e.stopPropagation(), { passive: true }));
             bar.addEventListener('click', (e) => {
+                // 2026-12-14 [U38] 잰 값·합계를 누르면 바로 복사(결함 크기·비고에 붙여 넣기)
+                const copyEl = e.target.closest('[data-ms-copy]');
+                if (copyEl) { copyMeasureText(copyEl.getAttribute('data-ms-copy')); return; }
                 const btn = e.target.closest('button[data-ms]');
                 if (!btn) return;
                 const act = btn.getAttribute('data-ms');
@@ -2960,7 +3000,7 @@
         const totalPx = st.segs.reduce((s, g) => s + Math.hypot(g.b.x - g.a.x, g.b.y - g.a.y), 0);
         const step = st.pending ? '<b>두 번째 점</b>을 누르세요' : '<b>첫 점</b>을 누르세요';
         const result = last
-            ? `<span class="ms-result">${measureLenText(st, lastPx)}</span>${st.segs.length > 1 ? `<span class="dab-note">합계 ${measureLenText(st, totalPx)} (${st.segs.length}개)</span>` : ''}`
+            ? `<span class="ms-result" role="button" tabindex="0" data-ms-copy="${measureLenText(st, lastPx)}" title="눌러서 복사" style="cursor:copy;">${measureLenText(st, lastPx)}</span>${st.segs.length > 1 ? `<span class="dab-note" role="button" tabindex="0" data-ms-copy="${measureLenText(st, totalPx)}" title="눌러서 복사" style="cursor:copy;">합계 ${measureLenText(st, totalPx)} (${st.segs.length}개)</span>` : ''}`
             : '';
         const snapCtl = (window.BSA_PDF_SNAP && !st.ownDrawing)
             ? `<label class="dab-chk" title="캐드 선의 끝점·교차점에 붙입니다"><input type="checkbox" id="msSnap"${st.snapLines ? ' checked' : ''}> 선에 붙이기</label>`

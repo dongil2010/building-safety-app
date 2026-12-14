@@ -23072,3 +23072,39 @@ body:not(.bsa-gauge-view) #tab-ndt #gaugeFloorNav,
 html.layout-desktop #tab-ndt #gaugeFloorNavTouch {
     display: none !important;
 }
+
+/* 2026-12-14 [I29] 다크 모드: 흰 바탕으로 굳어 있던 도면 패널·팝업·통계·조사표 찾기 막대를 테마 변수로.
+   밝은 테마는 그대로(이 블록은 body.theme-dark 에서만). */
+body.theme-dark .grid-lines-panel,
+body.theme-dark .area-tool-panel,
+body.theme-dark .stats-panel,
+body.theme-dark #tab-survey .survey-find-bar,
+body.theme-dark .map-selected-defect-popup,
+body.theme-dark .detail-loc-popup,
+body.theme-dark .report-review-panel,
+body.theme-dark .report-review-head,
+body.theme-dark .sketch-memo-overlay .sk-card {
+    background: var(--bg-card);
+    color: var(--text-primary);
+    border-color: var(--border-highlight);
+}
+body.theme-dark .stats-panel-head {
+    background: var(--bg-secondary);
+    border-bottom-color: var(--border-color);
+}
+body.theme-dark .grid-lines-panel button:not(.active):not(.danger),
+body.theme-dark .grid-lines-panel input,
+body.theme-dark .grid-lines-panel select,
+body.theme-dark .area-tool-panel button:not(.active),
+body.theme-dark .detail-loc-popup input,
+body.theme-dark .detail-loc-popup select,
+body.theme-dark #tab-survey .survey-find-bar input {
+    background: var(--bg-secondary);
+    color: var(--text-primary);
+    border-color: var(--border-highlight);
+}
+body.theme-dark .grid-lines-panel button:not(.active):not(.danger):hover { background: var(--border-highlight); }
+body.theme-dark .grid-lines-panel button.danger { background: rgba(185, 28, 28, 0.18); color: #fca5a5; border-color: #7f1d1d; }
+body.theme-dark .area-tool-panel,
+body.theme-dark #tab-survey .survey-find-bar { color: var(--text-secondary); }
+body.theme-dark .report-review-panel { border-color: #b45309; }

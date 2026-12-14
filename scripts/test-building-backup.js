@@ -120,7 +120,7 @@ function fnBody(header, span) {
     const strict = fnBody('async function readFloorBundleStrict(', 900);
     assert.ok(/source: 'server'/.test(strict) && /throw new Error/.test(strict), '읽기 실패를 빈 층으로 저장하면 안 된다');
     const restore = fnBody('async function restoreBuildingBackup(', 800);
-    assert.ok(restore.indexOf("createBuildingBackup(bldg, '되살리기 직전 자동 백업')") > 0, '되살리기도 되돌릴 수 있어야 한다');
+    assert.ok(restore.indexOf("createBuildingBackup(bldg, '되살리기 직전 자동 백업'") > 0, '되살리기도 되돌릴 수 있어야 한다');
 })();
 
 // --- 보안 규칙: 회사 직원만 ---

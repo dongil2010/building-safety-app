@@ -5654,6 +5654,13 @@
             }
             if (!drop.size) return;
             if (typeof pushDefectHistoryForKey === 'function') pushDefectHistoryForKey(k);
+            // 2026-12-14 [B64] 지우는 마킹은 묘비를 남기고 사진도 정리한다(결함 삭제와 같게) — 안 그러면 다음
+            // 동기화에서 서버에 남은 마킹이 그대로 되살아나고 사진 파일도 남았다
+            arr.forEach((d) => {
+                if (!d || !drop.has(d.id)) return;
+                if (typeof trackDefectDeletion === 'function') trackDefectDeletion(k, d.id, d);
+                if (typeof deleteAllPhotosForDefect === 'function') deleteAllPhotosForDefect(d, { deferCloudFloorKey: k }).catch(() => {});
+            });
             state.defects[k] = arr.filter((d) => d && !drop.has(d.id));
             removed += drop.size;
             if (typeof markFloorKeyDirty === 'function') markFloorKeyDirty(k);
@@ -5673,8 +5680,10 @@
                 if (d.surveyRound === toKey) return;
                 const rank = getSurveyRoundOrderRank(d.surveyRound);
                 if (d.surveyRound && toRank !== null && rank !== null && rank >= toRank) return;
+                if (d.surveyRound === fromKey && !d.isCarriedOver) return;
                 d.surveyRound = fromKey;
                 d.isCarriedOver = false;
+                touchDefectUpdatedAt(d);   // 2026-12-14 [B63] 동점이면 서버의 옛 값이 이겼다
             });
             if (typeof markFloorKeyDirty === 'function') markFloorKeyDirty(k);
         });

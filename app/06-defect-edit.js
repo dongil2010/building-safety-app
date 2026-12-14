@@ -97,6 +97,7 @@
                 if (d.surveyRound === fromKey) {
                     d.surveyRound = toKey;
                     d.isCarriedOver = false;
+                    touchDefectUpdatedAt(d);   // 2026-12-14 [B63] 동점이면 서버의 옛 회차가 이겼다
                     changed++;
                 }
             });
@@ -765,6 +766,12 @@
         const oldPhotoIds = defectPhotoIdList(d, oldPhotoCount);
         d.photos = [];
         delete d.photoIds;
+        // 2026-12-14 [B63] 현차 사진을 비운 것도 지움 기록·사진 시각으로 남긴다 — 안 남기면 다음 동기화에서
+        // 서버의 현차 사진 목록이 이겨 (IDB에서 방금 지운) 사진이 깨진 채 되살아났다
+        if (oldPhotoIds.length) {
+            recordDefectPhotoState(d, oldPhotoIds, []);
+            stampDefectPhotosChangedIfSafe(d);
+        }
         if (typeof invalidatePersistedPhotoCacheForDefect === 'function') {
             invalidatePersistedPhotoCacheForDefect(d.id);
         }
@@ -805,25 +812,32 @@
             `· 결함 내용·도면 위치는 유지`
         )) return;
 
-        if (typeof pushDefectHistory === 'function') pushDefectHistory();
+        // 2026-12-14 [B63] 되돌리기에 모든 층을 담고(예전엔 지금 층만 돌아감), 바꾼 층은 동기화 대상으로 표시,
+        // 바꾼 결함은 수정 시각을 올린다(동점이면 서버의 옛 회차·전회차 체크가 이겨 되돌아갔다)
+        if (typeof pushDefectHistory === 'function') pushDefectHistory(keys);
         let changed = 0;
         let archivedPhotoCount = 0;
 
         for (const k of keys) {
             const arr = state.defects[k] || [];
+            let touched = false;
             for (const d of arr) {
                 if (!d || !isPreviousRoundDefect(d)) continue;
                 archivedPhotoCount += await archiveDefectPhotosToPrevRound(d);
                 d.isCarriedOver = false;
                 d.surveyRound = toKey;
+                touchDefectUpdatedAt(d);
                 if (d.prevRoundPhotos && d.prevRoundPhotos.length > 0) {
                     uploadDefectPhotos(d.id, d.prevRoundPhotos, 'prev', d.prevRoundPhotoIds);
                 }
                 changed++;
+                touched = true;
             }
+            if (touched && typeof markFloorKeyDirty === 'function') markFloorKeyDirty(k);
         }
 
         saveStateToLocalStorage();
+        if (changed && typeof scheduleSyncToFirebase === 'function') scheduleSyncToFirebase();
         if (typeof renderDefectListPanel === 'function') renderDefectListPanel();
         if (typeof renderSurveyTable === 'function') renderSurveyTable();
         if (typeof drawCanvas === 'function') drawCanvas();
@@ -1345,17 +1359,17 @@
             return;
         }
 
-        const mode = await window.appPrompt(
-            `전회차(이월) 체크 일괄 해제\n\n· 현재 층(${state.currentFloor}): ${floorCount}건\n· 건물 전체: ${buildingCount}건\n\n1 = 현재 층만\n2 = 건물 전체\n(취소하려면 빈칸)`,
-            '1'
+        // 2026-12-14 [U36] 숫자(1/2)를 치던 입력 창 → 한 번 눌러 고르는 선택 창
+        const mode = await window.appChoose(
+            '전회차(이월) 체크를 어디서 해제할까요?',
+            [
+                { label: `현재 층만 (${state.currentFloor})`, detail: `${floorCount}건` },
+                { label: '건물 전체', detail: `${buildingCount}건` }
+            ],
+            { title: '전회차 체크 일괄 해제', okText: '다음', defaultIndex: floorCount > 0 ? 0 : 1 }
         );
         if (mode == null) return;
-        const trimmed = String(mode).trim();
-        if (trimmed !== '1' && trimmed !== '2') {
-            window.showToast('해제 취소됨', 'info', 2000);
-            return;
-        }
-        const wholeBuilding = trimmed === '2';
+        const wholeBuilding = mode === 1;
         const keys = wholeBuilding ? buildingKeys : floorKeys;
         const count = wholeBuilding ? buildingCount : floorCount;
         if (count === 0) {
@@ -1367,18 +1381,24 @@
             return;
         }
 
-        if (typeof pushDefectHistory === 'function') pushDefectHistory();
+        // 2026-12-14 [B63] 고른 층 전부 되돌리기·동기화 대상·수정 시각
+        if (typeof pushDefectHistory === 'function') pushDefectHistory(keys);
         let changed = 0;
         keys.forEach((k) => {
+            let touched = false;
             (state.defects[k] || []).forEach((d) => {
                 if (d && d.isCarriedOver) {
                     d.isCarriedOver = false;
+                    touchDefectUpdatedAt(d);
                     changed++;
+                    touched = true;
                 }
             });
+            if (touched && typeof markFloorKeyDirty === 'function') markFloorKeyDirty(k);
         });
 
         saveStateToLocalStorage();
+        if (changed && typeof scheduleSyncToFirebase === 'function') scheduleSyncToFirebase();
         if (typeof renderDefectListPanel === 'function') renderDefectListPanel();
         if (typeof renderSurveyTable === 'function') renderSurveyTable();
         if (typeof drawCanvas === 'function') drawCanvas();
@@ -2501,6 +2521,22 @@
             srcs.push(cand || null);
         }
         const usable = srcs.filter(Boolean).length;
+        // 2026-12-14 [T34] 결함 삭제는 클라우드 사본을 바로 지우지 않고 미룬다(deferCloudFloorKey) — 되돌리면
+        // 클라우드에서 다시 받으면 된다. 미룬 삭제 대기열에 있거나 「클라우드에 올라감」 표시가 남은 사진(미룬 삭제는
+        // 표시를 지우지 않는다)은 「복원 못함」으로 세지 않고, 못 찾음 캐시만 풀어 다시 받게 한다.
+        // https 주소만 있는 것은 증거가 못 된다(바로 지운 파일의 옛 주소일 수 있음) — 예전처럼 복원 못함으로 센다.
+        const deferred = typeof deferredDeletePhotoIdSet === 'function' ? deferredDeletePhotoIdSet() : new Set();
+        const cloudKept = [];
+        let missing = 0;
+        for (let i = 0; i < count; i++) {
+            if (srcs[i]) continue;
+            const pid = ids[i] || slotIds[i];
+            const inCloud = !!pid && (deferred.has(pid)
+                || (typeof isPhotoMarkedOnStorage === 'function' && isPhotoMarkedOnStorage(pid)));
+            if (inCloud) cloudKept.push(pid);
+            else missing++;
+        }
+        if (cloudKept.length && typeof clearNegativePhotoCaches === 'function') clearNegativePhotoCaches(cloudKept);
         if (usable) {
             const pending = (window._defectPhotoDeleteJobs && window._defectPhotoDeleteJobs.get(d.id)) || Promise.resolve();
             Promise.resolve(pending).catch(() => {}).then(async () => {
@@ -2508,7 +2544,7 @@
                 await uploadDefectPhotos(d.id, srcs, kind || undefined, slotIds);
             }).catch((e) => console.warn('[되돌리기] 사진 다시 저장 실패:', d.id, kind, e));
         }
-        return count - usable;
+        return missing;
     }
 
     /** 되돌리기 전후 결함 한 건 — 어느 갈래(내용·위치·사진·소속)가 바뀌었나 */
@@ -2558,6 +2594,15 @@
                 if (br.position) touchDefectPositionUpdatedAt(d);
                 if (br.photos) {
                     recordDefectPhotoState(d, prev.photoIds, d.photoIds);
+                    // 2026-12-14 [I30] 전차 사진 목록이 바뀐 것도 기록하고, 되살아난 사진(현차·전차)의 못 찾음 캐시를 푼다
+                    const prevIdsBefore = Array.isArray(prev.prevRoundPhotoIds) ? prev.prevRoundPhotoIds : [];
+                    const prevIdsAfter = Array.isArray(d.prevRoundPhotoIds) ? d.prevRoundPhotoIds : [];
+                    if (JSON.stringify(prevIdsBefore) !== JSON.stringify(prevIdsAfter) && typeof recordDefectPrevPhotoState === 'function') {
+                        recordDefectPrevPhotoState(d, prevIdsBefore, prevIdsAfter);
+                    }
+                    const had = new Set([].concat(prev.photoIds || [], prevIdsBefore).filter(Boolean));
+                    const back = [].concat(d.photoIds || [], prevIdsAfter).filter((pid) => pid && !had.has(pid));
+                    if (back.length && typeof clearNegativePhotoCaches === 'function') clearNegativePhotoCaches(back);
                     stampDefectPhotosChangedIfSafe(d);
                 }
                 if (br.group) d.groupUpdatedAt = bsaStampAfter(Math.max(Number(d.groupUpdatedAt) || 0, Number(prev.groupUpdatedAt) || 0));

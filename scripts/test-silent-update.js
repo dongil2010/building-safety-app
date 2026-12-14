@@ -72,7 +72,7 @@ function make(o) {
     const asked = [];
     const ok = await P.prefetchApp(async (u) => { asked.push(u); return { ok: true, text: async () => '<script src="app.js?v=1"></script><link href="styles.css?v=1">', arrayBuffer: async () => new ArrayBuffer(0) }; });
     assert.strictEqual(ok, true);
-    assert.deepStrictEqual(asked, ['index.html', 'app.js', 'styles.css'], '앱 본체를 받음');
+    assert.deepStrictEqual(asked, ['index.html', 'app.js?v=1', 'styles.css?v=1'], '앱 본체를 받음(?v= 그대로 — [B67])');
     assert.strictEqual(await P.prefetchApp(async () => ({ ok: false })), false);
 
     // 연결: 쓰는 중 45초 확인·창 복귀에서 곧장 새로고침하지 않는다

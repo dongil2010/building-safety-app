@@ -834,7 +834,7 @@
         return groups.map(function (g) {
             return {
                 key: 'cause|' + g.key,
-                cells: [categoryLabel(g.category), g.rep.content, g.cause || '-', g.repair.short, '-']
+                cells: [categoryLabel(g.category), g.rep.content, mergedCauseOf(g.rep, g.items) || g.cause || '-', g.repair.short, '-']
             };
         });
     }
@@ -860,7 +860,7 @@
             lines.push('- ' + cat.short + ' 상태는 전반적으로 양호한 것으로 조사됨.');
             return lines.join('\n');
         }
-        mine.forEach(function (g) { lines.push(opinionLine(g.rep.content, g.cause)); });
+        mine.forEach(function (g) { lines.push(opinionLine(g.rep.content, mergedCauseOf(g.rep, g.items) || g.cause)); });
         return lines.join('\n');
     }
 

@@ -32,15 +32,19 @@
     var OPTIONAL = ['offline.html'];
     var STAMP_KEY = 'bsa_offline_precache_version';
 
-    /** HTML에서 이 앱의 파일 주소만 (외부 주소·data: 제외, ?v= 제거) */
-    function localAssetsOf(html) {
+    /**
+     * HTML에서 이 앱의 파일 주소만 (외부 주소·data: 제외, ?v= 제거).
+     * opts.keepQuery: ?v= 를 남긴다(2026-12-14 [B67] 스르륵 업데이트 — 안드로이드 저장 사본이 버전으로 맞춰지게)
+     */
+    function localAssetsOf(html, opts) {
+        var keepQuery = !!(opts && opts.keepQuery);
         var out = [];
         var re = /<(?:script|link)\b[^>]*\b(?:src|href)=["']([^"']+)["']/gi;
         var m;
         while ((m = re.exec(String(html || '')))) {
             var u = m[1];
             if (/^(?:[a-z]+:|\/\/|#)/i.test(u)) continue;
-            u = u.split(/[?#]/)[0].replace(/^\.\//, '');
+            u = (keepQuery ? u.split('#')[0] : u.split(/[?#]/)[0]).replace(/^\.\//, '');
             if (u && out.indexOf(u) < 0) out.push(u);
         }
         return out;
@@ -91,7 +95,10 @@
         var get = fetchFn || root.fetch.bind(root);
         var res = await get('index.html', { cache: 'no-store' });
         if (!res.ok) return false;
-        var queue = localAssetsOf(await res.text());
+        // 2026-12-14 [B67] ?v= 를 붙인 채 받는다 — 페이지가 실제로 부를 주소(app.js?v=NEW)와 같아야 안드로이드
+        // 저장 사본(net-cache)에 그 버전이 적힌다. 예전엔 쿼리를 떼고 받아 사본 버전이 빈칸이 되어, 다음 실행 때
+        // 5MB 본체를 다시 받거나 약한 신호에서 옛 사본을 최신으로 잘못 봤다(OfflineAwareWebViewClient [B23])
+        var queue = localAssetsOf(await res.text(), { keepQuery: true });
         var ok = true;
         await Promise.all([0, 1, 2].map(async function () {
             while (queue.length) {

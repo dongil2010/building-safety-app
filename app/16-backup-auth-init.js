@@ -1367,7 +1367,7 @@
             .sort((a, b) => (Number(b.createdAt) || 0) - (Number(a.createdAt) || 0));
     }
 
-    async function createBuildingBackup(bldg, memo) {
+    async function createBuildingBackup(bldg, memo, opts) {
         const health = bulkSnapshotApi();
         const coll = buildingBackupsCollection();
         if (!health || !coll) throw new Error('로그인 상태를 확인해 주세요.');
@@ -1384,6 +1384,7 @@
             createdAt: now,
             createdBy: window.state.userName || '',
             memo: String(memo || '').slice(0, 200),
+            auto: !!(opts && opts.auto),   // 2026-12-14 [U37] 자동 백업 표시(목록 배지)
             floorCodes: built.floorCodes,
             defectCount: built.defectCount,
             ndtCount: built.ndtCount,
@@ -1437,6 +1438,18 @@
      * 백업을 지운다. 그 백업만 붙잡고 있던 사진(지금 건물도, 다른 백업도 안 쓰는 사진)은 클라우드에서 정리한다.
      * bldg가 없으면(건물 영구 삭제) 백업이 쓰던 사진을 모두 정리한다.
      */
+    /** 2026-12-14 [B65] 이 기기에 있는 결함 중 그 건물(bldgId) 말고 다른 건물·점검의 결함이 쓰는 사진 ID */
+    function photoIdsUsedOutsideBuilding(bldgId) {
+        const used = new Set();
+        const prefix = bldgId ? String(bldgId) + '_' : null;
+        const defects = (window.state && window.state.defects) || {};
+        Object.keys(defects).forEach((k) => {
+            if (prefix && k.startsWith(prefix)) return;
+            defectPhotoIdsOfList(defects[k], used);
+        });
+        return used;
+    }
+
     async function deleteBuildingBackup(backup, bldg) {
         await deleteBuildingBackupDocs(backup.id);
         const ids = Array.isArray(backup.photoIds) ? backup.photoIds : [];
@@ -1446,6 +1459,9 @@
             keep = await collectBuildingPhotoIdsInUse(bldg);
             (await listBuildingBackups(backup.buildingId)).forEach((b) => (b.photoIds || []).forEach((p) => keep.add(p)));
         }
+        // 2026-12-14 [B65] 다른 건물·다른 점검(회차)의 결함이 같은 사진 ID를 쓰면 지우지 않는다(영일연립 보호와 같게).
+        // 건물 영구 삭제(bldg 없음)는 keep이 비어 있어 다른 점검이 쓰던 클라우드 사진까지 지웠다.
+        photoIdsUsedOutsideBuilding(backup.buildingId || (bldg && bldg.id)).forEach((p) => keep.add(p));
         let removed = 0;
         for (const pid of ids) {
             if (keep.has(pid)) continue;
@@ -1479,7 +1495,7 @@
      */
     async function restoreBuildingBackup(bldg, payload, selections) {
         const health = bulkSnapshotApi();
-        await createBuildingBackup(bldg, '되살리기 직전 자동 백업');
+        await createBuildingBackup(bldg, '되살리기 직전 자동 백업', { auto: true });
         const floorsByCode = {};
         (payload.floors || []).forEach((f) => { floorsByCode[f.floorCode] = f; });
         const now = Date.now();
@@ -1495,6 +1511,11 @@
             (result.restoredIds || []).forEach((id) => untrackDefectDeletion(key, id));
             (result.restoredNdtIds || []).forEach((id) => untrackNdtDeletion(key, id));
             (result.restored || []).forEach((d) => clearNegativePhotoCaches(health.defectPhotoDocIds(d)));
+            // 2026-12-14 [B66] 같이 되살린 비파괴 측정지·현장·게이지 사진(str_건물_번호)도 못 찾음 캐시를 푼다
+            (result.restoredNdt || []).forEach((rec) => {
+                const pids = typeof strengthPhotoIdsOfItem === 'function' ? strengthPhotoIdsOfItem(rec) : [];
+                clearNegativePhotoCaches(pids.map((pid) => getStrengthPhotoDocId(bldg.id, pid)));
+            });
             markFloorKeyDirty(key);
             defectN += (result.restoredIds || []).length;
             ndtN += (result.restoredNdtIds || []).length;
@@ -1545,10 +1566,15 @@
             body.innerHTML = `<p class="bulk-restore-meta">백업 목록을 불러오지 못했습니다. 인터넷 연결을 확인해 주세요. (${escapeBulkRestoreHtml(bsaErrKo(e))})</p>`;
             return;
         }
-        const rows = list.map((b) => `<tr>
+        // 2026-12-14 [U37] 자동/수동 배지 + 메모 검색(예전 자동 백업은 auto 칸이 없어 메모로 가린다)
+        const isAutoBackup = (b) => !!b.auto || /자동 백업/.test(String(b.memo || ''));
+        const badge = (b) => isAutoBackup(b)
+            ? '<span class="bb-kind-badge" style="display:inline-block;padding:0 0.4rem;margin-right:0.3rem;border-radius:999px;font-size:0.72rem;background:#e0f2fe;color:#0369a1;">자동</span>'
+            : '<span class="bb-kind-badge" style="display:inline-block;padding:0 0.4rem;margin-right:0.3rem;border-radius:999px;font-size:0.72rem;background:#dcfce7;color:#15803d;">수동</span>';
+        const rows = list.map((b) => `<tr data-bb-row data-bb-search="${escapeBulkRestoreHtml(((b.memo || '') + ' ' + (b.createdBy || '') + ' ' + formatBulkSnapTime(b.createdAt)).toLowerCase())}">
                 <td>${escapeBulkRestoreHtml(formatBulkSnapTime(b.createdAt))}</td>
                 <td>${escapeBulkRestoreHtml(b.createdBy || '')}</td>
-                <td>${escapeBulkRestoreHtml(b.memo || '')}</td>
+                <td>${badge(b)}${escapeBulkRestoreHtml(b.memo || '')}</td>
                 <td>결함 ${Number(b.defectCount) || 0} · 비파괴 ${Number(b.ndtCount) || 0} · 사진 ${Number(b.photoCount) || 0}</td>
                 <td style="white-space:nowrap;">
                     <button type="button" class="btn btn-outline btn-sm" data-bb-open="${escapeBulkRestoreHtml(b.id)}">비교·되살리기</button>
@@ -1561,12 +1587,22 @@
                 <input type="text" id="buildingBackupMemo" class="form-control" maxlength="200" placeholder="메모 (예: 2층 조사 끝, 보고서 작성 전)">
                 <button type="button" class="btn btn-primary" id="btnCreateBuildingBackup" style="white-space:nowrap;"><i class="fa-solid fa-floppy-disk"></i> 지금 상태 백업</button>
             </div>
+            ${list.length > 3 ? '<input type="search" id="buildingBackupFilter" class="form-control" placeholder="메모·만든 사람·날짜로 찾기" style="margin-bottom:0.5rem;">' : ''}
             <div class="bulk-restore-table-wrap">
                 <table class="bulk-restore-table">
                     <thead><tr><th>시각</th><th>만든 사람</th><th>메모</th><th>내용</th><th></th></tr></thead>
                     <tbody>${rows || '<tr><td colspan="5" style="text-align:center;padding:1.2rem;color:#64748b;">아직 백업이 없습니다.</td></tr>'}</tbody>
                 </table>
             </div>`;
+        const filterEl = body.querySelector('#buildingBackupFilter');
+        if (filterEl) {
+            filterEl.addEventListener('input', () => {
+                const q = filterEl.value.trim().toLowerCase();
+                body.querySelectorAll('[data-bb-row]').forEach((tr) => {
+                    tr.hidden = !!q && (tr.getAttribute('data-bb-search') || '').indexOf(q) < 0;
+                });
+            });
+        }
         body.querySelector('#btnCreateBuildingBackup').addEventListener('click', async (e) => {
             const btn = e.currentTarget;
             btn.disabled = true;
@@ -1627,7 +1663,11 @@
             window.hideLoading();
         }
         const floorLabel = (code) => (typeof window.getFloorLabelFromCode === 'function' ? window.getFloorLabelFromCode(code) : code) || code;
-        const changedPlans = plans.filter((p) => p.defectIds.length || p.ndtIds.length || (p.diff.addedAfter || []).length);
+        const isChangedPlan = (p) => p.defectIds.length || p.ndtIds.length || (p.diff.addedAfter || []).length;
+        const changedPlans = plans.filter(isChangedPlan);
+        // 2026-12-14 [U37] 「차이 있는 층만 보기」(기본 켬) — 끄면 변경 없는 층도 이름만 보여 준다
+        const samePlans = plans.filter((p) => !isChangedPlan(p));
+        const sameRows = samePlans.map((p) => `<tr class="bb-same-floor" hidden><th colspan="5" style="text-align:left;font-weight:500;color:#64748b;">${escapeBulkRestoreHtml(floorLabel(p.floorCode))} · 변경 없음</th></tr>`).join('');
         const sections = changedPlans.map((p) => {
             const rows = (p.diff.changed || []).concat(p.diff.deletedAfter || []).map((r) => `<tr>
                     <td><input type="checkbox" class="bb-defect-check" data-floor="${escapeBulkRestoreHtml(p.floorCode)}" value="${escapeBulkRestoreHtml(r.id)}" checked></td>
@@ -1649,16 +1689,24 @@
         body.innerHTML = `
             <p class="bulk-restore-meta">${escapeBulkRestoreHtml(formatBulkSnapTime(backup.createdAt))} 백업${backup.memo ? ` (${escapeBulkRestoreHtml(backup.memo)})` : ''} ↔ 지금 서버 데이터.
                 체크한 항목만 백업 값(사진 목록 포함)으로 되돌립니다. 백업 이후 새로 생긴 결함은 지우지 않습니다.</p>
+            ${samePlans.length ? `<label style="display:inline-flex;align-items:center;gap:0.35rem;margin:0.3rem 0 0.5rem;font-size:0.88rem;">
+                <input type="checkbox" id="bbOnlyChanged" checked> 차이 있는 층만 보기 (변경 없는 층 ${samePlans.length}개 접음)</label>` : ''}
             <div class="bulk-restore-table-wrap">
                 <table class="bulk-restore-table">
                     <thead><tr><th></th><th>번호</th><th>구분</th><th>지금</th><th>백업</th></tr></thead>
-                    <tbody>${sections || '<tr><td colspan="5" style="text-align:center;padding:1.2rem;color:#64748b;">백업과 지금이 같습니다. 되돌릴 것이 없습니다.</td></tr>'}</tbody>
+                    <tbody>${sections || '<tr><td colspan="5" style="text-align:center;padding:1.2rem;color:#64748b;">백업과 지금이 같습니다. 되돌릴 것이 없습니다.</td></tr>'}${sameRows}</tbody>
                 </table>
             </div>
             <p class="bulk-restore-note">되돌리기 직전 상태를 자동으로 한 번 더 백업하므로, 되돌린 뒤에도 다시 원래대로 돌아올 수 있습니다.</p>`;
         footer.innerHTML = `<button type="button" class="btn btn-outline" id="btnBuildingBackupBack">목록으로</button>
             ${sections ? '<button type="button" class="btn btn-primary" id="btnBuildingBackupApply">체크한 항목 되돌리기</button>' : ''}`;
         footer.querySelector('#btnBuildingBackupBack').addEventListener('click', () => renderBuildingBackupList(bldg));
+        const onlyChanged = body.querySelector('#bbOnlyChanged');
+        if (onlyChanged) {
+            onlyChanged.addEventListener('change', () => {
+                body.querySelectorAll('.bb-same-floor').forEach((tr) => { tr.hidden = onlyChanged.checked; });
+            });
+        }
         const applyBtn = footer.querySelector('#btnBuildingBackupApply');
         if (!applyBtn) return;
         applyBtn.addEventListener('click', async () => {
@@ -3405,6 +3453,15 @@
         const list = loadDeferredPhotoDeletes();
         list.push(Object.assign({ at: Date.now() }, entry));
         saveDeferredPhotoDeletes(list);
+    }
+
+    /** 2026-12-14 [T34] 미룬 삭제 대기열에 있는 결함 사진 ID(클라우드에는 아직 있음) */
+    function deferredDeletePhotoIdSet() {
+        const set = new Set();
+        loadDeferredPhotoDeletes().forEach((e) => {
+            if (e.kind !== 'ndt') (e.photoDocIds || []).forEach((pid) => { if (pid) set.add(pid); });
+        });
+        return set;
     }
 
     function findBuildingOfFloorKey(floorKey) {
@@ -7051,12 +7108,15 @@
         window._justRegistering = true;
         window.showLoading('회사 계정을 생성하는 중입니다...');
         let cred = null;
+        // 2026-12-14 [I28] 중간에 실패하면 이미 만든 문서를 되도록 지운다(고아 회사·가입 코드가 남지 않게)
+        const made = { companyRef: null, joinCode: '', member: false, user: false };
         try {
             await applyAuthPersistence();
             cred = await auth.createUserWithEmailAndPassword(email, password);
             const uid = cred.user.uid;
             const joinCode = await generateUniqueJoinCode();
             const companyRef = db.collection('companies').doc();
+            made.companyRef = companyRef;
             await companyRef.set({
                 name: companyName,
                 adminUid: uid,
@@ -7066,14 +7126,17 @@
             await db.collection('joinCodes').doc(joinCode).set({
                 companyId: companyRef.id, companyName, companyNameLower: companyNameSearchKey(companyName)
             });
+            made.joinCode = joinCode;
             _joinCodesDirectoryCache = null;
             _joinCodesDirectoryComplete = false;
             // members 문서가 생기면 onCompanyMemberWrite 트리거가 admin 클레임을 심는다.
             // 아래 enterAppAsUser 안의 ensureCompanyAuthClaims 가 토큰을 새로 받아간다.
+            made.member = true;
             await companyRef.collection('members').doc(uid).set({
                 name, email, ...idField, role: 'admin',
                 approvedAt: firebase.firestore.FieldValue.serverTimestamp()
             });
+            made.user = true;
             await db.collection('users').doc(uid).set({
                 name, email, ...idField, companyId: companyRef.id, companyName, role: 'admin'
             });
@@ -7082,8 +7145,20 @@
                 userDocData: { name, email, ...idField, companyId: companyRef.id, companyName, role: 'admin' }
             });
         } catch (err) {
+            window._explicitAuth = false;   // 2026-12-14 [I28] 로그인 실패(submitLogin)와 같게
             showAuthError(err);
-            if (cred && cred.user) { try { await cred.user.delete(); } catch (e) {} }
+            if (cred && cred.user) {
+                const uid = cred.user.uid;
+                // 계정을 지우기 전에(아직 로그인 상태일 때) 만든 문서부터 — 하나가 실패해도 나머지는 계속
+                const tryDel = async (ref) => { try { await ref.delete(); } catch (e) { console.warn('[가입 정리] 지우기 실패:', ref.path, e); } };
+                if (made.user) await tryDel(db.collection('users').doc(uid));
+                if (made.member && made.companyRef) await tryDel(made.companyRef.collection('members').doc(uid));
+                if (made.joinCode) await tryDel(db.collection('joinCodes').doc(made.joinCode));
+                if (made.companyRef) await tryDel(made.companyRef);
+                _joinCodesDirectoryCache = null;
+                _joinCodesDirectoryComplete = false;
+                try { await cred.user.delete(); } catch (e) {}
+            }
         } finally {
             window._justRegistering = false;
             window.hideLoading();
@@ -7125,6 +7200,7 @@
             window.state.role = 'none';
             showCompanyJoinOverlay('계정이 생성되었습니다.<br>회사명을 검색해 소속을 신청해 주세요.');
         } catch (err) {
+            window._explicitAuth = false;   // 2026-12-14 [I28]
             showAuthError(err);
             if (cred && cred.user) { try { await cred.user.delete(); } catch (e) {} }
         } finally {
@@ -7352,7 +7428,8 @@
             window.showToast('로그인이 필요합니다.', 'warning');
             return;
         }
-        const pwd = (password || '').trim();
+        // 2026-12-14 [B69] 로그인·가입처럼 비밀번호는 그대로(앞뒤 빈칸도 비밀번호) — 잘라 내면 재인증이 늘 실패했다
+        const pwd = String(password || '');
         if (!pwd) {
             showDeleteAccountError({ message: '비밀번호를 입력해 주세요.' });
             return;
@@ -7427,8 +7504,8 @@
                     pendingBox.innerHTML = pendingSnap.docs.map(docSnap => {
                         const d = docSnap.data();
                         return `
-                            <div style="display:flex; justify-content:space-between; align-items:center; background:#f8fafc; border:1px solid #cbd5e1; padding:0.6rem 0.9rem; border-radius:8px; gap:0.6rem; flex-wrap:wrap;">
-                                <span style="font-size:0.85rem;"><strong>${escapeHtml(d.name || '이름없음')}</strong> <span style="color:#64748b; font-size:0.78rem;">(${escapeHtml(bsaAccountLabel(d.email, d.loginId))})</span></span>
+                            <div style="display:flex; justify-content:space-between; align-items:center; background:var(--bg-secondary); color:var(--text-primary); border:1px solid var(--border-highlight); padding:0.6rem 0.9rem; border-radius:8px; gap:0.6rem; flex-wrap:wrap;">
+                                <span style="font-size:0.85rem;"><strong>${escapeHtml(d.name || '이름없음')}</strong> <span style="color:var(--text-muted); font-size:0.78rem;">(${escapeHtml(bsaAccountLabel(d.email, d.loginId))})</span></span>
                                 <div style="display:flex; gap:0.4rem;">
                                     <button type="button" class="btn btn-sm btn-outline" style="border-color:#059669; color:#059669;" data-uid="${escapeHtml(docSnap.id)}" onclick="window.approveMember(this.dataset.uid)"><i class="fa-solid fa-check"></i> 승인</button>
                                     <button type="button" class="btn btn-sm btn-outline" style="border-color:#ef4444; color:#ef4444;" data-uid="${escapeHtml(docSnap.id)}" onclick="window.rejectMember(this.dataset.uid)"><i class="fa-solid fa-xmark"></i> 거절</button>
@@ -7464,8 +7541,8 @@
                             : '')
                         : `<button type="button" class="btn btn-sm btn-outline member-role-btn" data-role-action="grant" style="border-color:#2563eb; color:#2563eb;" data-uid="${escapeHtml(docSnap.id)}" onclick="window.setMemberRole(this.dataset.uid,'admin')\" title="관리자로 지정"><i class="fa-solid fa-user-shield"></i> 관리자 지정</button>`;
                     return `
-                        <div style="display:flex; justify-content:space-between; align-items:center; background:#f8fafc; border:1px solid #e2e8f0; padding:0.5rem 0.9rem; border-radius:8px; gap:0.6rem; flex-wrap:wrap;">
-                            <span style="font-size:0.85rem;"><strong>${escapeHtml(d.name || '이름없음')}</strong> <span style="color:#64748b; font-size:0.78rem;">(${escapeHtml(bsaAccountLabel(d.email, d.loginId))})</span>${isSelf ? ' <span style="color:#94a3b8; font-size:0.75rem;">(나)</span>' : ''}</span>
+                        <div style="display:flex; justify-content:space-between; align-items:center; background:var(--bg-secondary); color:var(--text-primary); border:1px solid var(--border-color); padding:0.5rem 0.9rem; border-radius:8px; gap:0.6rem; flex-wrap:wrap;">
+                            <span style="font-size:0.85rem;"><strong>${escapeHtml(d.name || '이름없음')}</strong> <span style="color:var(--text-muted); font-size:0.78rem;">(${escapeHtml(bsaAccountLabel(d.email, d.loginId))})</span>${isSelf ? ' <span style="color:#94a3b8; font-size:0.75rem;">(나)</span>' : ''}</span>
                             <div style="display:flex; gap:0.4rem; align-items:center;">
                                 <span class="badge badge-info">${roleLabel}</span>
                                 ${roleBtn}
@@ -7556,7 +7633,7 @@
             if (memberDoc.data().role === 'admin') {
                 const admins = (await companyRef.collection('members').get()).docs.filter((d) => d.data().role === 'admin');
                 if (admins.length <= 1) {
-                    window.showToast('유일한 관리자는 보낼 수 없습니다.', 'warning');
+                    window.showToast('유일한 관리자는 내보낼 수 없습니다.', 'warning');
                     return;
                 }
             }

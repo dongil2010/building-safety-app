@@ -6370,7 +6370,7 @@ document.addEventListener('DOMContentLoaded', () => {
         }
     }
 
-// @@app-part 02-buildings.js sha=76af11ac45c2 — 원본은 app/02-buildings.js (여기 말고 거기서 고칠 것)
+// @@app-part 02-buildings.js sha=16195950f41f — 원본은 app/02-buildings.js (여기 말고 거기서 고칠 것)
     // --- 5. TAB MANAGER (진입 로직은 js/tabs/*.js) ---
     // ---- 마지막 작업 위치 기억·복원 (js/core/last-location.js, 2026-10-28) ----
     // 로그인 직후 복원 시도가 끝나기 전에는 기록·삭제를 하지 않는다(부팅 중 switchTab('tab-home')이 기록을 지우지 않게).
@@ -6543,6 +6543,8 @@ document.addEventListener('DOMContentLoaded', () => {
             if (typeof window.closePcMapToolbarDropdowns === 'function') window.closePcMapToolbarDropdowns();
             if (typeof window.closePcNdtToolbarDropdowns === 'function') window.closePcNdtToolbarDropdowns();
             if (window.measureState && typeof window.endMeasure === 'function') window.endMeasure();
+            // 2026-12-14 [B68] 마킹 위치 맞추기 막대·트랙패드도(다른 탭 위에 남지 않게)
+            if (window.drawingAlignState && typeof window.endDrawingAlign === 'function') window.endDrawingAlign();
         } catch (_e) { /* ignore */ }
         try {
             if (typeof isDefectModalOpen === 'function' && isDefectModalOpen() && typeof closeDefectModal === 'function') {
@@ -20647,7 +20649,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         if (btn) btn.focus();
     };
     window.closeNdtFloorSurveyModal = closeNdtFloorSurveyModal;
-// @@app-part 05-ndt-strength.js sha=04b12126e679 — 원본은 app/05-ndt-strength.js (여기 말고 거기서 고칠 것)
+// @@app-part 05-ndt-strength.js sha=5bd789c8d0b2 — 원본은 app/05-ndt-strength.js (여기 말고 거기서 고칠 것)
     // --- 콘크리트 강도(반발경도) 추정 엔진 ---
     // 회사에서 쓰던 엑셀(반발경도-고강도포함) 자료를 그대로 옮겼다.
     // 각 행: [R, 0도 보정값, +90도 보정값, +45도 보정값, -45도 보정값, -90도 보정값]
@@ -26303,6 +26305,13 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             }
             if (!drop.size) return;
             if (typeof pushDefectHistoryForKey === 'function') pushDefectHistoryForKey(k);
+            // 2026-12-14 [B64] 지우는 마킹은 묘비를 남기고 사진도 정리한다(결함 삭제와 같게) — 안 그러면 다음
+            // 동기화에서 서버에 남은 마킹이 그대로 되살아나고 사진 파일도 남았다
+            arr.forEach((d) => {
+                if (!d || !drop.has(d.id)) return;
+                if (typeof trackDefectDeletion === 'function') trackDefectDeletion(k, d.id, d);
+                if (typeof deleteAllPhotosForDefect === 'function') deleteAllPhotosForDefect(d, { deferCloudFloorKey: k }).catch(() => {});
+            });
             state.defects[k] = arr.filter((d) => d && !drop.has(d.id));
             removed += drop.size;
             if (typeof markFloorKeyDirty === 'function') markFloorKeyDirty(k);
@@ -26322,8 +26331,10 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                 if (d.surveyRound === toKey) return;
                 const rank = getSurveyRoundOrderRank(d.surveyRound);
                 if (d.surveyRound && toRank !== null && rank !== null && rank >= toRank) return;
+                if (d.surveyRound === fromKey && !d.isCarriedOver) return;
                 d.surveyRound = fromKey;
                 d.isCarriedOver = false;
+                touchDefectUpdatedAt(d);   // 2026-12-14 [B63] 동점이면 서버의 옛 값이 이겼다
             });
             if (typeof markFloorKeyDirty === 'function') markFloorKeyDirty(k);
         });
@@ -27284,7 +27295,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         return bestKey;
     }
 
-// @@app-part 06-defect-edit.js sha=ace8c04a0965 — 원본은 app/06-defect-edit.js (여기 말고 거기서 고칠 것)
+// @@app-part 06-defect-edit.js sha=e6ce03667caf — 원본은 app/06-defect-edit.js (여기 말고 거기서 고칠 것)
     // --- 결함 회차 일괄 재지정 모달 ---
     // 건물 전체(또는 현재 층)가 잘못된 회차로 통째로 등록됐을 때, 결함들의 surveyRound를
     // 한번에 올바른 값으로 옮기는 관리자용 복구 기능. 결함 내용은 건드리지 않고 회차 값만 바꾼다.
@@ -27383,6 +27394,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                 if (d.surveyRound === fromKey) {
                     d.surveyRound = toKey;
                     d.isCarriedOver = false;
+                    touchDefectUpdatedAt(d);   // 2026-12-14 [B63] 동점이면 서버의 옛 회차가 이겼다
                     changed++;
                 }
             });
@@ -28051,6 +28063,12 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         const oldPhotoIds = defectPhotoIdList(d, oldPhotoCount);
         d.photos = [];
         delete d.photoIds;
+        // 2026-12-14 [B63] 현차 사진을 비운 것도 지움 기록·사진 시각으로 남긴다 — 안 남기면 다음 동기화에서
+        // 서버의 현차 사진 목록이 이겨 (IDB에서 방금 지운) 사진이 깨진 채 되살아났다
+        if (oldPhotoIds.length) {
+            recordDefectPhotoState(d, oldPhotoIds, []);
+            stampDefectPhotosChangedIfSafe(d);
+        }
         if (typeof invalidatePersistedPhotoCacheForDefect === 'function') {
             invalidatePersistedPhotoCacheForDefect(d.id);
         }
@@ -28091,25 +28109,32 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             `· 결함 내용·도면 위치는 유지`
         )) return;
 
-        if (typeof pushDefectHistory === 'function') pushDefectHistory();
+        // 2026-12-14 [B63] 되돌리기에 모든 층을 담고(예전엔 지금 층만 돌아감), 바꾼 층은 동기화 대상으로 표시,
+        // 바꾼 결함은 수정 시각을 올린다(동점이면 서버의 옛 회차·전회차 체크가 이겨 되돌아갔다)
+        if (typeof pushDefectHistory === 'function') pushDefectHistory(keys);
         let changed = 0;
         let archivedPhotoCount = 0;
 
         for (const k of keys) {
             const arr = state.defects[k] || [];
+            let touched = false;
             for (const d of arr) {
                 if (!d || !isPreviousRoundDefect(d)) continue;
                 archivedPhotoCount += await archiveDefectPhotosToPrevRound(d);
                 d.isCarriedOver = false;
                 d.surveyRound = toKey;
+                touchDefectUpdatedAt(d);
                 if (d.prevRoundPhotos && d.prevRoundPhotos.length > 0) {
                     uploadDefectPhotos(d.id, d.prevRoundPhotos, 'prev', d.prevRoundPhotoIds);
                 }
                 changed++;
+                touched = true;
             }
+            if (touched && typeof markFloorKeyDirty === 'function') markFloorKeyDirty(k);
         }
 
         saveStateToLocalStorage();
+        if (changed && typeof scheduleSyncToFirebase === 'function') scheduleSyncToFirebase();
         if (typeof renderDefectListPanel === 'function') renderDefectListPanel();
         if (typeof renderSurveyTable === 'function') renderSurveyTable();
         if (typeof drawCanvas === 'function') drawCanvas();
@@ -28631,17 +28656,17 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             return;
         }
 
-        const mode = await window.appPrompt(
-            `전회차(이월) 체크 일괄 해제\n\n· 현재 층(${state.currentFloor}): ${floorCount}건\n· 건물 전체: ${buildingCount}건\n\n1 = 현재 층만\n2 = 건물 전체\n(취소하려면 빈칸)`,
-            '1'
+        // 2026-12-14 [U36] 숫자(1/2)를 치던 입력 창 → 한 번 눌러 고르는 선택 창
+        const mode = await window.appChoose(
+            '전회차(이월) 체크를 어디서 해제할까요?',
+            [
+                { label: `현재 층만 (${state.currentFloor})`, detail: `${floorCount}건` },
+                { label: '건물 전체', detail: `${buildingCount}건` }
+            ],
+            { title: '전회차 체크 일괄 해제', okText: '다음', defaultIndex: floorCount > 0 ? 0 : 1 }
         );
         if (mode == null) return;
-        const trimmed = String(mode).trim();
-        if (trimmed !== '1' && trimmed !== '2') {
-            window.showToast('해제 취소됨', 'info', 2000);
-            return;
-        }
-        const wholeBuilding = trimmed === '2';
+        const wholeBuilding = mode === 1;
         const keys = wholeBuilding ? buildingKeys : floorKeys;
         const count = wholeBuilding ? buildingCount : floorCount;
         if (count === 0) {
@@ -28653,18 +28678,24 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             return;
         }
 
-        if (typeof pushDefectHistory === 'function') pushDefectHistory();
+        // 2026-12-14 [B63] 고른 층 전부 되돌리기·동기화 대상·수정 시각
+        if (typeof pushDefectHistory === 'function') pushDefectHistory(keys);
         let changed = 0;
         keys.forEach((k) => {
+            let touched = false;
             (state.defects[k] || []).forEach((d) => {
                 if (d && d.isCarriedOver) {
                     d.isCarriedOver = false;
+                    touchDefectUpdatedAt(d);
                     changed++;
+                    touched = true;
                 }
             });
+            if (touched && typeof markFloorKeyDirty === 'function') markFloorKeyDirty(k);
         });
 
         saveStateToLocalStorage();
+        if (changed && typeof scheduleSyncToFirebase === 'function') scheduleSyncToFirebase();
         if (typeof renderDefectListPanel === 'function') renderDefectListPanel();
         if (typeof renderSurveyTable === 'function') renderSurveyTable();
         if (typeof drawCanvas === 'function') drawCanvas();
@@ -29787,6 +29818,22 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             srcs.push(cand || null);
         }
         const usable = srcs.filter(Boolean).length;
+        // 2026-12-14 [T34] 결함 삭제는 클라우드 사본을 바로 지우지 않고 미룬다(deferCloudFloorKey) — 되돌리면
+        // 클라우드에서 다시 받으면 된다. 미룬 삭제 대기열에 있거나 「클라우드에 올라감」 표시가 남은 사진(미룬 삭제는
+        // 표시를 지우지 않는다)은 「복원 못함」으로 세지 않고, 못 찾음 캐시만 풀어 다시 받게 한다.
+        // https 주소만 있는 것은 증거가 못 된다(바로 지운 파일의 옛 주소일 수 있음) — 예전처럼 복원 못함으로 센다.
+        const deferred = typeof deferredDeletePhotoIdSet === 'function' ? deferredDeletePhotoIdSet() : new Set();
+        const cloudKept = [];
+        let missing = 0;
+        for (let i = 0; i < count; i++) {
+            if (srcs[i]) continue;
+            const pid = ids[i] || slotIds[i];
+            const inCloud = !!pid && (deferred.has(pid)
+                || (typeof isPhotoMarkedOnStorage === 'function' && isPhotoMarkedOnStorage(pid)));
+            if (inCloud) cloudKept.push(pid);
+            else missing++;
+        }
+        if (cloudKept.length && typeof clearNegativePhotoCaches === 'function') clearNegativePhotoCaches(cloudKept);
         if (usable) {
             const pending = (window._defectPhotoDeleteJobs && window._defectPhotoDeleteJobs.get(d.id)) || Promise.resolve();
             Promise.resolve(pending).catch(() => {}).then(async () => {
@@ -29794,7 +29841,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                 await uploadDefectPhotos(d.id, srcs, kind || undefined, slotIds);
             }).catch((e) => console.warn('[되돌리기] 사진 다시 저장 실패:', d.id, kind, e));
         }
-        return count - usable;
+        return missing;
     }
 
     /** 되돌리기 전후 결함 한 건 — 어느 갈래(내용·위치·사진·소속)가 바뀌었나 */
@@ -29844,6 +29891,15 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                 if (br.position) touchDefectPositionUpdatedAt(d);
                 if (br.photos) {
                     recordDefectPhotoState(d, prev.photoIds, d.photoIds);
+                    // 2026-12-14 [I30] 전차 사진 목록이 바뀐 것도 기록하고, 되살아난 사진(현차·전차)의 못 찾음 캐시를 푼다
+                    const prevIdsBefore = Array.isArray(prev.prevRoundPhotoIds) ? prev.prevRoundPhotoIds : [];
+                    const prevIdsAfter = Array.isArray(d.prevRoundPhotoIds) ? d.prevRoundPhotoIds : [];
+                    if (JSON.stringify(prevIdsBefore) !== JSON.stringify(prevIdsAfter) && typeof recordDefectPrevPhotoState === 'function') {
+                        recordDefectPrevPhotoState(d, prevIdsBefore, prevIdsAfter);
+                    }
+                    const had = new Set([].concat(prev.photoIds || [], prevIdsBefore).filter(Boolean));
+                    const back = [].concat(d.photoIds || [], prevIdsAfter).filter((pid) => pid && !had.has(pid));
+                    if (back.length && typeof clearNegativePhotoCaches === 'function') clearNegativePhotoCaches(back);
                     stampDefectPhotosChangedIfSafe(d);
                 }
                 if (br.group) d.groupUpdatedAt = bsaStampAfter(Math.max(Number(d.groupUpdatedAt) || 0, Number(prev.groupUpdatedAt) || 0));
@@ -53017,7 +53073,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         });
     }
 
-// @@app-part 11-cad-import.js sha=4238493791ef — 원본은 app/11-cad-import.js (여기 말고 거기서 고칠 것)
+// @@app-part 11-cad-import.js sha=456862709dce — 원본은 app/11-cad-import.js (여기 말고 거기서 고칠 것)
     // --- 9-1. CAD Defect Pins 2-Point Calibration Engine (v2.0) ---
     window.cadCalibrationState = null;
 
@@ -55591,13 +55647,26 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         });
     }
 
+    // 2026-12-14 [B68] 확정 중 오류(백업 스냅샷·IDB 등)가 나도 잠금을 푼다 — 예전엔 「✅ 확정」이 영영 안 눌렸다
     async function confirmDrawingAlign() {
         const st = window.drawingAlignState;
+        if (!st || st.busy) return;
+        st.busy = true;
+        try {
+            await confirmDrawingAlignNow(st);
+        } catch (e) {
+            console.error('[마킹 맞추기] 확정 실패', e);
+            window.showToast?.('마킹 위치를 맞추지 못했습니다. 다시 눌러 주세요.' + (typeof bsaErrKo === 'function' ? ' (' + bsaErrKo(e) + ')' : ''), 'error', 6000);
+        } finally {
+            st.busy = false;
+        }
+    }
+
+    async function confirmDrawingAlignNow(st) {
         const MA = window.BSA && window.BSA.markingAlign;
-        if (!st || !st.T || !MA || st.busy) return;
+        if (!st.T || !MA) return;
         const floorKey = st.floorKey;
         if (floorKey !== drawingAlignFloorKey()) { endDrawingAlign(); return; }
-        st.busy = true;
         const T = st.T;
         const moveNdt = st.moveNdt;
         let snaps = [];
@@ -55645,6 +55714,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
     }
 
     window.startDrawingAlign = startDrawingAlign;
+    window.endDrawingAlign = endDrawingAlign;   // 2026-12-14 [B68] 탭을 옮기면 닫는다(switchTab)
     window.countFloorAlignableMarkings = countFloorAlignableMarkings;
     window.hasPendingDrawingAlign = (floorKey) => !!(floorKey && (_drawingAlignPendingKeys.has(floorKey) || _drawingAlignAutoStartKeys.has(floorKey)));
 
@@ -55948,6 +56018,29 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         return '축척 없음 — 길이를 아는 곳을 재고 「축척 맞추기」';
     }
 
+    /** 2026-12-14 [U38] 측정값 복사 — 클립보드 API가 안 되면(옛 WebView·http) 임시 입력칸으로 */
+    async function copyMeasureText(text) {
+        const t = String(text || '').trim();
+        if (!t) return;
+        let ok = false;
+        try {
+            if (navigator.clipboard && navigator.clipboard.writeText) { await navigator.clipboard.writeText(t); ok = true; }
+        } catch (_e) { /* 아래로 */ }
+        if (!ok) {
+            try {
+                const ta = document.createElement('textarea');
+                ta.value = t;
+                ta.setAttribute('readonly', '');
+                ta.style.cssText = 'position:fixed;left:-9999px;top:0;opacity:0;';
+                document.body.appendChild(ta);
+                ta.select();
+                ok = document.execCommand('copy');
+                ta.remove();
+            } catch (_e) { ok = false; }
+        }
+        window.showToast?.(ok ? `복사했습니다: ${t}` : '복사하지 못했습니다. 값을 직접 적어 주세요.', ok ? 'success' : 'warning', 2500);
+    }
+
     function renderMeasureBar() {
         const st = window.measureState;
         let bar = document.getElementById('measureBar');
@@ -55959,6 +56052,9 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             document.body.appendChild(bar);
             ['mousedown', 'touchstart', 'pointerdown', 'wheel'].forEach((t) => bar.addEventListener(t, (e) => e.stopPropagation(), { passive: true }));
             bar.addEventListener('click', (e) => {
+                // 2026-12-14 [U38] 잰 값·합계를 누르면 바로 복사(결함 크기·비고에 붙여 넣기)
+                const copyEl = e.target.closest('[data-ms-copy]');
+                if (copyEl) { copyMeasureText(copyEl.getAttribute('data-ms-copy')); return; }
                 const btn = e.target.closest('button[data-ms]');
                 if (!btn) return;
                 const act = btn.getAttribute('data-ms');
@@ -55979,7 +56075,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         const totalPx = st.segs.reduce((s, g) => s + Math.hypot(g.b.x - g.a.x, g.b.y - g.a.y), 0);
         const step = st.pending ? '<b>두 번째 점</b>을 누르세요' : '<b>첫 점</b>을 누르세요';
         const result = last
-            ? `<span class="ms-result">${measureLenText(st, lastPx)}</span>${st.segs.length > 1 ? `<span class="dab-note">합계 ${measureLenText(st, totalPx)} (${st.segs.length}개)</span>` : ''}`
+            ? `<span class="ms-result" role="button" tabindex="0" data-ms-copy="${measureLenText(st, lastPx)}" title="눌러서 복사" style="cursor:copy;">${measureLenText(st, lastPx)}</span>${st.segs.length > 1 ? `<span class="dab-note" role="button" tabindex="0" data-ms-copy="${measureLenText(st, totalPx)}" title="눌러서 복사" style="cursor:copy;">합계 ${measureLenText(st, totalPx)} (${st.segs.length}개)</span>` : ''}`
             : '';
         const snapCtl = (window.BSA_PDF_SNAP && !st.ownDrawing)
             ? `<label class="dab-chk" title="캐드 선의 끝점·교차점에 붙입니다"><input type="checkbox" id="msSnap"${st.snapLines ? ' checked' : ''}> 선에 붙이기</label>`
@@ -81112,7 +81208,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         }
     };
 
-// @@app-part 16-backup-auth-init.js sha=509c2161202f — 원본은 app/16-backup-auth-init.js (여기 말고 거기서 고칠 것)
+// @@app-part 16-backup-auth-init.js sha=9b86aed5f5d0 — 원본은 app/16-backup-auth-init.js (여기 말고 거기서 고칠 것)
     // ==========================================================================
     // 건물 백업(체크포인트) — 2026-09-27
     // safety_app/{회사}/buildingCheckpoints/{id}          요약 + 이 백업이 쓰는 사진 id(photoIds)
@@ -82481,7 +82577,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             .sort((a, b) => (Number(b.createdAt) || 0) - (Number(a.createdAt) || 0));
     }
 
-    async function createBuildingBackup(bldg, memo) {
+    async function createBuildingBackup(bldg, memo, opts) {
         const health = bulkSnapshotApi();
         const coll = buildingBackupsCollection();
         if (!health || !coll) throw new Error('로그인 상태를 확인해 주세요.');
@@ -82498,6 +82594,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             createdAt: now,
             createdBy: window.state.userName || '',
             memo: String(memo || '').slice(0, 200),
+            auto: !!(opts && opts.auto),   // 2026-12-14 [U37] 자동 백업 표시(목록 배지)
             floorCodes: built.floorCodes,
             defectCount: built.defectCount,
             ndtCount: built.ndtCount,
@@ -82551,6 +82648,18 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
      * 백업을 지운다. 그 백업만 붙잡고 있던 사진(지금 건물도, 다른 백업도 안 쓰는 사진)은 클라우드에서 정리한다.
      * bldg가 없으면(건물 영구 삭제) 백업이 쓰던 사진을 모두 정리한다.
      */
+    /** 2026-12-14 [B65] 이 기기에 있는 결함 중 그 건물(bldgId) 말고 다른 건물·점검의 결함이 쓰는 사진 ID */
+    function photoIdsUsedOutsideBuilding(bldgId) {
+        const used = new Set();
+        const prefix = bldgId ? String(bldgId) + '_' : null;
+        const defects = (window.state && window.state.defects) || {};
+        Object.keys(defects).forEach((k) => {
+            if (prefix && k.startsWith(prefix)) return;
+            defectPhotoIdsOfList(defects[k], used);
+        });
+        return used;
+    }
+
     async function deleteBuildingBackup(backup, bldg) {
         await deleteBuildingBackupDocs(backup.id);
         const ids = Array.isArray(backup.photoIds) ? backup.photoIds : [];
@@ -82560,6 +82669,9 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             keep = await collectBuildingPhotoIdsInUse(bldg);
             (await listBuildingBackups(backup.buildingId)).forEach((b) => (b.photoIds || []).forEach((p) => keep.add(p)));
         }
+        // 2026-12-14 [B65] 다른 건물·다른 점검(회차)의 결함이 같은 사진 ID를 쓰면 지우지 않는다(영일연립 보호와 같게).
+        // 건물 영구 삭제(bldg 없음)는 keep이 비어 있어 다른 점검이 쓰던 클라우드 사진까지 지웠다.
+        photoIdsUsedOutsideBuilding(backup.buildingId || (bldg && bldg.id)).forEach((p) => keep.add(p));
         let removed = 0;
         for (const pid of ids) {
             if (keep.has(pid)) continue;
@@ -82593,7 +82705,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
      */
     async function restoreBuildingBackup(bldg, payload, selections) {
         const health = bulkSnapshotApi();
-        await createBuildingBackup(bldg, '되살리기 직전 자동 백업');
+        await createBuildingBackup(bldg, '되살리기 직전 자동 백업', { auto: true });
         const floorsByCode = {};
         (payload.floors || []).forEach((f) => { floorsByCode[f.floorCode] = f; });
         const now = Date.now();
@@ -82609,6 +82721,11 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             (result.restoredIds || []).forEach((id) => untrackDefectDeletion(key, id));
             (result.restoredNdtIds || []).forEach((id) => untrackNdtDeletion(key, id));
             (result.restored || []).forEach((d) => clearNegativePhotoCaches(health.defectPhotoDocIds(d)));
+            // 2026-12-14 [B66] 같이 되살린 비파괴 측정지·현장·게이지 사진(str_건물_번호)도 못 찾음 캐시를 푼다
+            (result.restoredNdt || []).forEach((rec) => {
+                const pids = typeof strengthPhotoIdsOfItem === 'function' ? strengthPhotoIdsOfItem(rec) : [];
+                clearNegativePhotoCaches(pids.map((pid) => getStrengthPhotoDocId(bldg.id, pid)));
+            });
             markFloorKeyDirty(key);
             defectN += (result.restoredIds || []).length;
             ndtN += (result.restoredNdtIds || []).length;
@@ -82659,10 +82776,15 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             body.innerHTML = `<p class="bulk-restore-meta">백업 목록을 불러오지 못했습니다. 인터넷 연결을 확인해 주세요. (${escapeBulkRestoreHtml(bsaErrKo(e))})</p>`;
             return;
         }
-        const rows = list.map((b) => `<tr>
+        // 2026-12-14 [U37] 자동/수동 배지 + 메모 검색(예전 자동 백업은 auto 칸이 없어 메모로 가린다)
+        const isAutoBackup = (b) => !!b.auto || /자동 백업/.test(String(b.memo || ''));
+        const badge = (b) => isAutoBackup(b)
+            ? '<span class="bb-kind-badge" style="display:inline-block;padding:0 0.4rem;margin-right:0.3rem;border-radius:999px;font-size:0.72rem;background:#e0f2fe;color:#0369a1;">자동</span>'
+            : '<span class="bb-kind-badge" style="display:inline-block;padding:0 0.4rem;margin-right:0.3rem;border-radius:999px;font-size:0.72rem;background:#dcfce7;color:#15803d;">수동</span>';
+        const rows = list.map((b) => `<tr data-bb-row data-bb-search="${escapeBulkRestoreHtml(((b.memo || '') + ' ' + (b.createdBy || '') + ' ' + formatBulkSnapTime(b.createdAt)).toLowerCase())}">
                 <td>${escapeBulkRestoreHtml(formatBulkSnapTime(b.createdAt))}</td>
                 <td>${escapeBulkRestoreHtml(b.createdBy || '')}</td>
-                <td>${escapeBulkRestoreHtml(b.memo || '')}</td>
+                <td>${badge(b)}${escapeBulkRestoreHtml(b.memo || '')}</td>
                 <td>결함 ${Number(b.defectCount) || 0} · 비파괴 ${Number(b.ndtCount) || 0} · 사진 ${Number(b.photoCount) || 0}</td>
                 <td style="white-space:nowrap;">
                     <button type="button" class="btn btn-outline btn-sm" data-bb-open="${escapeBulkRestoreHtml(b.id)}">비교·되살리기</button>
@@ -82675,12 +82797,22 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                 <input type="text" id="buildingBackupMemo" class="form-control" maxlength="200" placeholder="메모 (예: 2층 조사 끝, 보고서 작성 전)">
                 <button type="button" class="btn btn-primary" id="btnCreateBuildingBackup" style="white-space:nowrap;"><i class="fa-solid fa-floppy-disk"></i> 지금 상태 백업</button>
             </div>
+            ${list.length > 3 ? '<input type="search" id="buildingBackupFilter" class="form-control" placeholder="메모·만든 사람·날짜로 찾기" style="margin-bottom:0.5rem;">' : ''}
             <div class="bulk-restore-table-wrap">
                 <table class="bulk-restore-table">
                     <thead><tr><th>시각</th><th>만든 사람</th><th>메모</th><th>내용</th><th></th></tr></thead>
                     <tbody>${rows || '<tr><td colspan="5" style="text-align:center;padding:1.2rem;color:#64748b;">아직 백업이 없습니다.</td></tr>'}</tbody>
                 </table>
             </div>`;
+        const filterEl = body.querySelector('#buildingBackupFilter');
+        if (filterEl) {
+            filterEl.addEventListener('input', () => {
+                const q = filterEl.value.trim().toLowerCase();
+                body.querySelectorAll('[data-bb-row]').forEach((tr) => {
+                    tr.hidden = !!q && (tr.getAttribute('data-bb-search') || '').indexOf(q) < 0;
+                });
+            });
+        }
         body.querySelector('#btnCreateBuildingBackup').addEventListener('click', async (e) => {
             const btn = e.currentTarget;
             btn.disabled = true;
@@ -82741,7 +82873,11 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             window.hideLoading();
         }
         const floorLabel = (code) => (typeof window.getFloorLabelFromCode === 'function' ? window.getFloorLabelFromCode(code) : code) || code;
-        const changedPlans = plans.filter((p) => p.defectIds.length || p.ndtIds.length || (p.diff.addedAfter || []).length);
+        const isChangedPlan = (p) => p.defectIds.length || p.ndtIds.length || (p.diff.addedAfter || []).length;
+        const changedPlans = plans.filter(isChangedPlan);
+        // 2026-12-14 [U37] 「차이 있는 층만 보기」(기본 켬) — 끄면 변경 없는 층도 이름만 보여 준다
+        const samePlans = plans.filter((p) => !isChangedPlan(p));
+        const sameRows = samePlans.map((p) => `<tr class="bb-same-floor" hidden><th colspan="5" style="text-align:left;font-weight:500;color:#64748b;">${escapeBulkRestoreHtml(floorLabel(p.floorCode))} · 변경 없음</th></tr>`).join('');
         const sections = changedPlans.map((p) => {
             const rows = (p.diff.changed || []).concat(p.diff.deletedAfter || []).map((r) => `<tr>
                     <td><input type="checkbox" class="bb-defect-check" data-floor="${escapeBulkRestoreHtml(p.floorCode)}" value="${escapeBulkRestoreHtml(r.id)}" checked></td>
@@ -82763,16 +82899,24 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         body.innerHTML = `
             <p class="bulk-restore-meta">${escapeBulkRestoreHtml(formatBulkSnapTime(backup.createdAt))} 백업${backup.memo ? ` (${escapeBulkRestoreHtml(backup.memo)})` : ''} ↔ 지금 서버 데이터.
                 체크한 항목만 백업 값(사진 목록 포함)으로 되돌립니다. 백업 이후 새로 생긴 결함은 지우지 않습니다.</p>
+            ${samePlans.length ? `<label style="display:inline-flex;align-items:center;gap:0.35rem;margin:0.3rem 0 0.5rem;font-size:0.88rem;">
+                <input type="checkbox" id="bbOnlyChanged" checked> 차이 있는 층만 보기 (변경 없는 층 ${samePlans.length}개 접음)</label>` : ''}
             <div class="bulk-restore-table-wrap">
                 <table class="bulk-restore-table">
                     <thead><tr><th></th><th>번호</th><th>구분</th><th>지금</th><th>백업</th></tr></thead>
-                    <tbody>${sections || '<tr><td colspan="5" style="text-align:center;padding:1.2rem;color:#64748b;">백업과 지금이 같습니다. 되돌릴 것이 없습니다.</td></tr>'}</tbody>
+                    <tbody>${sections || '<tr><td colspan="5" style="text-align:center;padding:1.2rem;color:#64748b;">백업과 지금이 같습니다. 되돌릴 것이 없습니다.</td></tr>'}${sameRows}</tbody>
                 </table>
             </div>
             <p class="bulk-restore-note">되돌리기 직전 상태를 자동으로 한 번 더 백업하므로, 되돌린 뒤에도 다시 원래대로 돌아올 수 있습니다.</p>`;
         footer.innerHTML = `<button type="button" class="btn btn-outline" id="btnBuildingBackupBack">목록으로</button>
             ${sections ? '<button type="button" class="btn btn-primary" id="btnBuildingBackupApply">체크한 항목 되돌리기</button>' : ''}`;
         footer.querySelector('#btnBuildingBackupBack').addEventListener('click', () => renderBuildingBackupList(bldg));
+        const onlyChanged = body.querySelector('#bbOnlyChanged');
+        if (onlyChanged) {
+            onlyChanged.addEventListener('change', () => {
+                body.querySelectorAll('.bb-same-floor').forEach((tr) => { tr.hidden = onlyChanged.checked; });
+            });
+        }
         const applyBtn = footer.querySelector('#btnBuildingBackupApply');
         if (!applyBtn) return;
         applyBtn.addEventListener('click', async () => {
@@ -84519,6 +84663,15 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         const list = loadDeferredPhotoDeletes();
         list.push(Object.assign({ at: Date.now() }, entry));
         saveDeferredPhotoDeletes(list);
+    }
+
+    /** 2026-12-14 [T34] 미룬 삭제 대기열에 있는 결함 사진 ID(클라우드에는 아직 있음) */
+    function deferredDeletePhotoIdSet() {
+        const set = new Set();
+        loadDeferredPhotoDeletes().forEach((e) => {
+            if (e.kind !== 'ndt') (e.photoDocIds || []).forEach((pid) => { if (pid) set.add(pid); });
+        });
+        return set;
     }
 
     function findBuildingOfFloorKey(floorKey) {
@@ -88165,12 +88318,15 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         window._justRegistering = true;
         window.showLoading('회사 계정을 생성하는 중입니다...');
         let cred = null;
+        // 2026-12-14 [I28] 중간에 실패하면 이미 만든 문서를 되도록 지운다(고아 회사·가입 코드가 남지 않게)
+        const made = { companyRef: null, joinCode: '', member: false, user: false };
         try {
             await applyAuthPersistence();
             cred = await auth.createUserWithEmailAndPassword(email, password);
             const uid = cred.user.uid;
             const joinCode = await generateUniqueJoinCode();
             const companyRef = db.collection('companies').doc();
+            made.companyRef = companyRef;
             await companyRef.set({
                 name: companyName,
                 adminUid: uid,
@@ -88180,14 +88336,17 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             await db.collection('joinCodes').doc(joinCode).set({
                 companyId: companyRef.id, companyName, companyNameLower: companyNameSearchKey(companyName)
             });
+            made.joinCode = joinCode;
             _joinCodesDirectoryCache = null;
             _joinCodesDirectoryComplete = false;
             // members 문서가 생기면 onCompanyMemberWrite 트리거가 admin 클레임을 심는다.
             // 아래 enterAppAsUser 안의 ensureCompanyAuthClaims 가 토큰을 새로 받아간다.
+            made.member = true;
             await companyRef.collection('members').doc(uid).set({
                 name, email, ...idField, role: 'admin',
                 approvedAt: firebase.firestore.FieldValue.serverTimestamp()
             });
+            made.user = true;
             await db.collection('users').doc(uid).set({
                 name, email, ...idField, companyId: companyRef.id, companyName, role: 'admin'
             });
@@ -88196,8 +88355,20 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                 userDocData: { name, email, ...idField, companyId: companyRef.id, companyName, role: 'admin' }
             });
         } catch (err) {
+            window._explicitAuth = false;   // 2026-12-14 [I28] 로그인 실패(submitLogin)와 같게
             showAuthError(err);
-            if (cred && cred.user) { try { await cred.user.delete(); } catch (e) {} }
+            if (cred && cred.user) {
+                const uid = cred.user.uid;
+                // 계정을 지우기 전에(아직 로그인 상태일 때) 만든 문서부터 — 하나가 실패해도 나머지는 계속
+                const tryDel = async (ref) => { try { await ref.delete(); } catch (e) { console.warn('[가입 정리] 지우기 실패:', ref.path, e); } };
+                if (made.user) await tryDel(db.collection('users').doc(uid));
+                if (made.member && made.companyRef) await tryDel(made.companyRef.collection('members').doc(uid));
+                if (made.joinCode) await tryDel(db.collection('joinCodes').doc(made.joinCode));
+                if (made.companyRef) await tryDel(made.companyRef);
+                _joinCodesDirectoryCache = null;
+                _joinCodesDirectoryComplete = false;
+                try { await cred.user.delete(); } catch (e) {}
+            }
         } finally {
             window._justRegistering = false;
             window.hideLoading();
@@ -88239,6 +88410,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             window.state.role = 'none';
             showCompanyJoinOverlay('계정이 생성되었습니다.<br>회사명을 검색해 소속을 신청해 주세요.');
         } catch (err) {
+            window._explicitAuth = false;   // 2026-12-14 [I28]
             showAuthError(err);
             if (cred && cred.user) { try { await cred.user.delete(); } catch (e) {} }
         } finally {
@@ -88466,7 +88638,8 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             window.showToast('로그인이 필요합니다.', 'warning');
             return;
         }
-        const pwd = (password || '').trim();
+        // 2026-12-14 [B69] 로그인·가입처럼 비밀번호는 그대로(앞뒤 빈칸도 비밀번호) — 잘라 내면 재인증이 늘 실패했다
+        const pwd = String(password || '');
         if (!pwd) {
             showDeleteAccountError({ message: '비밀번호를 입력해 주세요.' });
             return;
@@ -88541,8 +88714,8 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                     pendingBox.innerHTML = pendingSnap.docs.map(docSnap => {
                         const d = docSnap.data();
                         return `
-                            <div style="display:flex; justify-content:space-between; align-items:center; background:#f8fafc; border:1px solid #cbd5e1; padding:0.6rem 0.9rem; border-radius:8px; gap:0.6rem; flex-wrap:wrap;">
-                                <span style="font-size:0.85rem;"><strong>${escapeHtml(d.name || '이름없음')}</strong> <span style="color:#64748b; font-size:0.78rem;">(${escapeHtml(bsaAccountLabel(d.email, d.loginId))})</span></span>
+                            <div style="display:flex; justify-content:space-between; align-items:center; background:var(--bg-secondary); color:var(--text-primary); border:1px solid var(--border-highlight); padding:0.6rem 0.9rem; border-radius:8px; gap:0.6rem; flex-wrap:wrap;">
+                                <span style="font-size:0.85rem;"><strong>${escapeHtml(d.name || '이름없음')}</strong> <span style="color:var(--text-muted); font-size:0.78rem;">(${escapeHtml(bsaAccountLabel(d.email, d.loginId))})</span></span>
                                 <div style="display:flex; gap:0.4rem;">
                                     <button type="button" class="btn btn-sm btn-outline" style="border-color:#059669; color:#059669;" data-uid="${escapeHtml(docSnap.id)}" onclick="window.approveMember(this.dataset.uid)"><i class="fa-solid fa-check"></i> 승인</button>
                                     <button type="button" class="btn btn-sm btn-outline" style="border-color:#ef4444; color:#ef4444;" data-uid="${escapeHtml(docSnap.id)}" onclick="window.rejectMember(this.dataset.uid)"><i class="fa-solid fa-xmark"></i> 거절</button>
@@ -88578,8 +88751,8 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                             : '')
                         : `<button type="button" class="btn btn-sm btn-outline member-role-btn" data-role-action="grant" style="border-color:#2563eb; color:#2563eb;" data-uid="${escapeHtml(docSnap.id)}" onclick="window.setMemberRole(this.dataset.uid,'admin')\" title="관리자로 지정"><i class="fa-solid fa-user-shield"></i> 관리자 지정</button>`;
                     return `
-                        <div style="display:flex; justify-content:space-between; align-items:center; background:#f8fafc; border:1px solid #e2e8f0; padding:0.5rem 0.9rem; border-radius:8px; gap:0.6rem; flex-wrap:wrap;">
-                            <span style="font-size:0.85rem;"><strong>${escapeHtml(d.name || '이름없음')}</strong> <span style="color:#64748b; font-size:0.78rem;">(${escapeHtml(bsaAccountLabel(d.email, d.loginId))})</span>${isSelf ? ' <span style="color:#94a3b8; font-size:0.75rem;">(나)</span>' : ''}</span>
+                        <div style="display:flex; justify-content:space-between; align-items:center; background:var(--bg-secondary); color:var(--text-primary); border:1px solid var(--border-color); padding:0.5rem 0.9rem; border-radius:8px; gap:0.6rem; flex-wrap:wrap;">
+                            <span style="font-size:0.85rem;"><strong>${escapeHtml(d.name || '이름없음')}</strong> <span style="color:var(--text-muted); font-size:0.78rem;">(${escapeHtml(bsaAccountLabel(d.email, d.loginId))})</span>${isSelf ? ' <span style="color:#94a3b8; font-size:0.75rem;">(나)</span>' : ''}</span>
                             <div style="display:flex; gap:0.4rem; align-items:center;">
                                 <span class="badge badge-info">${roleLabel}</span>
                                 ${roleBtn}
@@ -88670,7 +88843,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             if (memberDoc.data().role === 'admin') {
                 const admins = (await companyRef.collection('members').get()).docs.filter((d) => d.data().role === 'admin');
                 if (admins.length <= 1) {
-                    window.showToast('유일한 관리자는 보낼 수 없습니다.', 'warning');
+                    window.showToast('유일한 관리자는 내보낼 수 없습니다.', 'warning');
                     return;
                 }
             }

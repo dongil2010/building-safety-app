@@ -13,6 +13,7 @@ const onDisk = fs.readdirSync(path.join(root, 'templates')).filter((f) => f.ends
 onDisk.forEach((f) => assert.ok(P.FILES.includes(f), '미리 받기에 없음: ' + f));
 P.FILES.concat(P.PAGES).forEach((f) => assert.ok(fs.existsSync(path.join(root, f)), '없는 파일: ' + f));
 assert.deepStrictEqual(P.localAssetsOf('<script src="js/a.js?v=1"></script><link href="./s.css?v=2"><script src="https://x/y.js"></script><link href="data:x">'), ['js/a.js', 's.css']);
+assert.deepStrictEqual(P.localAssetsOf('<script src="js/a.js?v=1#x"></script><link href="./s.css?v=2">', { keepQuery: true }), ['js/a.js?v=1', 's.css?v=2']);
 
 (async () => {
     const asked = [];

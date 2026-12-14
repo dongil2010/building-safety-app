@@ -171,6 +171,8 @@
             if (typeof window.closePcMapToolbarDropdowns === 'function') window.closePcMapToolbarDropdowns();
             if (typeof window.closePcNdtToolbarDropdowns === 'function') window.closePcNdtToolbarDropdowns();
             if (window.measureState && typeof window.endMeasure === 'function') window.endMeasure();
+            // 2026-12-14 [B68] 마킹 위치 맞추기 막대·트랙패드도(다른 탭 위에 남지 않게)
+            if (window.drawingAlignState && typeof window.endDrawingAlign === 'function') window.endDrawingAlign();
         } catch (_e) { /* ignore */ }
         try {
             if (typeof isDefectModalOpen === 'function' && isDefectModalOpen() && typeof closeDefectModal === 'function') {

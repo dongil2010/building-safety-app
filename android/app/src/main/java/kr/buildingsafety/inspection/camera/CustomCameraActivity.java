@@ -827,7 +827,8 @@ public class CustomCameraActivity extends AppCompatActivity {
             try {
                 provider = future.get();
             } catch (Exception e) {
-                fail("카메라를 열지 못했습니다: " + e.getMessage());
+                android.util.Log.w("BsaCamera", "camera open failed", e);   // 2026-12-14 [T33] 영문 예외는 로그에만
+                fail("카메라를 열지 못했습니다. 다른 카메라 앱을 닫고 다시 눌러 주세요.");
                 return;
             }
             // 기기 야간·자동 처리 확장을 알아본 뒤 건다(안 되면 그냥 건다)
@@ -875,7 +876,8 @@ public class CustomCameraActivity extends AppCompatActivity {
                 dropLens(lens);
                 return;
             }
-            fail("카메라를 열지 못했습니다: " + e.getMessage());
+            android.util.Log.w("BsaCamera", "camera open failed", e);   // 2026-12-14 [T33] 영문 예외는 로그에만
+            fail("카메라를 열지 못했습니다. 다른 카메라 앱을 닫고 다시 눌러 주세요.");
             return;
         }
         final CameraInfo info = camera.getCameraInfo();
