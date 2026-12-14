@@ -843,9 +843,17 @@
         if (typeof snapshotBeforeBulkOp === 'function') {
             try { snaps = await snapshotBeforeBulkOp('내용 비우기', [floorKey]); } catch (_e) { snaps = []; }
         }
+        // 2026-12-14 [B79] 기다리는 사이 층·건물이 바뀌었으면 멈추고, 동기화가 목록을 새 배열로 바꿔 끼웠을 수 있으니
+        // 지금 목록에서 다시 골라 비운다(전체 층 버전과 같게) — 예전엔 화면에 없는 옛 객체만 비워졌다
+        if (`${state.currentBuildingId}_${state.currentFloor}` !== floorKey) {
+            window.showToast?.('층이 바뀌어 내용 비우기를 취소했습니다. 다시 해 주세요.', 'warning', 3500);
+            return;
+        }
+        const freshTargets = ((state.defects && state.defects[floorKey]) || []).filter((d) => d && C.hasContent(d, clearOpts));
+        if (!freshTargets.length) { window.showToast?.('이 층에는 비울 결함 내용이 없습니다.', 'info', 3000); return; }
         pushDefectHistory();
         let n = 0;
-        targets.forEach((d) => {
+        freshTargets.forEach((d) => {
             const photoCount = C.currentPhotoCount(d);
             const beforeIds = photoCount ? defectPhotoIdList(d, photoCount) : [];
             const changed = C.clearContentFields(d, clearOpts);

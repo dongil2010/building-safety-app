@@ -5,6 +5,27 @@
         return String((e && e.message) || e || '');
     }
     window.bsaErrKo = bsaErrKo;
+
+    /**
+     * 2026-12-14 [T38] 조사 「(으)로」를 앞말 끝소리에 맞춰(지상 2층으로·옥탑으로·1F로) — js/core/photo-relay-native.js josaRo와 같은 규칙.
+     * 한글: 받침 없음·ㄹ받침 → 로, 그 밖 → 으로. 숫자: 0·3·6 → 으로, 나머지 → 로. 끝의 괄호·따옴표·공백은 건너뛴다.
+     */
+    function bsaJosaRo(word) {
+        const t = String(word || '').replace(/[\s)\]}」』"'.]+$/, '');
+        const ch = t.slice(-1);
+        if (!ch) return '로';
+        const code = ch.charCodeAt(0);
+        if (code >= 0xac00 && code <= 0xd7a3) {
+            const jong = (code - 0xac00) % 28;
+            return (jong === 0 || jong === 8) ? '로' : '으로';
+        }
+        if (/[036]/.test(ch)) return '으로';
+        if (/[0-9]/.test(ch)) return '로';
+        if (/[lr]/i.test(ch)) return '로';
+        if (/[mnbkpgt]/i.test(ch)) return '으로';
+        return '로';
+    }
+    window.bsaJosaRo = bsaJosaRo;
 /* ==========================================================================
    스마트 건축물 안전점검 현장점검 시스템 — UI 부트스트랩
    전역 상태·IndexedDB·이미지 헬퍼: js/core/state.js

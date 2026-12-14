@@ -1911,14 +1911,17 @@
             + Object.keys(state.photoUrl).length + '장' + (saved ? ' · 이전에 고른 내용을 불러왔습니다' : ''), 'ok');
     }
 
+    // 2026-12-14 [U42] 파일을 꺼낸 뒤 입력칸을 비운다 — 같은 이름 파일을 다시 고르면 change가 안 떠 다시 못 불러왔다
     $('fileInput').addEventListener('change', (ev) => {
         const f = ev.target.files && ev.target.files[0];
+        ev.target.value = '';
         if (!f) return;
         f.arrayBuffer().then((buf) => loadBuffer(buf, f.name)).catch((e) => setStatus(e.message || String(e), 'err'));
     });
 
     $('prevInput').addEventListener('change', (ev) => {
         const f = ev.target.files && ev.target.files[0];
+        ev.target.value = '';   // [U42]
         if (!f) return;
         f.arrayBuffer().then((buf) => loadPrevBuffer(buf, f.name)).catch((e) => setPrevStatus(e.message || String(e), 'err'));
     });
@@ -2140,9 +2143,9 @@
     });
 
     $('btnReset').addEventListener('click', async () => {
-        if (!await askConfirm('지금 보고 있는 ' + variantLabel(state.variant) + '에서 고른 항목과 고친 문구를 지우고 ' + (isFinal() ? '빈 상태로' : '추천 상태로') + ' 되돌릴까요?\n(다른 작성안과 읽어 둔 전회차 보고서는 그대로 둡니다)')) return;
-        state.catOverride = {};
-        state.defects.forEach((d) => { d.category = core.classify(d); });
+        // 2026-12-14 [B80] 분류 옮김(catOverride)은 A·B·최종안이 같이 쓰므로 한 작성안만 되돌릴 때는 그대로 둔다 —
+        // 예전엔 비우고 결함 분류를 원래대로 돌려, 다른 작성안에서 옮겨 둔 결함의 선택이 어긋났다
+        if (!await askConfirm('지금 보고 있는 ' + variantLabel(state.variant) + '에서 고른 항목과 고친 문구를 지우고 ' + (isFinal() ? '빈 상태로' : '추천 상태로') + ' 되돌릴까요?\n(다른 작성안, 읽어 둔 전회차 보고서, 결함을 다른 분류로 옮긴 것은 그대로 둡니다)')) return;
         state.vars[state.variant] = null;
         bindVariant(state.variant);
         save();

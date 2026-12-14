@@ -1317,20 +1317,57 @@
     }
 
     const key = `${state.currentBuildingId}_${floorCode}`;
-    const items = (state.ndtData && state.ndtData[key]) || [];
+    // 2026-12-14 [B78] 지금 보고 있는 종목만(화면 도면과 같은 묶음) — 예전엔 모든 종목 핀이 한 장에 겹쳐 나왔다
+    const cat = (typeof window.getNdtCategory === 'function' && window.getNdtCategory()) || '실측';
+    const all = (state.ndtData && state.ndtData[key]) || [];
+    const pickCat = (it) => {
+      if (!it) return false;
+      if (cat === '균열모니터') return it.category === '균열모니터';
+      if (cat === '강도' || cat === '탄산화') return it.category === '강도' || it.category === '탄산화';
+      return it.category === cat;
+    };
+    const items = all.filter(pickCat);
+    const catLabel = { 실측: '부재실측', 강도: '강도·탄산화', 탄산화: '강도·탄산화', 기울기: '기울기', 내화피복: '내화피복', 균열모니터: '균열게이지', 변위: '부동침하', 부재변위: '부재처짐' }[cat] || cat;
+    if (!items.length) {
+      if (typeof window.showToast === 'function') {
+        window.showToast((cat === '변위' || cat === '부재변위')
+          ? `${catLabel}는 벡터 PDF로 내보낼 수 없습니다. 다른 종목을 골라 주세요.`
+          : `이 층에 ${catLabel} 마킹이 없습니다.`, 'info', 4000);
+      }
+      return;
+    }
     const measureCanvas = document.createElement('canvas');
     const measureCtx = measureCanvas.getContext('2d');
     const plans = items
       .map((item) => window.buildVectorNdtPinDrawPlan(item, measureCtx, items))
       .filter(Boolean);
 
-    const { w: imgW, h: imgH } = window.getFloorPlanRefDimensions(bldg, floorCode);
+    // [B78] 도면 기준 크기는 결함위치도 벡터 PDF와 같은 순서(지금 보는 층 기준 → PDF 기준 크기 → 화면 그림)
+    let imgW;
+    let imgH;
+    const stRef = state.floorPlanRef;
+    if (stRef && bldg && stRef.bldgId === bldg.id && stRef.floorCode === floorCode && stRef.w > 0 && stRef.h > 0) {
+      imgW = stRef.w;
+      imgH = stRef.h;
+    } else if (typeof window.getPdfRefPixelSize === 'function') {
+      const size = await window.getPdfRefPixelSize(pdfDataUrl, window.FLOOR_DRAWING_PDF_PREVIEW_DIM || 4000, key);
+      imgW = size.w;
+      imgH = size.h;
+    } else {
+      const dims = window.getFloorPlanRefDimensions(bldg, floorCode);
+      imgW = dims.w;
+      imgH = dims.h;
+    }
 
     if (typeof window.showLoading === 'function') window.showLoading('NDT 벡터 PDF 합성 중...');
     try {
       const blob = await window.exportFloorPlanVectorPdf(pdfDataUrl, [], imgW, imgH, { plans });
-      const safeFloor = String(floorCode || 'floor').replace(/[\\/:*?"<>|]/g, '_');
-      window.downloadBlobFile(blob, `비파괴조사_벡터_${safeFloor}_${Date.now()}.pdf`);
+      // [U44] 건물명_층이름_종목_벡터_YYYYMMDD.pdf — 여러 층·종목 파일을 구분하기 쉽게
+      const safe = (v) => String(v == null ? '' : v).replace(/^🏢\s*/, '').replace(/[\\/:*?"<>|]/g, '_').replace(/\s+/g, '').trim();
+      const floorLabel = (typeof window.getFloorLabelFromCode === 'function' && window.getFloorLabelFromCode(floorCode, bldg)) || floorCode || 'floor';
+      const d = new Date();
+      const ymd = `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}`;
+      window.downloadBlobFile(blob, `${safe(bldg && bldg.name) || '건물'}_${safe(floorLabel) || 'floor'}_${safe(catLabel)}_벡터_${ymd}.pdf`);
       if (typeof window.showToast === 'function') {
         window.showToast('NDT 벡터 PDF 내보내기 완료', 'success', 4000);
       }

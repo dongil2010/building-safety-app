@@ -1,11 +1,32 @@
 // @@app-parts 자동 생성 파일 — 여기를 고치지 말고 app/ 조각을 고친 뒤 `node scripts/app-parts.js join` (CLAUDE.md 「app.js 조각」)
-// @@app-part 01-base.js sha=38f372bce90b — 원본은 app/01-base.js (여기 말고 거기서 고칠 것)
+// @@app-part 01-base.js sha=96f8e62689a4 — 원본은 app/01-base.js (여기 말고 거기서 고칠 것)
     /** 2026-12-13 [T26] 오류를 사람이 읽을 한글로(영어 원문이 안내에 그대로 나오지 않게) — js/core/error-ko.js */
     function bsaErrKo(e) {
         if (typeof window.describeErrorKo === 'function') return window.describeErrorKo(e);
         return String((e && e.message) || e || '');
     }
     window.bsaErrKo = bsaErrKo;
+
+    /**
+     * 2026-12-14 [T38] 조사 「(으)로」를 앞말 끝소리에 맞춰(지상 2층으로·옥탑으로·1F로) — js/core/photo-relay-native.js josaRo와 같은 규칙.
+     * 한글: 받침 없음·ㄹ받침 → 로, 그 밖 → 으로. 숫자: 0·3·6 → 으로, 나머지 → 로. 끝의 괄호·따옴표·공백은 건너뛴다.
+     */
+    function bsaJosaRo(word) {
+        const t = String(word || '').replace(/[\s)\]}」』"'.]+$/, '');
+        const ch = t.slice(-1);
+        if (!ch) return '로';
+        const code = ch.charCodeAt(0);
+        if (code >= 0xac00 && code <= 0xd7a3) {
+            const jong = (code - 0xac00) % 28;
+            return (jong === 0 || jong === 8) ? '로' : '으로';
+        }
+        if (/[036]/.test(ch)) return '으로';
+        if (/[0-9]/.test(ch)) return '로';
+        if (/[lr]/i.test(ch)) return '로';
+        if (/[mnbkpgt]/i.test(ch)) return '으로';
+        return '로';
+    }
+    window.bsaJosaRo = bsaJosaRo;
 /* ==========================================================================
    스마트 건축물 안전점검 현장점검 시스템 — UI 부트스트랩
    전역 상태·IndexedDB·이미지 헬퍼: js/core/state.js
@@ -32284,7 +32305,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         ctx.restore();
     }
 
-// @@app-part 07-defect-component.js sha=1a611397afa8 — 원본은 app/07-defect-component.js (여기 말고 거기서 고칠 것)
+// @@app-part 07-defect-component.js sha=5fbc2090d91c — 원본은 app/07-defect-component.js (여기 말고 거기서 고칠 것)
     // --- Dynamic Defect Component(부재 명칭) — 분류별 플랫 프리셋 ---
     // 2026-09-28 접합부는 거더/빔 구분이 필요 없음 — 큰보·작은보 → 보, 철골거더·철골빔 → 철골보
     // 2026-11-04 보(G)·보(B) 다시 넣음(사용자) — 통계 평가 표가 접합부 결함을 맞닿은 부재 줄(큰보·작은보·슬래브…)에 같이 세서
@@ -34438,6 +34459,18 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         if (!ids.length || !value) return 0;
         const editHistoryApi = window.BSA && window.BSA.editHistory;
         let changedCount = 0;
+        // 2026-12-14 [B77] 바꿀 것이 있으면 먼저 되돌리기 기록(바뀌는 층 모두) — 예전엔 Ctrl+Z로 못 되돌렸다
+        const willKeys = new Set();
+        ids.forEach((id) => {
+            const loc = findDefectAcrossBuildingFloors(id);
+            const k = loc ? loc.floorKey : `${state.currentBuildingId}_${state.currentFloor}`;
+            const d = ((state.defects && state.defects[k]) || []).find((x) => x && x.id === id);
+            const ch = d ? getAmbiguousMemberChoices(d.component) : null;
+            if (d && ch && ch.indexOf(value) >= 0) willKeys.add(k);
+        });
+        if (!willKeys.size) return 0;
+        if (typeof pushDefectHistory === 'function') pushDefectHistory(Array.from(willKeys));
+        const changedKeys = new Set();
         ids.forEach((id) => {
             const located = findDefectAcrossBuildingFloors(id);
             const key = located ? located.floorKey : `${state.currentBuildingId}_${state.currentFloor}`;
@@ -34465,9 +34498,13 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                 } catch (_e) { /* 이력은 부가 기능 */ }
             }
             changedCount++;
+            changedKeys.add(key);
         });
         if (!changedCount) return 0;
+        // [B77] 바뀐 층을 올릴 대상으로(touch·저장만으로는 표시가 안 됐다)
+        if (typeof markFloorKeyDirty === 'function') changedKeys.forEach((k) => markFloorKeyDirty(k));
         saveStateToLocalStorage();
+        if (typeof scheduleSyncToFirebase === 'function') scheduleSyncToFirebase();
         // 같은 결함 수정창이 열려 있으면 부재 칸도 맞춘다
         const openPinId = document.getElementById('defectPinId')?.value;
         if (openPinId && ids.indexOf(openPinId) >= 0) {
@@ -47782,7 +47819,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         });
     }
 
-// @@app-part 10-marking.js sha=ca2dec83e7c8 — 원본은 app/10-marking.js (여기 말고 거기서 고칠 것)
+// @@app-part 10-marking.js sha=39e04ede0218 — 원본은 app/10-marking.js (여기 말고 거기서 고칠 것)
     // --- 9. BUTTON CONTROLS & LISTENERS ---
 
     // Main Navigation Tabs Click Listener
@@ -49660,6 +49697,17 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         const eg = gridFindGroup(grid, ge.editGroupId);
         const selF = ge.sel ? G.findLine(grid, ge.sel.lineId) : null;
         const ez = ge.zoneId ? G.findZone(grid, ge.zoneId) : null;
+        // 2026-12-14 [I35] 확인창을 기다리는 동안 층·건물이 바뀌었으면 멈추고, 아니면 지금 층의 행·열을 다시 읽어 고친다
+        // (기다리는 사이 동기화로 행·열이 새 객체로 바뀌면 옛 객체만 고쳐지고 화면엔 반영되지 않았다)
+        const gridKeyAtClick = getGridFloorKey();
+        const freshAfterConfirm = (groupId) => {
+            if (getGridFloorKey() !== gridKeyAtClick) {
+                window.showToast?.('층이 바뀌어 취소했습니다. 다시 눌러 주세요.', 'warning', 2500);
+                return null;
+            }
+            const g2 = getCurrentFloorGrid(true);
+            return { grid: g2, group: groupId ? gridFindGroup(g2, groupId) : null };
+        };
         if (act === 'zoneToPoly' && ez) {
             G.zoneToPolygon(ez);
             ge.tool = 'select';
@@ -49696,7 +49744,9 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         }
         if (act === 'delGroup' && eg) {
             if (eg.lines.length && !await window.appConfirm(`이 그룹의 선 ${eg.lines.length}개를 모두 지울까요?`)) return;
-            grid.groups = grid.groups.filter((g) => g.id !== eg.id);
+            const fr = freshAfterConfirm(eg.id);
+            if (!fr) return;
+            fr.grid.groups = fr.grid.groups.filter((g) => g.id !== eg.id);
             ge.editGroupId = null;
             if (ge.sel && ge.sel.groupId === eg.id) ge.sel = null;
             gridChanged();
@@ -49705,7 +49755,9 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         if (act === 'renumber' && eg) {
             if (eg.lines.length < 2) return;
             if (!await window.appConfirm(`이 그룹 선 ${eg.lines.length}개의 번호를 지금 보이는 위치 순서(${eg.axis === 'row' ? '위→아래' : '왼→오른'})로 다시 매길까요?\n개별 이름을 준 선은 이름 그대로입니다. 이미 넣은 마킹 위치는 「이 층 마킹에 위치 채우기」로 다시 맞춥니다.`)) return;
-            G.renumberBySpatialOrder(eg, gctx);
+            const fr = freshAfterConfirm(eg.id);
+            if (!fr || !fr.group) return;
+            G.renumberBySpatialOrder(fr.group, getGridCtx());
             gridChanged();
             window.showToast?.('위치 순서로 번호를 다시 매겼습니다.', 'success', 2000);
             return;
@@ -49831,7 +49883,9 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         if (act === 'clearAll') {
             const n = grid.groups.reduce((s, g) => s + g.lines.length, 0);
             if (!n || !await window.appConfirm(`이 층의 행·열 선 ${n}개를 모두 지울까요?`)) return;
-            grid.groups = [];
+            const fr = freshAfterConfirm(null);
+            if (!fr) return;
+            fr.grid.groups = [];
             ge.sel = null;
             ge.editGroupId = null;
             gridChanged();
@@ -50331,7 +50385,12 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                 touchDefectPositionUpdatedAt(m);
             });
         });
+        // 2026-12-14 [B77] 이 층을 올릴 대상으로 — 정리하고 바로 층을 바꾸면 서버에 안 올라갔다
+        if (typeof markFloorKeyDirty === 'function' && state.currentBuildingId && state.currentFloor) {
+            markFloorKeyDirty(`${state.currentBuildingId}_${state.currentFloor}`);
+        }
         saveStateToLocalStorage();
+        if (typeof scheduleSyncToFirebase === 'function') scheduleSyncToFirebase();
         drawCanvas();
         return ids.length;
     }
@@ -50399,8 +50458,10 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             }
             return;
         }
-        if ((e.ctrlKey || e.metaKey) && !e.shiftKey && (e.key === 'z' || e.key === 'Z') && (ge.orderUndo || ge.spacingUndo)) {
+        // 2026-12-14 [I34] 자판 위치(e.code)로도 — 한글 입력 상태면 e.key가 ㅋ·ㄹ이라 단축키가 안 됐다
+        if ((e.ctrlKey || e.metaKey) && !e.shiftKey && (e.key === 'z' || e.key === 'Z' || e.code === 'KeyZ') && (ge.orderUndo || ge.spacingUndo)) {
             // 행·열 번호 순서(뒤집기·오름/내림) 또는 간격 비율 되돌리기 — 가장 최근 것 하나
+            // (둘 중 하나를 기록하면 다른 하나는 비우므로(orderUndo/spacingUndo) 남아 있는 것이 늘 가장 최근 작업)
             e.preventDefault();
             e.stopImmediatePropagation();
             if (ge.spacingUndo) undoGridSpacingChange(); else undoGridOrderChange();
@@ -50416,7 +50477,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             else { setGridEditActive(false); return; }
             renderGridPanel();
             drawCanvas();
-        } else if ((e.key === 'f' || e.key === 'F') && !e.ctrlKey && !e.metaKey && !e.altKey && ge.sel) {
+        } else if ((e.key === 'f' || e.key === 'F' || e.code === 'KeyF') && !e.ctrlKey && !e.metaKey && !e.altKey && ge.sel) {
             // F = 꺾기 추가 토글 (선을 선택한 상태에서만, 버튼 「꺾기 추가」와 같은 동작)
             const gridF = getCurrentFloorGrid(false);
             if (!gridF || !gridLib().findLine(gridF, ge.sel.lineId)) return;
@@ -51190,7 +51251,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             d.location = next;
             touchDefectUpdatedAt(d);
         });
-        afterGridBulkChange(`마킹 ${plan.length}개의 상세위치를 「${detail}」(으)로 넣었습니다.`);
+        afterGridBulkChange(`마킹 ${plan.length}개의 상세위치를 「${detail}」${bsaJosaRo(detail)} 넣었습니다.`);
         return plan.length;
     }
     window.applyDetailLocationToSelection = applyDetailLocationToSelection;
@@ -52235,21 +52296,29 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         const outDefects = [];
         for (const u of plan.units) {
             const newGroupIds = new Map();
+            const idMap = new Map();      // [B76] 원본 id → 복사본 id
+            const unitCopies = [];
             for (const d of u.members) {
                 let c = JSON.parse(JSON.stringify(d));
                 if (mode === 'copy') {
                     c.id = generateDefectUniqueId(dk);
                     while (dstList.some((x) => x && x.id === c.id) || outDefects.some((x) => x.id === c.id)) c.id = generateDefectUniqueId(dk);
+                    idMap.set(d.id, c.id);
                     if (c.groupId) {
                         if (!newGroupIds.has(c.groupId)) newGroupIds.set(c.groupId, c.id);
                         c.groupId = newGroupIds.get(c.groupId);
                     }
                     delete c.photos; delete c.prevRoundPhotos; delete c.photoIds; delete c.prevRoundPhotoIds;
                     delete c.photoUrls; delete c.prevRoundPhotoUrls;
+                    // 2026-12-14 [B76] 원본의 사진 지움 기록·게이지 기록은 복사본에 붙이지 않는다 — 지움 기록은 새 사진과
+                    // 상관없고, 게이지는 번호(G-01)·비교사진 ID가 원본과 겹친다(게이지는 원본 층에만)
+                    delete c.photoState; delete c.prevPhotoState; delete c.photoOrderAt;
+                    delete c.crackGaugeLog; delete c.crackTipLog;
                     if (typeof cloneDefectPhotosForNewId === 'function') {
                         try { Object.assign(c, await cloneDefectPhotosForNewId(d, c.id)); } catch (e) { console.warn('[층 복사] 사진 복사 실패:', d.id, e); }
                     }
                     c.mapMarkedAt = now;
+                    unitCopies.push(c);
                 } else {
                     untrackDefectDeletion(dk, c.id);
                 }
@@ -52260,6 +52329,12 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                 if (c.groupId) c.groupUpdatedAt = bsaStampAfter(c.groupUpdatedAt);
                 outDefects.push(c);
             }
+            // [B76] 결함 통합으로 생긴 행(mergeSourceId)도 복사본끼리 잇는다 — 원본 층 마킹을 가리키면 통합 해제·조사표 연동이 끊겼다
+            unitCopies.forEach((c) => {
+                if (!c.mergeSourceId) return;
+                if (idMap.has(c.mergeSourceId)) c.mergeSourceId = idMap.get(c.mergeSourceId);
+                else delete c.mergeSourceId;
+            });
         }
         if (mode === 'move') {
             const movedIds = new Set(plan.members.map((d) => d.id));
@@ -52330,7 +52405,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         if (btn) {
             btn.disabled = !floor;
             const label = floor ? (floor.getAttribute('data-label') || floor.value) : '';
-            btn.textContent = floor ? `${label}(으)로 ${mode === 'move' ? '이동' : '복사'}` : (mode === 'move' ? '이동' : '복사');
+            btn.textContent = floor ? `${label}${bsaJosaRo(label)} ${mode === 'move' ? '이동' : '복사'}` : (mode === 'move' ? '이동' : '복사');
             btn.classList.toggle('btn-danger', mode === 'move');
         }
     }
@@ -52408,7 +52483,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             }
         } catch (e) {
             console.error('[층 복사·이동] 실패:', e);
-            window.showToast?.('마킹을 옮기지 못했습니다: ' + (e && e.message ? e.message : e), 'error', 4000);
+            window.showToast?.('마킹을 옮기지 못했습니다: ' + bsaErrKo(e), 'error', 4000);   // [T37]
         } finally {
             if (typeof window.hideLoading === 'function') window.hideLoading();
         }
@@ -52418,7 +52493,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         if (typeof renderSurveyTable === 'function') renderSurveyTable();
         drawCanvas();
         const range = res.first && res.last ? (res.first === res.last ? ` · ${formatDefectNoSeq(res.first)}` : ` · ${formatDefectNoSeq(res.first)}~${formatDefectNoSeq(res.last)}`) : '';
-        window.showToast?.(`마킹 ${res.n}개를 ${dstLabel}(으)로 ${mode === 'move' ? '이동' : '복사'}했습니다${range}`, 'success', 4000);
+        window.showToast?.(`마킹 ${res.n}개를 ${dstLabel}${bsaJosaRo(dstLabel)} ${mode === 'move' ? '이동' : '복사'}했습니다${range}`, 'success', 4000);   // [T38]
     }
 
     /**
@@ -53187,7 +53262,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         });
     }
 
-// @@app-part 11-cad-import.js sha=456862709dce — 원본은 app/11-cad-import.js (여기 말고 거기서 고칠 것)
+// @@app-part 11-cad-import.js sha=4e76aa7bced6 — 원본은 app/11-cad-import.js (여기 말고 거기서 고칠 것)
     // --- 9-1. CAD Defect Pins 2-Point Calibration Engine (v2.0) ---
     window.cadCalibrationState = null;
 
@@ -54032,9 +54107,17 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         if (typeof snapshotBeforeBulkOp === 'function') {
             try { snaps = await snapshotBeforeBulkOp('내용 비우기', [floorKey]); } catch (_e) { snaps = []; }
         }
+        // 2026-12-14 [B79] 기다리는 사이 층·건물이 바뀌었으면 멈추고, 동기화가 목록을 새 배열로 바꿔 끼웠을 수 있으니
+        // 지금 목록에서 다시 골라 비운다(전체 층 버전과 같게) — 예전엔 화면에 없는 옛 객체만 비워졌다
+        if (`${state.currentBuildingId}_${state.currentFloor}` !== floorKey) {
+            window.showToast?.('층이 바뀌어 내용 비우기를 취소했습니다. 다시 해 주세요.', 'warning', 3500);
+            return;
+        }
+        const freshTargets = ((state.defects && state.defects[floorKey]) || []).filter((d) => d && C.hasContent(d, clearOpts));
+        if (!freshTargets.length) { window.showToast?.('이 층에는 비울 결함 내용이 없습니다.', 'info', 3000); return; }
         pushDefectHistory();
         let n = 0;
-        targets.forEach((d) => {
+        freshTargets.forEach((d) => {
             const photoCount = C.currentPhotoCount(d);
             const beforeIds = photoCount ? defectPhotoIdList(d, photoCount) : [];
             const changed = C.clearContentFields(d, clearOpts);
@@ -56310,7 +56393,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             measureUndoLast();
         }
     }, true);
-// @@app-part 12-survey-table.js sha=c0459c5cca5f — 원본은 app/12-survey-table.js (여기 말고 거기서 고칠 것)
+// @@app-part 12-survey-table.js sha=80f731006469 — 원본은 app/12-survey-table.js (여기 말고 거기서 고칠 것)
     // --- 10. SURVEY TABLE & ALBUM RENDERING ---
 
     // 상태조사표 컬럼 기본 정의 (화면/PDF/엑셀 공통). size와 crackWidth/crackLength는 상호 배타적으로
@@ -59255,7 +59338,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                 ux,
                 uy,
                 headLen,
-                useCircleTip: true,
+                useCircleTip,   // 2026-12-14 [B78] 화살표 모드(실측·기울기)에 늘 동그라미로 그려 줄기 끝이 떨어져 보였다
                 skipArrowHead: false
             });
         }

@@ -351,14 +351,18 @@ function readOfflineCopy(cacheDir, rootDir, urlStr, target) {
     return null;
 }
 function writeOfflineCopy(cacheDir, urlStr, data, mime) {
+    let tmp = '';
     try {
         const body = path.join(cacheDir, copyKey(urlStr));
-        const tmp = body + '.' + process.pid + '.' + Date.now() + '.tmp';
+        tmp = body + '.' + process.pid + '.' + Date.now() + '.tmp';
         fs.writeFileSync(tmp, data);
         fs.renameSync(tmp, body);
         fs.writeFileSync(body + '.mime', mime || '');
         fs.writeFileSync(body + '.meta', JSON.stringify({ mime: mime || '', v: versionToken(urlStr), appVersion: currentAppVersion(), at: Date.now() }));
-    } catch (_) { /* 사본은 덤 — 못 써도 화면은 그대로 */ }
+    } catch (_) { /* 사본은 덤 — 못 써도 화면은 그대로 */ } finally {
+        // 2026-12-14 [I36] 이름 바꾸기가 실패하면(파일 잠금·백신 검사) 임시 파일이 net-cache에 쌓였다 — 남았으면 지운다
+        if (tmp) { try { if (fs.existsSync(tmp)) fs.unlinkSync(tmp); } catch (_) { /* ignore */ } }
+    }
 }
 function withTimeout(promise, ms) {
     return new Promise(function (resolve, reject) {

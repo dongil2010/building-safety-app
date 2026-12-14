@@ -339,6 +339,33 @@
 
         function available() { return !!getPlugin(); }
 
+        /** 2026-12-14 [U43] 글자 복사 — 앱(copyText) 먼저, 안 되면 브라우저 클립보드 */
+        async function copyPlain(text) {
+            let ok = false;
+            try { if (plugin && plugin.copyText) ok = !!((await plugin.copyText({ text })) || {}).copied; } catch (_e) { ok = false; }
+            if (!ok) { try { await navigator.clipboard.writeText(text); ok = true; } catch (_e) { ok = false; } }
+            return ok;
+        }
+
+        /** [U43] 「진단:」 줄을 누르면 통째로 복사(오류 보고 때 화면 캡처 대신 붙여 넣기) */
+        function makeDiagCopyable(diag) {
+            if (!diag || diag.dataset.copyBound) return diag;
+            diag.dataset.copyBound = '1';
+            diag.setAttribute('role', 'button');
+            diag.setAttribute('tabindex', '0');
+            diag.title = '눌러서 진단 내용 복사';
+            diag.style.cursor = 'copy';
+            const run = async () => {
+                const text = String(diag.textContent || '').trim();
+                if (!text) return;
+                const ok = await copyPlain(text);
+                toast(ok ? '진단 내용을 복사했습니다. 문의할 때 붙여 넣어 주세요.' : '복사가 안 됩니다. 화면을 캡처해 보내 주세요.', ok ? 'success' : 'warning');
+            };
+            diag.addEventListener('click', run);
+            diag.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); run(); } });
+            return diag;
+        }
+
         function init(opts) {
             if (inited) return;
             plugin = getPlugin();
@@ -580,7 +607,7 @@
 
             const note = el('p', 'relay-off-note', '인터넷·서버 없이 기기끼리 바로 주고받습니다(안드로이드 앱끼리만). 받은 원본은 이 기기 갤러리 「스마트안전점검/현장전송」에도 남습니다.');
             const toSend = btn('relay-off-link', '이 기기로 찍어서 보내기 (사진 보내기 모드) →');
-            const diag = el('p', 'relay-diag');
+            const diag = makeDiagCopyable(el('p', 'relay-diag'));
 
             [status, fixBtn, qrWrap, wifi, count, actions, steps, manualToggle, manual, note, toSend, diag].forEach((x) => offlinePane.appendChild(x));
             lanBtn.addEventListener('click', toggleLan);
@@ -786,7 +813,7 @@
             [startBtn, lanBtn, retryBtn, fixBtn, manualBtn].forEach((b) => actions.appendChild(b));
             const manualWrap = el('div', 'rqv-manual');
             manualWrap.appendChild(buildManualForm(() => { qrManualOpen = false; renderQrScreen(); }));
-            const diag = el('p', 'relay-diag');
+            const diag = makeDiagCopyable(el('p', 'relay-diag'));
             [status, qr, wifi, hint, actions, manualWrap, diag].forEach((x) => body.appendChild(x));
             qrScreen.appendChild(head);
             qrScreen.appendChild(body);
@@ -935,7 +962,7 @@
             const retryBtn = mk2('psm-retry', '다시 자동 연결');
             manual.appendChild(mBtns);
             manual.appendChild(el('p', 'psm-manual-note', '연결되면 이 화면이 자동으로 받는 기기를 찾아 이어서 보냅니다. 「인터넷 없음」 경고가 떠도 「연결 유지」를 눌러 주세요.'));
-            const diag = el('p', 'relay-diag psm-diag');
+            const diag = makeDiagCopyable(el('p', 'relay-diag psm-diag'));
             diag.hidden = true;
 
             const help = el('p', 'psm-help', '찍은 사진은 이 폰 갤러리에 남기지 않고 받는 기기로만 보냅니다. 못 보낸 사진은 지우지 않고 기다렸다가 연결되면 자동으로 다시 보냅니다. 인터넷이 없어도 됩니다.');
@@ -984,7 +1011,11 @@
                 try { await shooter.shoot(); } catch (e) { toast(errText(e, '카메라를 열지 못했습니다.'), 'error'); }
                 renderSend();
             });
-            wifiBtn.addEventListener('click', () => plugin.openWifiSettings());
+            // 2026-12-14 [B81] 네이티브 실패를 잡는다(예전엔 처리 안 된 Promise 거부)
+            wifiBtn.addEventListener('click', () => {
+                Promise.resolve().then(() => plugin.openWifiSettings())
+                    .catch((e) => toast(errText(e, 'Wi-Fi 설정을 못 열었습니다.'), 'error'));
+            });
             stopBtn.addEventListener('click', async () => {
                 const q = Number(senderState && senderState.queued) || 0;
                 if (q > 0) {
@@ -998,27 +1029,30 @@
             });
             copyBtn.addEventListener('click', async () => {
                 const pw = (senderState && senderState.qrPassword) || '';
-                let ok = false;
-                try { if (plugin.copyText) ok = !!((await plugin.copyText({ text: pw })) || {}).copied; } catch (_e) { ok = false; }
-                if (!ok) { try { await navigator.clipboard.writeText(pw); ok = true; } catch (_e) { ok = false; } }
+                const ok = await copyPlain(pw);
                 toast(ok ? '암호를 복사했습니다. Wi-Fi 암호 칸에 붙여 넣으세요.' : '복사가 안 됩니다. 화면의 암호를 보고 입력해 주세요.', ok ? 'success' : 'warning');
             });
+            // 2026-12-14 [B81] 성공(경고도 없음)이면 true — 뒤따르는 안내 토스트가 오류·경고를 덮어쓰지 않게
             const callNative = async (name, fallbackMsg) => {
+                let ok = false;
                 try {
-                    if (typeof plugin[name] !== 'function') { await plugin.openWifiSettings(); return; }
+                    if (typeof plugin[name] !== 'function') { await plugin.openWifiSettings(); renderSend(); return false; }
                     const r = await plugin[name]();
                     if (r && r.message) toast(r.message, 'warning');
+                    else ok = true;
                     if (r && r.status) senderState = r.status;
                     else if (r && r.state) senderState = r;
                 } catch (e) { toast(errText(e, fallbackMsg), 'error'); }
                 renderSend();
+                return ok;
             };
             saveBtn.addEventListener('click', () => callNative('senderSaveWifi', 'Wi-Fi 저장 창을 못 열었습니다.'));
             openBtn.addEventListener('click', () => callNative('senderOpenWifiSettings', 'Wi-Fi 설정을 못 열었습니다.'));
             retryBtn.addEventListener('click', async () => {
                 if (typeof plugin.senderRetry !== 'function') { toast('「QR 스캔해서 연결」을 다시 눌러 주세요.', 'info'); return; }
-                await callNative('senderRetry', '다시 연결하지 못했습니다.');
-                toast('다시 연결합니다. 확인 창이 뜨면 「연결」을 눌러 주세요.', 'info');
+                if (await callNative('senderRetry', '다시 연결하지 못했습니다.')) {
+                    toast('다시 연결합니다. 확인 창이 뜨면 「연결」을 눌러 주세요.', 'info');
+                }
             });
             sendEls = { conn, title, detail, scan, shoot, sentB, queuedB, failedB, last, stopBtn, manual, mSsid, mPass, retryBtn, diag };
         }

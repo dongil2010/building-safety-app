@@ -1188,7 +1188,8 @@
             im.onerror = function () { URL.revokeObjectURL(url); setStatus('그림을 열지 못했습니다.', 'warn'); };
             im.src = url;
         };
-        $('file').addEventListener('change', function () { openFile(this.files[0]); });
+        // 2026-12-14 [U42] 꺼낸 뒤 비운다 — 같은 도면을 다시 고르면 change가 안 떠 다시 못 열었다
+        $('file').addEventListener('change', function () { var f = this.files && this.files[0]; this.value = ''; if (f) openFile(f); });
         var stage = $('stage');
         stage.addEventListener('dragover', function (ev) { ev.preventDefault(); });
         stage.addEventListener('drop', function (ev) { ev.preventDefault(); openFile(ev.dataTransfer.files[0]); });

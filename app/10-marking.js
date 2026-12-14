@@ -1876,6 +1876,17 @@
         const eg = gridFindGroup(grid, ge.editGroupId);
         const selF = ge.sel ? G.findLine(grid, ge.sel.lineId) : null;
         const ez = ge.zoneId ? G.findZone(grid, ge.zoneId) : null;
+        // 2026-12-14 [I35] 확인창을 기다리는 동안 층·건물이 바뀌었으면 멈추고, 아니면 지금 층의 행·열을 다시 읽어 고친다
+        // (기다리는 사이 동기화로 행·열이 새 객체로 바뀌면 옛 객체만 고쳐지고 화면엔 반영되지 않았다)
+        const gridKeyAtClick = getGridFloorKey();
+        const freshAfterConfirm = (groupId) => {
+            if (getGridFloorKey() !== gridKeyAtClick) {
+                window.showToast?.('층이 바뀌어 취소했습니다. 다시 눌러 주세요.', 'warning', 2500);
+                return null;
+            }
+            const g2 = getCurrentFloorGrid(true);
+            return { grid: g2, group: groupId ? gridFindGroup(g2, groupId) : null };
+        };
         if (act === 'zoneToPoly' && ez) {
             G.zoneToPolygon(ez);
             ge.tool = 'select';
@@ -1912,7 +1923,9 @@
         }
         if (act === 'delGroup' && eg) {
             if (eg.lines.length && !await window.appConfirm(`이 그룹의 선 ${eg.lines.length}개를 모두 지울까요?`)) return;
-            grid.groups = grid.groups.filter((g) => g.id !== eg.id);
+            const fr = freshAfterConfirm(eg.id);
+            if (!fr) return;
+            fr.grid.groups = fr.grid.groups.filter((g) => g.id !== eg.id);
             ge.editGroupId = null;
             if (ge.sel && ge.sel.groupId === eg.id) ge.sel = null;
             gridChanged();
@@ -1921,7 +1934,9 @@
         if (act === 'renumber' && eg) {
             if (eg.lines.length < 2) return;
             if (!await window.appConfirm(`이 그룹 선 ${eg.lines.length}개의 번호를 지금 보이는 위치 순서(${eg.axis === 'row' ? '위→아래' : '왼→오른'})로 다시 매길까요?\n개별 이름을 준 선은 이름 그대로입니다. 이미 넣은 마킹 위치는 「이 층 마킹에 위치 채우기」로 다시 맞춥니다.`)) return;
-            G.renumberBySpatialOrder(eg, gctx);
+            const fr = freshAfterConfirm(eg.id);
+            if (!fr || !fr.group) return;
+            G.renumberBySpatialOrder(fr.group, getGridCtx());
             gridChanged();
             window.showToast?.('위치 순서로 번호를 다시 매겼습니다.', 'success', 2000);
             return;
@@ -2047,7 +2062,9 @@
         if (act === 'clearAll') {
             const n = grid.groups.reduce((s, g) => s + g.lines.length, 0);
             if (!n || !await window.appConfirm(`이 층의 행·열 선 ${n}개를 모두 지울까요?`)) return;
-            grid.groups = [];
+            const fr = freshAfterConfirm(null);
+            if (!fr) return;
+            fr.grid.groups = [];
             ge.sel = null;
             ge.editGroupId = null;
             gridChanged();
@@ -2547,7 +2564,12 @@
                 touchDefectPositionUpdatedAt(m);
             });
         });
+        // 2026-12-14 [B77] 이 층을 올릴 대상으로 — 정리하고 바로 층을 바꾸면 서버에 안 올라갔다
+        if (typeof markFloorKeyDirty === 'function' && state.currentBuildingId && state.currentFloor) {
+            markFloorKeyDirty(`${state.currentBuildingId}_${state.currentFloor}`);
+        }
         saveStateToLocalStorage();
+        if (typeof scheduleSyncToFirebase === 'function') scheduleSyncToFirebase();
         drawCanvas();
         return ids.length;
     }
@@ -2615,8 +2637,10 @@
             }
             return;
         }
-        if ((e.ctrlKey || e.metaKey) && !e.shiftKey && (e.key === 'z' || e.key === 'Z') && (ge.orderUndo || ge.spacingUndo)) {
+        // 2026-12-14 [I34] 자판 위치(e.code)로도 — 한글 입력 상태면 e.key가 ㅋ·ㄹ이라 단축키가 안 됐다
+        if ((e.ctrlKey || e.metaKey) && !e.shiftKey && (e.key === 'z' || e.key === 'Z' || e.code === 'KeyZ') && (ge.orderUndo || ge.spacingUndo)) {
             // 행·열 번호 순서(뒤집기·오름/내림) 또는 간격 비율 되돌리기 — 가장 최근 것 하나
+            // (둘 중 하나를 기록하면 다른 하나는 비우므로(orderUndo/spacingUndo) 남아 있는 것이 늘 가장 최근 작업)
             e.preventDefault();
             e.stopImmediatePropagation();
             if (ge.spacingUndo) undoGridSpacingChange(); else undoGridOrderChange();
@@ -2632,7 +2656,7 @@
             else { setGridEditActive(false); return; }
             renderGridPanel();
             drawCanvas();
-        } else if ((e.key === 'f' || e.key === 'F') && !e.ctrlKey && !e.metaKey && !e.altKey && ge.sel) {
+        } else if ((e.key === 'f' || e.key === 'F' || e.code === 'KeyF') && !e.ctrlKey && !e.metaKey && !e.altKey && ge.sel) {
             // F = 꺾기 추가 토글 (선을 선택한 상태에서만, 버튼 「꺾기 추가」와 같은 동작)
             const gridF = getCurrentFloorGrid(false);
             if (!gridF || !gridLib().findLine(gridF, ge.sel.lineId)) return;
@@ -3406,7 +3430,7 @@
             d.location = next;
             touchDefectUpdatedAt(d);
         });
-        afterGridBulkChange(`마킹 ${plan.length}개의 상세위치를 「${detail}」(으)로 넣었습니다.`);
+        afterGridBulkChange(`마킹 ${plan.length}개의 상세위치를 「${detail}」${bsaJosaRo(detail)} 넣었습니다.`);
         return plan.length;
     }
     window.applyDetailLocationToSelection = applyDetailLocationToSelection;
@@ -4451,21 +4475,29 @@
         const outDefects = [];
         for (const u of plan.units) {
             const newGroupIds = new Map();
+            const idMap = new Map();      // [B76] 원본 id → 복사본 id
+            const unitCopies = [];
             for (const d of u.members) {
                 let c = JSON.parse(JSON.stringify(d));
                 if (mode === 'copy') {
                     c.id = generateDefectUniqueId(dk);
                     while (dstList.some((x) => x && x.id === c.id) || outDefects.some((x) => x.id === c.id)) c.id = generateDefectUniqueId(dk);
+                    idMap.set(d.id, c.id);
                     if (c.groupId) {
                         if (!newGroupIds.has(c.groupId)) newGroupIds.set(c.groupId, c.id);
                         c.groupId = newGroupIds.get(c.groupId);
                     }
                     delete c.photos; delete c.prevRoundPhotos; delete c.photoIds; delete c.prevRoundPhotoIds;
                     delete c.photoUrls; delete c.prevRoundPhotoUrls;
+                    // 2026-12-14 [B76] 원본의 사진 지움 기록·게이지 기록은 복사본에 붙이지 않는다 — 지움 기록은 새 사진과
+                    // 상관없고, 게이지는 번호(G-01)·비교사진 ID가 원본과 겹친다(게이지는 원본 층에만)
+                    delete c.photoState; delete c.prevPhotoState; delete c.photoOrderAt;
+                    delete c.crackGaugeLog; delete c.crackTipLog;
                     if (typeof cloneDefectPhotosForNewId === 'function') {
                         try { Object.assign(c, await cloneDefectPhotosForNewId(d, c.id)); } catch (e) { console.warn('[층 복사] 사진 복사 실패:', d.id, e); }
                     }
                     c.mapMarkedAt = now;
+                    unitCopies.push(c);
                 } else {
                     untrackDefectDeletion(dk, c.id);
                 }
@@ -4476,6 +4508,12 @@
                 if (c.groupId) c.groupUpdatedAt = bsaStampAfter(c.groupUpdatedAt);
                 outDefects.push(c);
             }
+            // [B76] 결함 통합으로 생긴 행(mergeSourceId)도 복사본끼리 잇는다 — 원본 층 마킹을 가리키면 통합 해제·조사표 연동이 끊겼다
+            unitCopies.forEach((c) => {
+                if (!c.mergeSourceId) return;
+                if (idMap.has(c.mergeSourceId)) c.mergeSourceId = idMap.get(c.mergeSourceId);
+                else delete c.mergeSourceId;
+            });
         }
         if (mode === 'move') {
             const movedIds = new Set(plan.members.map((d) => d.id));
@@ -4546,7 +4584,7 @@
         if (btn) {
             btn.disabled = !floor;
             const label = floor ? (floor.getAttribute('data-label') || floor.value) : '';
-            btn.textContent = floor ? `${label}(으)로 ${mode === 'move' ? '이동' : '복사'}` : (mode === 'move' ? '이동' : '복사');
+            btn.textContent = floor ? `${label}${bsaJosaRo(label)} ${mode === 'move' ? '이동' : '복사'}` : (mode === 'move' ? '이동' : '복사');
             btn.classList.toggle('btn-danger', mode === 'move');
         }
     }
@@ -4624,7 +4662,7 @@
             }
         } catch (e) {
             console.error('[층 복사·이동] 실패:', e);
-            window.showToast?.('마킹을 옮기지 못했습니다: ' + (e && e.message ? e.message : e), 'error', 4000);
+            window.showToast?.('마킹을 옮기지 못했습니다: ' + bsaErrKo(e), 'error', 4000);   // [T37]
         } finally {
             if (typeof window.hideLoading === 'function') window.hideLoading();
         }
@@ -4634,7 +4672,7 @@
         if (typeof renderSurveyTable === 'function') renderSurveyTable();
         drawCanvas();
         const range = res.first && res.last ? (res.first === res.last ? ` · ${formatDefectNoSeq(res.first)}` : ` · ${formatDefectNoSeq(res.first)}~${formatDefectNoSeq(res.last)}`) : '';
-        window.showToast?.(`마킹 ${res.n}개를 ${dstLabel}(으)로 ${mode === 'move' ? '이동' : '복사'}했습니다${range}`, 'success', 4000);
+        window.showToast?.(`마킹 ${res.n}개를 ${dstLabel}${bsaJosaRo(dstLabel)} ${mode === 'move' ? '이동' : '복사'}했습니다${range}`, 'success', 4000);   // [T38]
     }
 
     /**

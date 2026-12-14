@@ -2152,6 +2152,18 @@
         if (!ids.length || !value) return 0;
         const editHistoryApi = window.BSA && window.BSA.editHistory;
         let changedCount = 0;
+        // 2026-12-14 [B77] 바꿀 것이 있으면 먼저 되돌리기 기록(바뀌는 층 모두) — 예전엔 Ctrl+Z로 못 되돌렸다
+        const willKeys = new Set();
+        ids.forEach((id) => {
+            const loc = findDefectAcrossBuildingFloors(id);
+            const k = loc ? loc.floorKey : `${state.currentBuildingId}_${state.currentFloor}`;
+            const d = ((state.defects && state.defects[k]) || []).find((x) => x && x.id === id);
+            const ch = d ? getAmbiguousMemberChoices(d.component) : null;
+            if (d && ch && ch.indexOf(value) >= 0) willKeys.add(k);
+        });
+        if (!willKeys.size) return 0;
+        if (typeof pushDefectHistory === 'function') pushDefectHistory(Array.from(willKeys));
+        const changedKeys = new Set();
         ids.forEach((id) => {
             const located = findDefectAcrossBuildingFloors(id);
             const key = located ? located.floorKey : `${state.currentBuildingId}_${state.currentFloor}`;
@@ -2179,9 +2191,13 @@
                 } catch (_e) { /* 이력은 부가 기능 */ }
             }
             changedCount++;
+            changedKeys.add(key);
         });
         if (!changedCount) return 0;
+        // [B77] 바뀐 층을 올릴 대상으로(touch·저장만으로는 표시가 안 됐다)
+        if (typeof markFloorKeyDirty === 'function') changedKeys.forEach((k) => markFloorKeyDirty(k));
         saveStateToLocalStorage();
+        if (typeof scheduleSyncToFirebase === 'function') scheduleSyncToFirebase();
         // 같은 결함 수정창이 열려 있으면 부재 칸도 맞춘다
         const openPinId = document.getElementById('defectPinId')?.value;
         if (openPinId && ids.indexOf(openPinId) >= 0) {

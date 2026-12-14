@@ -2943,7 +2943,7 @@
                 ux,
                 uy,
                 headLen,
-                useCircleTip: true,
+                useCircleTip,   // 2026-12-14 [B78] 화살표 모드(실측·기울기)에 늘 동그라미로 그려 줄기 끝이 떨어져 보였다
                 skipArrowHead: false
             });
         }
