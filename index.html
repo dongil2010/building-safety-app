@@ -3754,7 +3754,8 @@
                 <button type="button" class="photo-annot-btn annotation-tool-btn" data-tool="eraser" title="지우개 — 문지르면 그린 것만 지워지고 사진은 그대로"><i class="fa-solid fa-eraser"></i><span>지우개</span></button>
                 <label class="photo-annot-field" title="색상"><span>색</span><input type="color" id="annotationColorPicker" value="#ef4444"></label>
                 <label class="photo-annot-field photo-annot-width" title="굵기"><span>굵기</span><input type="range" id="annotationLineWidth" min="2" max="12" step="1" value="4"></label>
-                <button type="button" id="btnUndoAnnotation" class="photo-annot-btn" title="되돌리기"><i class="fa-solid fa-rotate-left"></i><span>되돌리기</span></button>
+                <button type="button" id="btnUndoAnnotation" class="photo-annot-btn" title="되돌리기 (Ctrl+Z)"><i class="fa-solid fa-rotate-left"></i><span>되돌리기</span></button>
+                <button type="button" id="btnRedoAnnotation" class="photo-annot-btn" title="다시 실행 (Ctrl+Y)" disabled><i class="fa-solid fa-rotate-right"></i><span>다시 실행</span></button>
                 <button type="button" id="btnClearAnnotation" class="photo-annot-btn photo-annot-danger" title="모두 지우기"><i class="fa-solid fa-trash"></i><span>모두 지우기</span></button>
             </div>
             <div class="photo-annot-stage" id="photoAnnotationStage">

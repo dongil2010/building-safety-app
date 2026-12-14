@@ -136,7 +136,8 @@
             var score = Infinity;
             if (edge <= tol) score = edge;
             else if (d.kind === 'rect' && inPoly(sx, sy, p)) {
-                var area = Math.abs((p[2].sx - p[0].sx) * (p[2].sy - p[0].sy));
+                // 2026-12-14 [I41] 두 이웃 변의 외적 = 넓이 — 대각선 x·y 차 곱은 도면을 45° 돌리면 0이 돼 작은 사각형 우선이 깨졌다
+                var area = Math.abs((p[1].sx - p[0].sx) * (p[3].sy - p[0].sy) - (p[1].sy - p[0].sy) * (p[3].sx - p[0].sx));
                 score = tol + 1 + area / 1e6; // 안쪽은 테두리보다 뒤, 작은 사각형 먼저
             }
             if (score < bestScore) { bestScore = score; best = d; }

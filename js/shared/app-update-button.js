@@ -172,7 +172,9 @@
                         if (r.needPermission || /NEED_INSTALL_PERMISSION/.test(String(r.error || ''))) {
                             root.showToast('설정에서 이 앱의 “알 수 없는 앱 설치”를 허용한 뒤 「업데이트 받기」를 다시 눌러 주세요.', 'warning', 7000);
                         } else {
-                            root.showToast('앱을 받지 못했습니다. 인터넷을 확인하고 다시 눌러 주세요.', 'error', 5000);
+                            // 2026-12-14 [T41] 앱이 준 실제 까닭(서명·파일 확인값 등)을 보인다
+                            root.showToast(typeof apk.failureMessage === 'function'
+                                ? apk.failureMessage(r.error) : '앱을 받지 못했습니다. 인터넷을 확인하고 다시 눌러 주세요.', 'error', 6000);
                         }
                     }
                     return { apk: r };

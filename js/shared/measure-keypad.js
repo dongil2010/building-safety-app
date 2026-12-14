@@ -444,7 +444,6 @@
         else if (isNumTarget(el) && !numAccepts(el.value, k)) return;
         else res = insertAtCaret(el.value, s, e, k);
         if (res.value === el.value) return;
-        if (res.value === el.value && k === 'BS') return;
         el.value = res.value;
         try { el.setSelectionRange(res.caret, res.caret); } catch (_e) { /* ignore */ }
         state.dirty = true;
@@ -467,7 +466,8 @@
     function focusNextNum(el) {
         var scope = el.closest('.modal-overlay, .modal-card, form') || document.body;
         var list = Array.prototype.slice.call(scope.querySelectorAll('input')).filter(function (x) {
-            return isNumTarget(x) && x.offsetParent !== null;
+            // 2026-12-14 [B92] position: fixed 시트 안 칸은 offsetParent가 늘 null — 보이는지는 isFieldGone([I12])으로
+            return isNumTarget(x) && !isFieldGone(x);
         });
         var i = list.indexOf(el);
         var next = i >= 0 ? list[i + 1] : null;

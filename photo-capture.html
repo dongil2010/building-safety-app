@@ -228,10 +228,15 @@
     //   연동은 30분이면 끊기므로 하루면 넉넉하다. TTL 정책: firestore.indexes.json fieldOverrides(photos.expireAt)
     const RELAY_TTL_MS = 24 * 60 * 60 * 1000;
 
+    // 2026-12-14 [B90] 아직 줄이는(준비 중인) 사진 수 — 앨범에서 여러 장 고르면 한 장씩 준비하는데, 그 사이 첫 장이
+    // 다 가면 「창을 닫으셔도 됩니다」가 뜨고 닫기 경고도 풀려 나머지가 사라졌다. 보낼 것 = 대기 + 준비 중.
+    let preparingCount = 0;
+    function outstanding() { return pending.size + preparingCount; }
+
     function updateCounter() {
         const counterEl = document.getElementById('counter');
         if (!counterEl) return;
-        const waiting = pending.size;
+        const waiting = outstanding();
         counterEl.innerHTML = (sentCount > 0 ? `전송 ${sentCount}장` : '')
             + (waiting > 0 ? `<span class="pending">보내는 중·대기 ${waiting}장</span>` : '');
     }
@@ -254,7 +259,7 @@
             .then(() => relayAuth.signInAnonymously())
             .then(() => {
                 connected = true;
-                if (pending.size === 0) {
+                if (outstanding() === 0) {
                     statusEl.textContent = '태블릿과 연결됐습니다. 아래 버튼을 눌러 촬영하세요.';
                     statusEl.className = 'ok';
                 }
@@ -336,7 +341,7 @@
             sentCount += 1;
             vibrate(60);
             updateCounter();
-            if (pending.size === 0) {
+            if (outstanding() === 0) {
                 statusEl.textContent = '전송 완료! 계속 촬영하거나 창을 닫으셔도 됩니다.';
                 statusEl.className = 'ok';
             }
@@ -366,17 +371,18 @@
     }, 15000);
     // 못 보낸 사진이 남아 있으면 탭을 닫기 전에 경고(웹 카메라 촬영본은 폰 갤러리에도 안 남는다)
     window.addEventListener('beforeunload', (e) => {
-        if (pending.size === 0) return;
+        if (outstanding() === 0) return;
         e.preventDefault();
         e.returnValue = '';
     });
 
     cameraInput.addEventListener('change', (e) => {
         const file = e.target.files && e.target.files[0];
-        if (file) handlePickedFile(file);
+        if (file) { preparingCount += 1; handlePickedFile(file); }
     });
     albumInput.addEventListener('change', async (e) => {
         const files = Array.from((e.target.files) || []);
+        preparingCount += files.length;   // [B90] 고른 장 수를 먼저 센다
         for (const f of files) await handlePickedFile(f);
     });
 
@@ -410,12 +416,19 @@
             sendPhoto(entry); // 기다리지 않는다 — 전송 중에도 다음 사진을 찍을 수 있게
         } catch (err) {
             console.error(err);
-            badge.textContent = '실패';
+            // [B90] 준비에 실패한 빈 칸은 남기지 않는다 — 누르면 지우고, 잠시 뒤 저절로도 지운다
+            badge.textContent = '실패·눌러 지우기';
             badge.style.color = '#f87171';
+            wrap.classList.add('failed');
+            const drop = () => { try { wrap.remove(); } catch (_e) { /* ignore */ } };
+            wrap.addEventListener('click', drop);
+            setTimeout(drop, 8000);
             statusEl.textContent = (err && err.message) ? err.message : '사진을 준비하지 못했습니다. 다시 촬영해 주세요.';
             statusEl.className = 'err';
         } finally {
-            setPickEnabled(connected);
+            preparingCount = Math.max(0, preparingCount - 1);
+            // [B90] 앨범에서 고른 사진을 다 준비할 때까지는 버튼을 잠가 둔다(첫 장 뒤 바로 풀리던 것)
+            setPickEnabled(connected && preparingCount === 0);
             updateCounter();
         }
     }

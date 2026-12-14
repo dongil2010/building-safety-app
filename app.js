@@ -1,5 +1,5 @@
 // @@app-parts 자동 생성 파일 — 여기를 고치지 말고 app/ 조각을 고친 뒤 `node scripts/app-parts.js join` (CLAUDE.md 「app.js 조각」)
-// @@app-part 01-base.js sha=96f8e62689a4 — 원본은 app/01-base.js (여기 말고 거기서 고칠 것)
+// @@app-part 01-base.js sha=0a1e604f5700 — 원본은 app/01-base.js (여기 말고 거기서 고칠 것)
     /** 2026-12-13 [T26] 오류를 사람이 읽을 한글로(영어 원문이 안내에 그대로 나오지 않게) — js/core/error-ko.js */
     function bsaErrKo(e) {
         if (typeof window.describeErrorKo === 'function') return window.describeErrorKo(e);
@@ -27,6 +27,25 @@
         return '로';
     }
     window.bsaJosaRo = bsaJosaRo;
+
+    /** 2026-12-14 [T42] 앞말 끝에 받침이 있나 — 한글은 받침, 숫자는 읽는 소리(영·일·삼·육·칠·팔), 영문은 대략. 모르면 null */
+    function bsaHasBatchim(word) {
+        const t = String(word || '').replace(/[\s)\]}」』"'.]+$/, '');
+        const ch = t.slice(-1);
+        if (!ch) return null;
+        const code = ch.charCodeAt(0);
+        if (code >= 0xac00 && code <= 0xd7a3) return (code - 0xac00) % 28 !== 0;
+        if (/[0-9]/.test(ch)) return /[013678]/.test(ch);
+        if (/[lmnrbkpgt]/i.test(ch)) return true;
+        if (/[a-z]/i.test(ch)) return false;
+        return null;
+    }
+    /** 이/가 */
+    function bsaJosaIGa(word) { const b = bsaHasBatchim(word); return b === null ? '이(가)' : (b ? '이' : '가'); }
+    /** 을/를 */
+    function bsaJosaEulReul(word) { const b = bsaHasBatchim(word); return b === null ? '을(를)' : (b ? '을' : '를'); }
+    window.bsaJosaIGa = bsaJosaIGa;
+    window.bsaJosaEulReul = bsaJosaEulReul;
 /* ==========================================================================
    스마트 건축물 안전점검 현장점검 시스템 — UI 부트스트랩
    전역 상태·IndexedDB·이미지 헬퍼: js/core/state.js
@@ -15732,7 +15751,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         return 'ndtStrength';
     }
 
-// @@app-part 04-ndt-disp.js sha=1cbaac17276b — 원본은 app/04-ndt-disp.js (여기 말고 거기서 고칠 것)
+// @@app-part 04-ndt-disp.js sha=9e936d61a517 — 원본은 app/04-ndt-disp.js (여기 말고 거기서 고칠 것)
     // --- 바닥 수직변위: 그룹(NO.박스) + 다중 레벨 포인트 데이터 ---
     const NDT_DISPLACEMENT_COLORS = ['#ef4444', '#525252', '#f97316', '#22c55e', '#a855f7', '#eab308', '#06b6d4', '#ec4899'];
     // 등급 배지 — 색은 styles.css의 .ndt-grade-badge.g-a~e(라이트·다크 테마별)로 칠한다.
@@ -20670,7 +20689,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         summary.rows.forEach((r) => {
             const cur = r.floorCode === state.currentFloor;
             const cls = ['nfs-row', cur ? 'is-current' : '', r.total ? '' : 'is-empty'].filter(Boolean).join(' ');
-            html += `<tr class="${cls}" data-floor-code="${esc(r.floorCode)}" tabindex="0" title="${esc(r.label)}(으)로 이동">`
+            html += `<tr class="${cls}" data-floor-code="${esc(r.floorCode)}" tabindex="0" title="${esc(r.label)}${bsaJosaRo(r.label)} 이동">`
                 + `<td class="nfs-floor">${esc(r.label)}${cur ? ' <span class="nfs-cur-badge">현재</span>' : ''}</td>`
                 + cols.map((c) => (r.counts[c.cat]
                     ? `<td class="nfs-cell-link" data-cat="${esc(c.cat)}" title="${esc(r.label)} · ${esc(c.label)} 탭으로 이동">${cell(r.counts[c.cat])}</td>`
@@ -20698,7 +20717,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         if (btn) btn.focus();
     };
     window.closeNdtFloorSurveyModal = closeNdtFloorSurveyModal;
-// @@app-part 05-ndt-strength.js sha=5bd789c8d0b2 — 원본은 app/05-ndt-strength.js (여기 말고 거기서 고칠 것)
+// @@app-part 05-ndt-strength.js sha=83aedfe1009d — 원본은 app/05-ndt-strength.js (여기 말고 거기서 고칠 것)
     // --- 콘크리트 강도(반발경도) 추정 엔진 ---
     // 회사에서 쓰던 엑셀(반발경도-고강도포함) 자료를 그대로 옮겼다.
     // 각 행: [R, 0도 보정값, +90도 보정값, +45도 보정값, -45도 보정값, -90도 보정값]
@@ -24236,7 +24255,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         if (_ndtNumberHistory.undo.length > 30) _ndtNumberHistory.undo.shift();
         _ndtNumberHistory.redo = [];
         refreshAfterNdtNumberChange();
-        const swapMsg = plan.swapped ? ` · 원래 ${plan.to}는 ${plan.from}(으)로 서로 바꿈` : '';
+        const swapMsg = plan.swapped ? ` · 원래 ${plan.to}는 ${plan.from}${bsaJosaRo(plan.from)} 서로 바꿈` : '';
         window.showToast?.(`번호 ${plan.from} → ${plan.to}${swapMsg}`, 'success', plan.swapped ? 3600 : 1600);
         return true;
     }
@@ -26663,7 +26682,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         if (!dong) { window.showToast('동 이름을 입력해 주세요.', 'warning'); return false; }
         if (dong === cur) return false;
         if (dongNameTakenInSiteRound(siteKey, roundKey, dong, bldg.id)) {
-            window.showToast(`이 현장·회차에 "${dong}"이(가) 이미 있습니다.`, 'warning', 4000);
+            window.showToast(`이 현장·회차에 "${dong}"${bsaJosaIGa(dong)} 이미 있습니다.`, 'warning', 4000);
             return false;
         }
         // 2026-12-11 층 칸 경로에 동 이름이 들어가므로, 바꾸기 전 칸을 고정해 결함·비파괴가 빈 칸으로 가지 않게
@@ -26687,7 +26706,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         saveStateToLocalStorage();
         if (typeof syncStateToFirebase === 'function') syncStateToFirebase();
         if (typeof renderDashboard === 'function') renderDashboard();
-        window.showToast(cur ? `"${cur}" → "${dong}" 이름을 바꿨습니다.` : `동 이름을 "${dong}"(으)로 지정했습니다.`, 'success');
+        window.showToast(cur ? `"${cur}" → "${dong}" 이름을 바꿨습니다.` : `동 이름을 "${dong}"${bsaJosaRo(dong)} 지정했습니다.`, 'success');
         return true;
     };
 
@@ -26703,7 +26722,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             window.showToast('현장의 마지막 동은 여기서 지울 수 없습니다. 현장 전체를 지우려면 「현장 정보 수정」의 삭제를 사용해 주세요.', 'warning', 6000);
             return false;
         }
-        const typed = await window.appPrompt(`삭제하려면 동 이름 「${label}」을(를) 그대로 입력하세요.`, '', { title: '동 삭제', danger: true });
+        const typed = await window.appPrompt(`삭제하려면 동 이름 「${label}」${bsaJosaEulReul(label)} 그대로 입력하세요.`, '', { title: '동 삭제', danger: true });
         if (typed == null) return false;
         if (normalizeDongLabel(typed) !== label) {
             window.showToast('입력한 이름이 달라 삭제하지 않았습니다.', 'warning');
@@ -26712,7 +26731,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         const defectCount = typeof countBuildingDefects === 'function' ? countBuildingDefects(bldg) : 0;
         const sameRoundLeft = siteActive.filter((b) => b.id !== bldg.id && getBuildingSurveyRoundKey(b) === roundKey).length;
         if (!await window.confirmDelete(
-            `동 「${label}」을(를) 휴지통으로 보낼까요?\n\n` +
+            `동 「${label}」${bsaJosaEulReul(label)} 휴지통으로 보낼까요?\n\n` +
             `· 현장: ${siteKey} · ${formatSurveyRoundLabel(roundKey)}\n` +
             // 2026-12-02 이 기기에 받아 둔 층만 센다 — 다른 기기에서 작업한 건물도 0건으로 보일 수 있다
             `· 도면 ${(bldg.floorsList || []).length}개 층 · 결함 ${defectCount}건(이 기기에 받아 둔 층 기준 — 다른 기기에서 넣은 결함은 안 셀 수 있음) · 도면·사진은 휴지통 보관 중에는 그대로 남습니다.\n` +
@@ -26720,7 +26739,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             (sameRoundLeft === 0 ? '\n\n※ 이 회차의 마지막 동입니다. 삭제하면 이 회차가 목록에서 사라집니다.' : '')
         )) return false;
         if (window.moveBuildingToTrash(bldg)) {
-            window.showToast(`동 「${label}」을(를) 휴지통으로 옮겼습니다. 30일 내 복원 가능`, 'success', 5000);
+            window.showToast(`동 「${label}」${bsaJosaEulReul(label)} 휴지통으로 옮겼습니다. 30일 내 복원 가능`, 'success', 5000);
             return true;
         }
         return false;
@@ -27065,7 +27084,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             ? '\n\n※ 이 현장의 마지막 회차입니다. 삭제 후 회차 목록이 비며, 「회차 추가하기」로 다시 만들 수 있습니다.'
             : '';
         if (!await window.confirmDelete(
-            `회차 「${roundLabel}」을(를) 휴지통으로 보낼까요?\n\n` +
+            `회차 「${roundLabel}」${bsaJosaEulReul(roundLabel)} 휴지통으로 보낼까요?\n\n` +
             `· 현장: ${siteKey}\n` +
             `· 점검(동) ${members.length}개 · 결함 ${defectCount}건` +
             dongHint + '\n\n' +
@@ -27162,7 +27181,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             return;
         }
         if (siteRoundAlreadyHasDong(siteKey, roundKey, dong)) {
-            window.showToast(`이 회차에 "${dong}"이(가) 이미 있습니다.`, 'warning', 4000);
+            window.showToast(`이 회차에 "${dong}"${bsaJosaIGa(dong)} 이미 있습니다.`, 'warning', 4000);
             return;
         }
         const sourceId = document.getElementById('addDongCloneSource')?.value;
@@ -27344,7 +27363,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         return bestKey;
     }
 
-// @@app-part 06-defect-edit.js sha=e6ce03667caf — 원본은 app/06-defect-edit.js (여기 말고 거기서 고칠 것)
+// @@app-part 06-defect-edit.js sha=27435f4aae8c — 원본은 app/06-defect-edit.js (여기 말고 거기서 고칠 것)
     // --- 결함 회차 일괄 재지정 모달 ---
     // 건물 전체(또는 현재 층)가 잘못된 회차로 통째로 등록됐을 때, 결함들의 surveyRound를
     // 한번에 올바른 값으로 옮기는 관리자용 복구 기능. 결함 내용은 건드리지 않고 회차 값만 바꾼다.
@@ -27384,9 +27403,11 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         const count = countSurveyReassignMatches(bldg, fromKey, wholeBuilding);
         const fromLabel = fromKey.replace('_', ' ');
         const toLabel = toKey.replace('_', ' ');
+        // 2026-12-14 [T42] 층 코드(006·EXT_1) 대신 층 이름, 조사는 받침에 맞춰
+        const floorName = (typeof window.getFloorLabelFromCode === 'function' && window.getFloorLabelFromCode(state.currentFloor)) || state.currentFloor;
         previewEl.textContent = count > 0
-            ? `"${fromLabel}"로 등록된 결함 ${count}건을 "${toLabel}"(으)로 옮깁니다. (${wholeBuilding ? '건물 전체 층' : state.currentFloor + '만'})`
-            : `"${fromLabel}"로 등록된 결함이 없습니다.`;
+            ? `"${fromLabel}"${bsaJosaRo(fromLabel)} 등록된 결함 ${count}건을 "${toLabel}"${bsaJosaRo(toLabel)} 옮깁니다. (${wholeBuilding ? '건물 전체 층' : floorName + '만'})`
+            : `"${fromLabel}"${bsaJosaRo(fromLabel)} 등록된 결함이 없습니다.`;
     }
 
     window.openSurveyRoundReassignModal = function() {
@@ -27432,8 +27453,9 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         }
         const fromLabel = fromKey.replace('_', ' ');
         const toLabel = toKey.replace('_', ' ');
-        const scopeLabel = wholeBuilding ? '이 건물 전체 층' : `${state.currentFloor}만`;
-        const ok = await window.appConfirm(`"${fromLabel}"로 등록된 결함 ${count}건을 "${toLabel}"(으)로 재지정합니다.\n대상: ${scopeLabel}\n\n이 작업은 되돌릴 수 없습니다. 계속할까요?`);
+        const scopeLabel = wholeBuilding ? '이 건물 전체 층'
+            : `${(typeof window.getFloorLabelFromCode === 'function' && window.getFloorLabelFromCode(state.currentFloor)) || state.currentFloor}만`;   // [T42]
+        const ok = await window.appConfirm(`"${fromLabel}"${bsaJosaRo(fromLabel)} 등록된 결함 ${count}건을 "${toLabel}"${bsaJosaRo(toLabel)} 재지정합니다.\n대상: ${scopeLabel}\n\n이 작업은 되돌릴 수 없습니다. 계속할까요?`);
         if (!ok) return;
 
         const keys = getSurveyReassignScopeKeys(bldg, wholeBuilding);
@@ -27468,7 +27490,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         if (typeof drawCanvas === 'function') drawCanvas();
 
         const twinNote = droppedTwins > 0 ? ` · 겹친 마킹 ${droppedTwins}건 제거` : '';
-        window.showToast(`결함 ${changed}건을 "${toLabel}"(으)로 재지정했습니다.${twinNote}`, 'success', 5000);
+        window.showToast(`결함 ${changed}건을 "${toLabel}"${bsaJosaRo(toLabel)} 재지정했습니다.${twinNote}`, 'success', 5000);
         updateSurveyReassignPreview();
     }
 
@@ -71521,7 +71543,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         }
     });
 
-// @@app-part 14-extras.js sha=293bc55e7c9e — 원본은 app/14-extras.js (여기 말고 거기서 고칠 것)
+// @@app-part 14-extras.js sha=11d4b8ab38aa — 원본은 app/14-extras.js (여기 말고 거기서 고칠 것)
     // ==========================================================================
     // 🛠️ 6대 추천 개선 및 신규 기능 모듈 (100% 한글 주석 & 독립 보조엔진)
     // ==========================================================================
@@ -71659,6 +71681,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
     let annotationCtx = null;
     let currentAnnotationTool = 'pen';
     let annotationOps = [];        // 확정된 그림 목록
+    let annotationRedoOps = [];    // 2026-12-14 [U47] 되돌린 그림(새로 그리기 전까지 「다시 실행」으로 복구)
     let annotationDraft = null;    // 지금 그리는 중인 것
     let annotationPointerId = null;
     let annotationBase = null;     // 사진 + 확정된 그림(화면 밖 캔버스) — 저장도 이걸로
@@ -71675,6 +71698,16 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
     }
     window.isPhotoAnnotationModalOpen = isPhotoAnnotationModalOpen;
 
+    /** 2026-12-14 [B94] 화면 밖 캔버스(사진 + 그림, 최대 2000×1500 두 장 ≈ 24MB)도 바로 비운다 — null만 넣으면 폰 WebView가 늦게 돌려줬다 */
+    function releaseAnnotationOffscreen() {
+        [annotationBase, annotationInk].forEach((c) => { if (c) { try { c.width = 0; c.height = 0; } catch (_e) { /* ignore */ } } });
+    }
+
+    function syncAnnotationRedoBtn() {
+        const b = document.getElementById('btnRedoAnnotation');
+        if (b) b.disabled = !annotationRedoOps.length;
+    }
+
     function closePhotoAnnotationModal() {
         const modal = document.getElementById('photoAnnotationModal');
         if (modal) {
@@ -71684,8 +71717,10 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         annotationOpenSeq++;
         targetPhotoCallback = null;
         annotationOps = [];
+        annotationRedoOps = [];
         annotationDraft = null;
         annotationPointerId = null;
+        releaseAnnotationOffscreen();
         annotationBase = null;
         annotationBaseCtx = null;
         annotationInk = null;
@@ -71705,8 +71740,11 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         annotationCanvas = canvas;
         annotationCtx = canvas.getContext('2d');
         annotationOps = [];
+        annotationRedoOps = [];
+        syncAnnotationRedoBtn();
         annotationDraft = null;
         annotationPointerId = null;
+        releaseAnnotationOffscreen();   // [B94]
         annotationBase = null;
         annotationBaseCtx = null;
         annotationInk = null;
@@ -71864,6 +71902,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
     function commitAnnotationOp(op) {
         if (!op || !annotationInkCtx) return;
         annotationOps.push(op);
+        if (annotationRedoOps.length) { annotationRedoOps = []; syncAnnotationRedoBtn(); }   // 새로 그리면 다시 실행은 사라진다
         // 지우개 획은 지우는 동안 이미 그림 층에 반영됐다(두 번 지우면 가장자리가 더 깎인다)
         if (op.tool !== 'eraser') drawAnnotationOp(annotationInkCtx, op);
         composeAnnotationBase();
@@ -71876,7 +71915,16 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
 
     function undoPhotoAnnotation() {
         if (annotationDraft || !annotationOps.length) return;
-        annotationOps.pop();
+        annotationRedoOps.push(annotationOps.pop());   // [U47]
+        syncAnnotationRedoBtn();
+        rebuildAnnotationBase();
+    }
+
+    /** [U47] 되돌린 그림을 다시 */
+    function redoPhotoAnnotation() {
+        if (annotationDraft || !annotationRedoOps.length) return;
+        annotationOps.push(annotationRedoOps.pop());
+        syncAnnotationRedoBtn();
         rebuildAnnotationBase();
     }
 
@@ -71994,6 +72042,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         });
 
         document.getElementById('btnUndoAnnotation')?.addEventListener('click', undoPhotoAnnotation);
+        document.getElementById('btnRedoAnnotation')?.addEventListener('click', redoPhotoAnnotation);
 
         document.getElementById('btnClearAnnotation')?.addEventListener('click', async () => {
             if (!annotationOps.length) return;
@@ -72001,6 +72050,8 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             if (!await window.confirmDelete('사진 위 마킹을 모두 지울까요?')) return;
             if (seq !== annotationOpenSeq) return;
             annotationOps = [];
+            annotationRedoOps = [];
+            syncAnnotationRedoBtn();
             rebuildAnnotationBase();
         });
 
@@ -72031,10 +72082,16 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                 e.preventDefault();
                 e.stopPropagation();
                 closePhotoAnnotationModal();
-            } else if ((e.ctrlKey || e.metaKey) && !e.shiftKey && (e.key === 'z' || e.key === 'Z')) {
+            } else if ((e.ctrlKey || e.metaKey) && !e.shiftKey && (e.key === 'z' || e.key === 'Z' || e.code === 'KeyZ')) {
+                // 2026-12-14 [I41] 자판 위치(e.code)로도 — 한글 입력 상태면 e.key가 ㅋ라 안 됐다
                 e.preventDefault();
                 e.stopPropagation();
                 undoPhotoAnnotation();
+            } else if ((e.ctrlKey || e.metaKey) && (e.key === 'y' || e.key === 'Y' || e.code === 'KeyY'
+                || (e.shiftKey && (e.key === 'z' || e.key === 'Z' || e.code === 'KeyZ')))) {
+                e.preventDefault();   // [U47] Ctrl+Y · Ctrl+Shift+Z = 다시 실행
+                e.stopPropagation();
+                redoPhotoAnnotation();
             }
         }, true);
     }
@@ -72074,6 +72131,9 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                     } else {
                         inputField.value = transcript;
                     }
+                    // 2026-12-14 [B91] 손으로 친 것처럼 알린다 — 자동 반영·일괄 수정 바뀐 칸 표시가 음성 입력을 놓쳤다
+                    inputField.dispatchEvent(new Event('input', { bubbles: true }));
+                    inputField.dispatchEvent(new Event('change', { bubbles: true }));
                 }
             };
 

@@ -4936,7 +4936,7 @@
         summary.rows.forEach((r) => {
             const cur = r.floorCode === state.currentFloor;
             const cls = ['nfs-row', cur ? 'is-current' : '', r.total ? '' : 'is-empty'].filter(Boolean).join(' ');
-            html += `<tr class="${cls}" data-floor-code="${esc(r.floorCode)}" tabindex="0" title="${esc(r.label)}(으)로 이동">`
+            html += `<tr class="${cls}" data-floor-code="${esc(r.floorCode)}" tabindex="0" title="${esc(r.label)}${bsaJosaRo(r.label)} 이동">`
                 + `<td class="nfs-floor">${esc(r.label)}${cur ? ' <span class="nfs-cur-badge">현재</span>' : ''}</td>`
                 + cols.map((c) => (r.counts[c.cat]
                     ? `<td class="nfs-cell-link" data-cat="${esc(c.cat)}" title="${esc(r.label)} · ${esc(c.label)} 탭으로 이동">${cell(r.counts[c.cat])}</td>`

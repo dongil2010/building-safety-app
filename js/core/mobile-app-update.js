@@ -150,6 +150,20 @@
         return { ok: true, via: 'browser' };
     }
 
+    /**
+     * 2026-12-14 [T41] 받기 실패 안내 — 앱(AppUpdatePlugin)이 준 한글 까닭(파일 확인값·서명 불일치·허용 안 된 주소 등)은
+     * 그대로 보이고, 영문 오류만 한글 설명(describeErrorKo) 또는 인터넷 확인으로. 예전엔 무엇이든 「인터넷을 확인」이었다.
+     * again: 끝말(「다시 눌러 주세요」/「다시 열어 주세요」)
+     */
+    function failureMessage(rawMsg, again) {
+        var tail = again || '다시 눌러 주세요';
+        var msg = String(rawMsg || '').replace(/^Error:\s*/, '').trim();
+        if (/[가-힣]/.test(msg)) return '앱을 받지 못했습니다: ' + msg;
+        var netLike = !msg || /network|timeout|timed out|failed to fetch|unable to resolve|connect|socket|offline|ECONN|EAI_AGAIN|IOException/i.test(msg);
+        if (!netLike && typeof root.describeErrorKo === 'function') return '앱을 받지 못했습니다. ' + root.describeErrorKo(msg) + ' ' + tail + '.';
+        return '앱을 받지 못했습니다. 인터넷을 확인하고 ' + tail + '.';
+    }
+
     /** okText: 확인 버튼 글자 — 2026-12-13 [T16] 설정 열기 질문에도 「받기」가 뜨던 것 */
     async function ask(message, okText) {
         if (typeof root.appConfirm === 'function') {
@@ -187,7 +201,7 @@
                     try { await plugin.openUnknownSourcesSettings(); } catch (_e2) { /* ignore */ }
                 }
             } else if (typeof root.showToast === 'function') {
-                root.showToast('앱을 받지 못했습니다. 인터넷을 확인하고 다시 열어 주세요.', 'error', 5000);
+                root.showToast(failureMessage(msg, '다시 열어 주세요'), 'error', 6000);   // [T41]
             }
             return { ok: false, error: msg };
         }
@@ -197,6 +211,7 @@
         BUCKET: BUCKET,
         MANIFEST_PATH: MANIFEST_PATH,
         storageMediaUrl: storageMediaUrl,
+        failureMessage: failureMessage,
         parseManifest: parseManifest,
         installArgs: installArgs,
         shouldOffer: shouldOffer,

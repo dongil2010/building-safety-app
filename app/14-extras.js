@@ -136,6 +136,7 @@
     let annotationCtx = null;
     let currentAnnotationTool = 'pen';
     let annotationOps = [];        // 확정된 그림 목록
+    let annotationRedoOps = [];    // 2026-12-14 [U47] 되돌린 그림(새로 그리기 전까지 「다시 실행」으로 복구)
     let annotationDraft = null;    // 지금 그리는 중인 것
     let annotationPointerId = null;
     let annotationBase = null;     // 사진 + 확정된 그림(화면 밖 캔버스) — 저장도 이걸로
@@ -152,6 +153,16 @@
     }
     window.isPhotoAnnotationModalOpen = isPhotoAnnotationModalOpen;
 
+    /** 2026-12-14 [B94] 화면 밖 캔버스(사진 + 그림, 최대 2000×1500 두 장 ≈ 24MB)도 바로 비운다 — null만 넣으면 폰 WebView가 늦게 돌려줬다 */
+    function releaseAnnotationOffscreen() {
+        [annotationBase, annotationInk].forEach((c) => { if (c) { try { c.width = 0; c.height = 0; } catch (_e) { /* ignore */ } } });
+    }
+
+    function syncAnnotationRedoBtn() {
+        const b = document.getElementById('btnRedoAnnotation');
+        if (b) b.disabled = !annotationRedoOps.length;
+    }
+
     function closePhotoAnnotationModal() {
         const modal = document.getElementById('photoAnnotationModal');
         if (modal) {
@@ -161,8 +172,10 @@
         annotationOpenSeq++;
         targetPhotoCallback = null;
         annotationOps = [];
+        annotationRedoOps = [];
         annotationDraft = null;
         annotationPointerId = null;
+        releaseAnnotationOffscreen();
         annotationBase = null;
         annotationBaseCtx = null;
         annotationInk = null;
@@ -182,8 +195,11 @@
         annotationCanvas = canvas;
         annotationCtx = canvas.getContext('2d');
         annotationOps = [];
+        annotationRedoOps = [];
+        syncAnnotationRedoBtn();
         annotationDraft = null;
         annotationPointerId = null;
+        releaseAnnotationOffscreen();   // [B94]
         annotationBase = null;
         annotationBaseCtx = null;
         annotationInk = null;
@@ -341,6 +357,7 @@
     function commitAnnotationOp(op) {
         if (!op || !annotationInkCtx) return;
         annotationOps.push(op);
+        if (annotationRedoOps.length) { annotationRedoOps = []; syncAnnotationRedoBtn(); }   // 새로 그리면 다시 실행은 사라진다
         // 지우개 획은 지우는 동안 이미 그림 층에 반영됐다(두 번 지우면 가장자리가 더 깎인다)
         if (op.tool !== 'eraser') drawAnnotationOp(annotationInkCtx, op);
         composeAnnotationBase();
@@ -353,7 +370,16 @@
 
     function undoPhotoAnnotation() {
         if (annotationDraft || !annotationOps.length) return;
-        annotationOps.pop();
+        annotationRedoOps.push(annotationOps.pop());   // [U47]
+        syncAnnotationRedoBtn();
+        rebuildAnnotationBase();
+    }
+
+    /** [U47] 되돌린 그림을 다시 */
+    function redoPhotoAnnotation() {
+        if (annotationDraft || !annotationRedoOps.length) return;
+        annotationOps.push(annotationRedoOps.pop());
+        syncAnnotationRedoBtn();
         rebuildAnnotationBase();
     }
 
@@ -471,6 +497,7 @@
         });
 
         document.getElementById('btnUndoAnnotation')?.addEventListener('click', undoPhotoAnnotation);
+        document.getElementById('btnRedoAnnotation')?.addEventListener('click', redoPhotoAnnotation);
 
         document.getElementById('btnClearAnnotation')?.addEventListener('click', async () => {
             if (!annotationOps.length) return;
@@ -478,6 +505,8 @@
             if (!await window.confirmDelete('사진 위 마킹을 모두 지울까요?')) return;
             if (seq !== annotationOpenSeq) return;
             annotationOps = [];
+            annotationRedoOps = [];
+            syncAnnotationRedoBtn();
             rebuildAnnotationBase();
         });
 
@@ -508,10 +537,16 @@
                 e.preventDefault();
                 e.stopPropagation();
                 closePhotoAnnotationModal();
-            } else if ((e.ctrlKey || e.metaKey) && !e.shiftKey && (e.key === 'z' || e.key === 'Z')) {
+            } else if ((e.ctrlKey || e.metaKey) && !e.shiftKey && (e.key === 'z' || e.key === 'Z' || e.code === 'KeyZ')) {
+                // 2026-12-14 [I41] 자판 위치(e.code)로도 — 한글 입력 상태면 e.key가 ㅋ라 안 됐다
                 e.preventDefault();
                 e.stopPropagation();
                 undoPhotoAnnotation();
+            } else if ((e.ctrlKey || e.metaKey) && (e.key === 'y' || e.key === 'Y' || e.code === 'KeyY'
+                || (e.shiftKey && (e.key === 'z' || e.key === 'Z' || e.code === 'KeyZ')))) {
+                e.preventDefault();   // [U47] Ctrl+Y · Ctrl+Shift+Z = 다시 실행
+                e.stopPropagation();
+                redoPhotoAnnotation();
             }
         }, true);
     }
@@ -551,6 +586,9 @@
                     } else {
                         inputField.value = transcript;
                     }
+                    // 2026-12-14 [B91] 손으로 친 것처럼 알린다 — 자동 반영·일괄 수정 바뀐 칸 표시가 음성 입력을 놓쳤다
+                    inputField.dispatchEvent(new Event('input', { bubbles: true }));
+                    inputField.dispatchEvent(new Event('change', { bubbles: true }));
                 }
             };
 

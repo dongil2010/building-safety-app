@@ -38,12 +38,17 @@
         function prefetch() {
             if (ready || fetching || !pendingSha) return Promise.resolve(ready);
             fetching = true;
+            // 2026-12-14 [B93] 받기 시작한 버전을 기억 — 받는 사이 더 새 버전(sha2)이 오면, 끝난 옛 받기가
+            // sha2까지 받은 것처럼 ready를 켰다. 그때는 새 버전을 다시 받는다.
+            var targetSha = pendingSha;
             return Promise.resolve().then(function () { return o.prefetch(); }).then(function (ok) {
                 fetching = false;
+                if (targetSha !== pendingSha) return prefetch();
                 ready = ok !== false;   // 끊겼으면 다음 확인 때 다시 받는다
                 return ready;
             }, function () {
                 fetching = false;
+                if (targetSha !== pendingSha) return prefetch();
                 return false;
             });
         }

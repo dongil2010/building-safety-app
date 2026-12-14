@@ -38,9 +38,11 @@
         const count = countSurveyReassignMatches(bldg, fromKey, wholeBuilding);
         const fromLabel = fromKey.replace('_', ' ');
         const toLabel = toKey.replace('_', ' ');
+        // 2026-12-14 [T42] 층 코드(006·EXT_1) 대신 층 이름, 조사는 받침에 맞춰
+        const floorName = (typeof window.getFloorLabelFromCode === 'function' && window.getFloorLabelFromCode(state.currentFloor)) || state.currentFloor;
         previewEl.textContent = count > 0
-            ? `"${fromLabel}"로 등록된 결함 ${count}건을 "${toLabel}"(으)로 옮깁니다. (${wholeBuilding ? '건물 전체 층' : state.currentFloor + '만'})`
-            : `"${fromLabel}"로 등록된 결함이 없습니다.`;
+            ? `"${fromLabel}"${bsaJosaRo(fromLabel)} 등록된 결함 ${count}건을 "${toLabel}"${bsaJosaRo(toLabel)} 옮깁니다. (${wholeBuilding ? '건물 전체 층' : floorName + '만'})`
+            : `"${fromLabel}"${bsaJosaRo(fromLabel)} 등록된 결함이 없습니다.`;
     }
 
     window.openSurveyRoundReassignModal = function() {
@@ -86,8 +88,9 @@
         }
         const fromLabel = fromKey.replace('_', ' ');
         const toLabel = toKey.replace('_', ' ');
-        const scopeLabel = wholeBuilding ? '이 건물 전체 층' : `${state.currentFloor}만`;
-        const ok = await window.appConfirm(`"${fromLabel}"로 등록된 결함 ${count}건을 "${toLabel}"(으)로 재지정합니다.\n대상: ${scopeLabel}\n\n이 작업은 되돌릴 수 없습니다. 계속할까요?`);
+        const scopeLabel = wholeBuilding ? '이 건물 전체 층'
+            : `${(typeof window.getFloorLabelFromCode === 'function' && window.getFloorLabelFromCode(state.currentFloor)) || state.currentFloor}만`;   // [T42]
+        const ok = await window.appConfirm(`"${fromLabel}"${bsaJosaRo(fromLabel)} 등록된 결함 ${count}건을 "${toLabel}"${bsaJosaRo(toLabel)} 재지정합니다.\n대상: ${scopeLabel}\n\n이 작업은 되돌릴 수 없습니다. 계속할까요?`);
         if (!ok) return;
 
         const keys = getSurveyReassignScopeKeys(bldg, wholeBuilding);
@@ -122,7 +125,7 @@
         if (typeof drawCanvas === 'function') drawCanvas();
 
         const twinNote = droppedTwins > 0 ? ` · 겹친 마킹 ${droppedTwins}건 제거` : '';
-        window.showToast(`결함 ${changed}건을 "${toLabel}"(으)로 재지정했습니다.${twinNote}`, 'success', 5000);
+        window.showToast(`결함 ${changed}건을 "${toLabel}"${bsaJosaRo(toLabel)} 재지정했습니다.${twinNote}`, 'success', 5000);
         updateSurveyReassignPreview();
     }
 

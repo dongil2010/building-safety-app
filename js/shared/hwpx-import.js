@@ -7,8 +7,18 @@
     const HP_NS = 'http://www.hancom.co.kr/hwpml/2011/paragraph';
     const HS_NS = 'http://www.hancom.co.kr/hwpml/2011/section';
 
+    /**
+     * 문단 자기 글자 — 문단 안에 든 표(<hp:tbl>)의 글자는 뺀다.
+     * 2026-12-14 [B89] 앱 1·2종 HWPX는 층 제목(「1) 지하1층」)과 첫 상태조사표가 같은 문단에 있어, 표 글자까지 합치면
+     * 층 이름에 표 전체 글자가 붙었다(js/report/summary-page.js ownText와 같은 규칙).
+     */
     function paraText(p) {
-        return Array.from(p.getElementsByTagNameNS(HP_NS, 't')).map((t) => t.textContent || '').join('').trim();
+        return Array.from(p.getElementsByTagNameNS(HP_NS, 't')).filter((t) => {
+            for (let n = t.parentNode; n && n !== p; n = n.parentNode) {
+                if (n.localName === 'tbl') return false;
+            }
+            return true;
+        }).map((t) => t.textContent || '').join('').trim();
     }
 
     /** 2026-12-13 [B33] 줄바꿈(<hp:lineBreak/>)·탭 자리는 빈칸 */
@@ -270,9 +280,10 @@
     function extractStatusTablesFromBlock(ps, startIdx, endIdx, preferGrade3) {
         const defects = [];
         let grade3 = !!preferGrade3;
-        for (let i = startIdx + 1; i < endIdx; i++) {
+        // [B89] 제목 문단 안에 첫 쪽 조사표가 들어 있다 — 제목 문단부터 본다(예전엔 다음 문단부터라 1~15번 행이 빠졌다)
+        for (let i = Math.max(0, startIdx); i < endIdx; i++) {
             const txt = paraText(ps[i]);
-            if (/^사진1/.test(txt)) break;
+            if (i !== startIdx && /^사진1/.test(txt)) break;
             const tbls = Array.from(ps[i].getElementsByTagNameNS(HP_NS, 'tbl'));
             tbls.forEach((tbl) => {
                 const rows = tableRows(tbl);
@@ -345,12 +356,19 @@
     window.parseHwpxSurveyImport = async function (buffer, opts) {
         if (typeof JSZip === 'undefined') throw new Error('JSZip 라이브러리가 없습니다.');
         const zip = await JSZip.loadAsync(buffer);
-        const secPath = zip.file('Contents/section1.xml') ? 'Contents/section1.xml' : 'Contents/section0.xml';
-        const secFile = zip.file(secPath);
-        if (!secFile) throw new Error('HWPX 본문(section0/1)을 찾지 못했습니다.');
-        const xmlStr = await secFile.async('string');
-        const xmlDoc = new DOMParser().parseFromString(xmlStr, 'text/xml');
-        const ps = secTopParagraphs(xmlDoc);
+        // [B89] 모든 본문 구역(section0, section1, section2 …)을 번호순으로 — 예전엔 하나만 읽어 다른 구역의 층이 빠졌다
+        const secPaths = Object.keys(zip.files)
+            .map((name) => { const m = name.match(/^Contents\/section(\d+)\.xml$/); return m ? { name, n: parseInt(m[1], 10) } : null; })
+            .filter(Boolean)
+            .sort((a, b) => a.n - b.n)
+            .map((x) => x.name);
+        if (!secPaths.length) throw new Error('HWPX 본문(section0/1)을 찾지 못했습니다.');
+        const ps = [];
+        for (const secPath of secPaths) {
+            const xmlStr = await zip.file(secPath).async('string');
+            const xmlDoc = new DOMParser().parseFromString(xmlStr, 'text/xml');
+            secTopParagraphs(xmlDoc).forEach((p) => ps.push(p));
+        }
         const floorTitleRe = /^\d+\)\s*(.+)$/;
         const starts = [];
         ps.forEach((p, i) => {

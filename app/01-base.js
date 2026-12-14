@@ -26,6 +26,25 @@
         return '로';
     }
     window.bsaJosaRo = bsaJosaRo;
+
+    /** 2026-12-14 [T42] 앞말 끝에 받침이 있나 — 한글은 받침, 숫자는 읽는 소리(영·일·삼·육·칠·팔), 영문은 대략. 모르면 null */
+    function bsaHasBatchim(word) {
+        const t = String(word || '').replace(/[\s)\]}」』"'.]+$/, '');
+        const ch = t.slice(-1);
+        if (!ch) return null;
+        const code = ch.charCodeAt(0);
+        if (code >= 0xac00 && code <= 0xd7a3) return (code - 0xac00) % 28 !== 0;
+        if (/[0-9]/.test(ch)) return /[013678]/.test(ch);
+        if (/[lmnrbkpgt]/i.test(ch)) return true;
+        if (/[a-z]/i.test(ch)) return false;
+        return null;
+    }
+    /** 이/가 */
+    function bsaJosaIGa(word) { const b = bsaHasBatchim(word); return b === null ? '이(가)' : (b ? '이' : '가'); }
+    /** 을/를 */
+    function bsaJosaEulReul(word) { const b = bsaHasBatchim(word); return b === null ? '을(를)' : (b ? '을' : '를'); }
+    window.bsaJosaIGa = bsaJosaIGa;
+    window.bsaJosaEulReul = bsaJosaEulReul;
 /* ==========================================================================
    스마트 건축물 안전점검 현장점검 시스템 — UI 부트스트랩
    전역 상태·IndexedDB·이미지 헬퍼: js/core/state.js

@@ -3536,7 +3536,7 @@
         if (_ndtNumberHistory.undo.length > 30) _ndtNumberHistory.undo.shift();
         _ndtNumberHistory.redo = [];
         refreshAfterNdtNumberChange();
-        const swapMsg = plan.swapped ? ` · 원래 ${plan.to}는 ${plan.from}(으)로 서로 바꿈` : '';
+        const swapMsg = plan.swapped ? ` · 원래 ${plan.to}는 ${plan.from}${bsaJosaRo(plan.from)} 서로 바꿈` : '';
         window.showToast?.(`번호 ${plan.from} → ${plan.to}${swapMsg}`, 'success', plan.swapped ? 3600 : 1600);
         return true;
     }
@@ -5963,7 +5963,7 @@
         if (!dong) { window.showToast('동 이름을 입력해 주세요.', 'warning'); return false; }
         if (dong === cur) return false;
         if (dongNameTakenInSiteRound(siteKey, roundKey, dong, bldg.id)) {
-            window.showToast(`이 현장·회차에 "${dong}"이(가) 이미 있습니다.`, 'warning', 4000);
+            window.showToast(`이 현장·회차에 "${dong}"${bsaJosaIGa(dong)} 이미 있습니다.`, 'warning', 4000);
             return false;
         }
         // 2026-12-11 층 칸 경로에 동 이름이 들어가므로, 바꾸기 전 칸을 고정해 결함·비파괴가 빈 칸으로 가지 않게
@@ -5987,7 +5987,7 @@
         saveStateToLocalStorage();
         if (typeof syncStateToFirebase === 'function') syncStateToFirebase();
         if (typeof renderDashboard === 'function') renderDashboard();
-        window.showToast(cur ? `"${cur}" → "${dong}" 이름을 바꿨습니다.` : `동 이름을 "${dong}"(으)로 지정했습니다.`, 'success');
+        window.showToast(cur ? `"${cur}" → "${dong}" 이름을 바꿨습니다.` : `동 이름을 "${dong}"${bsaJosaRo(dong)} 지정했습니다.`, 'success');
         return true;
     };
 
@@ -6003,7 +6003,7 @@
             window.showToast('현장의 마지막 동은 여기서 지울 수 없습니다. 현장 전체를 지우려면 「현장 정보 수정」의 삭제를 사용해 주세요.', 'warning', 6000);
             return false;
         }
-        const typed = await window.appPrompt(`삭제하려면 동 이름 「${label}」을(를) 그대로 입력하세요.`, '', { title: '동 삭제', danger: true });
+        const typed = await window.appPrompt(`삭제하려면 동 이름 「${label}」${bsaJosaEulReul(label)} 그대로 입력하세요.`, '', { title: '동 삭제', danger: true });
         if (typed == null) return false;
         if (normalizeDongLabel(typed) !== label) {
             window.showToast('입력한 이름이 달라 삭제하지 않았습니다.', 'warning');
@@ -6012,7 +6012,7 @@
         const defectCount = typeof countBuildingDefects === 'function' ? countBuildingDefects(bldg) : 0;
         const sameRoundLeft = siteActive.filter((b) => b.id !== bldg.id && getBuildingSurveyRoundKey(b) === roundKey).length;
         if (!await window.confirmDelete(
-            `동 「${label}」을(를) 휴지통으로 보낼까요?\n\n` +
+            `동 「${label}」${bsaJosaEulReul(label)} 휴지통으로 보낼까요?\n\n` +
             `· 현장: ${siteKey} · ${formatSurveyRoundLabel(roundKey)}\n` +
             // 2026-12-02 이 기기에 받아 둔 층만 센다 — 다른 기기에서 작업한 건물도 0건으로 보일 수 있다
             `· 도면 ${(bldg.floorsList || []).length}개 층 · 결함 ${defectCount}건(이 기기에 받아 둔 층 기준 — 다른 기기에서 넣은 결함은 안 셀 수 있음) · 도면·사진은 휴지통 보관 중에는 그대로 남습니다.\n` +
@@ -6020,7 +6020,7 @@
             (sameRoundLeft === 0 ? '\n\n※ 이 회차의 마지막 동입니다. 삭제하면 이 회차가 목록에서 사라집니다.' : '')
         )) return false;
         if (window.moveBuildingToTrash(bldg)) {
-            window.showToast(`동 「${label}」을(를) 휴지통으로 옮겼습니다. 30일 내 복원 가능`, 'success', 5000);
+            window.showToast(`동 「${label}」${bsaJosaEulReul(label)} 휴지통으로 옮겼습니다. 30일 내 복원 가능`, 'success', 5000);
             return true;
         }
         return false;
@@ -6365,7 +6365,7 @@
             ? '\n\n※ 이 현장의 마지막 회차입니다. 삭제 후 회차 목록이 비며, 「회차 추가하기」로 다시 만들 수 있습니다.'
             : '';
         if (!await window.confirmDelete(
-            `회차 「${roundLabel}」을(를) 휴지통으로 보낼까요?\n\n` +
+            `회차 「${roundLabel}」${bsaJosaEulReul(roundLabel)} 휴지통으로 보낼까요?\n\n` +
             `· 현장: ${siteKey}\n` +
             `· 점검(동) ${members.length}개 · 결함 ${defectCount}건` +
             dongHint + '\n\n' +
@@ -6462,7 +6462,7 @@
             return;
         }
         if (siteRoundAlreadyHasDong(siteKey, roundKey, dong)) {
-            window.showToast(`이 회차에 "${dong}"이(가) 이미 있습니다.`, 'warning', 4000);
+            window.showToast(`이 회차에 "${dong}"${bsaJosaIGa(dong)} 이미 있습니다.`, 'warning', 4000);
             return;
         }
         const sourceId = document.getElementById('addDongCloneSource')?.value;
