@@ -1638,8 +1638,10 @@
             ndtItems = [];
         } else if (currentCat === '균열모니터') {
             // 예전 방식(균열 결함에 연결)으로 기록된 게이지는 그 결함 핀으로 계속 보여 준다.
+            // 박스 글자는 결함 번호(NO.xx) 대신 게이지 번호(G-01) — 번호가 없으면 결함 번호 그대로
             getCurrentFloorCrackMonitorDefects().forEach((defect) => {
-                drawPin(ctx, defect);
+                const g = defectGaugeMarkText(defect);
+                drawPin(ctx, defect, undefined, (g && g !== '게이지') ? { label: g } : undefined);
             });
             // 새 방식: 도면에 직접 찍은 게이지 마킹
             ndtItems = ndtItems.filter(isCrackGaugeNdtItem);
@@ -4108,6 +4110,7 @@
 
         const currentCat = currentNdtCategory || '실측';
         let items = getCurrentFloorNdtData();
+        try { renderGaugeFloorNav(); } catch (e) { console.warn('게이지 층 칩 갱신 실패:', e); }
 
         if (currentCat === '균열모니터') {
             const crackDefects = getCurrentFloorCrackMonitorDefects();
@@ -4123,7 +4126,11 @@
                 `;
             }
             if (!crackDefects.length && !gaugeMarks.length) {
-                tbody.innerHTML = '<tr><td colspan="6" style="text-align:center;color:#a3a3a3;padding:1.5rem;">이 층에 균열 게이지가 없습니다. [📍 마킹] 모드에서 게이지 위치를 도면에 찍으면 새 게이지가 만들어집니다.</td></tr>';
+                const others = buildGaugeFloorCounts(state.currentBuildingId).filter((r) => r.floorCode !== state.currentFloor);
+                const otherHtml = others.length
+                    ? `<br>게이지가 있는 층: ${others.map((r) => `<button type="button" class="btn btn-sm btn-outline" onclick="window.goToGaugeFloor(${jsArgAttr(r.floorCode)})">${escapeNdtFloorSurveyHtml(r.label)} (${r.count})</button>`).join(' ')}`
+                    : '';
+                tbody.innerHTML = `<tr><td colspan="6" style="text-align:center;color:#a3a3a3;padding:1.5rem;line-height:2;">이 층에 균열 게이지가 없습니다. [📍 마킹] 모드에서 게이지 위치를 도면에 찍으면 새 게이지가 만들어집니다.${otherHtml}</td></tr>`;
                 return;
             }
             tbody.innerHTML = renderCrackGaugeSummaryRows(crackDefects, gaugeMarks, 'ndt-crack-monitor-open');
@@ -4756,6 +4763,83 @@
         // 층 바꾸기는 도면을 비동기로 읽으므로 한 박자 뒤에 탭을 바꾼다
         if (cat) setTimeout(() => switchNdtCategoryFromSurvey(cat), 0);
     }
+
+    /**
+     * 2026-12-14 「게이지」 탭: 층마다 균열 게이지 수(도면에 찍은 게이지 + 결함 체크 게이지).
+     * 게이지가 있는 층만 돌려준다 — 층 순서는 층별 현황 표와 같다.
+     */
+    function buildGaugeFloorCounts(buildingId) {
+        const rows = [];
+        if (!buildingId) return rows;
+        const bldg = (state.buildings || []).find((b) => b && b.id === buildingId) || state.currentBuilding || null;
+        const seen = new Set();
+        (listNdtFloorCodesForBuilding(buildingId) || []).forEach((fc) => {
+            if (!fc || seen.has(fc)) return;
+            seen.add(fc);
+            const key = `${buildingId}_${fc}`;
+            const marks = (state.ndtData && Array.isArray(state.ndtData[key])) ? state.ndtData[key].filter(isCrackGaugeNdtItem) : [];
+            const defs = (state.defects && Array.isArray(state.defects[key]))
+                ? filterMapPlacedDefects(state.defects[key]).filter(isLegacyCrackMonitorDefect) : [];
+            const count = marks.length + defs.length;
+            if (!count) return;
+            let label = fc;
+            try {
+                if (typeof window.getFloorLabelFromCode === 'function') {
+                    label = stripFloorCodeSuffix(window.getFloorLabelFromCode(fc, bldg)) || fc;
+                }
+            } catch (_e) { /* 층 이름을 못 구하면 코드 그대로 */ }
+            rows.push({ floorCode: fc, label, count });
+        });
+        return rows;
+    }
+
+    /** 게이지 탭 위(PC)·도면 위(태블릿·폰) 「게이지 있는 층」 칩 — 누르면 그 층으로 */
+    function renderGaugeFloorNav() {
+        const top = document.getElementById('gaugeFloorNav');
+        const touch = document.getElementById('gaugeFloorNavTouch');
+        if (!top && !touch) return;
+        if (currentNdtCategory !== '균열모니터') {
+            if (top) top.innerHTML = '';
+            if (touch) touch.innerHTML = '';
+            return;
+        }
+        const esc = escapeNdtFloorSurveyHtml;
+        const rows = buildGaugeFloorCounts(state.currentBuildingId);
+        const total = rows.reduce((s, r) => s + r.count, 0);
+        const chip = (r, cls) => {
+            const cur = r.floorCode === state.currentFloor;
+            return `<button type="button" class="${cls}${cur ? ' active' : ''}" data-gauge-floor="${esc(r.floorCode)}"`
+                + ` onclick="window.goToGaugeFloor(${jsArgAttr(r.floorCode)})"`
+                + ` title="${esc(r.label)} — 게이지 ${r.count}개${cur ? ' (지금 보는 층)' : '로 이동'}"`
+                + `${cur ? ' aria-current="true"' : ''}>${esc(r.label)} <span class="gauge-floor-count">${r.count}</span></button>`;
+        };
+        const curHas = rows.some((r) => r.floorCode === state.currentFloor);
+        const head = `<span class="gauge-floor-nav-label">📈 게이지 있는 층${total ? ` (${total}개)` : ''}</span>`;
+        const emptyText = '<span class="gauge-floor-nav-empty">아직 게이지가 있는 층이 없습니다</span>';
+        const curNote = (!curHas && rows.length) ? '<span class="gauge-floor-nav-empty">· 이 층엔 없음</span>' : '';
+        if (top) {
+            top.innerHTML = `<div class="filter-group">${head}${rows.length ? rows.map((r) => chip(r, 'chip')).join('') : emptyText}${curNote}</div>`;
+        }
+        if (touch) {
+            touch.innerHTML = rows.length
+                ? `<span class="gauge-floor-nav-label">📈 게이지 층</span>${rows.map((r) => chip(r, 'ndt-touch-cat-btn')).join('')}`
+                : `<span class="gauge-floor-nav-label">📈 게이지 있는 층 없음</span>`;
+            const act = touch.querySelector('.active');
+            if (act && typeof act.scrollIntoView === 'function') {
+                try { act.scrollIntoView({ block: 'nearest', inline: 'nearest' }); } catch (_e) { /* ignore */ }
+            }
+        }
+    }
+    window.renderGaugeFloorNav = renderGaugeFloorNav;
+
+    window.goToGaugeFloor = function(floorCode) {
+        if (!floorCode) return;
+        if (floorCode === state.currentFloor) {
+            if (typeof window.showToast === 'function') window.showToast('지금 보고 있는 층입니다.', 'info');
+            return;
+        }
+        goToNdtFloorFromSurvey(floorCode, '균열모니터');
+    };
 
     function ensureNdtFloorSurveyModal() {
         let wrap = document.getElementById('ndtFloorSurveyModal');

@@ -1040,6 +1040,9 @@
                     </div>
                 </div>
 
+                <!-- 2026-12-14 게이지 탭: 게이지가 있는 층 칩 — 누르면 그 층으로 이동 (renderGaugeFloorNav) -->
+                <div class="map-controls-toolbar gauge-floor-nav" id="gaugeFloorNav" aria-label="게이지가 있는 층"></div>
+
                 <div class="ndt-top-meta-actions">
                     <button type="button" id="btnOpenNdtFloorSurvey" class="chip" onclick="window.openNdtFloorSurveyModal && window.openNdtFloorSurveyModal()" title="이 건물의 층마다 어떤 비파괴 조사를 몇 건 했는지 한 표로 보기 — 행을 누르면 그 층으로 이동"><i class="fa-solid fa-layer-group" aria-hidden="true"></i> 층별 현황</button>
                     <button type="button" id="btnOpenPrevNdt" class="chip" onclick="window.openPrevNdtModal && window.openPrevNdtModal()" title="전차(정밀점검 3년 주기) 비파괴 장비조사 측정 위치·사진·데이터 및 첨부 자료(PDF·그림·한글)를 한눈에 확인합니다"><i class="fa-solid fa-clock-rotate-left" aria-hidden="true"></i> 전차 비파괴</button>
@@ -1062,6 +1065,7 @@
                     <button type="button" class="ndt-touch-cat-btn" data-ndt-cat="내화피복" onclick="window.setNdtCategory('내화피복')" title="내화피복 두께">🧯 내화피복</button>
                     <button type="button" class="ndt-touch-cat-btn" data-ndt-cat="균열모니터" onclick="window.setNdtCategory('균열모니터')" title="균열 게이지·팁">📈 균열</button>
                 </div>
+                <div class="ndt-touch-cat-bar gauge-floor-nav-touch" id="gaugeFloorNavTouch" aria-label="게이지가 있는 층"></div>
                 <div class="canvas-top-toolbar ndt-top-canvas-tools" id="ndtCanvasTopToolbar">
                     <div class="toolbar-mode-group">
                         <button type="button" id="btnNdtModePan" class="mode-btn active" onclick="window.setNdtMode('PAN')" title="클릭·드래그=선택 · Ctrl+클릭·드래그=선택에 더함 · Shift+클릭·드래그=선택에서 뺌 · 휠클릭=화면 이동 (Esc)">

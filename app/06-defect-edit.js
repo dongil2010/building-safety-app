@@ -4719,11 +4719,12 @@
         ctx.restore();
     }
 
-    function drawPin(ctx, defect, arrows) {
-        drawPinBody(ctx, defect, arrows);
+    /** opts.label: 박스 글자를 바꿔 그림(게이지 탭 도면은 결함 번호 대신 게이지 번호 G-01) */
+    function drawPin(ctx, defect, arrows, opts) {
+        drawPinBody(ctx, defect, arrows, opts);
     }
 
-    function drawPinBody(ctx, defect, arrows) {
+    function drawPinBody(ctx, defect, arrows, opts) {
         const groupAreaSources = [];
         if (arrows && arrows.length) {
             arrows.forEach((a) => {
@@ -4767,7 +4768,7 @@
                 ? [{ targetX: defect.targetX, targetY: defect.targetY, memberId: defect.id || null }]
                 : []);
 
-        const pinLabel = formatDefectPinLabel(defect, defectStyleKey);
+        const pinLabel = (opts && opts.label) || formatDefectPinLabel(defect, defectStyleKey);
         const { w, h } = measurePinBoxDimensions(ctx, pinLabel, scale, roundLineMul);
 
         const groupMemberSelected = !!(defect.groupId

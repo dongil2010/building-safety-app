@@ -23004,3 +23004,71 @@ body.bsa-gauge-view #tab-ndt .ndt-cat-rail-btn[data-ndt-cat],
 body.bsa-gauge-view #btnOpenPrevNdt {
     display: none !important;
 }
+
+/* 2026-12-14 게이지 탭 「게이지 있는 층」 칩 — 누르면 그 층으로. PC는 상단 줄, 태블릿·폰은 도면 위 가로 줄(조사 항목 줄 자리) */
+#tab-ndt .gauge-floor-nav,
+#tab-ndt .gauge-floor-nav-touch {
+    display: none;
+}
+body.bsa-gauge-view #tab-ndt .ndt-top-bar .gauge-floor-nav {
+    display: flex;
+    align-items: center;
+}
+html.layout-tablet body.bsa-gauge-view #tab-ndt .ndt-top-bar .gauge-floor-nav {
+    display: none;
+}
+html.layout-tablet body.bsa-gauge-view #tab-ndt .gauge-floor-nav-touch {
+    display: flex;
+}
+@media (max-width: 1024px) {
+    html:not(.layout-desktop):not(.layout-tablet) body.bsa-gauge-view #tab-ndt .ndt-top-bar .gauge-floor-nav {
+        display: none;
+    }
+    html:not(.layout-desktop):not(.layout-tablet) body.bsa-gauge-view #tab-ndt .gauge-floor-nav-touch {
+        display: flex;
+    }
+}
+#tab-ndt .gauge-floor-nav .filter-group {
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.3rem;
+}
+#tab-ndt .gauge-floor-nav-label {
+    flex: 0 0 auto;
+    font-size: 0.74rem;
+    font-weight: 800;
+    color: #525252;
+    white-space: nowrap;
+    padding: 0 0.2rem;
+}
+#tab-ndt .gauge-floor-nav-empty {
+    font-size: 0.72rem;
+    color: #a3a3a3;
+    white-space: nowrap;
+}
+#tab-ndt .gauge-floor-nav .chip.active {
+    border-color: #2563eb;
+    background: #eff6ff;
+    color: #1d4ed8;
+}
+#tab-ndt .gauge-floor-count {
+    display: inline-block;
+    min-width: 1.1rem;
+    padding: 0 0.3rem;
+    margin-left: 0.15rem;
+    border-radius: 999px;
+    background: #2563eb;
+    color: #fff;
+    font-size: 0.66rem;
+    font-weight: 800;
+    line-height: 1.15rem;
+    text-align: center;
+}
+body.theme-dark #tab-ndt .gauge-floor-nav-label { color: #d4d4d4; }
+body.theme-dark #tab-ndt .gauge-floor-nav .chip.active { background: rgba(37, 99, 235, 0.2); color: #bfdbfe; }
+/* .ndt-touch-cat-bar 공통 규칙(태블릿·폰 display:flex)이 비파괴 탭에서 이 줄까지 켜지 않게 */
+body:not(.bsa-gauge-view) #tab-ndt #gaugeFloorNavTouch,
+body:not(.bsa-gauge-view) #tab-ndt #gaugeFloorNav,
+html.layout-desktop #tab-ndt #gaugeFloorNavTouch {
+    display: none !important;
+}
