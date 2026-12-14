@@ -27200,7 +27200,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         return bestKey;
     }
 
-// @@app-part 06-defect-edit.js sha=bb4be94ce1e7 — 원본은 app/06-defect-edit.js (여기 말고 거기서 고칠 것)
+// @@app-part 06-defect-edit.js sha=69f9c0afca90 — 원본은 app/06-defect-edit.js (여기 말고 거기서 고칠 것)
     // --- 결함 회차 일괄 재지정 모달 ---
     // 건물 전체(또는 현재 층)가 잘못된 회차로 통째로 등록됐을 때, 결함들의 surveyRound를
     // 한번에 올바른 값으로 옮기는 관리자용 복구 기능. 결함 내용은 건드리지 않고 회차 값만 바꾼다.
@@ -31861,6 +31861,66 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         ctx.restore();
     }
 
+    // 화면 전용 게이지 표시 (2026-12-14 「상태조사 도면에서 결함표에 게이지 있다고 알려줘, 한글에는 출력 안되게」).
+    // 결함창 「균열 게이지」를 체크한 결함이면 번호칸 왼쪽 아래 모서리에 게이지 번호(G-01). 묶음은 구성원 중 첫 게이지.
+    // drawPhotoChrome처럼 본 화면 도면 캔버스(state.ctx)에만 그린다 — drawPinSafe(PDF/한글)에는 안 나온다.
+    function defectGaugeChromeLabel(d) {
+        if (!d || !d.crackGaugeLog) return '';
+        if (typeof crackMonitorLogsHaveData === 'function' && !crackMonitorLogsHaveData(d)) return '';
+        const no = d.crackGaugeLog.gaugeNo != null ? String(d.crackGaugeLog.gaugeNo).trim() : '';
+        return no || '게이지';
+    }
+    function defectGaugeMarkText(defect) {
+        if (!defect) return '';
+        const own = defectGaugeChromeLabel(defect);
+        if (own) return own;
+        if (!defect.groupId || typeof getDefectMarkingGroupMembers !== 'function') return '';
+        for (const m of getDefectMarkingGroupMembers(defect.groupId)) {
+            const t = defectGaugeChromeLabel(m);
+            if (t) return t;
+        }
+        return '';
+    }
+    function drawGaugeChrome(ctx, w, h, scale, text) {
+        if (!ctx || !text) return;
+        const gh = getBookmarkChromeGlyphHeight(scale);
+        const fontPx = gh * 1.15;
+        ctx.save();
+        ctx.setLineDash([]);
+        ctx.font = `800 ${fontPx}px "Pretendard", "Malgun Gothic", "맑은 고딕", sans-serif`;
+        ctx.textBaseline = 'middle';
+        ctx.textAlign = 'center';
+        let tw = 0;
+        try { tw = ctx.measureText(text).width; } catch (_e) { tw = text.length * fontPx * 0.6; }
+        const padX = fontPx * 0.3;
+        const bw = tw + padX * 2;
+        const bh = fontPx * 1.25;
+        const cx = -w / 2 + bw / 2 - fontPx * 0.2; // 가운데쯤 = 박스 왼쪽 아래 모서리
+        const cy = h / 2;
+        const x = cx - bw / 2;
+        const y = cy - bh / 2;
+        const r = bh * 0.3;
+        ctx.beginPath();
+        ctx.moveTo(x + r, y);
+        ctx.lineTo(x + bw - r, y);
+        ctx.quadraticCurveTo(x + bw, y, x + bw, y + r);
+        ctx.lineTo(x + bw, y + bh - r);
+        ctx.quadraticCurveTo(x + bw, y + bh, x + bw - r, y + bh);
+        ctx.lineTo(x + r, y + bh);
+        ctx.quadraticCurveTo(x, y + bh, x, y + bh - r);
+        ctx.lineTo(x, y + r);
+        ctx.quadraticCurveTo(x, y, x + r, y);
+        ctx.closePath();
+        ctx.lineWidth = Math.max(0.6, gh * 0.16);
+        ctx.strokeStyle = '#ffffff';
+        ctx.stroke();
+        ctx.fillStyle = '#0f766e';
+        ctx.fill();
+        ctx.fillStyle = '#ffffff';
+        ctx.fillText(text, cx, cy + fontPx * 0.04);
+        ctx.restore();
+    }
+
     function drawPin(ctx, defect, arrows) {
         drawPinBody(ctx, defect, arrows);
     }
@@ -32047,6 +32107,10 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         const cwText = crackWidthBadgeTextFor(defect);
         if (cwText) drawCrackWidthChrome(ctx, w, h, scale, cwText, defectHasCornerMark(defect));
         if (ctx === state.ctx && defectHasPhotoMark(defect)) drawPhotoChrome(ctx, w, h, scale);
+        if (ctx === state.ctx) {
+            const gaugeText = defectGaugeMarkText(defect);
+            if (gaugeText) drawGaugeChrome(ctx, w, h, scale, gaugeText);
+        }
 
         ctx.restore();
     }
