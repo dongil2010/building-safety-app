@@ -94,3 +94,13 @@ function done() {
 
     console.log('test-audit-2026-12-14f: ok');
 }
+
+// ---- [I40] 익명 로그인(사진 중계용)으로 회사·가입 코드·가입 신청을 못 만든다 ----
+{
+    const rules = read('firestore.rules');
+    const blockOf = (head) => rules.slice(rules.indexOf(head), rules.indexOf(head) + 900);
+    const anon = "request.auth.token.firebase.sign_in_provider != 'anonymous'";
+    assert.ok(/allow create: if request\.auth != null &&\n\s*request\.auth\.token\.firebase\.sign_in_provider != 'anonymous' &&\n\s*exists\(/.test(blockOf('match /joinCodes/{code}')), 'joinCodes create');
+    assert.ok(blockOf('match /companies/{companyId}').indexOf(anon) >= 0, 'companies create');
+    assert.ok(blockOf('match /pendingRequests/{uid}').indexOf(anon) >= 0, 'pendingRequests create');
+}
