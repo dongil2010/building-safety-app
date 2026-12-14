@@ -5432,6 +5432,8 @@
                 return;   // finally는 그대로 실행된다 — 잠금 해제·다음 회차 예약
             }
             console.warn('Firebase Sync Error:', e);
+            // 2026-12-14 온라인인데 서버 읽기가 unavailable이면 Firestore 연결이 굳은 것 — 다시 붙인다(다음 재시도가 통하게)
+            try { if (typeof window.bsaKickFirestoreNetworkIfStuck === 'function') window.bsaKickFirestoreNetworkIfStuck(e).catch(() => {}); } catch (_eK) { /* ignore */ }
             // 2026-11-04 문서 1MB 초과: 멈추지 않고 다음 시도에서 건물마다 문서로 나눠 쓴다
             if (rootDocShardsApi() && rootDocShardsApi().isDocTooLargeError(e)) {
                 _rootForceSplit = true;

@@ -738,6 +738,16 @@
                     firebase.initializeApp(firebaseConfig);
                 }
                 db = firebase.firestore();
+                // 2026-12-14 현장 폰: 와이파이는 되는데 Firestore만 「unavailable — Failed to get document from server」로
+                // 굳어 사진(Storage)만 올라가고 마킹·건물 정보는 안 올라갔다. 일부 망·WebView는 실시간 스트림(WebChannel)을
+                // 막거나 버퍼링한다 — 앱(Capacitor)은 롱 폴링 고정, 브라우저는 자동 감지로 그런 망에서도 붙게 한다.
+                // settings는 다른 Firestore 호출(enablePersistence 포함)보다 먼저여야 한다.
+                try {
+                    const isNativeApp = !!(window.Capacitor && typeof window.Capacitor.isNativePlatform === 'function' && window.Capacitor.isNativePlatform());
+                    db.settings(isNativeApp ? { experimentalForceLongPolling: true } : { experimentalAutoDetectLongPolling: true });
+                } catch (err) {
+                    console.warn('Firestore 연결 방식 설정 실패:', err);
+                }
                 if (typeof db.enablePersistence === 'function') {
                     db.enablePersistence({ synchronizeTabs: true }).catch((err) => {
                         if (err && err.code === 'failed-precondition') {
@@ -768,6 +778,30 @@
             updateOnlineBadge(false);
         }
     }
+
+    /**
+     * 2026-12-14 Firestore가 「오프라인」으로 굳었을 때(기기는 온라인인데 서버 읽기가 unavailable) 연결을 끊었다 다시 붙인다.
+     * 30초에 한 번만. 대기 중인 쓰기는 기기 캐시에 남아 다시 붙으면 그대로 올라간다.
+     */
+    let _fsKickAt = 0;
+    async function kickFirestoreNetworkIfStuck(e) {
+        if (!db || !e || String(e.code || '') !== 'unavailable') return false;
+        if (typeof navigator !== 'undefined' && navigator.onLine === false) return false;
+        if (typeof db.disableNetwork !== 'function' || typeof db.enableNetwork !== 'function') return false;
+        const now = Date.now();
+        if (now - _fsKickAt < 30000) return false;
+        _fsKickAt = now;
+        try {
+            console.info('[Firestore] 서버 연결이 굳음 — 다시 연결합니다');
+            await db.disableNetwork();
+        } catch (err) {
+            console.warn('[Firestore] 연결 끊기 실패:', err);
+        } finally {
+            try { await db.enableNetwork(); } catch (err) { console.warn('[Firestore] 다시 연결 실패:', err); }
+        }
+        return true;
+    }
+    window.bsaKickFirestoreNetworkIfStuck = kickFirestoreNetworkIfStuck;
 
     function updateOnlineBadge(isOnline) {
         const badge = document.getElementById('onlineStatusBadge');
