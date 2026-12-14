@@ -6578,6 +6578,33 @@
         });
     }
 
+    // 2026-12-14 [U39] 결함창 「게이지 기록 입력」: 지금 내용을 저장(게이지 번호가 붙음)하고 게이지 탭 측정 팝업으로
+    const btnDefectOpenGaugeLog = document.getElementById('btnDefectOpenGaugeLog');
+    if (btnDefectOpenGaugeLog) {
+        btnDefectOpenGaugeLog.addEventListener('click', async () => {
+            if (window._defectAutoApplyTimer) {
+                window.clearTimeout(window._defectAutoApplyTimer);
+                window._defectAutoApplyTimer = null;
+            }
+            await commitDefectFromForm({
+                pushHistory: !window._defectEditSessionHistoryPushed,
+                uploadPhotos: !!window._defectPhotosDirty
+            });
+            window._defectEditSessionHistoryPushed = true;
+            const id = (document.getElementById('defectPinId') || {}).value || '';
+            const key = `${state.currentBuildingId}_${state.currentFloor}`;
+            const d = id ? (state.defects[key] || []).find((x) => x && x.id === id) : null;
+            if (!d || !d.crackGaugeLog) {
+                window.showToast('결함을 먼저 저장해 주세요(균열 유형에 「균열 게이지」 체크).', 'warning', 3500);
+                return;
+            }
+            const floor = state.currentFloor;
+            closeDefectModal();
+            drawCanvas();
+            if (typeof window.openNdtCrackMonitorDefect === 'function') window.openNdtCrackMonitorDefect(d.id, floor);
+        });
+    }
+
     function cloneDefectForSurveyTableRow(src) {
         if (!src) return null;
         const key = `${state.currentBuildingId}_${state.currentFloor}`;

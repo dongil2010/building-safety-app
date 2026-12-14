@@ -3830,8 +3830,9 @@
         else if (!mod && !e.altKey && e.code === 'KeyS') startStretch();
         else if (!mod && !e.altKey && e.code === 'KeyR' && seqHit('KeyT')) startTrimExtend('trim'); // T→R = 트림
         else if (!mod && !e.altKey && e.code === 'KeyX' && seqHit('KeyE')) startTrimExtend('extend'); // E→X = 연장
-        else if (!mod && (k === 'r' || k === 'R')) act(e.shiftKey ? 'rotL' : 'rotR');
-        else if (!mod && (k === 'f' || k === 'F')) act('flip');
+        // 2026-12-14 [I31] 자판 위치(e.code)로도 — 한글 입력 상태면 e.key가 ㄱ·ㄹ이라 회전·뒤집기가 안 됐다
+        else if (!mod && !e.altKey && (k === 'r' || k === 'R' || e.code === 'KeyR')) act(e.shiftKey ? 'rotL' : 'rotR');
+        else if (!mod && !e.altKey && (k === 'f' || k === 'F' || e.code === 'KeyF')) act('flip');
         else if (k === 'Escape') {
             if (S.scaleOp) { S.scaleOp = null; syncScaleButton(); setTool(S.tool); return; }
             if (S.cadOp) { S.cadOp = null; setTool('select'); return; }

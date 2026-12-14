@@ -1853,7 +1853,10 @@
     function defectNeedsCrackMonitorUi(defect) {
         if (!defect) return false;
         const type = String(defect.defectType || '');
-        return type.includes('균열');
+        if (type.includes('균열')) return true;
+        // 2026-12-14 [B73] 측정이 쌓인 게이지는 내용을 「균열」 밖 유형으로 바꿔도 끌 수 없게 남겨 두므로(결함창 저장),
+        // 게이지 탭·편집·출력에서도 계속 보여야 한다 — 예전엔 도면 배지만 남고 나머지에서 빠졌다
+        return crackMonitorHasMeasurements(defect);
     }
 
     // 2026-09-28: 균열 게이지는 균열 결함에서 고르지 않고 비파괴 탭 「균열 게이지·팁」에서 도면에
@@ -1916,11 +1919,18 @@
             chk.checked = !!(defect && crackMonitorLogsHaveData(defect));
             chk.disabled = !!(defect && crackMonitorHasMeasurements(defect));
         }
-        if (chip && typeof isDefectBulkEditMode === 'function' && isDefectBulkEditMode()) { chip.style.display = 'none'; return; }
+        // 2026-12-14 [U39] 체크하면 「게이지 기록 입력」 바로가기
+        const goBtn = document.getElementById('btnDefectOpenGaugeLog');
+        if (chip && typeof isDefectBulkEditMode === 'function' && isDefectBulkEditMode()) {
+            chip.style.display = 'none';
+            if (goBtn) goBtn.style.display = 'none';
+            return;
+        }
         if (chip) {
             const type = getDefectComboValue(document.getElementById('defectType'), document.getElementById('defectTypeInput')) || '';
             chip.style.display = (String(type).includes('균열') || chk.checked) ? '' : 'none';
             chip.style.opacity = chk.disabled ? '0.7' : '';
+            if (goBtn) goBtn.style.display = (chip.style.display !== 'none' && chk.checked) ? '' : 'none';
         }
     }
     window.syncDefectCrackGaugeCheckUi = syncDefectCrackGaugeCheckUi;
@@ -1941,6 +1951,32 @@
 
     function getCurrentFloorCrackMonitorDefects() {
         return filterMapPlacedDefects(getCurrentFloorDefects()).filter(isLegacyCrackMonitorDefect);
+    }
+
+    /**
+     * 2026-12-14 [B72] 결함 연결 게이지를 게이지 탭 도면에 게이지 마킹 모양으로 — 결함위치도의 회전각·필터·NO.xx 크기·
+     * 다른 결함 히트와 상관없이 비파괴 도면 기준으로 그리고 고른다. 읽기 전용 대리 항목(위치는 결함 것, 저장 안 함).
+     */
+    function getCurrentFloorDefectGaugeProxies() {
+        return getCurrentFloorCrackMonitorDefects().map((d) => {
+            let tx = d.targetX;
+            let ty = d.targetY;
+            if (d.shapeType === 'area' && d.areaX1 !== undefined) {
+                tx = (Number(d.areaX1) + Number(d.areaX2)) / 2;
+                ty = (Number(d.areaY1) + Number(d.areaY2)) / 2;
+            }
+            if (tx === undefined || ty === undefined) { tx = d.x; ty = d.y; }
+            const label = (typeof defectGaugeMarkText === 'function' && defectGaugeMarkText(d)) || '';
+            return {
+                id: d.id,
+                no: (label && label !== '게이지') ? label : (d.no || '게이지'),
+                category: '균열모니터',
+                boxX: d.x, boxY: d.y, x: tx, y: ty, targetX: tx, targetY: ty,
+                crackGaugeLog: d.crackGaugeLog,
+                crackTipLog: d.crackTipLog,
+                _gaugeDefect: d
+            };
+        });
     }
 
     function getCurrentFloorCrackGaugeMarks() {
@@ -2028,6 +2064,7 @@
         state.ndtData[key].push(item);
         selectedNdtIds = new Set([item.id]);
         updateNdtSelectionBar();
+        if (typeof markFloorKeyDirty === 'function') markFloorKeyDirty(key);   // 2026-12-14 [B71] 이 층을 올리게
         if (typeof saveStateToLocalStorage === 'function') saveStateToLocalStorage();
         if (typeof syncStateToFirebase === 'function') syncStateToFirebase();
         if (typeof renderNdtSummaryTable === 'function') renderNdtSummaryTable();
@@ -2262,16 +2299,33 @@
         }
         const idx = (state.defects[key] || []).findIndex((d) => d.id === defectId);
         if (idx < 0) return false;
-        state.defects[key][idx].crackGaugeLog = getCrackGaugeLogFromUi();
-        state.defects[key][idx].crackTipLog = getCrackTipLogFromUi();
-        state.defects[key][idx].updatedAt = Date.now();
+        const d = state.defects[key][idx];
+        const nextGauge = getCrackGaugeLogFromUi();
+        const nextTip = getCrackTipLogFromUi();
+        const changed = JSON.stringify([d.crackGaugeLog || null, d.crackTipLog || null]) !== JSON.stringify([nextGauge, nextTip]);
+        d.crackGaugeLog = nextGauge;
+        d.crackTipLog = nextTip;
         window._ndtCrackMonitorFloorCode = floorCode;
+        // 2026-12-14 [B71] 칸별 수정 시각(동점이면 서버 옛 기록이 이겼다)·층 동기화 표시, 제목·도면(G-xx 배지)도 새로
+        if (changed) {
+            if (typeof touchDefectUpdatedAt === 'function') touchDefectUpdatedAt(d);
+            else d.updatedAt = Date.now();
+            if (typeof markFloorKeyDirty === 'function') markFloorKeyDirty(key);
+        }
         if (typeof saveStateToLocalStorage === 'function') saveStateToLocalStorage();
         if (typeof syncStateToFirebase === 'function') syncStateToFirebase();
         if (typeof renderNdtSummaryTable === 'function') renderNdtSummaryTable();
         if (typeof renderSurveyCrackMonitorSection === 'function') {
             renderSurveyCrackMonitorSection(state.defects[key]);
         }
+        const dTitle = document.getElementById('ndtCrackMonitorModalTitle');
+        if (dTitle && isNdtCrackMonitorModalOpen()) {
+            const g = String((nextGauge && nextGauge.gaugeNo) || '').trim();
+            const no = g || String(d.no || '').replace(/^NO\.?\s*/i, '');
+            dTitle.innerHTML = `<i class="fa-solid fa-chart-line"></i> ${escapeSurveyAttr(no)} · 균열 게이지·팁`;
+        }
+        if (typeof drawNdtCanvas === 'function') drawNdtCanvas();
+        if (changed && typeof drawCanvas === 'function') drawCanvas();
         if (!opts.silent && typeof window.showToast === 'function') window.showToast('균열 게이지·팁 측정을 저장했습니다.', 'success');
         return true;
     }
@@ -2748,9 +2802,9 @@
                 const id = window._ndtCrackMonitorDefectId;
                 const rec = id ? findCrackMonitorDefectRecord(id, window._ndtCrackMonitorFloorCode) : null;
                 if (!rec || rec.kind !== 'ndt') return;
-                if (rec.floorCode !== state.currentFloor) return;
                 if (typeof window.deleteNdtItem !== 'function') return;
-                if (!(await window.deleteNdtItem(id))) return;
+                // 2026-12-14 [I33] 다른 층 게이지도 그 층에서 지운다(예전엔 버튼이 아무 반응 없었다)
+                if (!(await window.deleteNdtItem(id, { floorCode: rec.floorCode }))) return;
                 window.clearTimeout(window._ndtCrackMonitorSaveTimer);
                 window._ndtCrackMonitorDefectId = null;
                 window._ndtCrackMonitorFloorCode = null;
@@ -2839,15 +2893,20 @@
         if (!section || !body) return;
         // 점검 종류·시설 등급과 무관하게 게이지 기록이 있으면 보여 준다 (3종은 예전처럼 중점관리 균열도)
         const grade3 = isGrade3Building();
-        const items = (defects || []).filter((d) => {
-            if (!d || !String(d.defectType || '').includes('균열')) return false;
-            if (grade3 && d.isPriorityManage) return true;
-            const g = normalizeCrackGaugeLog(d.crackGaugeLog);
-            const t = normalizeCrackTipLog(d.crackTipLog);
-            return g.readings.length > 0 || t.readings.length > 0 || g.gaugeNo;
+        // 2026-12-14 [I32] 외부 면은 조사표처럼 외부 전체(모든 외부 면)를 한데 — 예전엔 지금 면의 게이지 마킹만 나왔다.
+        // 기록 판정은 게이지 탭·출력과 같은 규칙(isLegacyCrackMonitorDefect) — 초기값·사진만 있는 게이지도 나온다.
+        const bid = state.currentBuildingId;
+        const ext = !!(bid && typeof isExteriorFloorCode === 'function' && isExteriorFloorCode(state.currentFloor)
+            && typeof listExteriorFloorCodesForBuilding === 'function');
+        const srcDefects = (ext && typeof getSurveyTableSourceDefects === 'function') ? getSurveyTableSourceDefects() : (defects || []);
+        const items = srcDefects.filter((d) => {
+            if (!d) return false;
+            if (grade3 && d.isPriorityManage && String(d.defectType || '').includes('균열')) return true;
+            return isLegacyCrackMonitorDefect(d);
         });
-        const gaugeMarks = state.currentBuildingId
-            ? (((state.ndtData || {})[`${state.currentBuildingId}_${state.currentFloor}`]) || []).filter(isCrackGaugeNdtItem)
+        const floorCodes = ext ? listExteriorFloorCodesForBuilding(bid) : [state.currentFloor];
+        const gaugeMarks = bid
+            ? [].concat(...floorCodes.map((fc) => ((state.ndtData || {})[`${bid}_${fc}`]) || [])).filter(isCrackGaugeNdtItem)
             : [];
         if (!items.length && !gaugeMarks.length) {
             section.hidden = true;

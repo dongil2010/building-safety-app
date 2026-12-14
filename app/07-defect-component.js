@@ -1690,7 +1690,7 @@
             btn.addEventListener('click', (e) => {
                 e.preventDefault();
                 loadStructLayer().then((layer) => { if (layer) layer.toggleBar(); })
-                    .catch((err) => window.showToast?.(err.message, 'error', 3000));
+                    .catch((err) => window.showToast?.(bsaErrKo(err), 'error', 3000));   // 2026-12-14 [T36]
             });
         });
     })();

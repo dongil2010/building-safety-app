@@ -2182,7 +2182,7 @@
                     }
                 } catch (e) {
                     console.warn('전차 종합결론 파일 처리 실패:', f && f.name, e);
-                    toast(`넣지 못했습니다: ${(f && f.name) || ''} (${(e && e.message) || e})`, 'error');
+                    toast(`넣지 못했습니다: ${(f && f.name) || ''} (${bsaErrKo(e)})`, 'error');   // 2026-12-14 [T36] 한글 오류 설명
                 }
             }
             const n = await addPrevSummaryEntries(entries);
@@ -3321,7 +3321,7 @@
                         }
                     } catch (e) {
                         console.warn('전차 비파괴 파일 처리 실패:', name, e);
-                        toast(`넣지 못했습니다: ${name} (${(e && e.message) || e})`, 'error');
+                        toast(`넣지 못했습니다: ${name} (${bsaErrKo(e)})`, 'error');   // 2026-12-14 [T36]
                     }
                 }
                 const nImgs = await addPrevNdtImageEntries(imgEntries, _pndt.fileTagFilter === '전체' ? '기타' : _pndt.fileTagFilter);

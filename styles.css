@@ -23108,3 +23108,21 @@ body.theme-dark .grid-lines-panel button.danger { background: rgba(185, 28, 28, 
 body.theme-dark .area-tool-panel,
 body.theme-dark #tab-survey .survey-find-bar { color: var(--text-secondary); }
 body.theme-dark .report-review-panel { border-color: #b45309; }
+
+/* 2026-12-14 [U40] 게이지 층 바(태블릿·폰) 다크 모드 대비 */
+body.theme-dark #tab-ndt .gauge-floor-nav-touch {
+    background: rgba(28, 28, 28, 0.96);
+    border-color: var(--border-highlight);
+}
+body.theme-dark #tab-ndt .gauge-floor-nav-touch .ndt-touch-cat-btn {
+    background: var(--bg-card);
+    border-color: var(--border-highlight);
+    color: var(--text-primary);
+}
+body.theme-dark #tab-ndt .gauge-floor-nav-touch .ndt-touch-cat-btn.active {
+    background: rgba(37, 99, 235, 0.25);
+    border-color: #60a5fa;
+    color: #dbeafe;
+}
+body.theme-dark #tab-ndt .gauge-floor-nav-empty { color: #a3a3a3; }
+#tab-ndt .gauge-floor-nav-touch .gauge-floor-nav-empty { padding: 0 0.35rem; align-self: center; }

@@ -2285,7 +2285,8 @@
         };
     }
 
-    function findNdtPinAt(vx, vy) {
+    // listOverride: 2026-12-14 [B72] 결함 연결 게이지 대리 항목만 따로 고를 때(getCurrentFloorDefectGaugeProxies)
+    function findNdtPinAt(vx, vy, listOverride) {
         const currentCat = currentNdtCategory || '실측';
         // 수직변위 및 부재변위는 별도 전용 데이터(ndtDisplacementGroups)를 사용하므로 findNdtDisplacementHit에서 전담
         if (currentCat === '변위' || currentCat === '부재변위') {
@@ -2294,7 +2295,9 @@
 
         const items = getCurrentFloorNdtData();
         let filtered = [];
-        if (currentCat === '기울기') {
+        if (Array.isArray(listOverride)) {
+            filtered = listOverride;
+        } else if (currentCat === '기울기') {
             filtered = items.filter(item => item.category === '기울기');
         } else if (currentCat === '실측') {
             filtered = items.filter(item => item.category === '실측');

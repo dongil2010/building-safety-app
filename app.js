@@ -11986,7 +11986,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         });
     }
 
-// @@app-part 03-canvas.js sha=851617d30e17 — 원본은 app/03-canvas.js (여기 말고 거기서 고칠 것)
+// @@app-part 03-canvas.js sha=ef8e60ab8d44 — 원본은 app/03-canvas.js (여기 말고 거기서 고칠 것)
     // --- 8. DRAWING CANVAS ENGINE (PAN/ZOOM/ROTATE & PINS) ---
 
     function setupCanvas() {
@@ -14273,7 +14273,8 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         };
     }
 
-    function findNdtPinAt(vx, vy) {
+    // listOverride: 2026-12-14 [B72] 결함 연결 게이지 대리 항목만 따로 고를 때(getCurrentFloorDefectGaugeProxies)
+    function findNdtPinAt(vx, vy, listOverride) {
         const currentCat = currentNdtCategory || '실측';
         // 수직변위 및 부재변위는 별도 전용 데이터(ndtDisplacementGroups)를 사용하므로 findNdtDisplacementHit에서 전담
         if (currentCat === '변위' || currentCat === '부재변위') {
@@ -14282,7 +14283,9 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
 
         const items = getCurrentFloorNdtData();
         let filtered = [];
-        if (currentCat === '기울기') {
+        if (Array.isArray(listOverride)) {
+            filtered = listOverride;
+        } else if (currentCat === '기울기') {
             filtered = items.filter(item => item.category === '기울기');
         } else if (currentCat === '실측') {
             filtered = items.filter(item => item.category === '실측');
@@ -15708,7 +15711,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         return 'ndtStrength';
     }
 
-// @@app-part 04-ndt-disp.js sha=e3e6c4245109 — 원본은 app/04-ndt-disp.js (여기 말고 거기서 고칠 것)
+// @@app-part 04-ndt-disp.js sha=1cbaac17276b — 원본은 app/04-ndt-disp.js (여기 말고 거기서 고칠 것)
     // --- 바닥 수직변위: 그룹(NO.박스) + 다중 레벨 포인트 데이터 ---
     const NDT_DISPLACEMENT_COLORS = ['#ef4444', '#525252', '#f97316', '#22c55e', '#a855f7', '#eab308', '#06b6d4', '#ec4899'];
     // 등급 배지 — 색은 styles.css의 .ndt-grade-badge.g-a~e(라이트·다크 테마별)로 칠한다.
@@ -17347,12 +17350,10 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         } else if (currentCat === '변위' || currentCat === '부재변위') {
             ndtItems = [];
         } else if (currentCat === '균열모니터') {
-            // 예전 방식(균열 결함에 연결)으로 기록된 게이지는 그 결함 핀으로 계속 보여 준다.
-            // 박스 글자는 결함 번호(NO.xx) 대신 게이지 번호(G-01) — 번호가 없으면 결함 번호 그대로
-            getCurrentFloorCrackMonitorDefects().forEach((defect) => {
-                const g = defectGaugeMarkText(defect);
-                drawPin(ctx, defect, undefined, (g && g !== '게이지') ? { label: g } : undefined);
-            });
+            // 결함에 연결된 게이지는 그 결함 자리에 게이지 마킹 모양으로(박스 글자 = 게이지 번호 G-01).
+            // 2026-12-14 [B72] 결함위치도 핀(drawPin)으로 그리면 결함위치도의 회전각·NO.xx 크기를 써서 비파괴 도면과 어긋났다
+            const gaugeProxies = getCurrentFloorDefectGaugeProxies();
+            gaugeProxies.forEach((p) => drawNdtPin(ctx, p, gaugeProxies));
             // 새 방식: 도면에 직접 찍은 게이지 마킹
             ndtItems = ndtItems.filter(isCrackGaugeNdtItem);
         } else if (currentCat === '실측') {
@@ -18688,9 +18689,12 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             // 균열모니터: 도면에 찍은 게이지 마킹(아래 일반 핀 처리)이 우선, 없으면 예전 방식의
             // 균열 결함 연결 게이지 핀. 빈 곳은 MARK면 새 게이지 마킹, PAN이면 열린 팝업 닫기.
             if (currentNdtCategory === '균열모니터' && !findNdtPinAt(vx, vy)) {
-                const crackHit = findHitPinPart(vx, vy);
-                if (crackHit && crackHit.defect && isLegacyCrackMonitorDefect(crackHit.defect)) {
-                    pendingNdtCrackDefectHit = { defect: crackHit.defect, grabX: vx, grabY: vy };
+                // 2026-12-14 [B72] 결함 연결 게이지만 고른다(다른 결함·결함위치도 필터에 가리지 않게).
+                // 누른 채 끌면 도면 이동 — 떼었을 때 거의 안 움직였으면 측정 팝업
+                const crackHit = findNdtPinAt(vx, vy, getCurrentFloorDefectGaugeProxies());
+                if (crackHit && crackHit.item && crackHit.item._gaugeDefect) {
+                    pendingNdtCrackDefectHit = { defect: crackHit.item._gaugeDefect, grabX: vx, grabY: vy };
+                    isNdtDragging = true;
                     return;
                 }
                 if (ndtMode === 'PAN' && isNdtCrackMonitorModalOpen()) {
@@ -18958,10 +18962,10 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                     }
                 } else if (currentNdtCategory === '균열모니터') {
                     const gaugeHit = findNdtPinAt(vx, vy);
-                    const crackHit = gaugeHit ? null : findHitPinPart(vx, vy);
+                    const crackHit = gaugeHit ? null : findNdtPinAt(vx, vy, getCurrentFloorDefectGaugeProxies());
                     if (gaugeHit) {
                         canvas.style.cursor = gaugeHit.part === 'target' ? 'pointer' : 'move';
-                    } else if (crackHit && crackHit.defect && isLegacyCrackMonitorDefect(crackHit.defect)) {
+                    } else if (crackHit && crackHit.item && crackHit.item._gaugeDefect) {
                         canvas.style.cursor = 'pointer';
                     } else {
                         canvas.style.cursor = 'default';
@@ -18987,7 +18991,13 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             if (pendingNdtCrackDefectHit && !isDraggingNdtPin && !isDraggingNdtPinGroup) {
                 const defect = pendingNdtCrackDefectHit.defect;
                 pendingNdtCrackDefectHit = null;
-                if (defect && defect.id) openNdtCrackMonitorModal(defect.id, state.currentFloor);
+                const moved = Math.hypot(e.clientX - ndtStartMouseX, e.clientY - ndtStartMouseY);
+                if (isNdtDragging) {
+                    isNdtDragging = false;
+                    const cv = document.getElementById('ndtCanvas');
+                    if (cv) cv.style.cursor = ndtMode === 'MARK' ? 'crosshair' : 'default';
+                }
+                if (moved < 6 && defect && defect.id) openNdtCrackMonitorModal(defect.id, state.currentFloor);
                 return;
             }
             if (pendingNdtPinHit && !isDraggingNdtPin && !isDraggingNdtPinGroup) {
@@ -19224,10 +19234,11 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                 }
 
                 if (currentNdtCategory === '균열모니터' && !findNdtPinAt(vx, vy)) {
-                    const crackHit = findHitPinPart(vx, vy);
-                    if (crackHit && crackHit.defect && isLegacyCrackMonitorDefect(crackHit.defect)) {
+                    const crackHit = findNdtPinAt(vx, vy, getCurrentFloorDefectGaugeProxies());   // [B72]
+                    if (crackHit && crackHit.item && crackHit.item._gaugeDefect) {
                         if (e.cancelable) e.preventDefault();
-                        pendingNdtCrackDefectHit = { defect: crackHit.defect, grabX: vx, grabY: vy };
+                        pendingNdtCrackDefectHit = { defect: crackHit.item._gaugeDefect, grabX: vx, grabY: vy };
+                        isNdtDragging = true;   // 끌면 도면 이동(핀 위에서도)
                         return;
                     }
                     if (ndtMode === 'PAN' && isNdtCrackMonitorModalOpen()) {
@@ -19627,7 +19638,8 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             if (pendingNdtCrackDefectHit && !isDraggingNdtPin && !isDraggingNdtPinGroup) {
                 const defect = pendingNdtCrackDefectHit.defect;
                 pendingNdtCrackDefectHit = null;
-                if (defect && defect.id) openNdtCrackMonitorModal(defect.id, state.currentFloor);
+                isNdtDragging = false;
+                if (tapMoved < 14 && !isNdtPinching && defect && defect.id) openNdtCrackMonitorModal(defect.id, state.currentFloor);
                 return;
             }
             if (pendingNdtPinHit && !isDraggingNdtPin && !isDraggingNdtPinGroup) {
@@ -20118,15 +20130,22 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
     };
 
     window.deleteNdtItem = async function(id, options) {
+        // 2026-12-14 [I33] options.floorCode: 다른 층 항목도 지운다(게이지 표에서 연 다른 층 게이지 등).
+        // 지금 층에 없는 id면 예전엔 아무 일 없이 「지웠음」으로 돌아갔다 — 없으면 알리고 false
+        const floorCode = (options && options.floorCode) || state.currentFloor;
+        const key = `${state.currentBuildingId}_${floorCode}`;
+        if (!(state.ndtData && (state.ndtData[key] || []).some((x) => x && x.id === id))) {
+            if (typeof window.showToast === 'function') window.showToast('지울 항목을 이 층에서 찾지 못했습니다. 화면을 새로 고친 뒤 다시 해 주세요.', 'warning', 4000);
+            return false;
+        }
         if (!options?.skipConfirm && !await window.confirmDelete('해당 비파괴 조사 측정 항목을 삭제하시겠습니까?')) return false;
-        const key = `${state.currentBuildingId}_${state.currentFloor}`;
         trackNdtDeletion(key, id);
         const removedNdt = (state.ndtData[key] || []).filter(x => x.id === id);
         state.ndtData[key] = (state.ndtData[key] || []).filter(x => x.id !== id);
         // 측정지 사진 클라우드 사본 정리 — 되돌리기·일괄 복원 대비로 이 기기 사본은 남긴다
         releaseStrengthPhotosOfItems(state.currentBuildingId, removedNdt, { keepLocal: true, deferCloudFloorKey: key });
         if (typeof markFloorKeyDirty === 'function') markFloorKeyDirty(key);
-        window.pullNdtNumbersAfterDelete?.(removedNdt);
+        if (floorCode === state.currentFloor) window.pullNdtNumbersAfterDelete?.(removedNdt);
         saveStateToLocalStorage();
         drawNdtCanvas();
         renderNdtSummaryTable();
@@ -20454,6 +20473,13 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
     const NDT_SURVEY_SWITCHABLE_CATS = new Set(['실측', '강도', '탄산화', '기울기', '내화피복', '균열모니터', '변위', '부재변위']);
     function switchNdtCategoryFromSurvey(cat) {
         if (!cat || !NDT_SURVEY_SWITCHABLE_CATS.has(cat) || typeof window.setNdtCategory !== 'function') return;
+        // 2026-12-14 [B74] 게이지 ↔ 비파괴는 탭(게이지 보기)까지 바꾼다 — 분류만 바꾸면 게이지 탭에 비파괴 항목이,
+        // 비파괴 탭에 게이지가 떠서 탭 표시·최근 위치가 어긋났다
+        const gaugeView = document.body.classList.contains('bsa-gauge-view');
+        if (typeof window.switchTab === 'function') {
+            if (cat === '균열모니터' && !gaugeView) { window.switchTab('tab-gauge'); return; }
+            if (cat !== '균열모니터' && gaugeView) window.switchTab('tab-ndt');
+        }
         if (cat !== currentNdtCategory) window.setNdtCategory(cat);
     }
     function goToNdtFloorFromSurvey(floorCode, cat) {
@@ -20531,9 +20557,11 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             top.innerHTML = `<div class="filter-group">${head}${rows.length ? rows.map((r) => chip(r, 'chip')).join('') : emptyText}${curNote}</div>`;
         }
         if (touch) {
+            // 2026-12-14 [U40] 태블릿·폰도 「이 층엔 없음」 안내(PC 상단 줄과 같게) + 처음 쓰는 법
+            const touchNote = (!curHas && rows.length) ? '<span class="gauge-floor-nav-empty">이 층엔 없음 — 층을 누르면 이동</span>' : '';
             touch.innerHTML = rows.length
-                ? `<span class="gauge-floor-nav-label">📈 게이지 층</span>${rows.map((r) => chip(r, 'ndt-touch-cat-btn')).join('')}`
-                : `<span class="gauge-floor-nav-label">📈 게이지 있는 층 없음</span>`;
+                ? `<span class="gauge-floor-nav-label">📈 게이지 층</span>${rows.map((r) => chip(r, 'ndt-touch-cat-btn')).join('')}${touchNote}`
+                : `<span class="gauge-floor-nav-label">📈 게이지 있는 층 없음</span><span class="gauge-floor-nav-empty">결함창 「균열 게이지」 체크나 도면 찍기로 만듭니다</span>`;
             const act = touch.querySelector('.active');
             if (act && typeof act.scrollIntoView === 'function') {
                 try { act.scrollIntoView({ block: 'nearest', inline: 'nearest' }); } catch (_e) { /* ignore */ }
@@ -32256,7 +32284,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         ctx.restore();
     }
 
-// @@app-part 07-defect-component.js sha=931805df882a — 원본은 app/07-defect-component.js (여기 말고 거기서 고칠 것)
+// @@app-part 07-defect-component.js sha=1a611397afa8 — 원본은 app/07-defect-component.js (여기 말고 거기서 고칠 것)
     // --- Dynamic Defect Component(부재 명칭) — 분류별 플랫 프리셋 ---
     // 2026-09-28 접합부는 거더/빔 구분이 필요 없음 — 큰보·작은보 → 보, 철골거더·철골빔 → 철골보
     // 2026-11-04 보(G)·보(B) 다시 넣음(사용자) — 통계 평가 표가 접합부 결함을 맞닿은 부재 줄(큰보·작은보·슬래브…)에 같이 세서
@@ -33948,7 +33976,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             btn.addEventListener('click', (e) => {
                 e.preventDefault();
                 loadStructLayer().then((layer) => { if (layer) layer.toggleBar(); })
-                    .catch((err) => window.showToast?.(err.message, 'error', 3000));
+                    .catch((err) => window.showToast?.(bsaErrKo(err), 'error', 3000));   // 2026-12-14 [T36]
             });
         });
     })();
@@ -35558,7 +35586,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         refreshDefectQuickPickBar();
     }
 
-// @@app-part 08-defect-presets.js sha=3d2edc7aa3fc — 원본은 app/08-defect-presets.js (여기 말고 거기서 고칠 것)
+// @@app-part 08-defect-presets.js sha=81cc1e6d3b9a — 원본은 app/08-defect-presets.js (여기 말고 거기서 고칠 것)
     // --- Dynamic Defect Type Presets & Custom Adding ---
     const STEEL_MEMBER_DEFECTS = [
         '상태양호',
@@ -37413,7 +37441,10 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
     function defectNeedsCrackMonitorUi(defect) {
         if (!defect) return false;
         const type = String(defect.defectType || '');
-        return type.includes('균열');
+        if (type.includes('균열')) return true;
+        // 2026-12-14 [B73] 측정이 쌓인 게이지는 내용을 「균열」 밖 유형으로 바꿔도 끌 수 없게 남겨 두므로(결함창 저장),
+        // 게이지 탭·편집·출력에서도 계속 보여야 한다 — 예전엔 도면 배지만 남고 나머지에서 빠졌다
+        return crackMonitorHasMeasurements(defect);
     }
 
     // 2026-09-28: 균열 게이지는 균열 결함에서 고르지 않고 비파괴 탭 「균열 게이지·팁」에서 도면에
@@ -37476,11 +37507,18 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             chk.checked = !!(defect && crackMonitorLogsHaveData(defect));
             chk.disabled = !!(defect && crackMonitorHasMeasurements(defect));
         }
-        if (chip && typeof isDefectBulkEditMode === 'function' && isDefectBulkEditMode()) { chip.style.display = 'none'; return; }
+        // 2026-12-14 [U39] 체크하면 「게이지 기록 입력」 바로가기
+        const goBtn = document.getElementById('btnDefectOpenGaugeLog');
+        if (chip && typeof isDefectBulkEditMode === 'function' && isDefectBulkEditMode()) {
+            chip.style.display = 'none';
+            if (goBtn) goBtn.style.display = 'none';
+            return;
+        }
         if (chip) {
             const type = getDefectComboValue(document.getElementById('defectType'), document.getElementById('defectTypeInput')) || '';
             chip.style.display = (String(type).includes('균열') || chk.checked) ? '' : 'none';
             chip.style.opacity = chk.disabled ? '0.7' : '';
+            if (goBtn) goBtn.style.display = (chip.style.display !== 'none' && chk.checked) ? '' : 'none';
         }
     }
     window.syncDefectCrackGaugeCheckUi = syncDefectCrackGaugeCheckUi;
@@ -37501,6 +37539,32 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
 
     function getCurrentFloorCrackMonitorDefects() {
         return filterMapPlacedDefects(getCurrentFloorDefects()).filter(isLegacyCrackMonitorDefect);
+    }
+
+    /**
+     * 2026-12-14 [B72] 결함 연결 게이지를 게이지 탭 도면에 게이지 마킹 모양으로 — 결함위치도의 회전각·필터·NO.xx 크기·
+     * 다른 결함 히트와 상관없이 비파괴 도면 기준으로 그리고 고른다. 읽기 전용 대리 항목(위치는 결함 것, 저장 안 함).
+     */
+    function getCurrentFloorDefectGaugeProxies() {
+        return getCurrentFloorCrackMonitorDefects().map((d) => {
+            let tx = d.targetX;
+            let ty = d.targetY;
+            if (d.shapeType === 'area' && d.areaX1 !== undefined) {
+                tx = (Number(d.areaX1) + Number(d.areaX2)) / 2;
+                ty = (Number(d.areaY1) + Number(d.areaY2)) / 2;
+            }
+            if (tx === undefined || ty === undefined) { tx = d.x; ty = d.y; }
+            const label = (typeof defectGaugeMarkText === 'function' && defectGaugeMarkText(d)) || '';
+            return {
+                id: d.id,
+                no: (label && label !== '게이지') ? label : (d.no || '게이지'),
+                category: '균열모니터',
+                boxX: d.x, boxY: d.y, x: tx, y: ty, targetX: tx, targetY: ty,
+                crackGaugeLog: d.crackGaugeLog,
+                crackTipLog: d.crackTipLog,
+                _gaugeDefect: d
+            };
+        });
     }
 
     function getCurrentFloorCrackGaugeMarks() {
@@ -37588,6 +37652,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         state.ndtData[key].push(item);
         selectedNdtIds = new Set([item.id]);
         updateNdtSelectionBar();
+        if (typeof markFloorKeyDirty === 'function') markFloorKeyDirty(key);   // 2026-12-14 [B71] 이 층을 올리게
         if (typeof saveStateToLocalStorage === 'function') saveStateToLocalStorage();
         if (typeof syncStateToFirebase === 'function') syncStateToFirebase();
         if (typeof renderNdtSummaryTable === 'function') renderNdtSummaryTable();
@@ -37822,16 +37887,33 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         }
         const idx = (state.defects[key] || []).findIndex((d) => d.id === defectId);
         if (idx < 0) return false;
-        state.defects[key][idx].crackGaugeLog = getCrackGaugeLogFromUi();
-        state.defects[key][idx].crackTipLog = getCrackTipLogFromUi();
-        state.defects[key][idx].updatedAt = Date.now();
+        const d = state.defects[key][idx];
+        const nextGauge = getCrackGaugeLogFromUi();
+        const nextTip = getCrackTipLogFromUi();
+        const changed = JSON.stringify([d.crackGaugeLog || null, d.crackTipLog || null]) !== JSON.stringify([nextGauge, nextTip]);
+        d.crackGaugeLog = nextGauge;
+        d.crackTipLog = nextTip;
         window._ndtCrackMonitorFloorCode = floorCode;
+        // 2026-12-14 [B71] 칸별 수정 시각(동점이면 서버 옛 기록이 이겼다)·층 동기화 표시, 제목·도면(G-xx 배지)도 새로
+        if (changed) {
+            if (typeof touchDefectUpdatedAt === 'function') touchDefectUpdatedAt(d);
+            else d.updatedAt = Date.now();
+            if (typeof markFloorKeyDirty === 'function') markFloorKeyDirty(key);
+        }
         if (typeof saveStateToLocalStorage === 'function') saveStateToLocalStorage();
         if (typeof syncStateToFirebase === 'function') syncStateToFirebase();
         if (typeof renderNdtSummaryTable === 'function') renderNdtSummaryTable();
         if (typeof renderSurveyCrackMonitorSection === 'function') {
             renderSurveyCrackMonitorSection(state.defects[key]);
         }
+        const dTitle = document.getElementById('ndtCrackMonitorModalTitle');
+        if (dTitle && isNdtCrackMonitorModalOpen()) {
+            const g = String((nextGauge && nextGauge.gaugeNo) || '').trim();
+            const no = g || String(d.no || '').replace(/^NO\.?\s*/i, '');
+            dTitle.innerHTML = `<i class="fa-solid fa-chart-line"></i> ${escapeSurveyAttr(no)} · 균열 게이지·팁`;
+        }
+        if (typeof drawNdtCanvas === 'function') drawNdtCanvas();
+        if (changed && typeof drawCanvas === 'function') drawCanvas();
         if (!opts.silent && typeof window.showToast === 'function') window.showToast('균열 게이지·팁 측정을 저장했습니다.', 'success');
         return true;
     }
@@ -38308,9 +38390,9 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                 const id = window._ndtCrackMonitorDefectId;
                 const rec = id ? findCrackMonitorDefectRecord(id, window._ndtCrackMonitorFloorCode) : null;
                 if (!rec || rec.kind !== 'ndt') return;
-                if (rec.floorCode !== state.currentFloor) return;
                 if (typeof window.deleteNdtItem !== 'function') return;
-                if (!(await window.deleteNdtItem(id))) return;
+                // 2026-12-14 [I33] 다른 층 게이지도 그 층에서 지운다(예전엔 버튼이 아무 반응 없었다)
+                if (!(await window.deleteNdtItem(id, { floorCode: rec.floorCode }))) return;
                 window.clearTimeout(window._ndtCrackMonitorSaveTimer);
                 window._ndtCrackMonitorDefectId = null;
                 window._ndtCrackMonitorFloorCode = null;
@@ -38399,15 +38481,20 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         if (!section || !body) return;
         // 점검 종류·시설 등급과 무관하게 게이지 기록이 있으면 보여 준다 (3종은 예전처럼 중점관리 균열도)
         const grade3 = isGrade3Building();
-        const items = (defects || []).filter((d) => {
-            if (!d || !String(d.defectType || '').includes('균열')) return false;
-            if (grade3 && d.isPriorityManage) return true;
-            const g = normalizeCrackGaugeLog(d.crackGaugeLog);
-            const t = normalizeCrackTipLog(d.crackTipLog);
-            return g.readings.length > 0 || t.readings.length > 0 || g.gaugeNo;
+        // 2026-12-14 [I32] 외부 면은 조사표처럼 외부 전체(모든 외부 면)를 한데 — 예전엔 지금 면의 게이지 마킹만 나왔다.
+        // 기록 판정은 게이지 탭·출력과 같은 규칙(isLegacyCrackMonitorDefect) — 초기값·사진만 있는 게이지도 나온다.
+        const bid = state.currentBuildingId;
+        const ext = !!(bid && typeof isExteriorFloorCode === 'function' && isExteriorFloorCode(state.currentFloor)
+            && typeof listExteriorFloorCodesForBuilding === 'function');
+        const srcDefects = (ext && typeof getSurveyTableSourceDefects === 'function') ? getSurveyTableSourceDefects() : (defects || []);
+        const items = srcDefects.filter((d) => {
+            if (!d) return false;
+            if (grade3 && d.isPriorityManage && String(d.defectType || '').includes('균열')) return true;
+            return isLegacyCrackMonitorDefect(d);
         });
-        const gaugeMarks = state.currentBuildingId
-            ? (((state.ndtData || {})[`${state.currentBuildingId}_${state.currentFloor}`]) || []).filter(isCrackGaugeNdtItem)
+        const floorCodes = ext ? listExteriorFloorCodesForBuilding(bid) : [state.currentFloor];
+        const gaugeMarks = bid
+            ? [].concat(...floorCodes.map((fc) => ((state.ndtData || {})[`${bid}_${fc}`]) || [])).filter(isCrackGaugeNdtItem)
             : [];
         if (!items.length && !gaugeMarks.length) {
             section.hidden = true;
@@ -40543,7 +40630,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         }
     }
 
-// @@app-part 09-settings-input-camera.js sha=4689e3f76f5f — 원본은 app/09-settings-input-camera.js (여기 말고 거기서 고칠 것)
+// @@app-part 09-settings-input-camera.js sha=24c0db49502b — 원본은 app/09-settings-input-camera.js (여기 말고 거기서 고칠 것)
     // --- 카테고리별 핀/박스 색상 설정 모달 ---
     // 결함 색상은 getDefectColor()가 쓰는 등급·상태 키와 맞춰야 도면에 바로 반영됨
     const STYLE_COLOR_FIELDS = [
@@ -47120,6 +47207,33 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             }
             closeDefectModal();
             drawCanvas();
+        });
+    }
+
+    // 2026-12-14 [U39] 결함창 「게이지 기록 입력」: 지금 내용을 저장(게이지 번호가 붙음)하고 게이지 탭 측정 팝업으로
+    const btnDefectOpenGaugeLog = document.getElementById('btnDefectOpenGaugeLog');
+    if (btnDefectOpenGaugeLog) {
+        btnDefectOpenGaugeLog.addEventListener('click', async () => {
+            if (window._defectAutoApplyTimer) {
+                window.clearTimeout(window._defectAutoApplyTimer);
+                window._defectAutoApplyTimer = null;
+            }
+            await commitDefectFromForm({
+                pushHistory: !window._defectEditSessionHistoryPushed,
+                uploadPhotos: !!window._defectPhotosDirty
+            });
+            window._defectEditSessionHistoryPushed = true;
+            const id = (document.getElementById('defectPinId') || {}).value || '';
+            const key = `${state.currentBuildingId}_${state.currentFloor}`;
+            const d = id ? (state.defects[key] || []).find((x) => x && x.id === id) : null;
+            if (!d || !d.crackGaugeLog) {
+                window.showToast('결함을 먼저 저장해 주세요(균열 유형에 「균열 게이지」 체크).', 'warning', 3500);
+                return;
+            }
+            const floor = state.currentFloor;
+            closeDefectModal();
+            drawCanvas();
+            if (typeof window.openNdtCrackMonitorDefect === 'function') window.openNdtCrackMonitorDefect(d.id, floor);
         });
     }
 
@@ -71307,7 +71421,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         }
     });
 
-// @@app-part 14-extras.js sha=f0100261f2da — 원본은 app/14-extras.js (여기 말고 거기서 고칠 것)
+// @@app-part 14-extras.js sha=293bc55e7c9e — 원본은 app/14-extras.js (여기 말고 거기서 고칠 것)
     // ==========================================================================
     // 🛠️ 6대 추천 개선 및 신규 기능 모듈 (100% 한글 주석 & 독립 보조엔진)
     // ==========================================================================
@@ -71878,8 +71992,22 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             // 말없이 끝나도(no-speech·시간 초과) 버튼이 「듣는 중...」에 멈추지 않게
             recognition.onend = resetSpeechBtn;
 
+            // 2026-12-14 [T35] Web Speech 오류 코드(no-speech·not-allowed …)를 한글 안내로 — 영문 코드는 콘솔에만
+            const SPEECH_ERR_KO = {
+                'no-speech': '말소리가 들리지 않았습니다. 버튼을 누르고 바로 말씀해 주세요.',
+                'aborted': '음성 입력을 멈췄습니다.',
+                'audio-capture': '마이크를 찾지 못했습니다. 마이크 연결을 확인해 주세요.',
+                'not-allowed': '마이크 사용이 허용되지 않았습니다. 브라우저·앱 설정에서 마이크 권한을 켜 주세요.',
+                'service-not-allowed': '이 기기에서는 음성 인식을 쓸 수 없습니다. 마이크 권한·음성 입력 설정을 확인해 주세요.',
+                'network': '인터넷 연결이 불안정해 음성을 인식하지 못했습니다.',
+                'language-not-supported': '한국어 음성 인식을 지원하지 않는 기기입니다.',
+                'bad-grammar': '음성을 인식하지 못했습니다. 다시 말씀해 주세요.'
+            };
             recognition.onerror = function(event) {
-                window.showToast('음성 인식 감지 오류: ' + event.error, 'error');
+                const code = event && event.error;
+                console.warn('[음성 인식] 오류:', code);
+                if (code === 'aborted') { resetSpeechBtn(); return; }
+                window.showToast(SPEECH_ERR_KO[code] || '음성을 인식하지 못했습니다. 다시 시도해 주세요.', code === 'no-speech' ? 'info' : 'error', 4000);
                 resetSpeechBtn();
             };
         } catch (e) {
@@ -71901,7 +72029,9 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                 return;
             }
 
-            const rawDefects = getCurrentFloorDefects();
+            // 2026-12-14 [B75] 화면 조사표와 같은 목록 — 외부 면이면 외부 전체(모든 면)를 한 표로. 예전엔 지금 면 하나만 나갔다
+            const exteriorSurvey = typeof isExteriorFloorCode === 'function' && isExteriorFloorCode(window.state.currentFloor);
+            const rawDefects = (typeof getSurveyTableSourceDefects === 'function') ? getSurveyTableSourceDefects() : getCurrentFloorDefects();
             if (!rawDefects || rawDefects.length === 0) {
                 window.showToast('현재 층에 등록된 결함 데이터가 없습니다.', 'warning');
                 return;
@@ -71910,6 +72040,10 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             const defects = getSurveyRowsForReport(rawDefects);
 
             const floorCode = window.state.currentFloor;
+            // [B75] 제목·시트·파일 이름은 층 코드(1F) 대신 층 이름(지상1층), 외부는 「외부 전체」
+            const floorLabelRaw = exteriorSurvey ? '외부 전체'
+                : ((typeof window.getFloorLabelFromCode === 'function' && window.getFloorLabelFromCode(floorCode, bldg)) || floorCode || '');
+            const floorLabel = String(stripFloorCodeSuffix(floorLabelRaw) || floorLabelRaw || floorCode || '');
             const activeColumns = getActiveSurveyColumns();
 
             // 화면 표와 동일한 사진 라벨(비고) 계산 — raw(합치기 전) 결함 기준
@@ -71928,7 +72062,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             });
 
             // 시트 이름: 엑셀 금지 문자([]:*?/\) 빼고 31자까지. 건물명·층명은 이스케이프(& < 가 있으면 파일이 깨졌다)
-            const xlsSheetName = (String(window.state.currentFloor || '상태조사표').replace(/[\[\]:*?\/\\]/g, '_').slice(0, 31)) || '상태조사표';
+            const xlsSheetName = (String(floorLabel || '상태조사표').replace(/[\[\]:*?\/\\]/g, '_').slice(0, 31)) || '상태조사표';
             let tableHtml = `
                 <html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:x="urn:schemas-microsoft-com:office:excel" xmlns="http://www.w3.org/TR/REC-html40">
                 <head>
@@ -71943,7 +72077,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                     </style>
                 </head>
                 <body>
-                    <h2>[스마트 건축물 안전점검] ${escapeHtml(bldg.name || '')} (${escapeHtml(window.state.currentFloor || '')}) 상태조사표</h2>
+                    <h2>[스마트 건축물 안전점검] ${escapeHtml(bldg.name || '')} (${escapeHtml(floorLabel)}) 상태조사표</h2>
                     <table>
                         <thead>
                             <tr>
@@ -71960,14 +72094,17 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                 const labels = memberIds.flatMap((mid) => defectPhotoLabels[mid] || []);
                 const pRemark = labels.length > 0 ? labels.join(' ') : '-';
                 const grade3 = isGrade3Building(bldg);
+                const rowFloor = d._exteriorFloorCode || floorCode;   // [B75] 외부 합친 표: 행마다 그 면(화면 조사표와 같게)
                 const cellCtx = {
-                    floorCode,
+                    floorCode: rowFloor,
                     photoRemark: pRemark,
-                    surveyReportNo: formatSurveyReportNo(d, grade3, floorCode)
+                    surveyReportNo: formatSurveyReportNo(d, grade3, rowFloor)
                 };
                 if (grade3) {
                     cellCtx.gradeNo = cellCtx.surveyReportNo;
-                    cellCtx.floorDisplayLabel = getGrade3FloorDisplayLabel(floorCode, bldg);
+                    cellCtx.floorDisplayLabel = getGrade3FloorDisplayLabel(rowFloor, bldg);
+                } else if (exteriorSurvey && rowFloor) {
+                    cellCtx.floorDisplayLabel = getGrade3FloorDisplayLabel(rowFloor, bldg);
                 }
                 tableHtml += `
                     <tr>
@@ -71987,7 +72124,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             const url = URL.createObjectURL(blob);
             const link = document.createElement('a');
             const fileSafe = (v) => String(v == null ? '' : v).replace(/[\\/:*?"<>|]/g, '_').trim();
-            const filename = `${fileSafe(bldg.name) || '건물'}_${fileSafe(window.state.currentFloor) || '층'}_상태조사표.xls`;
+            const filename = `${fileSafe(bldg.name) || '건물'}_${fileSafe(floorLabel) || '층'}_상태조사표.xls`;
 
             link.href = url;
             link.download = filename;
@@ -73238,7 +73375,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         e.preventDefault();
         toggleShortcutHelp();
     });
-// @@app-part 15-firebase-sync.js sha=faf3877bc991 — 원본은 app/15-firebase-sync.js (여기 말고 거기서 고칠 것)
+// @@app-part 15-firebase-sync.js sha=f8aa2c66fe27 — 원본은 app/15-firebase-sync.js (여기 말고 거기서 고칠 것)
     // ==========================================================================
     // 🌐 FIREBASE REALTIME SYNC ENGINE (구글 파이어베이스 실시간 1초 동기화)
     // ==========================================================================
@@ -75422,7 +75559,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                     }
                 } catch (e) {
                     console.warn('전차 종합결론 파일 처리 실패:', f && f.name, e);
-                    toast(`넣지 못했습니다: ${(f && f.name) || ''} (${(e && e.message) || e})`, 'error');
+                    toast(`넣지 못했습니다: ${(f && f.name) || ''} (${bsaErrKo(e)})`, 'error');   // 2026-12-14 [T36] 한글 오류 설명
                 }
             }
             const n = await addPrevSummaryEntries(entries);
@@ -76561,7 +76698,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                         }
                     } catch (e) {
                         console.warn('전차 비파괴 파일 처리 실패:', name, e);
-                        toast(`넣지 못했습니다: ${name} (${(e && e.message) || e})`, 'error');
+                        toast(`넣지 못했습니다: ${name} (${bsaErrKo(e)})`, 'error');   // 2026-12-14 [T36]
                     }
                 }
                 const nImgs = await addPrevNdtImageEntries(imgEntries, _pndt.fileTagFilter === '전체' ? '기타' : _pndt.fileTagFilter);

@@ -569,8 +569,22 @@
             // 말없이 끝나도(no-speech·시간 초과) 버튼이 「듣는 중...」에 멈추지 않게
             recognition.onend = resetSpeechBtn;
 
+            // 2026-12-14 [T35] Web Speech 오류 코드(no-speech·not-allowed …)를 한글 안내로 — 영문 코드는 콘솔에만
+            const SPEECH_ERR_KO = {
+                'no-speech': '말소리가 들리지 않았습니다. 버튼을 누르고 바로 말씀해 주세요.',
+                'aborted': '음성 입력을 멈췄습니다.',
+                'audio-capture': '마이크를 찾지 못했습니다. 마이크 연결을 확인해 주세요.',
+                'not-allowed': '마이크 사용이 허용되지 않았습니다. 브라우저·앱 설정에서 마이크 권한을 켜 주세요.',
+                'service-not-allowed': '이 기기에서는 음성 인식을 쓸 수 없습니다. 마이크 권한·음성 입력 설정을 확인해 주세요.',
+                'network': '인터넷 연결이 불안정해 음성을 인식하지 못했습니다.',
+                'language-not-supported': '한국어 음성 인식을 지원하지 않는 기기입니다.',
+                'bad-grammar': '음성을 인식하지 못했습니다. 다시 말씀해 주세요.'
+            };
             recognition.onerror = function(event) {
-                window.showToast('음성 인식 감지 오류: ' + event.error, 'error');
+                const code = event && event.error;
+                console.warn('[음성 인식] 오류:', code);
+                if (code === 'aborted') { resetSpeechBtn(); return; }
+                window.showToast(SPEECH_ERR_KO[code] || '음성을 인식하지 못했습니다. 다시 시도해 주세요.', code === 'no-speech' ? 'info' : 'error', 4000);
                 resetSpeechBtn();
             };
         } catch (e) {
@@ -592,7 +606,9 @@
                 return;
             }
 
-            const rawDefects = getCurrentFloorDefects();
+            // 2026-12-14 [B75] 화면 조사표와 같은 목록 — 외부 면이면 외부 전체(모든 면)를 한 표로. 예전엔 지금 면 하나만 나갔다
+            const exteriorSurvey = typeof isExteriorFloorCode === 'function' && isExteriorFloorCode(window.state.currentFloor);
+            const rawDefects = (typeof getSurveyTableSourceDefects === 'function') ? getSurveyTableSourceDefects() : getCurrentFloorDefects();
             if (!rawDefects || rawDefects.length === 0) {
                 window.showToast('현재 층에 등록된 결함 데이터가 없습니다.', 'warning');
                 return;
@@ -601,6 +617,10 @@
             const defects = getSurveyRowsForReport(rawDefects);
 
             const floorCode = window.state.currentFloor;
+            // [B75] 제목·시트·파일 이름은 층 코드(1F) 대신 층 이름(지상1층), 외부는 「외부 전체」
+            const floorLabelRaw = exteriorSurvey ? '외부 전체'
+                : ((typeof window.getFloorLabelFromCode === 'function' && window.getFloorLabelFromCode(floorCode, bldg)) || floorCode || '');
+            const floorLabel = String(stripFloorCodeSuffix(floorLabelRaw) || floorLabelRaw || floorCode || '');
             const activeColumns = getActiveSurveyColumns();
 
             // 화면 표와 동일한 사진 라벨(비고) 계산 — raw(합치기 전) 결함 기준
@@ -619,7 +639,7 @@
             });
 
             // 시트 이름: 엑셀 금지 문자([]:*?/\) 빼고 31자까지. 건물명·층명은 이스케이프(& < 가 있으면 파일이 깨졌다)
-            const xlsSheetName = (String(window.state.currentFloor || '상태조사표').replace(/[\[\]:*?\/\\]/g, '_').slice(0, 31)) || '상태조사표';
+            const xlsSheetName = (String(floorLabel || '상태조사표').replace(/[\[\]:*?\/\\]/g, '_').slice(0, 31)) || '상태조사표';
             let tableHtml = `
                 <html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:x="urn:schemas-microsoft-com:office:excel" xmlns="http://www.w3.org/TR/REC-html40">
                 <head>
@@ -634,7 +654,7 @@
                     </style>
                 </head>
                 <body>
-                    <h2>[스마트 건축물 안전점검] ${escapeHtml(bldg.name || '')} (${escapeHtml(window.state.currentFloor || '')}) 상태조사표</h2>
+                    <h2>[스마트 건축물 안전점검] ${escapeHtml(bldg.name || '')} (${escapeHtml(floorLabel)}) 상태조사표</h2>
                     <table>
                         <thead>
                             <tr>
@@ -651,14 +671,17 @@
                 const labels = memberIds.flatMap((mid) => defectPhotoLabels[mid] || []);
                 const pRemark = labels.length > 0 ? labels.join(' ') : '-';
                 const grade3 = isGrade3Building(bldg);
+                const rowFloor = d._exteriorFloorCode || floorCode;   // [B75] 외부 합친 표: 행마다 그 면(화면 조사표와 같게)
                 const cellCtx = {
-                    floorCode,
+                    floorCode: rowFloor,
                     photoRemark: pRemark,
-                    surveyReportNo: formatSurveyReportNo(d, grade3, floorCode)
+                    surveyReportNo: formatSurveyReportNo(d, grade3, rowFloor)
                 };
                 if (grade3) {
                     cellCtx.gradeNo = cellCtx.surveyReportNo;
-                    cellCtx.floorDisplayLabel = getGrade3FloorDisplayLabel(floorCode, bldg);
+                    cellCtx.floorDisplayLabel = getGrade3FloorDisplayLabel(rowFloor, bldg);
+                } else if (exteriorSurvey && rowFloor) {
+                    cellCtx.floorDisplayLabel = getGrade3FloorDisplayLabel(rowFloor, bldg);
                 }
                 tableHtml += `
                     <tr>
@@ -678,7 +701,7 @@
             const url = URL.createObjectURL(blob);
             const link = document.createElement('a');
             const fileSafe = (v) => String(v == null ? '' : v).replace(/[\\/:*?"<>|]/g, '_').trim();
-            const filename = `${fileSafe(bldg.name) || '건물'}_${fileSafe(window.state.currentFloor) || '층'}_상태조사표.xls`;
+            const filename = `${fileSafe(bldg.name) || '건물'}_${fileSafe(floorLabel) || '층'}_상태조사표.xls`;
 
             link.href = url;
             link.download = filename;

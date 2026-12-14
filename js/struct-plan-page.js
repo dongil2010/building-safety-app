@@ -14,6 +14,11 @@
     var PDF_WORKER = 'js/vendor/pdf.worker.min.js';
     var $ = function (id) { return document.getElementById(id); };
     var ZOOM_MAX = 8;
+    // 2026-12-14 [T36] 영문 예외 원문 대신 한글 원인 안내(js/core/error-ko.js) — 원문은 콘솔에만
+    function errKo(err) {
+        if (typeof window.describeErrorKo === 'function') return window.describeErrorKo(err);
+        return String((err && err.message) || err || '');
+    }
 
     var st = { doc: null, pageNo: 1, base: null, scale: 1, members: [], unread: [], region: null, zoom: 1, picking: false, drag: null, fileName: '', refs: [], refPicking: false,
         selId: '', pend: null, mdrag: null, hist: [], redo: [] };   // 편집(2026-10-17): 고른 부재·그리기 시작 점·끌기·되돌리기
@@ -328,7 +333,7 @@
                 }
             } catch (err) {
                 console.error(err);
-                setStatus('기둥을 찾지 못했습니다: ' + (err && err.message ? err.message : err), 'warn');
+                setStatus('기둥을 찾지 못했습니다: ' + errKo(err), 'warn');
             }
         }, 20);
     }
@@ -378,7 +383,7 @@
                 + ' (AI 초안이라 빠지거나 틀린 것이 있습니다)', got.length ? 'ok' : 'warn');
         } catch (err) {
             console.error(err);
-            setStatus('AI로 읽지 못했습니다: ' + (err && err.message ? err.message : err), 'warn');
+            setStatus('AI로 읽지 못했습니다: ' + errKo(err), 'warn');
             showGeminiError(err, function () { runAiStep(step); });
         } finally {
             st.aiBusy = false; syncAiButtons();
@@ -442,7 +447,7 @@
                 got.length && !failed ? 'ok' : 'warn');
         } catch (err) {
             console.error(err);
-            setStatus('AI로 읽지 못했습니다: ' + (err && err.message ? err.message : err), 'warn');
+            setStatus('AI로 읽지 못했습니다: ' + errKo(err), 'warn');
             showGeminiError(err, function () { runAiColumnsTiled(r, keep); });
         } finally {
             st.aiBusy = false; syncAiButtons();
@@ -974,7 +979,7 @@
                         + USE_TYPES.map(function (t) { return t + ' ' + c[t]; }).join(' · ')
                         + '개를 보낼 준비가 됐습니다. 앱의 그 층 결함위치도에서 「구조 부재」 → 「가져오기」를 누르고, 같은 두 기준점을 같은 순서로 누르세요.', 'ok');
                 });
-            }).catch(function (err) { setStatus('보내지 못했습니다: ' + (err && err.message ? err.message : err), 'warn'); })
+            }).catch(function (err) { setStatus('보내지 못했습니다: ' + errKo(err), 'warn'); })
                 .then(function () { renderSide(); });
         });
         // 확대·축소: 단추는 보이는 가운데를, 휠은 마우스 자리를 기준으로(그 자리가 그대로 손 밑에 남는다)
@@ -1192,7 +1197,7 @@
 
     function fail(err) {
         console.error(err);
-        setStatus('읽지 못했습니다: ' + (err && err.message ? err.message : err), 'warn');
+        setStatus('읽지 못했습니다: ' + errKo(err), 'warn');
     }
 
     bind();

@@ -1637,12 +1637,10 @@
         } else if (currentCat === '변위' || currentCat === '부재변위') {
             ndtItems = [];
         } else if (currentCat === '균열모니터') {
-            // 예전 방식(균열 결함에 연결)으로 기록된 게이지는 그 결함 핀으로 계속 보여 준다.
-            // 박스 글자는 결함 번호(NO.xx) 대신 게이지 번호(G-01) — 번호가 없으면 결함 번호 그대로
-            getCurrentFloorCrackMonitorDefects().forEach((defect) => {
-                const g = defectGaugeMarkText(defect);
-                drawPin(ctx, defect, undefined, (g && g !== '게이지') ? { label: g } : undefined);
-            });
+            // 결함에 연결된 게이지는 그 결함 자리에 게이지 마킹 모양으로(박스 글자 = 게이지 번호 G-01).
+            // 2026-12-14 [B72] 결함위치도 핀(drawPin)으로 그리면 결함위치도의 회전각·NO.xx 크기를 써서 비파괴 도면과 어긋났다
+            const gaugeProxies = getCurrentFloorDefectGaugeProxies();
+            gaugeProxies.forEach((p) => drawNdtPin(ctx, p, gaugeProxies));
             // 새 방식: 도면에 직접 찍은 게이지 마킹
             ndtItems = ndtItems.filter(isCrackGaugeNdtItem);
         } else if (currentCat === '실측') {
@@ -2978,9 +2976,12 @@
             // 균열모니터: 도면에 찍은 게이지 마킹(아래 일반 핀 처리)이 우선, 없으면 예전 방식의
             // 균열 결함 연결 게이지 핀. 빈 곳은 MARK면 새 게이지 마킹, PAN이면 열린 팝업 닫기.
             if (currentNdtCategory === '균열모니터' && !findNdtPinAt(vx, vy)) {
-                const crackHit = findHitPinPart(vx, vy);
-                if (crackHit && crackHit.defect && isLegacyCrackMonitorDefect(crackHit.defect)) {
-                    pendingNdtCrackDefectHit = { defect: crackHit.defect, grabX: vx, grabY: vy };
+                // 2026-12-14 [B72] 결함 연결 게이지만 고른다(다른 결함·결함위치도 필터에 가리지 않게).
+                // 누른 채 끌면 도면 이동 — 떼었을 때 거의 안 움직였으면 측정 팝업
+                const crackHit = findNdtPinAt(vx, vy, getCurrentFloorDefectGaugeProxies());
+                if (crackHit && crackHit.item && crackHit.item._gaugeDefect) {
+                    pendingNdtCrackDefectHit = { defect: crackHit.item._gaugeDefect, grabX: vx, grabY: vy };
+                    isNdtDragging = true;
                     return;
                 }
                 if (ndtMode === 'PAN' && isNdtCrackMonitorModalOpen()) {
@@ -3248,10 +3249,10 @@
                     }
                 } else if (currentNdtCategory === '균열모니터') {
                     const gaugeHit = findNdtPinAt(vx, vy);
-                    const crackHit = gaugeHit ? null : findHitPinPart(vx, vy);
+                    const crackHit = gaugeHit ? null : findNdtPinAt(vx, vy, getCurrentFloorDefectGaugeProxies());
                     if (gaugeHit) {
                         canvas.style.cursor = gaugeHit.part === 'target' ? 'pointer' : 'move';
-                    } else if (crackHit && crackHit.defect && isLegacyCrackMonitorDefect(crackHit.defect)) {
+                    } else if (crackHit && crackHit.item && crackHit.item._gaugeDefect) {
                         canvas.style.cursor = 'pointer';
                     } else {
                         canvas.style.cursor = 'default';
@@ -3277,7 +3278,13 @@
             if (pendingNdtCrackDefectHit && !isDraggingNdtPin && !isDraggingNdtPinGroup) {
                 const defect = pendingNdtCrackDefectHit.defect;
                 pendingNdtCrackDefectHit = null;
-                if (defect && defect.id) openNdtCrackMonitorModal(defect.id, state.currentFloor);
+                const moved = Math.hypot(e.clientX - ndtStartMouseX, e.clientY - ndtStartMouseY);
+                if (isNdtDragging) {
+                    isNdtDragging = false;
+                    const cv = document.getElementById('ndtCanvas');
+                    if (cv) cv.style.cursor = ndtMode === 'MARK' ? 'crosshair' : 'default';
+                }
+                if (moved < 6 && defect && defect.id) openNdtCrackMonitorModal(defect.id, state.currentFloor);
                 return;
             }
             if (pendingNdtPinHit && !isDraggingNdtPin && !isDraggingNdtPinGroup) {
@@ -3514,10 +3521,11 @@
                 }
 
                 if (currentNdtCategory === '균열모니터' && !findNdtPinAt(vx, vy)) {
-                    const crackHit = findHitPinPart(vx, vy);
-                    if (crackHit && crackHit.defect && isLegacyCrackMonitorDefect(crackHit.defect)) {
+                    const crackHit = findNdtPinAt(vx, vy, getCurrentFloorDefectGaugeProxies());   // [B72]
+                    if (crackHit && crackHit.item && crackHit.item._gaugeDefect) {
                         if (e.cancelable) e.preventDefault();
-                        pendingNdtCrackDefectHit = { defect: crackHit.defect, grabX: vx, grabY: vy };
+                        pendingNdtCrackDefectHit = { defect: crackHit.item._gaugeDefect, grabX: vx, grabY: vy };
+                        isNdtDragging = true;   // 끌면 도면 이동(핀 위에서도)
                         return;
                     }
                     if (ndtMode === 'PAN' && isNdtCrackMonitorModalOpen()) {
@@ -3917,7 +3925,8 @@
             if (pendingNdtCrackDefectHit && !isDraggingNdtPin && !isDraggingNdtPinGroup) {
                 const defect = pendingNdtCrackDefectHit.defect;
                 pendingNdtCrackDefectHit = null;
-                if (defect && defect.id) openNdtCrackMonitorModal(defect.id, state.currentFloor);
+                isNdtDragging = false;
+                if (tapMoved < 14 && !isNdtPinching && defect && defect.id) openNdtCrackMonitorModal(defect.id, state.currentFloor);
                 return;
             }
             if (pendingNdtPinHit && !isDraggingNdtPin && !isDraggingNdtPinGroup) {
@@ -4408,15 +4417,22 @@
     };
 
     window.deleteNdtItem = async function(id, options) {
+        // 2026-12-14 [I33] options.floorCode: 다른 층 항목도 지운다(게이지 표에서 연 다른 층 게이지 등).
+        // 지금 층에 없는 id면 예전엔 아무 일 없이 「지웠음」으로 돌아갔다 — 없으면 알리고 false
+        const floorCode = (options && options.floorCode) || state.currentFloor;
+        const key = `${state.currentBuildingId}_${floorCode}`;
+        if (!(state.ndtData && (state.ndtData[key] || []).some((x) => x && x.id === id))) {
+            if (typeof window.showToast === 'function') window.showToast('지울 항목을 이 층에서 찾지 못했습니다. 화면을 새로 고친 뒤 다시 해 주세요.', 'warning', 4000);
+            return false;
+        }
         if (!options?.skipConfirm && !await window.confirmDelete('해당 비파괴 조사 측정 항목을 삭제하시겠습니까?')) return false;
-        const key = `${state.currentBuildingId}_${state.currentFloor}`;
         trackNdtDeletion(key, id);
         const removedNdt = (state.ndtData[key] || []).filter(x => x.id === id);
         state.ndtData[key] = (state.ndtData[key] || []).filter(x => x.id !== id);
         // 측정지 사진 클라우드 사본 정리 — 되돌리기·일괄 복원 대비로 이 기기 사본은 남긴다
         releaseStrengthPhotosOfItems(state.currentBuildingId, removedNdt, { keepLocal: true, deferCloudFloorKey: key });
         if (typeof markFloorKeyDirty === 'function') markFloorKeyDirty(key);
-        window.pullNdtNumbersAfterDelete?.(removedNdt);
+        if (floorCode === state.currentFloor) window.pullNdtNumbersAfterDelete?.(removedNdt);
         saveStateToLocalStorage();
         drawNdtCanvas();
         renderNdtSummaryTable();
@@ -4744,6 +4760,13 @@
     const NDT_SURVEY_SWITCHABLE_CATS = new Set(['실측', '강도', '탄산화', '기울기', '내화피복', '균열모니터', '변위', '부재변위']);
     function switchNdtCategoryFromSurvey(cat) {
         if (!cat || !NDT_SURVEY_SWITCHABLE_CATS.has(cat) || typeof window.setNdtCategory !== 'function') return;
+        // 2026-12-14 [B74] 게이지 ↔ 비파괴는 탭(게이지 보기)까지 바꾼다 — 분류만 바꾸면 게이지 탭에 비파괴 항목이,
+        // 비파괴 탭에 게이지가 떠서 탭 표시·최근 위치가 어긋났다
+        const gaugeView = document.body.classList.contains('bsa-gauge-view');
+        if (typeof window.switchTab === 'function') {
+            if (cat === '균열모니터' && !gaugeView) { window.switchTab('tab-gauge'); return; }
+            if (cat !== '균열모니터' && gaugeView) window.switchTab('tab-ndt');
+        }
         if (cat !== currentNdtCategory) window.setNdtCategory(cat);
     }
     function goToNdtFloorFromSurvey(floorCode, cat) {
@@ -4821,9 +4844,11 @@
             top.innerHTML = `<div class="filter-group">${head}${rows.length ? rows.map((r) => chip(r, 'chip')).join('') : emptyText}${curNote}</div>`;
         }
         if (touch) {
+            // 2026-12-14 [U40] 태블릿·폰도 「이 층엔 없음」 안내(PC 상단 줄과 같게) + 처음 쓰는 법
+            const touchNote = (!curHas && rows.length) ? '<span class="gauge-floor-nav-empty">이 층엔 없음 — 층을 누르면 이동</span>' : '';
             touch.innerHTML = rows.length
-                ? `<span class="gauge-floor-nav-label">📈 게이지 층</span>${rows.map((r) => chip(r, 'ndt-touch-cat-btn')).join('')}`
-                : `<span class="gauge-floor-nav-label">📈 게이지 있는 층 없음</span>`;
+                ? `<span class="gauge-floor-nav-label">📈 게이지 층</span>${rows.map((r) => chip(r, 'ndt-touch-cat-btn')).join('')}${touchNote}`
+                : `<span class="gauge-floor-nav-label">📈 게이지 있는 층 없음</span><span class="gauge-floor-nav-empty">결함창 「균열 게이지」 체크나 도면 찍기로 만듭니다</span>`;
             const act = touch.querySelector('.active');
             if (act && typeof act.scrollIntoView === 'function') {
                 try { act.scrollIntoView({ block: 'nearest', inline: 'nearest' }); } catch (_e) { /* ignore */ }

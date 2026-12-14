@@ -219,6 +219,7 @@ public class CustomCameraActivity extends AppCompatActivity {
     private int extMode = -1;          // 지금 걸린 확장(-1 = 없음)
     private boolean extBroken;         // 확장으로 열다 실패 — 이 화면에서는 다시 쓰지 않는다
     private TextView nightButton;
+    private TextView detailButton;   // 2026-12-14 [U41] 기기 확장(야간·자동)이 걸리면 이 설정은 쉰다 — 버튼에 그 사실을 보인다
     private boolean centerAf;
     private int remoteKey = KeyEvent.KEYCODE_UNKNOWN; // 직접 지정한 리모컨 촬영 키(없으면 UNKNOWN)
     private int zoomInKey = KeyEvent.KEYCODE_UNKNOWN;
@@ -525,12 +526,15 @@ public class CustomCameraActivity extends AppCompatActivity {
         mlp.topMargin = dp(16);
         settingsBox.addView(modeButton, mlp);
         // 노이즈 제거: 약하게(기본 — 균열·글자가 뭉개지지 않게) ↔ 기기 기본(깨끗하지만 뭉개짐)
-        TextView detailButton = pillButton(detailText(), 0xFF3A3A3C, Color.WHITE);
+        detailButton = pillButton(detailText(), 0xFF3A3A3C, Color.WHITE);
         detailButton.setOnClickListener(v -> {
             detailFirst = !detailFirst;
             prefs().edit().putBoolean(KEY_DETAIL, detailFirst).apply();
-            detailButton.setText(detailText());
             if (provider != null) bind(); // 촬영 요청에 직접 거는 노이즈 제거도 바꾸려면 다시 건다
+            syncDetailButton();
+            if (extMode >= 0) {
+                Toast.makeText(this, "지금은 기기 야간·자동 처리가 켜져 있어 노이즈 제거 설정이 적용되지 않습니다. 「어두운 곳」을 끄면 적용됩니다.", Toast.LENGTH_LONG).show();
+            }
         });
         LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(dp(226), dp(44));
         dlp.topMargin = dp(8);
@@ -905,6 +909,7 @@ public class CustomCameraActivity extends AppCompatActivity {
         resetFocusToCenter();
         applyZoom();
         if (nightButton != null) nightButton.setText(nightText());
+        syncDetailButton();
     }
 
     /**
@@ -1005,7 +1010,15 @@ public class CustomCameraActivity extends AppCompatActivity {
     }
 
     private String detailText() {
-        return detailFirst ? "노이즈 제거: 약하게(선명)" : "노이즈 제거: 기기 기본";
+        String base = detailFirst ? "노이즈 제거: 약하게(선명)" : "노이즈 제거: 기기 기본";
+        // 2026-12-14 [U41] 기기 확장(extMode >= 0)이 걸리면 기기가 노이즈 처리를 맡는다 — 설정이 쉬는 것을 알린다
+        return extMode >= 0 ? "노이즈 제거: 야간 처리가 맡음" : base;
+    }
+
+    private void syncDetailButton() {
+        if (detailButton == null) return;
+        detailButton.setText(detailText());
+        detailButton.setAlpha(extMode >= 0 ? 0.6f : 1f);
     }
 
     private void dropLens(Lens l) {
