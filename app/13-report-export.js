@@ -791,6 +791,7 @@
 
             // 상태조사표는 15/17행·15배수 마감 규칙을 유지한다. 높이 넘침으로 행을 다음 페이지로
             // 흘리면 끝 번호가 15·30에서 어긋나므로 재배치는 하지 않는다.
+            return true;   // 2026-12-14 [B57] 다 만든 뒤에만 true — 인쇄 버튼이 이걸 기다렸다가 인쇄한다
         } catch (err) {
             console.error('Error in openReportPreviewModalFunc:', err);
             const modal = document.getElementById('reportPreviewModal');
@@ -801,10 +802,27 @@
             if (typeof window.showToast === 'function') {
                 window.showToast('보고서 미리보기 생성 중 오류가 발생했습니다.', 'error', 4500);
             }
+            return false;
         } finally {
             if (manageLoading && typeof window.hideLoading === 'function') window.hideLoading();
         }
     };
+
+    // 2026-12-14 [B57] 미리보기 중복 실행 잠금 — 만드는 중에 또 부르면(버튼 연타·PDF 저장 등) 새로 만들지 않고
+    // 이미 도는 것의 결과를 같이 기다린다. 두 번 동시에 돌면 페이지가 섞이거나 두 벌 생겼다.
+    (function () {
+        const inner = window.openReportPreviewModalFunc;
+        let running = null;
+        const locked = function (opts) {
+            if (running) return running;
+            running = Promise.resolve()
+                .then(() => inner(opts))
+                .finally(() => { running = null; });
+            return running;
+        };
+        locked.__bsaInner = inner;
+        window.openReportPreviewModalFunc = locked;
+    })();
 
     // --- PDF EXPORT ENGINE (비동기 A4 풀다운로드 & 반응 즉시 활성화) ---
     window.exportPDF = async function() {
@@ -5331,7 +5349,7 @@
                         const heightA = fillRowCells(newA, [
                             [0, String(idx + 1)], // 동·층을 넘어 1부터 이어 붙인 번호
                             [1, item.location || '-'],
-                            [2, '플렌지'],
+                            [2, '플랜지'],
                             [3, item.fireproofDesign || '-'],
                             [4, flVal(0)],
                             [5, flVal(1)],
@@ -6556,7 +6574,7 @@
             setTimeout(() => URL.revokeObjectURL(url), 10000); // 바로 해제하면 큰 파일·모바일에서 내려받기가 끊길 수 있다
 
             const totalDefectCount = floorsData.reduce((sum, f) => sum + f.pageDefects.length, 0);
-            window.showToast(`hwpx 파일을 생성했습니다 (${floorsData.length}개 층, 총 ${totalDefectCount}건 반영).`, 'success', 4000);
+            window.showToast(`한글(HWPX) 파일을 생성했습니다 (${floorsData.length}개 층, 총 ${totalDefectCount}건 반영).`, 'success', 4000);
     }
 
     async function exportHwpxSurveyTable12(bldg, bldgId, floorsData, getFloorLabel, dongOpts) {
@@ -8020,7 +8038,7 @@
                         const heightA = fillRowCells(newA, [
                             [0, String(idx + 1)], // 동·층을 넘어 1부터 이어 붙인 번호
                             [1, item.location || '-'],
-                            [2, '플렌지'],
+                            [2, '플랜지'],
                             [3, item.fireproofDesign || '-'],
                             [4, flVal(0)],
                             [5, flVal(1)],
@@ -8962,18 +8980,20 @@
             setTimeout(() => URL.revokeObjectURL(url), 10000); // 바로 해제하면 큰 파일·모바일에서 내려받기가 끊길 수 있다
 
             const totalDefectCount = floorsData.reduce((sum, f) => sum + f.pageDefects.length, 0);
-            window.showToast(`hwpx 파일을 생성했습니다 (${floorsData.length}개 층, 총 ${totalDefectCount}건 반영).`, 'success', 4000);
+            window.showToast(`한글(HWPX) 파일을 생성했습니다 (${floorsData.length}개 층, 총 ${totalDefectCount}건 반영).`, 'success', 4000);
     }
 
     // Binding All Header & Survey Report Action Buttons
+    // 2026-12-14 [B57] HTML onclick은 뺐다 — 여기 한 곳만 연결(예전엔 클릭 한 번에 두 번 돌았다).
+    // 클릭 이벤트를 opts로 넘기지 않게 감싼다.
     const btnPreviewReport = document.getElementById('btnPreviewReport');
     if (btnPreviewReport) {
-        btnPreviewReport.addEventListener('click', window.openReportPreviewModalFunc);
+        btnPreviewReport.addEventListener('click', () => { window.openReportPreviewModalFunc(); });
     }
 
     const btnOpenReportPreview = document.getElementById('btnOpenReportPreview');
     if (btnOpenReportPreview) {
-        btnOpenReportPreview.addEventListener('click', window.openReportPreviewModalFunc);
+        btnOpenReportPreview.addEventListener('click', () => { window.openReportPreviewModalFunc(); });
     }
 
     const btnExportPDF = document.getElementById('btnExportPDF');
@@ -8987,31 +9007,34 @@
     }
 
     // Theme Toggle Handler (Default Pure Light White Theme)
+    // 2026-12-14 [B61] 저장한 테마(building_theme)를 시작할 때 되살리고, 툴팁도 지금 테마로 맞춘다
     const btnThemeToggle = document.getElementById('btnThemeToggle');
+    function applyAppTheme(theme) {
+        const dark = theme === 'dark';
+        document.body.classList.toggle('theme-dark', dark);
+        document.body.classList.toggle('theme-light', !dark);
+        if (btnThemeToggle) {
+            btnThemeToggle.innerHTML = dark ? '<i class="fa-solid fa-moon"></i>' : '<i class="fa-solid fa-sun"></i>';
+            btnThemeToggle.title = '다크/라이트 모드 전환 (현재: ' + (dark ? '다크 톤' : '화이트 톤') + ')';
+        }
+    }
+    let savedTheme = '';
+    try { savedTheme = localStorage.getItem('building_theme') || ''; } catch (_e) { /* ignore */ }
+    applyAppTheme(savedTheme === 'dark' ? 'dark' : 'light');
     if (btnThemeToggle) {
-        btnThemeToggle.innerHTML = '<i class="fa-solid fa-sun"></i>';
-        btnThemeToggle.title = "다크/라이트 모드 전환 (현재: 화이트 톤)";
         btnThemeToggle.addEventListener('click', () => {
-            const isLight = document.body.classList.contains('theme-light');
-            if (isLight) {
-                document.body.classList.remove('theme-light');
-                document.body.classList.add('theme-dark');
-                btnThemeToggle.innerHTML = '<i class="fa-solid fa-moon"></i>';
-                localStorage.setItem('building_theme', 'dark');
-            } else {
-                document.body.classList.remove('theme-dark');
-                document.body.classList.add('theme-light');
-                btnThemeToggle.innerHTML = '<i class="fa-solid fa-sun"></i>';
-                localStorage.setItem('building_theme', 'light');
-            }
+            const next = document.body.classList.contains('theme-dark') ? 'light' : 'dark';
+            applyAppTheme(next);
+            try { localStorage.setItem('building_theme', next); } catch (_e) { /* ignore */ }
         });
     }
 
     const btnPrintReport = document.getElementById('btnPrintReport');
     if (btnPrintReport) {
-        btnPrintReport.addEventListener('click', () => {
-            window.openReportPreviewModalFunc();
-            setTimeout(() => window.print(), 300);
+        // 2026-12-14 [B57] 미리보기를 다 만든 뒤에만 인쇄(예전엔 300ms 뒤 로딩 중인 화면·취소한 화면을 인쇄했다)
+        btnPrintReport.addEventListener('click', async () => {
+            const ok = await window.openReportPreviewModalFunc();
+            if (ok === true) setTimeout(() => window.print(), 250);
         });
     }
 

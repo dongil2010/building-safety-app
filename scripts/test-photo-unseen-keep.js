@@ -16,7 +16,7 @@ function fn(name) {
 }
 const sb = { window: { BSA: { floorSyncGuard: G }, _photoCache: {}, _defectPhotosComplete: true }, console: { warn() {} }, Set, Array, Math, bsaStampAfter: (x) => Math.max(Number(x) || 0, 1e12) + 1, bsaSyncNow: () => 1e12 };
 vm.createContext(sb);
-vm.runInContext(['defectPhotoIdAt', 'captureDefectPhotoPairs', 'captureDefectPhotoIdsBefore', 'assignDefectPhotoIds', 'recordDefectPhotoState', 'noteDefectFormShownPhotos', 'keepUnseenDefectPhotos', 'syncDefectPhotoRefs', 'pruneRemovedDefectPhotos'].map(fn).join('\n')
+vm.runInContext(['defectPhotoIdAt', 'captureDefectPhotoPairs', 'captureDefectPhotoIdsBefore', 'assignDefectPhotoIds', 'recordDefectPhotoState', 'recordDefectPrevPhotoState', 'noteDefectFormShownPhotos', 'keepUnseenDefectPhotos', 'syncDefectPhotoRefs', 'pruneRemovedDefectPhotos'].map(fn).join('\n')
     + '\n;this.api = { captureDefectPhotoIdsBefore, noteDefectFormShownPhotos, syncDefectPhotoRefs, pruneRemovedDefectPhotos };', sb);
 const A = sb.api;
 const W = sb.window;

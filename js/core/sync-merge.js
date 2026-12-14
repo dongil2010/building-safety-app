@@ -428,7 +428,7 @@
     var NON_CONTENT_FIELDS = new Set([
         'id', 'no', 'noManual', 'groupNo', 'cadNo', 'isCadImported', 'groupId', 'surveyExtra', 'surveyNumbered', 'mergedFrom',
         'updatedAt', 'contentUpdatedAt', 'positionUpdatedAt', 'groupUpdatedAt', 'photosUpdatedAt', 'photoOrderAt',
-        'fieldAt', 'contentBaseAt', 'fieldAtThrough', 'photoState', 'revivedAt', 'offlineEditAt',
+        'fieldAt', 'contentBaseAt', 'fieldAtThrough', 'photoState', 'prevPhotoState', 'revivedAt', 'offlineEditAt',
         'photos', 'photoIds', 'photoUrls', 'prevRoundPhotos', 'prevRoundPhotoIds', 'prevRoundPhotoUrls'
     ].concat(DEFECT_POSITION_FIELDS, DEFECT_GROUP_FIELDS));
 
@@ -596,6 +596,20 @@
             out = re;
         }
         return { ids: out, state: state };
+    }
+
+    /** 사진 지움 기록 두 개를 합친다 — 사진마다 절댓값(시각)이 큰 쪽. 둘 다 없으면 null. */
+    function mergePhotoStateMaps(a, b) {
+        var sa = (a && typeof a === 'object') ? a : null;
+        var sb = (b && typeof b === 'object') ? b : null;
+        if (!sa && !sb) return null;
+        var out = {};
+        Object.keys(sa || {}).concat(Object.keys(sb || {})).forEach(function (pid) {
+            var x = Number(sa && sa[pid]) || 0;
+            var y = Number(sb && sb[pid]) || 0;
+            out[pid] = Math.abs(y) > Math.abs(x) ? y : x;
+        });
+        return out;
     }
 
     function mergeDefectRecord(serverRec, localRec, photoCache) {
@@ -772,6 +786,13 @@
         var serverPrevPhotoIds = Array.isArray(serverRec.prevRoundPhotoIds) ? serverRec.prevRoundPhotoIds : [];
         var localPrevPhotoIds = Array.isArray(localRec.prevRoundPhotoIds) ? localRec.prevRoundPhotoIds : [];
         var mergedPrevPhotoIds = mergePhotoArrays(serverPrevPhotoIds, localPrevPhotoIds);
+        // 2026-12-14 [B56] 전차 사진도 ID별 지움 기록(prevPhotoState, +시각 = 지움 / -시각 = 다시 넣음).
+        // 예전엔 순수 합집합이라 지운 전차 사진이 다음 동기화 때 (파일은 이미 지워져) 깨진 채 되살아났다.
+        var prevStateMerged = mergePhotoStateMaps(serverRec.prevPhotoState, localRec.prevPhotoState);
+        if (prevStateMerged) {
+            merged.prevPhotoState = prevStateMerged;
+            mergedPrevPhotoIds = mergedPrevPhotoIds.filter(function (pid) { return !(Number(prevStateMerged[pid]) > 0); });
+        }
         if (mergedPrevPhotoIds.length) {
             merged.prevRoundPhotoIds = mergedPrevPhotoIds;
             var prevSrcById = Object.assign(

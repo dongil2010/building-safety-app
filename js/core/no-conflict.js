@@ -72,6 +72,22 @@
     }
 
     /**
+     * 2026-12-14 [I26] 직접 준 하위번호 마킹(noManual, NO.03-1·03-2 — js/shared/defect-sub-no.js)의 본번호.
+     * 칸으로 옮기지는 않지만 그 본번호는 쓰인 번호다 — 오프라인 기기가 만든 NO.03과 겹치는지 봐야 한다.
+     * 표시 없는 옛 꼬리 번호(레거시)는 예전처럼 본번호 결함에 딸린 것으로 보고 세지 않는다.
+     */
+    function manualSubMains(defects, serverIds) {
+        const out = [];
+        (defects || []).forEach(function (d) {
+            if (!d || !d.id || !d.noManual || d.groupId || d.surveyExtra || !suffixOf(d.no)) return;
+            const main = mainOf(d.no);
+            if (main == null) return;
+            out.push({ main: main, local: !(serverIds && serverIds.has(d.id)) });
+        });
+        return out;
+    }
+
+    /**
      * floorDefects: 방금 합친 이 층 결함 배열(제자리에서 고친다)
      * otherPoolDefects: 같은 번호 공간의 다른 층 결함(외부 입면 등) — 읽기만
      * serverIds: 서버 층 문서에 있던 결함 id(Set)
@@ -86,6 +102,11 @@
         mine.forEach(function (u) {
             max = Math.max(max, u.main);
             if (!u.local || u.cad) taken.add(u.main);
+        });
+        manualSubMains(otherPoolDefects, null).forEach(function (m) { taken.add(m.main); max = Math.max(max, m.main); });
+        manualSubMains(floorDefects, serverIds).forEach(function (m) {
+            max = Math.max(max, m.main);
+            if (!m.local) taken.add(m.main);
         });
         const changes = [];
         mine.filter(function (u) { return u.local && !u.cad; })

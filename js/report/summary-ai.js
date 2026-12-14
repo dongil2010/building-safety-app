@@ -300,13 +300,22 @@
         const a = s.indexOf('{');
         const b = s.lastIndexOf('}');
         if (a >= 0 && b > a) s = s.slice(a, b + 1);
-        const obj = JSON.parse(s);
-        const op = Array.isArray(obj.opinion) ? obj.opinion.join('\n') : String(obj.opinion || '');
+        // 2026-12-14 [T30] JSON이 깨지면 영문 SyntaxError 대신 한글 안내(parseResponse·parsePicks와 같게)
+        let obj;
+        try {
+            obj = JSON.parse(s);
+        } catch (_e) {
+            throw new Error('AI 답을 읽지 못했습니다. 다시 시도해 주세요.');
+        }
+        const op = (obj && Array.isArray(obj.opinion)) ? obj.opinion.join('\n') : String((obj && obj.opinion) || '');
         if (!op.trim()) throw new Error('AI가 빈 의견을 보냈습니다.');
         // 등급 판정 줄은 받아도 뺀다(예: "상태등급 B", "종합 평가: C등급")
-        return op.split('\n').map(function (l) { return l.trim(); }).filter(Boolean)
+        const out = op.split('\n').map(function (l) { return l.trim(); }).filter(Boolean)
             .filter(function (l) { return !/(^|[^가-힣A-Za-z])[A-E]\s*등급|등급\s*[:：]?\s*[A-E](?![A-Za-z])|상태\s*등급/.test(l); })
             .map(function (l) { return /^[-·․]/.test(l) ? l.replace(/^[·․]\s*/, '- ') : '- ' + l; }).join('\n');
+        // 등급 줄만 와서 다 빠지면 빈 의견을 그대로 넘기지 않는다
+        if (!out.trim()) throw new Error('AI 의견에 등급 판정만 있어 쓸 내용이 없습니다. 다시 시도해 주세요.');
+        return out;
     }
 
     async function requestPureOpinion(input) {

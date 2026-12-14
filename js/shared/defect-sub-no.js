@@ -91,10 +91,17 @@
             if (op.suffix === p.suffix) { clash = { d: d, why: 'same' }; return true; }
             // 하위번호 없는 본번호(74)로 바꾸려는데 같은 본번호가 이미 있다
             if (!p.suffix && !op.suffix) { clash = { d: d, why: 'same' }; return true; }
+            // 2026-12-14 [B59] 본번호(74)로 바꾸려는데 직접 준 하위번호(74-1, 74-2 …)가 이미 있다 —
+            // 묶음을 옮기면 74-1이 두 개, 단독이면 NO.74와 74-1이 같이 남았다
+            if (!p.suffix && op.suffix && isManualSubNo(d)) { clash = { d: d, why: 'subs' }; return true; }
             return false;
         });
         if (clash) {
             var shown = 'NO.' + pad2(p.main);
+            if (clash.why === 'subs') {
+                return { ok: false, reason: shown + '에는 이미 하위번호(' + formatNo(p.main, partsOf(clash.d.no).suffix) + ' 등)가 있습니다. '
+                    + p.main + '-번호 형식으로 입력하거나 다른 번호를 쓰세요.' };
+            }
             if (clash.why === 'group') {
                 return { ok: false, reason: shown + '은(는) 묶인 결함(통합·결함표 추가)의 번호입니다. 다른 번호를 쓰거나 그 묶음을 먼저 풀어 주세요.' };
             }

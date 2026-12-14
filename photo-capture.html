@@ -37,6 +37,18 @@
         cursor: pointer;
     }
     .shoot-btn:disabled { opacity: 0.5; }
+    .shoot-btn.alt-btn {
+        margin-top: 0.6rem;
+        padding: 0.75rem;
+        font-size: 0.95rem;
+        background: #1e293b;
+        border-color: #475569;
+    }
+    .shoot-btn.reconnect-btn {
+        margin-top: 0.6rem;
+        background: #7c2d12;
+        border-color: #f97316;
+    }
     .hint {
         max-width: 360px;
         text-align: center;
@@ -104,7 +116,10 @@
     <p id="status">연결 중...</p>
     <div id="counter" aria-live="polite"></div>
     <button type="button" class="shoot-btn" id="btnShoot" disabled>촬영하기</button>
+    <button type="button" class="shoot-btn reconnect-btn" id="btnReconnect" hidden>다시 연결</button>
+    <button type="button" class="shoot-btn alt-btn" id="btnAlbum" disabled>🖼 앨범에서 선택</button>
     <input type="file" id="cameraInput" accept="image/*" capture="environment" style="display:none;">
+    <input type="file" id="albumInput" accept="image/*" multiple style="display:none;">
     <div id="thumbs"></div>
     <p class="hint">이 페이지를 계속 열어두고 여러 장 연속으로 촬영하실 수 있습니다.<br>다시 QR을 스캔할 필요 없이 태블릿 작업이 끝날 때까지 계속 사용하시면 됩니다.<br>통신이 끊겨 못 보낸 사진은 이 화면에 보관했다가 연결되면 자동으로 다시 보냅니다(빨간 사진을 누르면 바로 다시 보내기).</p>
 
@@ -123,6 +138,13 @@
     const statusEl = document.getElementById('status');
     const btnShoot = document.getElementById('btnShoot');
     const cameraInput = document.getElementById('cameraInput');
+    const btnAlbum = document.getElementById('btnAlbum');
+    const albumInput = document.getElementById('albumInput');
+    const btnReconnect = document.getElementById('btnReconnect');
+    function setPickEnabled(on) {
+        btnShoot.disabled = !on;
+        btnAlbum.disabled = !on;
+    }
     const thumbsEl = document.getElementById('thumbs');
 
     const params = new URLSearchParams(window.location.search);
@@ -167,7 +189,12 @@
         canvas.height = targetH;
         const ctx = canvas.getContext('2d');
         ctx.drawImage(img, cropX, cropY, cropW, cropH, 0, 0, targetW, targetH);
-        return canvas.toDataURL('image/jpeg', quality);
+        const out = canvas.toDataURL('image/jpeg', quality);
+        // 2026-12-14 [U35] 캔버스 메모리 바로 해제 — iOS Safari는 캔버스 메모리 한도가 작아 20~30장 연속 촬영 때
+        // 페이지가 다시 읽혔다(보내지 못한 사진이 사라짐)
+        canvas.width = 0;
+        canvas.height = 0;
+        return out;
     }
 
     // Firestore 문서 한도는 약 1MiB. base64 dataUrl을 그대로 담으므로 여유를 두고 자른다.
@@ -180,11 +207,15 @@
         if (!img || !img.width || !img.height) return null;
         const steps = [[2000, 0.85], [1600, 0.8], [1280, 0.75], [1024, 0.7]];
         let last = null;
-        for (const [w, q] of steps) {
-            last = drawPhoto43(img, w, q);
-            if (last.length <= MAX_RELAY_DATAURL) return last;
+        try {
+            for (const [w, q] of steps) {
+                last = drawPhoto43(img, w, q);
+                if (last.length <= MAX_RELAY_DATAURL) return last;
+            }
+            return last;
+        } finally {
+            img.src = '';   // 원본 이미지 해제
         }
-        return last;
     }
 
     let db = null;
@@ -227,13 +258,15 @@
                     statusEl.textContent = '태블릿과 연결됐습니다. 아래 버튼을 눌러 촬영하세요.';
                     statusEl.className = 'ok';
                 }
-                btnShoot.disabled = false;
+                setPickEnabled(true);
+                btnReconnect.hidden = true;
                 retryAll();
                 return true;
             }).catch((err) => {
                 console.error(err);
-                statusEl.textContent = '연결에 실패했습니다. 인터넷이 연결되면 자동으로 다시 연결합니다.';
+                statusEl.textContent = '연결에 실패했습니다. 잠시 뒤 자동으로 다시 연결합니다(아래 「다시 연결」을 눌러도 됩니다).';
                 statusEl.className = 'err';
+                btnReconnect.hidden = false;
                 return false;
             }).finally(() => { connecting = null; });
         return connecting;
@@ -243,6 +276,17 @@
     btnShoot.addEventListener('click', () => {
         cameraInput.value = '';
         cameraInput.click();
+    });
+    // 2026-12-14 [U35] 휴대폰에 이미 찍어 둔 현장 사진도 보내기(여러 장 고르면 한 장씩 차례로)
+    btnAlbum.addEventListener('click', () => {
+        albumInput.value = '';
+        albumInput.click();
+    });
+    // 2026-12-14 [B62] 처음 연결이 실패하면 직접 다시 연결
+    btnReconnect.addEventListener('click', () => {
+        statusEl.innerHTML = '<span class="spinner"></span>다시 연결하는 중...';
+        statusEl.className = '';
+        connect().then(retryAll);
     });
 
     function withTimeout(promise, ms) {
@@ -314,7 +358,12 @@
     }
 
     window.addEventListener('online', () => { connect().then(retryAll); });
-    setInterval(() => { if (pending.size > 0 && navigator.onLine !== false) connect().then(retryAll); }, 20000);
+    // 2026-12-14 [B62] 아직 연결 전이어도 주기적으로 다시 연결한다 — 예전엔 못 보낸 사진이 있을 때만 돌아서,
+    //   처음 연결이 실패하면(촬영 버튼이 잠겨 사진도 없음) online 이벤트가 안 오는 한 영영 멈췄다
+    setInterval(() => {
+        if (navigator.onLine === false) return;
+        if (!connected || pending.size > 0) connect().then(retryAll);
+    }, 15000);
     // 못 보낸 사진이 남아 있으면 탭을 닫기 전에 경고(웹 카메라 촬영본은 폰 갤러리에도 안 남는다)
     window.addEventListener('beforeunload', (e) => {
         if (pending.size === 0) return;
@@ -322,11 +371,17 @@
         e.returnValue = '';
     });
 
-    cameraInput.addEventListener('change', async (e) => {
+    cameraInput.addEventListener('change', (e) => {
         const file = e.target.files && e.target.files[0];
-        if (!file) return;
+        if (file) handlePickedFile(file);
+    });
+    albumInput.addEventListener('change', async (e) => {
+        const files = Array.from((e.target.files) || []);
+        for (const f of files) await handlePickedFile(f);
+    });
 
-        btnShoot.disabled = true;
+    async function handlePickedFile(file) {
+        setPickEnabled(false);
         statusEl.innerHTML = '<span class="spinner"></span>사진 준비 중...';
         statusEl.className = '';
 
@@ -360,10 +415,10 @@
             statusEl.textContent = (err && err.message) ? err.message : '사진을 준비하지 못했습니다. 다시 촬영해 주세요.';
             statusEl.className = 'err';
         } finally {
-            btnShoot.disabled = false;
+            setPickEnabled(connected);
             updateCounter();
         }
-    });
+    }
 })();
 </script>
 </body>

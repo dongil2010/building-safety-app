@@ -5953,7 +5953,43 @@
         } else if (prevVal !== undefined) {
             delete defect.prevRoundPhotoIds;
         }
-        if (prevVal !== undefined) keepUnseenDefectPhotos(defect, 'prevRoundPhotoIds', 'prevRoundPhotos', before && before.prev, 'prev');
+        if (prevVal !== undefined) {
+            keepUnseenDefectPhotos(defect, 'prevRoundPhotoIds', 'prevRoundPhotos', before && before.prev, 'prev');
+            recordDefectPrevPhotoState(defect, before && before.prev && before.prev.visibleIds, defect.prevRoundPhotoIds);
+        }
+    }
+
+    /**
+     * 2026-12-14 [B56] 전차 사진 ID별 지움/다시 넣음 기록(prevPhotoState — photoState와 같은 규칙).
+     * 지운 전차 사진은 pruneRemovedDefectPhotos가 파일까지 바로 지우므로, 기록이 없으면 다음 동기화 합집합에서
+     * 깨진 사진으로 되살아났다(sync-merge.js mergePhotoStateMaps).
+     */
+    function recordDefectPrevPhotoState(defect, beforeIds, afterIds) {
+        if (!defect) return;
+        const before = (Array.isArray(beforeIds) ? beforeIds : []).filter(Boolean);
+        const after = new Set((Array.isArray(afterIds) ? afterIds : []).filter(Boolean));
+        const had = defect.prevPhotoState && typeof defect.prevPhotoState === 'object';
+        const state = had ? defect.prevPhotoState : {};
+        let maxAbs = 0;
+        Object.keys(state).forEach((k) => { maxAbs = Math.max(maxAbs, Math.abs(Number(state[k]) || 0)); });
+        const now = bsaStampAfter(maxAbs);
+        let touched = false;
+        after.forEach((pid) => {
+            if (Number(state[pid]) > 0) { state[pid] = -now; touched = true; }
+        });
+        if (window._defectPhotosComplete !== false) {
+            before.forEach((pid) => {
+                if (!after.has(pid)) { state[pid] = now; touched = true; }
+            });
+        }
+        const cutoff = bsaSyncNow() - 90 * 24 * 3600 * 1000;
+        Object.keys(state).forEach((pid) => {
+            if (!after.has(pid) && Math.abs(Number(state[pid]) || 0) < cutoff) { delete state[pid]; touched = true; }
+        });
+        if (had || touched) {
+            if (Object.keys(state).length) defect.prevPhotoState = state;
+            else delete defect.prevPhotoState;
+        }
     }
 
     /** 목록에서 빠진 사진(IndexedDB/클라우드/캐시)만 지운다. 남은 사진은 ID가 그대로라 건드리지 않는다. */

@@ -827,7 +827,11 @@
         var refreshStrength = (typeof window !== 'undefined' && typeof window.refreshStrengthItemResults === 'function')
             ? window.refreshStrengthItemResults
             : null;
-        var statsBldg = (refreshStrength && window.state && Array.isArray(window.state.buildings))
+        // 2026-12-14 [B60] 탄산화도 지금 준공일로 다시 계산(결과표·엑셀·한글과 같은 값)
+        var refreshCarb = (typeof window !== 'undefined' && typeof window.refreshCarbItemResults === 'function')
+            ? window.refreshCarbItemResults
+            : null;
+        var statsBldg = ((refreshStrength || refreshCarb) && window.state && Array.isArray(window.state.buildings))
             ? (window.state.buildings.find(function (b) { return b && b.id === buildingId; }) || null)
             : null;
 
@@ -850,6 +854,9 @@
             if (!Array.isArray(items)) items = [];
             if (refreshStrength) {
                 items = items.map(function (item) { return refreshStrength(item, statsBldg); });
+            }
+            if (refreshCarb) {
+                items = items.map(function (item) { return refreshCarb(item, statsBldg); });
             }
             var strengthSamples = [];
             var carbSamples = [];
@@ -2094,7 +2101,9 @@
         var lines = [['위치', '부재(개소)'].concat(EVAL_COLUMNS.map(function (c) { return c.label; })).join('\t')];
         rows.forEach(function (fl) {
             fl.members.forEach(function (m, i) {
-                lines.push([i === 0 ? fl.label : '', m.label + '(' + (m.total != null ? m.total : ' ') + ')'].concat(m.cells.map(function (c) { return c.n ? String(c.n) : ''; })).join('\t'));
+                // 2026-12-14 [U34] 평가단위별 보기는 「1평가단위 (지하2층~지상2층)」처럼 단위 이름도 같이
+                var place = fl.unitName ? fl.unitName + (fl.label ? ' (' + fl.label + ')' : '') : fl.label;
+                lines.push([i === 0 ? place : '', m.label + '(' + (m.total != null ? m.total : ' ') + ')'].concat(m.cells.map(function (c) { return c.n ? String(c.n) : ''; })).join('\t'));
             });
         });
         return lines.join('\n');
@@ -2817,6 +2826,12 @@
                 mount.fireproof.innerHTML = '<div class="stats-panel-head"><h3 class="stats-panel-title">내화피복두께</h3></div>'
                     + '<p class="stats-empty">건물을 선택하면 내화피복 통계를 볼 수 있습니다.</p>';
             }
+            // 2026-12-14 [I27] 기울기·부동침하·부재처짐도 비운다(예전엔 앞 건물 표가 남았다)
+            [['tilt', '외벽 기울기'], ['settlement', '부동침하 기울기'], ['memberDisp', '부재처짐']].forEach(function (kv) {
+                if (!mount[kv[0]]) return;
+                mount[kv[0]].innerHTML = '<div class="stats-panel-head"><h3 class="stats-panel-title">' + esc(kv[1]) + '</h3></div>'
+                    + '<p class="stats-empty">건물을 선택하면 ' + esc(kv[1]) + ' 통계를 볼 수 있습니다.</p>';
+            });
             return;
         }
         var payload = ndtStats.buildNdtStatsPayload((window.state && window.state.ndtData) || {}, {
@@ -2883,6 +2898,21 @@
         });
     }
 
+    /** 2026-12-14 [I27] 건물이 없을 때 — 앞 건물 카드·부재 패널·표가 남지 않게 빈 안내로 */
+    function clearDefectStatsPanels() {
+        var empty = '<p class="stats-empty">건물을 선택하면 결함 통계를 볼 수 있습니다.</p>';
+        var cards = document.getElementById('statsSummaryCards');
+        if (cards) cards.innerHTML = '';
+        var comp = document.getElementById('statsComponentSection');
+        if (comp) comp.innerHTML = empty;
+        var lint = document.getElementById('statsLintSection');
+        if (lint) lint.innerHTML = '';
+        var head = document.getElementById('statsMatrixHead');
+        var body = document.getElementById('statsMatrixBody');
+        if (head) head.innerHTML = '';
+        if (body) body.innerHTML = '<tr><td class="stats-empty">건물을 선택하면 결함 통계를 볼 수 있습니다.</td></tr>';
+    }
+
     window.renderDefectStatsTab = function () {
         var bldg = window.state.currentBuilding;
         var titleEl = document.getElementById('statsBuildingTitle');
@@ -2901,10 +2931,14 @@
         syncExcludeOpeningCheck(bldg);
         hideBinPopup(true);
         var payload = buildStatsPayload(bldg, getStatsOptions());
-        renderSummaryCards(payload, document.getElementById('statsSummaryCards'));
-        renderComponentCrackPanel(payload, document.getElementById('statsComponentSection'));
-        renderLintPanel(payload, document.getElementById('statsLintSection'));
-        renderMatrixTable(payload, statsView);
+        if (payload) {
+            renderSummaryCards(payload, document.getElementById('statsSummaryCards'));
+            renderComponentCrackPanel(payload, document.getElementById('statsComponentSection'));
+            renderLintPanel(payload, document.getElementById('statsLintSection'));
+            renderMatrixTable(payload, statsView);
+        } else {
+            clearDefectStatsPanels();
+        }
         renderNdtStatsPanels(bldg);
         renderEvalTable(bldg ? payload : null, ensureEvalMount(), bldg);
         updateHint(statsView, bldg);

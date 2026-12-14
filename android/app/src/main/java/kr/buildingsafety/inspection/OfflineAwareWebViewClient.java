@@ -53,6 +53,8 @@ public class OfflineAwareWebViewClient extends BridgeWebViewClient {
     private final Context ctx;
     private final Bridge bridge;
     private final File cacheDir;
+    /** 2026-12-14 [B58] 이 APK를 설치(업데이트)한 시각 — 그보다 먼저 저장한 앱 파일 사본은 APK 내장본보다 뒤로 미룬다 */
+    private final long apkInstalledAt;
 
     public OfflineAwareWebViewClient(Bridge bridge, Context ctx) {
         super(bridge);
@@ -61,6 +63,11 @@ public class OfflineAwareWebViewClient extends BridgeWebViewClient {
         this.cacheDir = new File(this.ctx.getFilesDir(), "net-cache");
         //noinspection ResultOfMethodCallIgnored
         cacheDir.mkdirs();
+        long t = 0;
+        try {
+            t = this.ctx.getPackageManager().getPackageInfo(this.ctx.getPackageName(), 0).lastUpdateTime;
+        } catch (Exception ignored) { }
+        this.apkInstalledAt = t;
     }
 
     @Override
@@ -149,6 +156,9 @@ public class OfflineAwareWebViewClient extends BridgeWebViewClient {
                     if (!wantVer.isEmpty() && !wantVer.equals(old[3])) {
                         writeMeta(meta, old[0], old[1], old[2], wantVer);
                     }
+                    // 2026-12-14 [B58] 지금 확인된 사본 — APK 업데이트 뒤에도 최신이라고 표시(파일 시각)
+                    //noinspection ResultOfMethodCallIgnored
+                    body.setLastModified(System.currentTimeMillis());
                     return respond(u, readAll(new FileInputStream(body)), old[0]);
                 }
                 if (code == 200) {
@@ -166,7 +176,17 @@ public class OfflineAwareWebViewClient extends BridgeWebViewClient {
                 if (c != null) c.disconnect();
             }
         }
-        if (body.exists()) {
+        // 2026-12-14 [B58] 앱 파일은 저장 사본이 「틀린 판」이면 APK 내장본을 먼저 쓴다:
+        //  - 페이지가 ?v=NEW 를 달라는데 사본은 ?v=OLD(새 HTML + 옛 app.js 섞임)
+        //  - 사본이 이 APK 설치(업데이트) 전에 저장한 것(옛 APK 시절 사본이 새 APK 내장본을 덮음)
+        // 내장본이 없으면(새로 생긴 파일 등) 예전처럼 사본이라도 쓴다.
+        boolean preferBundled = false;
+        if (isAppUrl(u) && body.exists()) {
+            String wantVer = versionOf(u);
+            String savedVer = readMeta(meta)[3];
+            preferBundled = preferBundledCopy(wantVer, savedVer, body.lastModified(), apkInstalledAt);
+        }
+        if (body.exists() && !preferBundled) {
             String mime = readMeta(meta)[0];
             return respond(u, readAll(new FileInputStream(body)), mime.length() > 0 ? mime : null);
         }
@@ -177,6 +197,10 @@ public class OfflineAwareWebViewClient extends BridgeWebViewClient {
                 byte[] data = readAll(ctx.getAssets().open("public/" + rel));
                 return respond(u, data, guessMime(rel));
             } catch (Exception ignored) { }
+            if (body.exists()) {
+                String mime = readMeta(meta)[0];
+                return respond(u, readAll(new FileInputStream(body)), mime.length() > 0 ? mime : null);
+            }
         } else if (u.getHost() != null && u.getPath() != null) {
             // 2026-11-06 external library never downloaded on this device (new install): copy bundled in the APK
             try {
@@ -224,6 +248,16 @@ public class OfflineAwareWebViewClient extends BridgeWebViewClient {
         String m = mime == null ? "" : mime.toLowerCase(Locale.ROOT);
         return m.startsWith("text/") || m.endsWith("/json") || m.endsWith("+json") || m.endsWith("/xml") || m.endsWith("+xml")
             || m.equals("application/javascript") || m.equals("application/x-javascript") || m.equals("application/ecmascript");
+    }
+
+    /**
+     * 2026-12-14 [B58] 오프라인·받기 실패 때 앱 파일의 저장 사본(net-cache) 대신 APK 내장본을 먼저 쓸지.
+     * 버전을 달라는데(?v=) 사본 버전이 다르거나, 사본이 APK 설치·업데이트 시각보다 먼저 저장됐으면 true.
+     */
+    static boolean preferBundledCopy(String wantVer, String savedVer, long savedAt, long apkInstalledAt) {
+        String w = wantVer == null ? "" : wantVer;
+        if (!w.isEmpty() && !w.equals(savedVer == null ? "" : savedVer)) return true;
+        return apkInstalledAt > 0 && savedAt > 0 && savedAt < apkInstalledAt;
     }
 
     /** ?v= 값(배포 버전 토큰). 없으면 "" */

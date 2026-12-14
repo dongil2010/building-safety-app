@@ -121,6 +121,12 @@
             }).join('') + '</div>';
         }
         if (o.kind === 'chooseMany') {
+            // 2026-12-14 [U33] 동이 많을 때 1~2개만 고르기 쉽게 — 전체 선택/해제 + 고른 수
+            if (o.choices.length > 1) {
+                body += '<div class="bsa-dialog-many-bar" style="display:flex;align-items:center;justify-content:space-between;gap:0.5rem;margin:0.25rem 0 0.4rem;">' +
+                    '<button type="button" class="btn btn-outline btn-sm" data-bsa-many-toggle></button>' +
+                    '<span class="bsa-dialog-many-count" aria-live="polite" style="font-size:0.85rem;opacity:0.8;"></span></div>';
+            }
             body += '<div class="bsa-dialog-choices" role="group">' + o.choices.map(function (c, i) {
                 return '<label class="bsa-dialog-choice">' +
                     '<input type="checkbox" name="bsaDialogCheck" value="' + i + '"' + (o.checked.indexOf(i) >= 0 ? ' checked' : '') + '>' +
@@ -139,6 +145,7 @@
             (o.kind === 'alert' ? '' : '<button type="button" class="btn btn-outline" data-bsa-dialog="cancel">' + escapeHtml(o.cancelText) + '</button>') +
             '<button type="button" class="btn ' + (o.danger ? 'btn-danger bsa-dialog-danger' : 'btn-primary') + '" data-bsa-dialog="ok">' + escapeHtml(o.okText) + '</button>' +
             '</div></div>';
+        if (o.kind === 'chooseMany') bindChooseManyBar(el);
         el.hidden = false;
         el.classList.add('open');
         el.setAttribute('aria-hidden', 'false');
@@ -151,6 +158,28 @@
         }, 30);
         armPromptFocusGuard(el, o, focusEl);
         return el;
+    }
+
+    /** 2026-12-14 [U33] 체크 목록 위 「전체 해제 / 전체 선택」 버튼과 「N / M 선택됨」 */
+    function bindChooseManyBar(el) {
+        var btn = el.querySelector('[data-bsa-many-toggle]');
+        var countEl = el.querySelector('.bsa-dialog-many-count');
+        if (!btn) return;
+        var boxes = function () { return Array.prototype.slice.call(el.querySelectorAll('input[name="bsaDialogCheck"]')); };
+        var refresh = function () {
+            var all = boxes();
+            var n = all.filter(function (b) { return b.checked; }).length;
+            btn.textContent = n === all.length ? '전체 해제' : '전체 선택';
+            if (countEl) countEl.textContent = n + ' / ' + all.length + ' 선택됨';
+        };
+        btn.addEventListener('click', function () {
+            var all = boxes();
+            var allOn = all.every(function (b) { return b.checked; });
+            all.forEach(function (b) { b.checked = !allOn; });
+            refresh();
+        });
+        el.querySelector('.bsa-dialog-choices').addEventListener('change', refresh);
+        refresh();
     }
 
     // 2026-10-14 입력 창(도면 메모 등) 키보드 안 먹힘 대책:
