@@ -2806,31 +2806,6 @@
                 boxX: imgX,
                 boxY: imgY + 50
             };
-            // 2026-12-13 U11 「직전 값 유지」: 이 층·같은 조사 항목에서 마지막으로 찍은 항목의 부재·설계값을 미리 채운다
-            // (측정값·위치·메모·사진은 비운다 — 측정마다 다르다)
-            if (typeof isKeepLastInputOn === 'function' && isKeepLastInputOn()) {
-                const floorItems = getCurrentFloorNdtData();
-                let prev = null;
-                for (let i = floorItems.length - 1; i >= 0; i--) {
-                    if (floorItems[i] && floorItems[i].category === cat) { prev = floorItems[i]; break; }
-                }
-                if (prev) {
-                    const prevComp = memberNameOut(prev.component) || '';
-                    if (compEl) compEl.value = prevComp;
-                    populateNdtComponentDropdown(prevComp);
-                    const setVal = (id, v) => { const el = document.getElementById(id); if (el && v !== undefined && v !== null && v !== '') el.value = v; };
-                    setVal('ndtDesignStrength', prev.designStrength);
-                    setVal('ndtCarbCover', prev.carbCover);
-                    setVal('ndtFireproofDesign', prev.fireproofDesign);
-                    setVal('ndtDesignWidth', prev.designWidth);
-                    setVal('ndtDesignDepth', prev.designDepth);
-                    setVal('ndtDesignWeb', prev.designWeb);
-                    setVal('ndtDesignFlange', prev.designFlange);
-                    setVal('ndtDesignWebWidth', prev.designWebWidth);
-                    setVal('ndtDesignFlangeWidth', prev.designFlangeWidth);
-                    if (prev.finishState) populateNdtFinishStateDropdown(prev.finishState);
-                }
-            }
         }
 
         // 기둥 단면 모양: 저장된 항목이 원형(지름)이면 원형으로 연다

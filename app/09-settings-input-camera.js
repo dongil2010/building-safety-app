@@ -4268,22 +4268,11 @@
                     try { window.pullExteriorPeersForNewDefect(); } catch (_e) { /* 번호는 지금 값 그대로 */ }
                 }
             }
-            // 2026-12-13 U11 「직전 값 유지」: 이어 찍기(tmpl)가 아니면 이 층에서 마지막으로 찍은 결함의 부재·종류·원인을 미리 채운다
-            let keepSrc = null;
-            if (!tmpl && typeof isKeepLastInputOn === 'function' && isKeepLastInputOn()) {
-                const floorList = (state.defects && state.defects[key]) || [];
-                for (let i = floorList.length - 1; i >= 0; i--) {
-                    const d = floorList[i];
-                    if (d && (d.component || d.defectType)) { keepSrc = d; break; }
-                }
-            }
-            const kindSrc = tmpl || keepSrc;
             const defaultCat = tmpl ? inheritDefectCategory(tmpl) : '';
-            const startCat = (!tmpl && keepSrc) ? inheritDefectCategory(keepSrc) : defaultCat;
-            if (catEl) catEl.value = startCat;
-            populateDefectComponentDropdown(startCat, kindSrc ? (memberNameOut(kindSrc.component) || '') : '');
-            updateDefectTypeDropdown(startCat, kindSrc ? (kindSrc.defectType || '') : '');
-            updateDefectCauseDropdown(kindSrc ? (kindSrc.defectType || '') : '', kindSrc ? (kindSrc.cause || '') : '');
+            if (catEl) catEl.value = defaultCat;
+            populateDefectComponentDropdown(defaultCat, tmpl ? (memberNameOut(tmpl.component) || '') : '');
+            updateDefectTypeDropdown(defaultCat, tmpl ? (tmpl.defectType || '') : '');
+            updateDefectCauseDropdown(tmpl ? (tmpl.defectType || '') : '', tmpl ? (tmpl.cause || '') : '');
             if (carriedOverEl) carriedOverEl.checked = false;
             if (locEl) locEl.value = tmpl ? extractDefectLocationDetail(tmpl.location || '') : '';
             if (sizeEl) sizeEl.value = (tmpl && tmpl.size) || '';

@@ -20030,6 +20030,11 @@ button#mobileNdtBtnAddSelect#mobileNdtBtnAddSelect.is-select-remove i {
     color: #dc2626 !important;
 }
 
+/* 2026-12-15 결함 수정창 머리: 폭이 모자라면 번호·화살표 줄을 아랫줄로 내린다(복사·붙여넣기 단추와 겹치지 않게) */
+#defectModal .defect-drawer-title-wrap {
+    flex-wrap: wrap;
+}
+
 /* 2026-11-23 결함 수정창 머리: 마킹 내용 복사·붙여넣기 */
 #defectModal .defect-content-clip {
     display: flex;
@@ -22974,26 +22979,6 @@ body.theme-dark .home-resume-banner { background: rgba(37, 99, 235, 0.15); borde
 .survey-filter-chip.is-active { background: #1d4ed8; border-color: #1d4ed8; color: #ffffff; }
 .survey-filter-count { font-size: 0.82rem; color: var(--text-muted, #64748b); font-weight: 600; }
 .survey-table tbody tr.survey-row-filtered-out { display: none; }
-
-/* 연속 마킹 「직전 값 유지」 토글 (2026-12-13 U11) */
-.keep-last-input-toggle {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.3rem;
-    margin-left: 0.5rem;
-    padding: 0.15rem 0.55rem;
-    border: 1px solid var(--border-highlight, #cbd5e1);
-    border-radius: 999px;
-    font-size: 0.76rem;
-    font-weight: 700;
-    color: var(--text-secondary, #334155);
-    cursor: pointer;
-    white-space: nowrap;
-    user-select: none;
-}
-.keep-last-input-toggle input { width: 0.95rem; height: 0.95rem; accent-color: #2563eb; margin: 0; }
-.keep-last-input-toggle:has(input:checked) { border-color: #2563eb; background: #eff6ff; color: #1d4ed8; }
-body.theme-dark .keep-last-input-toggle:has(input:checked) { background: rgba(37, 99, 235, 0.2); color: #bfdbfe; }
 
 /* 2026-12-14 「게이지」 탭 = 비파괴 화면의 균열 게이지·팁 보기. 비파괴 탭엔 균열 항목을 숨기고, 게이지 탭엔 다른 비파괴 항목을 숨긴다 */
 body:not(.bsa-gauge-view) #btnNdtCatCrackMonitor,

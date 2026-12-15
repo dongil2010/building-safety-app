@@ -1,5 +1,5 @@
 // @@app-parts 자동 생성 파일 — 여기를 고치지 말고 app/ 조각을 고친 뒤 `node scripts/app-parts.js join` (CLAUDE.md 「app.js 조각」)
-// @@app-part 01-base.js sha=0a1e604f5700 — 원본은 app/01-base.js (여기 말고 거기서 고칠 것)
+// @@app-part 01-base.js sha=b9275727558f — 원본은 app/01-base.js (여기 말고 거기서 고칠 것)
     /** 2026-12-13 [T26] 오류를 사람이 읽을 한글로(영어 원문이 안내에 그대로 나오지 않게) — js/core/error-ko.js */
     function bsaErrKo(e) {
         if (typeof window.describeErrorKo === 'function') return window.describeErrorKo(e);
@@ -461,26 +461,8 @@ document.addEventListener('DOMContentLoaded', () => {
         if (el && text) el.textContent = text;
     };
 
-    // 연속 마킹 「직전 값 유지」 (2026-12-13 U11) — 결함·비파괴 입력창이 같은 켜짐/꺼짐을 쓴다(이 기기에 기억)
-    const KEEP_LAST_INPUT_KEY = 'bsa_keep_last_input_v1';
-    function isKeepLastInputOn() {
-        try { return localStorage.getItem(KEEP_LAST_INPUT_KEY) === '1'; } catch (_e) { return false; }
-    }
-    function syncKeepLastInputToggles() {
-        const on = isKeepLastInputOn();
-        document.querySelectorAll('input[data-keep-last-input]').forEach((el) => { el.checked = on; });
-    }
-    document.addEventListener('change', (e) => {
-        const el = e.target;
-        if (!el || !el.matches || !el.matches('input[data-keep-last-input]')) return;
-        try { localStorage.setItem(KEEP_LAST_INPUT_KEY, el.checked ? '1' : '0'); } catch (_e) { /* 기억 못 해도 이번엔 적용 */ }
-        syncKeepLastInputToggles();
-        if (typeof window.showToast === 'function') {
-            window.showToast(el.checked ? '새 마킹에 직전 값(부재·종류·설계값)을 미리 채웁니다.' : '직전 값 유지를 껐습니다.', 'info', 2200);
-        }
-    });
-    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', syncKeepLastInputToggles);
-    else syncKeepLastInputToggles();
+    // 2026-12-15 연속 마킹 「직전 값 유지」를 뺐다 — 켜 둔 기기에 남은 기억도 지운다
+    try { localStorage.removeItem('bsa_keep_last_input_v1'); } catch (_e) { /* 무시 */ }
 
     // 새 건물 ID — 'bldg-' + Date.now()만 쓰면 여러 동을 한꺼번에 만들 때 같은 밀리초에 두 동이 같은 ID를
     // 받을 수 있었다(B17). 시각이 같거나 거꾸로 가도 늘 커지는 수를 쓰고, 이미 있는 ID면 하나 더 올린다.
@@ -20717,7 +20699,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         if (btn) btn.focus();
     };
     window.closeNdtFloorSurveyModal = closeNdtFloorSurveyModal;
-// @@app-part 05-ndt-strength.js sha=83aedfe1009d — 원본은 app/05-ndt-strength.js (여기 말고 거기서 고칠 것)
+// @@app-part 05-ndt-strength.js sha=4f61f638cc15 — 원본은 app/05-ndt-strength.js (여기 말고 거기서 고칠 것)
     // --- 콘크리트 강도(반발경도) 추정 엔진 ---
     // 회사에서 쓰던 엑셀(반발경도-고강도포함) 자료를 그대로 옮겼다.
     // 각 행: [R, 0도 보정값, +90도 보정값, +45도 보정값, -45도 보정값, -90도 보정값]
@@ -23525,31 +23507,6 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                 boxX: imgX,
                 boxY: imgY + 50
             };
-            // 2026-12-13 U11 「직전 값 유지」: 이 층·같은 조사 항목에서 마지막으로 찍은 항목의 부재·설계값을 미리 채운다
-            // (측정값·위치·메모·사진은 비운다 — 측정마다 다르다)
-            if (typeof isKeepLastInputOn === 'function' && isKeepLastInputOn()) {
-                const floorItems = getCurrentFloorNdtData();
-                let prev = null;
-                for (let i = floorItems.length - 1; i >= 0; i--) {
-                    if (floorItems[i] && floorItems[i].category === cat) { prev = floorItems[i]; break; }
-                }
-                if (prev) {
-                    const prevComp = memberNameOut(prev.component) || '';
-                    if (compEl) compEl.value = prevComp;
-                    populateNdtComponentDropdown(prevComp);
-                    const setVal = (id, v) => { const el = document.getElementById(id); if (el && v !== undefined && v !== null && v !== '') el.value = v; };
-                    setVal('ndtDesignStrength', prev.designStrength);
-                    setVal('ndtCarbCover', prev.carbCover);
-                    setVal('ndtFireproofDesign', prev.fireproofDesign);
-                    setVal('ndtDesignWidth', prev.designWidth);
-                    setVal('ndtDesignDepth', prev.designDepth);
-                    setVal('ndtDesignWeb', prev.designWeb);
-                    setVal('ndtDesignFlange', prev.designFlange);
-                    setVal('ndtDesignWebWidth', prev.designWebWidth);
-                    setVal('ndtDesignFlangeWidth', prev.designFlangeWidth);
-                    if (prev.finishState) populateNdtFinishStateDropdown(prev.finishState);
-                }
-            }
         }
 
         // 기둥 단면 모양: 저장된 항목이 원형(지름)이면 원형으로 연다
@@ -40737,7 +40694,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         }
     }
 
-// @@app-part 09-settings-input-camera.js sha=24c0db49502b — 원본은 app/09-settings-input-camera.js (여기 말고 거기서 고칠 것)
+// @@app-part 09-settings-input-camera.js sha=e3cf1036daba — 원본은 app/09-settings-input-camera.js (여기 말고 거기서 고칠 것)
     // --- 카테고리별 핀/박스 색상 설정 모달 ---
     // 결함 색상은 getDefectColor()가 쓰는 등급·상태 키와 맞춰야 도면에 바로 반영됨
     const STYLE_COLOR_FIELDS = [
@@ -45007,22 +44964,11 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                     try { window.pullExteriorPeersForNewDefect(); } catch (_e) { /* 번호는 지금 값 그대로 */ }
                 }
             }
-            // 2026-12-13 U11 「직전 값 유지」: 이어 찍기(tmpl)가 아니면 이 층에서 마지막으로 찍은 결함의 부재·종류·원인을 미리 채운다
-            let keepSrc = null;
-            if (!tmpl && typeof isKeepLastInputOn === 'function' && isKeepLastInputOn()) {
-                const floorList = (state.defects && state.defects[key]) || [];
-                for (let i = floorList.length - 1; i >= 0; i--) {
-                    const d = floorList[i];
-                    if (d && (d.component || d.defectType)) { keepSrc = d; break; }
-                }
-            }
-            const kindSrc = tmpl || keepSrc;
             const defaultCat = tmpl ? inheritDefectCategory(tmpl) : '';
-            const startCat = (!tmpl && keepSrc) ? inheritDefectCategory(keepSrc) : defaultCat;
-            if (catEl) catEl.value = startCat;
-            populateDefectComponentDropdown(startCat, kindSrc ? (memberNameOut(kindSrc.component) || '') : '');
-            updateDefectTypeDropdown(startCat, kindSrc ? (kindSrc.defectType || '') : '');
-            updateDefectCauseDropdown(kindSrc ? (kindSrc.defectType || '') : '', kindSrc ? (kindSrc.cause || '') : '');
+            if (catEl) catEl.value = defaultCat;
+            populateDefectComponentDropdown(defaultCat, tmpl ? (memberNameOut(tmpl.component) || '') : '');
+            updateDefectTypeDropdown(defaultCat, tmpl ? (tmpl.defectType || '') : '');
+            updateDefectCauseDropdown(tmpl ? (tmpl.defectType || '') : '', tmpl ? (tmpl.cause || '') : '');
             if (carriedOverEl) carriedOverEl.checked = false;
             if (locEl) locEl.value = tmpl ? extractDefectLocationDetail(tmpl.location || '') : '';
             if (sizeEl) sizeEl.value = (tmpl && tmpl.size) || '';
