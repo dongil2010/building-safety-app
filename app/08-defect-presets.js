@@ -209,7 +209,7 @@
         if (key.includes('벽체') || key === '내력벽') return WALL_CRACK_KINDS.slice();
         if (key.includes('옹벽') || key.includes('파라펫')) return WALL_CRACK_KINDS.slice();
         if (key.includes('기둥')) return COLUMN_CRACK_KINDS.slice();
-        if (key.includes('보') || key.includes('거더') || key.includes('빔')) return BEAM_CRACK_KINDS.slice();
+        if (/보(?!강|도|호|일러|관|수)|거더|빔/.test(key)) return BEAM_CRACK_KINDS.slice();
         return null;
     }
     function isRcStructuralCrackKind(label) {
@@ -483,12 +483,13 @@
                 if (key.includes('칸막이')) return PARTITION_WALL_DEFECTS;
                 if (key.includes('ALC') || key.includes('alc')) return ALC_WALL_DEFECTS;
                 if ((key.includes('벽체') && key.includes('접합')) || key === '벽체접합부') return NONSTRUCT_WALL_JOINT_DEFECTS;
-                if (key.includes('창호') || key.includes('유리창') || (key.includes('창') && !key.includes('천장'))) return WINDOW_DEFECTS;
+                if (key.includes('창호') || key.includes('유리창') || (/창(?!고)/.test(key) && !key.includes('천장') && !key.includes('벽'))) return WINDOW_DEFECTS;
                 if (key.includes('셔터')) return SHUTTER_DEFECTS;
                 if (key.includes('난간') || key.includes('난간대') || key.includes('손잡이')) return RAILING_DEFECTS;
                 if (key.includes('지붕')) return ROOF_PANEL_DEFECTS;
                 if (key.includes('패널')) return PANEL_DEFECTS;
                 if (key.includes('문')) return DOOR_DEFECTS;
+                if (key.includes('벽체')) return MASONRY_WALL_DEFECTS; // 「창고 벽체」처럼 이름이 붙은 벽체
             }
             if (category === '마감재') {
                 if (key.includes('천장')) return CEILING_FINISH_DEFECTS;
@@ -513,7 +514,8 @@
                 if ((key.includes('벽체') || key === '내력벽') && !key.includes('조적')) return RC_WALL_DEFECTS;
                 if (key.includes('옹벽') || key.includes('파라펫')) return RC_WALL_DEFECTS;
                 if (key.includes('기둥')) return RC_COLUMN_DEFECTS;
-                if (key.includes('보') || key.includes('거더') || key.includes('빔')) return RC_BEAM_DEFECTS;
+                if (/보(?!강|도|호|일러|관|수)|거더|빔/.test(key)) return RC_BEAM_DEFECTS;
+                if (/벽(?!돌)/.test(key) && !key.includes('조적')) return RC_WALL_DEFECTS;
                 if (key.includes('슬래브') && !key.includes('데크')) return RC_SLAB_DEFECTS;
             }
         }
@@ -3257,7 +3259,7 @@
             if (k.includes('지붕') || k.includes('패널')) return '패널';
             if (k.includes('수장')) return '수장';
             if (k.includes('바닥')) return '바닥마감';
-            if (k.includes('창') && !k.includes('천장')) return '창호';
+            if (/창(?!고)/.test(k) && !k.includes('천장') && !k.includes('벽')) return '창호';
             if (k.includes('셔터')) return '셔터';
             if (k.includes('난간')) return '난간';
             if (k.includes('옹벽')) return '옹벽';
@@ -3266,7 +3268,7 @@
             if (k.includes('벽')) return '벽체';
             if (k.includes('기초')) return '기초';
             if (k.includes('계단') || k.includes('슬래브')) return '슬래브';
-            if (k.includes('보') || k.includes('거더') || k.includes('빔')) return '보';
+            if (/보(?!강|도|호|일러|관|수)|거더|빔/.test(k)) return '보';
             if (k === '문' || k.includes('도어')) return '문';
         }
         if (category === '마감재') return '마감기타';
@@ -3589,6 +3591,10 @@
         const t = String(defectType).trim();
         if (defectCausePreset[t]) return t;
         if (isRcStructuralCrackKind(t)) return '균열';
+        // 2026-12-15 새로 적은 이름이 「기타」로 빠지던 것
+        if (/폭렬/.test(t)) return '콘크리트 박락';
+        if (/녹\s*(발생|슴)/.test(t)) return '부식/녹';
+        if (/표면\s*박리/.test(t)) return '콘크리트 박리';
         // 2026-11-06 띄어쓰기만 다르면 같은 종류(도장박리 → 도장 박리)
         const compact = t.replace(/\s+/g, '');
         const keysAll = Object.keys(defectCausePreset).filter((k) => k !== '기타');
