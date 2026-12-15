@@ -119,6 +119,17 @@
         var dt = trim(r && r.defectType);
         return !!dt && HEAVY_LOAD_RE.test(dt) && !/미설치|설치\s*(?:불량|미흡|상태)/.test(dt);
     }
+    /**
+     * 2026-12-16 「~~ 설치」 기록 전체(조경·모빌렉·가시설물·안테나 …, 사용자: 중량물처럼 원인 「-」 인정).
+     * 결함 종류가 「조경 설치」이거나, 부재 「실외기 설치」 + 결함 종류 「설치」(비구조체 「설치」 칩이 저장하는 꼴).
+     * 「난간 미설치」「부적정 설치」「균열 …」처럼 결함을 적은 글은 뺀다(원인이 있어야 한다).
+     */
+    function isInstallRecord(r) {
+        if (isHeavyLoad(r)) return true;
+        var dt = trim(r && r.defectType);
+        if (!/설치\s*(?:\([^)]*\))?$/.test(dt)) return false;
+        return !/미\s*설치|오\s*설치|잘못|부적|불량|미흡|누락|부족|균열|누수|백태|파손|파취|손상|탈락|박리|박락|들뜸|이격|부식|녹\s*발생|변형|처짐/.test(dt);
+    }
 
     /**
      * 2026-12-04 원인이 결함과 안 맞아 보이는 것 — 사용자 원인 표(feedback-defect-cause-wording)에서 확실한 짝만.
@@ -222,10 +233,11 @@
             }
             var heavy = isHeavyLoad(r);
             if (heavy) {
-                // 2026-12-04 중량물 설치는 원인 빈칸이 회사 규칙(12-02) — 빈칸은 정상, 「-」는 빈칸으로, 부재는 「바닥」
-                if (/^[-–—]+$/.test(trim(r.cause))) push(out, r, 'info', 'heavy-load', '중량물 설치는 원인을 「-」 대신 빈칸으로 둡니다(회사 규칙).');
+                // 2026-12-04 중량물 설치는 원인 빈칸이 회사 규칙(12-02), 부재는 「바닥」. 2026-12-16 원인 「-」도 정상으로 인정(사용자)
                 if (!noComp && squash(r.component) !== '바닥') push(out, r, 'info', 'heavy-load', '중량물 설치는 부재를 「바닥」으로 적습니다(회사 규칙) — 지금 「' + trim(r.component) + '」.');
             }
+            // 2026-12-16 다른 「~~ 설치」도 중량물처럼 원인 빈칸·「-」가 정상(부재 「바닥」 안내는 중량물만)
+            else if (isInstallRecord(r)) { /* 원인 검사 없음 */ }
             else if (!r.good && dt && !trim(r.cause)) push(out, r, 'error', 'empty-cause', '원인이 비어 있습니다.');
             // 결함인데 원인이 「-」(결함이 아닌 글이거나 원인을 안 적은 것)
             else if (!r.good && dt && /^[-–—]+$/.test(trim(r.cause))) push(out, r, 'error', 'dash-cause', '원인이 「-」입니다 — 결함이면 원인을, 결함이 아니면 결함 종류를 「상태양호」로.');
@@ -430,7 +442,7 @@
         return out.sort(function (x, y) { return (order[x.level] - order[y.level]); });
     }
 
-    var api = { reviewRows: reviewRows, fixAllTypos: fixAllTypos, findRepeat: findRepeat, num: num, nums: nums, isMemberWallJoint: isMemberWallJoint, isHeavyLoad: isHeavyLoad, CRACK_WIDTH_MAX_MM: CRACK_WIDTH_MAX_MM, CRACK_LENGTH_MAX_M: CRACK_LENGTH_MAX_M };
+    var api = { reviewRows: reviewRows, fixAllTypos: fixAllTypos, findRepeat: findRepeat, num: num, nums: nums, isMemberWallJoint: isMemberWallJoint, isHeavyLoad: isHeavyLoad, isInstallRecord: isInstallRecord, CRACK_WIDTH_MAX_MM: CRACK_WIDTH_MAX_MM, CRACK_LENGTH_MAX_M: CRACK_LENGTH_MAX_M };
     root.BsaReportReview = api;
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

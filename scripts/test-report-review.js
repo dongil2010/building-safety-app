@@ -106,9 +106,9 @@ assert.ok(!rules([row({ location: '', gridSet: true })]).includes('empty-locatio
 assert.ok(rules([row({ location: '', gridSet: false })]).includes('empty-location'), '행·열 없는 층은 위치 빈칸 잡음');
 assert.deepStrictEqual(rules([row({ location: '', component: '', gridSet: true })]).filter((x) => /^empty-(pin|location|component)$/.test(x)), ['empty-component'], '행·열 층 빈 마킹은 부재만');
 // 결함인데 원인 「-」
-// 2026-12-04 중량물 설치는 원인 빈칸이 회사 규칙(12-02) — 「-」는 오류가 아니라 「빈칸으로」 참고
+// 중량물 설치는 원인 빈칸이 회사 규칙(12-02), 2026-12-16 「-」도 정상
 assert.ok(!rules([row({ defectType: '물탱크 설치', cause: '-', widths: [], crackLength: '', component: '바닥' })]).includes('dash-cause'));
-assert.ok(rules([row({ defectType: '물탱크 설치', cause: '-', widths: [], crackLength: '', component: '바닥' })]).includes('heavy-load'));
+assert.deepStrictEqual(rules([row({ defectType: '물탱크 설치', cause: '-', widths: [], crackLength: '', component: '바닥' })]), []);
 assert.ok(rules([row({ defectType: '난간 녹 발생', cause: '-', widths: [], crackLength: '' })]).includes('dash-cause'), '결함은 그대로 오류');
 assert.ok(!rules([row({ defectType: '상태양호', cause: '-', widths: [], crackLength: '', good: true })]).includes('dash-cause'), '양호는 「-」 정상');
 // 이격균열은 큰 폭 정상
@@ -329,16 +329,30 @@ assert.strictEqual(R.reviewRows([row({ component: '부재' })]).find((x) => x.ru
     assert.ok(!/기존 보수부위/.test(typo('기존보수부위 들뜸')));
     assert.strictEqual(typo('시공 미흡'), '');
 }
-// 5) 중량물 설치(12-02): 원인 빈칸 정상, 「-」·부재가 「바닥」이 아니면 참고
+// 5) 중량물 설치(12-02): 원인 빈칸·「-」 정상, 부재가 「바닥」이 아니면 참고
 {
     const hv = (o) => R.reviewRows([row(Object.assign({ component: '바닥', defectType: '물탱크 설치(8ton)', cause: '', widths: [], crackLength: '' }, o))]);
     assert.deepStrictEqual(hv({}).map((x) => x.rule), [], '바닥·빈칸 원인 = 정상');
-    assert.ok(hv({ cause: '-' }).some((x) => x.rule === 'heavy-load' && x.level === 'info'));
+    assert.deepStrictEqual(hv({ cause: '-' }).map((x) => x.rule), [], '「-」도 정상(12-16)');
     assert.ok(hv({ component: '옥상 슬래브' }).some((x) => x.rule === 'heavy-load' && /바닥/.test(x.msg)));
     assert.ok(!hv({ defectType: '공조시설 설치' }).some((x) => x.rule === 'empty-cause'));
     assert.ok(R.isHeavyLoad({ defectType: '실외기 설치' }) && R.isHeavyLoad({ defectType: '냉각탑 설치' }) && R.isHeavyLoad({ defectType: '공조설비 설치(기존)' }));
     assert.ok(!R.isHeavyLoad({ defectType: '난간 미설치' }) && !R.isHeavyLoad({ defectType: '앵커 설치 불량' }), '결함은 아님');
     assert.ok(R.reviewRows([row({ component: '난간', defectType: '난간 미설치', cause: '', widths: [], crackLength: '' })]).some((x) => x.rule === 'empty-cause'), '미설치는 원인 필요');
+}
+// 5-2) 2026-12-16 다른 「~~ 설치」도 원인 「-」·빈칸 정상 — 「설치」 칩 꼴(부재 「실외기 설치」 + 종류 「설치」) 포함
+{
+    const ins = (component, defectType, cause) => R.reviewRows([row({ component, defectType, cause, category: '비구조체', widths: [], crackLength: '' })]).map((x) => x.rule);
+    ['실외기', '조경', '옥상조경', '물탱크', '태양광', '냉각탑', '모빌렉', '가시설물', '안테나'].forEach((n) => ['-', '', '추가하중'].forEach((c) => {
+        assert.deepStrictEqual(ins(n + ' 설치', '설치', c), [], n + ' 설치 칩, 원인 「' + c + '」');
+        assert.deepStrictEqual(ins('바닥', n + ' 설치', c), [], '바닥 ' + n + ' 설치, 원인 「' + c + '」');
+    }));
+    assert.deepStrictEqual(ins('바닥', '조경 설치(기존)', '-'), []);
+    // 결함을 적은 글은 그대로 원인이 있어야 한다
+    [['난간', '난간 미설치'], ['난간', '난간 미 설치'], ['앵커', '앵커 설치 불량'], ['앵커', '앵커 부적정 설치'], ['바닥', '균열, 조경 설치'], ['실외기 설치', '녹 발생']].forEach(([c, d]) => {
+        assert.ok(ins(c, d, '-').includes('dash-cause'), d + ' 「-」는 오류');
+        assert.ok(ins(c, d, '').includes('empty-cause'), d + ' 빈칸은 오류');
+    });
 }
 
 // 2026-12-13 [T25] 한 칸에 표기 오타가 둘 이상이어도 바로 고치기 단추가 남는다(한꺼번에 고친 글자로)
