@@ -187,6 +187,7 @@
 
         input.addEventListener('input', function (e) {
             if (e && e.bsaAutocomplete) return;
+            if (document.getElementById('bsaTypingPopup')) return; // 터치 입력 팝업은 팝업 안에서 따로 제안
             var items = suggest(readItems(field), input.value);
             if (!items.length) { hide(); return; }
             show(input, items);
@@ -219,7 +220,15 @@
         window.addEventListener('scroll', hide, true);
     }
 
-    var api = { suggest: suggest, choseong: choseong, init: init, FIELDS: FIELDS, MAX_ITEMS: MAX_ITEMS };
+    /** 입력칸 id 로 후보 목록(터치 입력 팝업용). 이 세 칸이 아니면 null */
+    function itemsForInput(inputId) {
+        for (var i = 0; i < FIELDS.length; i++) {
+            if (FIELDS[i].inputId === inputId) return readItems(FIELDS[i]);
+        }
+        return null;
+    }
+
+    var api = { itemsForInput: itemsForInput, suggest: suggest, choseong: choseong, init: init, FIELDS: FIELDS, MAX_ITEMS: MAX_ITEMS };
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
     root.BSA = root.BSA || {};
     root.BSA.defectAutocomplete = api;

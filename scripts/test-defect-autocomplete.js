@@ -34,4 +34,7 @@ assert.ok(fs.readFileSync(path.join(root, 'styles.css'), 'utf8').includes('.bsa-
 assert.ok(fs.readFileSync(path.join(root, 'app/07-defect-component.js'), 'utf8').includes("customOpt.dataset.typed = '1'"));
 assert.ok(fs.readFileSync(path.join(root, 'js/shared/defect-autocomplete.js'), 'utf8').includes('o.dataset.typed'));
 assert.ok(fs.readFileSync(path.join(root, 'js/shared/defect-autocomplete.js'), 'utf8').includes('defectTypedPresetMode'));
+const tp = fs.readFileSync(path.join(root, 'js/shared/typing-popup.js'), 'utf8');
+assert.ok(tp.includes('bsa-typing-suggest') && tp.includes('itemsForInput'));
+assert.strictEqual(typeof api.itemsForInput, 'function');
 console.log('test-defect-autocomplete: ok');

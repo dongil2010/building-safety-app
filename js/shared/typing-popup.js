@@ -255,6 +255,7 @@
             '<input type="text" class="bsa-typing-input" autocomplete="off" enterkeyhint="done">' +
             '<button type="button" class="bsa-typing-clear" aria-label="입력 내용 비우기" title="비우기">✕</button>' +
             '</div>' +
+            (cfg.presetMode ? '<div class="bsa-typing-recent bsa-typing-suggest" aria-label="자동완성"></div>' : '') +
             (cfg.recentLocations ? '<div class="bsa-typing-recent" aria-label="이 층에서 최근 쓴 위치"></div>' : '') +
             '<div class="bsa-typing-actions">' +
             '<button type="button" class="bsa-typing-btn bsa-typing-cancel">취소</button>' +
@@ -283,10 +284,37 @@
 
         bindOverlayIsolation(overlay);
 
+        // 2026-12-16 부재·결함종류·원인 자동완성: 타이핑하면 목록의 맞는 항목을 칩으로 보여 주고, 누르면 그 값으로 확정
+        var suggestBox = overlay.querySelector('.bsa-typing-suggest');
+        var renderSuggest = function () {
+            if (!suggestBox) return;
+            suggestBox.innerHTML = '';
+            var AC = root.BSA && root.BSA.defectAutocomplete;
+            var items = AC && AC.itemsForInput ? AC.itemsForInput(input.id) : null;
+            if (!items) return;
+            AC.suggest(items, proxy.value).forEach(function (it) {
+                var chip = document.createElement('button');
+                chip.type = 'button';
+                chip.className = 'bsa-typing-chip';
+                chip.textContent = it.label;
+                chip.addEventListener('pointerdown', function (e) { if (e.preventDefault) e.preventDefault(); });
+                chip.addEventListener('click', function (e) {
+                    if (e.preventDefault) e.preventDefault();
+                    stopFromParent(e);
+                    if (!active || active.proxy !== proxy) return;
+                    proxy.value = it.value;
+                    input.value = it.value;
+                    fire(input, 'input');
+                    close('done');
+                });
+                suggestBox.appendChild(chip);
+            });
+        };
         proxy.addEventListener('input', function () {
             if (!active || active.proxy !== proxy) return;
             input.value = proxy.value;
             fire(input, 'input');
+            renderSuggest();
         });
         proxy.addEventListener('keydown', function (e) {
             if (e.key === 'Enter' && !e.isComposing) {
@@ -303,6 +331,7 @@
             proxy.value = v;
             input.value = v;
             fire(input, 'input');
+            renderSuggest();
             try { proxy.focus({ preventScroll: true }); } catch (e) { try { proxy.focus(); } catch (_e) { /* ignore */ } }
             try { proxy.setSelectionRange(v.length, v.length); } catch (e2) { /* ignore */ }
         };
