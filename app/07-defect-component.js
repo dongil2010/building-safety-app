@@ -2876,6 +2876,12 @@
                 }
                 onComponentPick(value);
             });
+            // 눌러서 고르는 버튼임이 보이게 「설치」 칩은 「OO 설치」로 표시(값은 그대로 「설치」)
+            if (installOn) {
+                document.querySelectorAll('#quickComponentChips .defect-quick-chip').forEach((btn) => {
+                    if (btn.dataset.value === installApi.CHIP) btn.textContent = 'OO ' + installApi.CHIP;
+                });
+            }
         }
 
         renderMemberGbHint(jointMode ? '' : currentComponent, onComponentPick);
