@@ -32284,7 +32284,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         ctx.restore();
     }
 
-// @@app-part 07-defect-component.js sha=12aea51a2e2d — 원본은 app/07-defect-component.js (여기 말고 거기서 고칠 것)
+// @@app-part 07-defect-component.js sha=6706517d3aca — 원본은 app/07-defect-component.js (여기 말고 거기서 고칠 것)
     // --- Dynamic Defect Component(부재 명칭) — 분류별 플랫 프리셋 ---
     // 2026-09-28 접합부는 거더/빔 구분이 필요 없음 — 큰보·작은보 → 보, 철골거더·철골빔 → 철골보
     // 2026-11-04 보(G)·보(B) 다시 넣음(사용자) — 통계 평가 표가 접합부 결함을 맞닿은 부재 줄(큰보·작은보·슬래브…)에 같이 세서
@@ -34547,6 +34547,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             const customOpt = document.createElement('option');
             customOpt.value = value;
             customOpt.textContent = value;
+            customOpt.dataset.typed = '1'; // 직접 친 값(프리셋 아님) — 자동완성 후보에서 제외
             const addOpt = select.querySelector('option[value^="__ADD_CUSTOM"]');
             if (addOpt) select.insertBefore(customOpt, addOpt);
             else select.appendChild(customOpt);

@@ -2261,6 +2261,7 @@
             const customOpt = document.createElement('option');
             customOpt.value = value;
             customOpt.textContent = value;
+            customOpt.dataset.typed = '1'; // 직접 친 값(프리셋 아님) — 자동완성 후보에서 제외
             const addOpt = select.querySelector('option[value^="__ADD_CUSTOM"]');
             if (addOpt) select.insertBefore(customOpt, addOpt);
             else select.appendChild(customOpt);

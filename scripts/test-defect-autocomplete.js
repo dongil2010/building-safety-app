@@ -31,4 +31,6 @@ api.FIELDS.forEach((f) => {
 assert.ok(html.includes('js/shared/defect-autocomplete.js?v='));
 assert.ok(html.indexOf('js/shared/defect-autocomplete.js') < html.indexOf('src="app.js'));
 assert.ok(fs.readFileSync(path.join(root, 'styles.css'), 'utf8').includes('.bsa-ac-list'));
+assert.ok(fs.readFileSync(path.join(root, 'app/07-defect-component.js'), 'utf8').includes("customOpt.dataset.typed = '1'"));
+assert.ok(fs.readFileSync(path.join(root, 'js/shared/defect-autocomplete.js'), 'utf8').includes('o.dataset.typed'));
 console.log('test-defect-autocomplete: ok');
