@@ -393,7 +393,7 @@
      *   host.buildHwpx(model) : Promise<Blob> (③ 표만 채운 한글 파일)
      */
     function mount(host) {
-        const st = { picks: {}, majors: {}, opEdits: {}, more: {}, key: '', partEdits: {}, partOff: {}, anaEdits: {}, causeEdits: {}, aiOp: {}, aiBusy: {} };
+        const st = { picks: {}, majors: {}, opEdits: {}, more: {}, key: '', partEdits: {}, partOff: {}, anaEdits: {}, causeEdits: {}, aiOp: {}, aiBusy: {}, session: { key: '' } };
         const phraseFor = function (cat, type, content) {
             const rp = root.BSA && root.BSA.repairPhrases;
             return rp ? rp.suggest(cat, type, content) : null;
@@ -448,6 +448,9 @@
 
         function load() {
             st.key = storeKey();
+            // [B99] 지금 연 건물의 표시. AI 응답이 늦게 와도 물어본 건물에만 넣는다(건물명만 고치면 rekey가 key를 따라 바꾼다)
+            st.session = { key: st.key };
+            st.aiBusy = {};
             st.picks = {}; st.majors = {}; st.opEdits = {}; st.more = {};
             st.partEdits = {}; st.partOff = {}; st.anaEdits = {}; st.causeEdits = {}; st.aiOp = {};
             try {
@@ -461,6 +464,8 @@
                     st.partEdits = s.partEdits || {}; st.partOff = s.partOff || {}; st.anaEdits = s.anaEdits || {}; st.aiOp = s.aiOp || {};
                     st.causeEdits = s.causeEdits || {};
                 }
+                // 2026-12-15 [B99] 결함을 먼저 다시 찾은 뒤에 앞말을 정리한다 — 번호가 밀린 채로 하면 다른 결함의 조사내용과 비교했다
+                reconcilePicks();
                 // 2026-12-08 「외부」「부대시설」은 줄 앞에 붙이지 않게 바뀜 — 그 전에 고른 줄에서도 뗀다
                 // 2026-12-13 [B48] 단, 결함 조사내용 자체가 「외부 …」「부대시설 …」이면 그 말은 남긴다
                 //   (예전엔 매 로드마다 떼서 「외부 창호 실링 열화」가 「창호 실링 열화」로 잘렸다)
@@ -480,7 +485,6 @@
                         });
                     });
                 });
-                reconcilePicks();
             } catch (e) { /* 무시 */ }
         }
 
@@ -618,11 +622,17 @@
             ov.setAttribute('role', 'dialog');
             ov.innerHTML = '<img alt="크게 보기"><button type="button" class="btn small" aria-label="닫기">✕ 닫기</button>';
             ov.querySelector('img').src = src;
-            const close = function () { ov.remove(); document.removeEventListener('keydown', onKey, true); };
+            const back = document.activeElement;
+            const close = function () {
+                ov.remove();
+                document.removeEventListener('keydown', onKey, true);
+                if (back && back.isConnected && back.focus) back.focus();
+            };
             const onKey = function (e) { if (e.key === 'Escape') { e.stopPropagation(); close(); } };
             ov.addEventListener('click', close);
             document.addEventListener('keydown', onKey, true);
             document.body.appendChild(ov);
+            ov.querySelector('button').focus();
         }
 
         /* ── 3. 부분별 점검결과 ── */
@@ -715,18 +725,27 @@
         async function runAi(catKey) {
             const ai = root.BSA && root.BSA.reportSummaryAi;
             if (!ai || !ai.requestPureOpinion) { host.note('AI 모듈을 불러오지 못했습니다.', 'err'); return; }
-            st.aiBusy[catKey] = true;
+            const session = st.session;
+            const busy = st.aiBusy;
+            // [B99] 기다리는 사이 다른 건물·파일로 바꿨으면 이 응답은 버린다
+            const stale = function () { return st.key !== session.key || storeKey() !== session.key; };
+            busy[catKey] = true;
             renderAna();
             host.note('AI 의견을 받는 중… (고른 항목의 결함 글자만 Google로 보냅니다. 사진·원인추정은 보내지 않습니다)', 'muted');
             try {
-                st.aiOp[catKey] = await ai.requestPureOpinion(aiInputOf(catKey));
+                const text = await ai.requestPureOpinion(aiInputOf(catKey));
+                if (stale()) {
+                    host.note('AI 의견을 기다리는 사이 다른 건물로 바뀌어 받은 의견을 넣지 않았습니다.', 'muted');
+                    return;
+                }
+                st.aiOp[catKey] = text;
                 host.note('AI 의견을 받았습니다. 참고용이니 확인 후 「이 내용으로 의견 칸 바꾸기」를 눌러 쓰세요.', 'ok');
                 save();
             } catch (e) {
-                host.note('AI 의견을 받지 못했습니다: ' + (e.message || e), 'err');
+                if (!stale()) host.note('AI 의견을 받지 못했습니다: ' + (e.message || e), 'err');
             } finally {
-                delete st.aiBusy[catKey];
-                renderAna();
+                delete busy[catKey];
+                if (!stale()) renderAna();
             }
         }
 
@@ -844,6 +863,16 @@
             render();
         });
 
+        // 2026-12-15 [U51] 키보드로 크게 보기: 🔍에서 Enter·Space를 누르면 사진 고르기 대신 확대
+        el.addEventListener('keydown', function (ev) {
+            if (ev.key !== 'Enter' && ev.key !== ' ') return;
+            const z = ev.target.closest && ev.target.closest('.p3zoom');
+            if (!z) return;
+            ev.preventDefault();
+            ev.stopPropagation();
+            if (!ev.repeat) openZoom(z.getAttribute('data-src'));
+        });
+
         el.addEventListener('input', function (ev) {
             const t = ev.target;
             const act = t.getAttribute('data-act');
@@ -874,8 +903,14 @@
             // 건물명을 고치면 고른 내용을 새 이름으로 옮겨 저장한다(이름이 바뀌어도 잃지 않게)
             rekey: function () {
                 if (!st.key) return;
+                const oldKey = st.key;
                 st.key = storeKey();
+                st.session.key = st.key;
                 save();
+                // 2026-12-15 [U51] 이름을 바꿀 때마다 옛 이름으로 저장한 것이 남지 않게 — 새 이름으로 저장된 것을 확인한 뒤에만 지운다
+                try {
+                    if (oldKey !== st.key && localStorage.getItem(st.key) != null) localStorage.removeItem(oldKey);
+                } catch (e) { /* 저장소를 못 쓰면 그대로 둔다 */ }
                 if (!el.closest('.hidden')) render();
             },
             model: function () { return buildModel(st.picks, host.data().meta, st.majors, st.opEdits, host.data().defects, host.data().repairNote, extraOf()); },

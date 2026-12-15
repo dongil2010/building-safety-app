@@ -9580,6 +9580,19 @@ body:not(.bsa-tab-home) .home-fab-add-building {
     background: linear-gradient(180deg, #f8fafc, #fff);
 }
 
+/* 「표 복사」 단추가 있는 표 제목 줄: 제목 왼쪽, 단추 오른쪽, 요약 글은 다음 줄 전체 */
+.stats-panel-head.has-copy {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.35rem 0.5rem;
+}
+
+.stats-panel-head.has-copy .stats-ndt-lead {
+    flex: 1 0 100%;
+}
+
 .stats-panel-title {
     margin: 0;
     font-size: 1.1rem;

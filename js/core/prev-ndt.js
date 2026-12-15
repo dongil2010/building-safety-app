@@ -355,6 +355,26 @@
     }
 
     /**
+     * 2026-12-15 [B96] 가장 바깥 <hp:tag> 요소들의 안쪽 XML. 칸 안에 또 표가 있으면 안쪽 </hp:tr>에서
+     * 바깥 행이 끊기던 것을 깊이를 세어 막는다.
+     */
+    function topLevelInner(xml, tag) {
+        var re = new RegExp('<(/?)hp:' + tag + '\\b[^>]*>', 'g');
+        var out = [];
+        var depth = 0;
+        var start = -1;
+        var m;
+        while ((m = re.exec(xml)) !== null) {
+            if (m[1]) {
+                if (depth > 0 && --depth === 0) out.push(xml.slice(start, m.index));
+            } else if (m[0].slice(-2) !== '/>') {
+                if (depth++ === 0) start = m.index + m[0].length;
+            }
+        }
+        return out;
+    }
+
+    /**
      * HWPX section*.xml에서 표와 직전 제목 문단을 뽑는다.
      * 중첩 표는 바깥 표를 깨뜨리지 않도록 깊이 추적으로 최상위 <hp:tbl>만 추출한다.
      */
@@ -362,27 +382,38 @@
         var src = String(xmlText || '');
         if (!src) return [];
         var tokens = [];
-        var tagRe = /<(\/?)(hp|hh|hc):([A-Za-z0-9_]+)\b[^>]*(\/?)>/g;
+        var tagRe = /<(\/?)(hp|hh|hc):([A-Za-z0-9_]+)\b[^>]*>/g;
         var tblDepth = 0;
         var tblStart = -1;
         var pDepth = 0;
         var pStart = -1;
         var lastTitle = '';
+        var titleUsed = false;   // 이 제목을 앞 표가 이미 썼나
         var out = [];
         var m;
 
         while ((m = tagRe.exec(src)) !== null) {
             var closing = m[1] === '/';
             var local = m[3];
-            var selfClose = m[4] === '/';
+            var selfClose = m[0].slice(-2) === '/>';
             if (local === 'tbl') {
                 if (!closing && !selfClose) {
-                    if (tblDepth === 0) tblStart = m.index;
+                    if (tblDepth === 0) {
+                        tblStart = m.index;
+                        // 2026-12-15 [B96] 표는 문단(<hp:p>) 안에 들어 있다. 그 문단이 닫힐 때 표 글자 전체가 제목으로 잡혀
+                        //   다음 표가 앞 표 내용으로 분류됐다 → 같은 문단에서 표 앞에 적힌 글만 제목으로 보고, 문단은 여기서 끝낸다.
+                        if (pStart >= 0) {
+                            var before = stripXmlTags(src.slice(pStart, m.index));
+                            if (before) { lastTitle = before.slice(0, 120); titleUsed = false; }
+                            pStart = -1;
+                        }
+                    }
                     tblDepth++;
                 } else if (closing && tblDepth > 0) {
                     tblDepth--;
                     if (tblDepth === 0 && tblStart >= 0) {
-                        tokens.push({ xml: src.slice(tblStart, m.index + m[0].length), title: lastTitle });
+                        tokens.push({ xml: src.slice(tblStart, m.index + m[0].length), title: lastTitle, inherited: titleUsed });
+                        titleUsed = true;
                         tblStart = -1;
                     }
                 }
@@ -394,7 +425,7 @@
                     pDepth--;
                     if (pDepth === 0 && pStart >= 0) {
                         var txt = stripXmlTags(src.slice(pStart, m.index + m[0].length));
-                        if (txt) lastTitle = txt.slice(0, 120);
+                        if (txt) { lastTitle = txt.slice(0, 120); titleUsed = false; }
                         pStart = -1;
                     }
                 }
@@ -403,17 +434,13 @@
 
         tokens.forEach(function (tok, idx) {
             var rows = [];
-            var trRe = /<hp:tr\b[^>]*>([\s\S]*?)<\/hp:tr>/g;
-            var tm;
-            while ((tm = trRe.exec(tok.xml)) !== null) {
-                var rowCells = [];
-                var tcRe = /<hp:tc\b[^>]*>([\s\S]*?)<\/hp:tc>/g;
-                var cm;
-                while ((cm = tcRe.exec(tm[1])) !== null) {
-                    var tMatches = cm[1].match(/<hp:t\b[^>]*>[\s\S]*?<\/hp:t>/g) || [];
+            var trs = topLevelInner(tok.xml, 'tr');
+            for (var ti = 0; ti < trs.length; ti++) {
+                var rowCells = topLevelInner(trs[ti], 'tc').map(function (tc) {
+                    var tMatches = tc.match(/<hp:t\b[^>]*>[\s\S]*?<\/hp:t>/g) || [];
                     var cellText = tMatches.map(stripXmlTags).filter(Boolean).join(' ');
-                    rowCells.push(normText(cellText).slice(0, MAX_CELL_CHARS));
-                }
+                    return normText(cellText).slice(0, MAX_CELL_CHARS);
+                });
                 if (rowCells.some(function (c) { return c.length > 0; })) {
                     rows.push(rowCells.slice(0, MAX_TABLE_COLS));
                 }
@@ -424,7 +451,8 @@
             out.push({
                 title: title,
                 rows: rows,
-                category: classifyNdtTable(title, rows)
+                // 제목 없이 이어진 표는 앞 제목을 물려받는다 — 종류는 표 내용을 먼저 보고, 모를 때만 그 제목으로
+                category: (tok.inherited && classifyNdtTable('', rows)) || classifyNdtTable(title, rows)
             });
         });
         return out;

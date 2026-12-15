@@ -68,7 +68,7 @@
         const others = sorted.slice(1);
         const bad = others.find((u) => u.members.length !== 1);
         if (bad) {
-            return { ok: false, reason: `NO.${String(bad.main).padStart(2, '0')}은(는) 화살표가 여러 개이거나 결함표 행이 있어 다른 마킹에 넣을 수 없습니다. 가장 작은 번호 쪽으로만 합칠 수 있습니다.` };
+            return { ok: false, reason: `NO.${String(bad.main).padStart(2, '0')} 마킹은 화살표가 여러 개이거나 결함표 행이 있어 다른 마킹에 넣을 수 없습니다. 가장 작은 번호 쪽으로만 합칠 수 있습니다.` };
         }
         const dupMain = others.find((u) => u.main === base.main);
         if (dupMain) return { ok: false, reason: '같은 번호의 마킹끼리는 통합할 수 없습니다.' };

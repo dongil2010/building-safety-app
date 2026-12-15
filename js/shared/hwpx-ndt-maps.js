@@ -58,9 +58,17 @@
         return codes;
     }
 
+    /** 구분이 비어 있는 구역은 옛 부동침하라 부재변위로 세지 않는다 */
+    function isMemberDisp(rec) {
+        return !!rec && rec.category === '부재변위';
+    }
+
     function sourceForJob(job, items, groups) {
         if (!job) return items || [];
-        if (job.category === '변위' || job.category === '부재변위') return groups || [];
+        // 2026-12-15 [B100] 부재변위는 측정 구역과 개별 항목 양쪽에 있다(사진첩·통계와 같게). 예전엔 구역만 봐서
+        //   개별 항목으로만 넣은 층의 위치도가 빠졌다.
+        if (job.category === '부재변위') return (groups || []).concat(items || []).filter(isMemberDisp);
+        if (job.category === '변위') return groups || [];
         return items || [];
     }
 
@@ -68,7 +76,11 @@
      * 작성한 항목×층만 위치도 삽입 목록으로 펼친다. seq 1 → 캡션 7.1.8
      */
     function expandLocationMapInserts(flags, items, groups, fallbackFloor, getFloorLabel) {
-        const jobs = listLocationMapJobs(flags);
+        // [B100] 부르는 쪽의 memberDisp 표시는 측정 구역만 보고 켠다(결과표 유무와 같이 쓰는 값) —
+        //   개별 항목만 있어도 위치도는 넣는다. 원래 flags는 고치지 않는다.
+        const mapFlags = !(flags && flags.memberDisp) && (items || []).some(isMemberDisp)
+            ? Object.assign({}, flags, { memberDisp: true }) : flags;
+        const jobs = listLocationMapJobs(mapFlags);
         const inserts = [];
         let seq = 0;
         jobs.forEach(function (job) {

@@ -12,7 +12,9 @@ import android.content.IntentFilter;
 import android.content.pm.ServiceInfo;
 import android.os.BatteryManager;
 import android.os.Build;
+import android.os.Handler;
 import android.os.IBinder;
+import android.os.Looper;
 import android.os.PowerManager;
 import androidx.core.app.NotificationCompat;
 
@@ -22,7 +24,9 @@ import androidx.core.app.NotificationCompat;
  * 웹(JS)이 「남은 올리기 n건」을 BsaBackgroundUpload.setPending 으로 알려 준다.
  *  - 남은 게 있고 충전 중이면 이 전경 서비스(dataSync)를 띄워 앱 프로세스를 붙들고, CPU 깨움(부분 wake lock)을 잡는다.
  *    Capacitor 는 뒤로 가도 JS 타이머를 멈추지 않으므로(KeepRunning 기본값) 웹의 올리기가 그대로 돈다.
- *  - 충전기를 빼면 깨움만 놓는다(배터리 보호). 다시 꽂으면 다시 잡는다.
+ *  - 충전기를 빼면 깨움을 바로 놓고(배터리 보호), 잠깐(20초) 기다려도 다시 안 꽂으면 서비스도 내린다
+ *    (2026-12-15 [I43] Android 15의 dataSync 하루 6시간 한도를 충전도 안 하면서 쓰지 않게).
+ *    다시 꽂거나 앱으로 돌아오면 BackgroundUploadPlugin 이 다시 띄운다.
  *  - 다 올리면(0건) 서비스를 내린다. 알림의 「중지」로 사람이 끌 수도 있다(기기 데이터는 그대로, 다음에 앱을 열면 다시 올림).
  * 올리기 자체는 웹이 한다 — 여기서는 서버에 아무것도 쓰지 않는다.
  */
@@ -39,6 +43,15 @@ public class UploadKeepAliveService extends Service {
 
     private PowerManager.WakeLock wakeLock;
     private BroadcastReceiver powerReceiver;
+    /** 충전기를 뺀 뒤 서비스를 내리기까지 기다리는 시간(잠깐 뺐다 꽂는 경우) */
+    private static final long UNPLUG_GRACE_MS = 20_000L;
+    private final Handler handler = new Handler(Looper.getMainLooper());
+    private boolean unplugStopPending;
+    private final Runnable unplugStop = () -> {
+        unplugStopPending = false;
+        if (isCharging(this)) applyWake(true);
+        else shutdown();
+    };
 
     public static boolean isRunning() { return running; }
 
@@ -93,11 +106,12 @@ public class UploadKeepAliveService extends Service {
         }
         if (pending <= 0) { shutdown(); return START_NOT_STICKY; }
         registerPowerReceiver();
-        applyWake();
+        applyWake(isCharging(this));
         return START_NOT_STICKY;
     }
 
     private void shutdown() {
+        cancelUnplugStop();
         releaseWake();
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) stopForeground(STOP_FOREGROUND_REMOVE);
@@ -112,7 +126,8 @@ public class UploadKeepAliveService extends Service {
         powerReceiver = new BroadcastReceiver() {
             @Override
             public void onReceive(Context ctx, Intent i) {
-                applyWake();
+                // 방금 뺀 순간에는 배터리 정보가 아직 「충전 중」일 수 있어 알림 종류로 판단한다
+                applyWake(Intent.ACTION_POWER_CONNECTED.equals(i.getAction()));
             }
         };
         IntentFilter f = new IntentFilter();
@@ -124,10 +139,15 @@ public class UploadKeepAliveService extends Service {
         } catch (Throwable ignored) { powerReceiver = null; }
     }
 
-    /** 충전 중이면 깨움을 잡고, 아니면 놓는다. 알림 글도 맞춘다. */
-    private void applyWake() {
-        boolean charging = isCharging(this);
+    private void cancelUnplugStop() {
+        handler.removeCallbacks(unplugStop);
+        unplugStopPending = false;
+    }
+
+    /** 충전 중이면 깨움을 잡고, 아니면 놓고 잠시 뒤 서비스를 내린다. 알림 글도 맞춘다. */
+    private void applyWake(boolean charging) {
         if (charging) {
+            cancelUnplugStop();
             try {
                 if (wakeLock == null) {
                     PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
@@ -140,6 +160,11 @@ public class UploadKeepAliveService extends Service {
             } catch (Throwable ignored) { }
         } else {
             releaseWake();
+            // 이미 기다리는 중이면 새로 세지 않는다(웹이 남은 건수를 알려 올 때마다 미뤄지지 않게)
+            if (!unplugStopPending) {
+                unplugStopPending = true;
+                handler.postDelayed(unplugStop, UNPLUG_GRACE_MS);
+            }
         }
         try {
             NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
@@ -231,6 +256,7 @@ public class UploadKeepAliveService extends Service {
 
     @Override
     public void onDestroy() {
+        cancelUnplugStop();
         releaseWake();
         if (powerReceiver != null) {
             try { unregisterReceiver(powerReceiver); } catch (Throwable ignored) { }

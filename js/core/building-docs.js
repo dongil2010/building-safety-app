@@ -316,8 +316,14 @@
                 }
             }
             var known = Object.assign({}, cur || {}, item.data);
-            if (item.parts) known._b = buildings.filter(function (b) { return b && b.id === item.id; })[0];
-            if (item.kind === 'delete') { delete known.b; delete known._b; }
+            // 2026-12-15 [B95] 서버에서 지운 칸은 메모리에서도 지운다. 통째 문서가 700KB를 넘어 조각으로 바뀔 때 옛 b가 남아
+            //   docBuilding(b 먼저)이 새 _b 대신 옛 건물 정보를 계속 돌려줬다. 조각 → 통째로 줄 때의 옛 chunk·_b도 같다.
+            delete known._b;
+            if (item.kind === 'delete') { delete known.b; delete known.chunk; }
+            else if (item.parts) {
+                delete known.b;
+                known._b = buildings.filter(function (b) { return b && b.id === item.id; })[0];
+            } else delete known.chunk;
             docs[item.id] = known;
         });
         // 루트에 남은 건물 층 설정 → 건물 문서(시각 그대로)

@@ -103,9 +103,9 @@
                     + p.main + '-번호 형식으로 입력하거나 다른 번호를 쓰세요.' };
             }
             if (clash.why === 'group') {
-                return { ok: false, reason: shown + '은(는) 묶인 결함(통합·결함표 추가)의 번호입니다. 다른 번호를 쓰거나 그 묶음을 먼저 풀어 주세요.' };
+                return { ok: false, reason: shown + ' 번호는 묶인 결함(통합·결함표 추가)에서 쓰고 있습니다. 다른 번호를 쓰거나 그 묶음을 먼저 풀어 주세요.' };
             }
-            return { ok: false, reason: newNo + '은(는) 이미 있는 번호입니다.' };
+            return { ok: false, reason: newNo + ' 번호는 이미 있습니다.' };
         }
         if (gid && members.length > 1) {
             // 묶음 본번호만 옮김: 같은 본번호의 단독 마킹·하위번호가 있으면 안 된다(위 clash에서 걸러짐)

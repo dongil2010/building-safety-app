@@ -332,6 +332,9 @@ public final class SenderHub {
             final String wantSsid = qrSsid;
             ConnectivityManager.NetworkCallback cb = new ConnectivityManager.NetworkCallback() {
                 @Override public void onAvailable(Network network) {
+                    synchronized (SenderHub.this) {
+                        if (!active || requestCb != this) return;
+                    }
                     requestedNet = network;
                     connecting = false;
                     receiverIp = null;
@@ -345,6 +348,10 @@ public final class SenderHub {
                     emitStatus();
                 }
                 @Override public void onLost(Network network) {
+                    // 2026-12-15 [B98] 보내기를 멈췄거나 다른 연결로 넘어간 뒤 늦게 온 것 — 오류 문구를 덮어쓰지 않는다
+                    synchronized (SenderHub.this) {
+                        if (!active || requestCb != this) return;
+                    }
                     if (network.equals(requestedNet)) requestedNet = null;
                     receiverIp = null;
                     message = "받는 기기 Wi-Fi 연결이 끊겼습니다. 받는 기기 핫스팟이 꺼졌으면 다시 켜고 QR을 다시 스캔해 주세요.";

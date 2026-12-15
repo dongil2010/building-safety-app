@@ -282,4 +282,18 @@ testOtherBuildingNotMixedIn();
 testReportDedupesByItemId();
 testAppExposesCleanup();
 testBlankRowRuleSharedWithScreen();
+// 2026-12-15 [B97] 되살린 전차 사진의 지움 기록(prevPhotoState)도 푼다
+(function () {
+    const H = require('../js/core/data-health.js');
+    const M = require('../js/core/sync-merge.js');
+    const rec = { id: 'd1', photoIds: ['p1'], prevRoundPhotoIds: ['v1'] };
+    const cur = { id: 'd1', photoState: { p1: 500 }, prevPhotoState: { v1: 9000, v2: 100 } };
+    H.reviveRestoredPhotoState(rec, cur, 1000);
+    assert.deepStrictEqual(rec.photoState, { p1: -1000 });
+    assert.deepStrictEqual(rec.prevPhotoState, { v1: -9001, v2: 100 });
+    if (M && typeof M.mergePhotoStateMaps === 'function') assert.ok(M.mergePhotoStateMaps(cur.prevPhotoState, rec.prevPhotoState).v1 < 0);
+    const clean = { id: 'd2', photoIds: ['p'], prevRoundPhotoIds: ['v'] };
+    H.reviveRestoredPhotoState(clean, {}, 1000);
+    assert.ok(!('photoState' in clean) && !('prevPhotoState' in clean), '지운 적 없으면 안 만든다');
+})();
 console.log('test-data-health: ok');

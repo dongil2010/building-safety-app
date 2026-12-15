@@ -38,7 +38,7 @@
             }
             if (dupKey(c) === want) {
                 // 화면 이름은 다른데 처음 등록 이름(내부 키)이 같은 층 — 어느 층인지 알려 준다
-                return { ok: false, reason: `지금 "${other}"(으)로 보이는 층이 처음에 "${label}"(으)로 등록된 층입니다. 그 층 이름을 바꾸거나 다른 이름을 써 주세요.` };
+                return { ok: false, reason: `지금 "${other}" 층의 처음 등록 이름이 "${label}"입니다. 그 층 이름을 바꾸거나 다른 이름을 써 주세요.` };
             }
         }
         return { ok: true, label };

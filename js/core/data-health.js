@@ -692,8 +692,16 @@
      */
     function reviveRestoredPhotoState(rec, curRec, now) {
         if (!rec) return rec;
+        revivePhotoStateMap(rec, curRec, now, 'photoIds', 'photoState');
+        // 2026-12-15 [B97] 전차 사진의 지움 기록은 prevPhotoState에 따로 있다([B56]) — 예전엔 photoState만 풀어
+        //   되살린 전차 사진이 다음 동기화에서 다시 지워졌다.
+        revivePhotoStateMap(rec, curRec, now, 'prevRoundPhotoIds', 'prevPhotoState');
+        return rec;
+    }
+
+    function revivePhotoStateMap(rec, curRec, now, idKey, stateKey) {
         const state = {};
-        [rec.photoState, curRec && curRec.photoState].forEach(function (src) {
+        [rec[stateKey], curRec && curRec[stateKey]].forEach(function (src) {
             if (!src || typeof src !== 'object') return;
             Object.keys(src).forEach(function (pid) {
                 const v = Number(src[pid]) || 0;
@@ -703,13 +711,10 @@
         let maxAbs = 0;
         Object.keys(state).forEach(function (pid) { maxAbs = Math.max(maxAbs, Math.abs(state[pid])); });
         const ts = Math.max(now || Date.now(), maxAbs + 1);
-        let touched = false;
-        (Array.isArray(rec.photoIds) ? rec.photoIds : []).concat(Array.isArray(rec.prevRoundPhotoIds) ? rec.prevRoundPhotoIds : [])
-            .forEach(function (pid) {
-                if (pid && Number(state[pid]) > 0) { state[pid] = -ts; touched = true; }
-            });
-        if (touched || Object.keys(state).length) rec.photoState = state;
-        return rec;
+        (Array.isArray(rec[idKey]) ? rec[idKey] : []).forEach(function (pid) {
+            if (pid && Number(state[pid]) > 0) state[pid] = -ts;
+        });
+        if (Object.keys(state).length) rec[stateKey] = state;
     }
 
     function untrackOnFloorSlice(slice, idListKey, atMapKey, id) {

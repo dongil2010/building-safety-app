@@ -97,6 +97,14 @@ public final class ReceiverHub {
     private long hotspotStartedAt;
     private boolean earlyStopRetried;
     private int hotspotReq;
+    /**
+     * 2026-12-15 [B98] 지금 받아들일 핫스팟 콜백의 요청 번호(0 = 없음). 받기를 중지하면 0이 되어, 늦게 온
+     * onStarted/onStopped 가 사용자가 끈 핫스팟·서버를 다시 켜지 못한다.
+     */
+    private volatile int hotspotCbReq;
+    /** 기기에 실제로 접수된 마지막 요청 번호 — 새 요청이 「이미 요청 중」으로 거절되면 그 요청의 콜백을 기다린다 */
+    private int hotspotIssuedReq;
+    private Runnable hotspotRetryTask;
     private volatile int lohsReason = -1;
 
     public interface StartCallback { void done(boolean ok, String code, String message); }
@@ -193,10 +201,19 @@ public final class ReceiverHub {
                 emitStatus();
             }
         }, 15000);
+        hotspotCbReq = req;
         try {
             wm.startLocalOnlyHotspot(new WifiManager.LocalOnlyHotspotCallback() {
                 @Override
                 public void onStarted(WifiManager.LocalOnlyHotspotReservation r) {
+                    if (req != hotspotCbReq) {
+                        // 중지했거나 새 요청으로 넘어간 뒤 늦게 켜진 것 — 붙들지 말고 바로 끈다
+                        try { r.close(); } catch (Exception ignored) { }
+                        answerStale();
+                        return;
+                    }
+                    hotspotError = null;   // 15초 안에 응답이 없어 「응답하지 않습니다」를 띄운 뒤 켜졌을 때
+                    hotspotErrorCode = null;
                     hotspotStarting = false;
                     // 싱글턴이 끝까지 잡고 있는다(놓치면 GC 가 reservation 을 닫아 전용 Wi-Fi 가 바로 꺼진다)
                     reservation = r;
@@ -215,8 +232,13 @@ public final class ReceiverHub {
                     emitStatus();
                 }
 
+                private void answerStale() {
+                    if (!answered[0]) { answered[0] = true; cb.done(false, "STOPPED", "사진 받기를 중지했습니다."); }
+                }
+
                 @Override
                 public void onStopped() {
+                    if (req != hotspotCbReq) return;
                     hotspotStarting = false;
                     reservation = null;
                     ssid = null;
@@ -230,7 +252,13 @@ public final class ReceiverHub {
                         hotspotErrorCode = null;
                         RelayDiag.step(app, "lohs_stopped_early_retry");
                         emitStatus();
-                        main.postDelayed(() -> { hotspotStarting = false; startInternal(app, (a, b, c) -> { }); }, 1500);
+                        hotspotRetryTask = () -> {
+                            hotspotRetryTask = null;
+                            if (req != hotspotCbReq) return;
+                            hotspotStarting = false;
+                            startInternal(app, (a, b, c) -> { });
+                        };
+                        main.postDelayed(hotspotRetryTask, 1500);
                         return;
                     }
                     hotspotError = early
@@ -244,6 +272,7 @@ public final class ReceiverHub {
 
                 @Override
                 public void onFailed(int reason) {
+                    if (req != hotspotCbReq) { answerStale(); return; }
                     hotspotStarting = false;
                     reservation = null;
                     lohsReason = reason;
@@ -254,6 +283,7 @@ public final class ReceiverHub {
                     emitStatus();
                 }
             }, main);
+            hotspotIssuedReq = req;
         } catch (SecurityException e) {
             hotspotStarting = false;
             hotspotError = "권한이 없어 전용 Wi-Fi를 못 켰습니다. 위치·근처 기기 권한과 위치(GPS)를 켜 주세요.";
@@ -262,7 +292,8 @@ public final class ReceiverHub {
             cb.done(false, "PERMISSION", hotspotError);
             emitStatus();
         } catch (IllegalStateException e) {
-            // 이미 요청 중(다른 화면에서 켠 직후 등) — 콜백이 곧 오거나 위 15초 정리가 처리
+            // 이미 요청 중(중지 직후 다시 켠 경우 등) — 앞 요청의 콜백이 곧 오거나 위 15초 정리가 처리
+            hotspotCbReq = hotspotIssuedReq;
             if (!answered[0]) { answered[0] = true; cb.done(true, null, null); }
         } catch (Exception e) {
             hotspotStarting = false;
@@ -319,6 +350,10 @@ public final class ReceiverHub {
 
     public synchronized void stop() {
         running = false;
+        hotspotCbReq = 0;   // reservation.close() 보다 먼저 — 그 때문에 오는 onStopped 를 「켜지자마자 꺼짐」으로 보지 않게
+        Runnable retry = hotspotRetryTask;
+        hotspotRetryTask = null;
+        if (retry != null) main.removeCallbacks(retry);
         generation++;
         serverError = null;
         serverErrorCode = null;

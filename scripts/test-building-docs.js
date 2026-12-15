@@ -249,6 +249,26 @@ async function readView(db, root) {
         assert.strictEqual((await readView(sdb, sr)).buildings.find((b) => b.id === 'b3').name, '바뀜');
     }
 
+    // 2026-12-15 [B95] 통째 ↔ 조각으로 바뀔 때 메모리의 옛 b·chunk·_b가 남지 않는다(같은 세션의 펼친 보기가 새 값)
+    {
+        const tdb = makeDb(); const tr = tdb.ref('companies/T');
+        await tr.set({ rootSplit: { v: 1, at: 1 } });
+        const mem = {};
+        const step = async (b) => {
+            const r = await B.writeSplit(tr, { buildings: [clone(b)] }, [], (await tr.get()).data() || {}, ctxOf(mem));
+            assert.strictEqual(r.wrote, 1);
+            assert.strictEqual(B.expandView({}, mem).buildings[0].name, b.name, b.name + ' — 펼친 보기');
+            const saved = (await tr.collection(B.COLLECTION).doc('b1').get()).data();
+            ['b', 'chunk'].forEach((k) => assert.strictEqual(k in mem.b1, k in saved, b.name + ' — ' + k));
+            assert.strictEqual('_b' in mem.b1, 'chunk' in saved);
+        };
+        await step(bld(1, { name: '작음', metaUpdatedAt: 10 }));
+        await step(bld(1, { name: '커짐', metaUpdatedAt: 20, notes: '가'.repeat(400000) }));
+        await step(bld(1, { name: '다시 작음', metaUpdatedAt: 30 }));
+        await B.writeSplit(tr, { buildings: [] }, ['b1'], (await tr.get()).data() || {}, ctxOf(mem));
+        ['b', 'chunk', '_b'].forEach((k) => assert.ok(!(k in mem.b1), '삭제 — ' + k));
+    }
+
     // 10) 앱 연결
     const app = fs.readFileSync(path.join(ROOT, 'app.js'), 'utf8');
     assert.ok(app.includes("return docRef.collection((api && api.COLLECTION) || 'buildingMeta');"), '상수가 없어도 빈 경로 안 씀');

@@ -47,7 +47,7 @@ const mk = (id, no, extra) => Object.assign({ id, no, defectType: '균열', comp
 
     // 중복
     plan = api.planRenumber(list, list[2], '74-2');
-    assert.ok(!plan.ok && /이미 있는/.test(plan.reason));
+    assert.ok(!plan.ok && /이미 있습니다/.test(plan.reason));
     // 같은 번호 그대로 → 바꿀 것 없음
     plan = api.planRenumber(list, list[1], 'NO.74-2');
     assert.ok(plan.ok && plan.unchanged);
@@ -176,7 +176,8 @@ const A = new Function('window', names.map((n) => extractFunction(app, 'function
     const statsSrc = fs.readFileSync(path.join(__dirname, '..', 'js', 'tabs', 'stats.js'), 'utf8');
     const getW = (d) => d._w;
     const collapse = new Function('window', 'getCrackWidthNumbers',
-        'return ' + extractFunction(statsSrc, 'function collapseGroupedCrackRows('))(
+        extractFunction(statsSrc, 'function parseDefectTypeList(') + '\n' + extractFunction(statsSrc, 'function nonCrackTypeText(')
+        + '\nvar NON_CRACK_KIND_RE = /누수|백태/;\nreturn ' + extractFunction(statsSrc, 'function collapseGroupedCrackRows('))(
         { BSA: { shared: { defectSubNo: api } } }, (d) => (d._w != null ? [getW(d)] : []));
     const crackRows = [
         mk('a', 'NO.74-1', { noManual: true, _w: 1.2 }),

@@ -310,6 +310,30 @@ public class CustomCameraActivity extends AppCompatActivity {
     protected void onResume() {
         super.onResume();
         if (orientationListener.canDetectOrientation()) orientationListener.enable();
+        // 2026-12-15 [U49] 화면을 껐다 켜거나 다른 앱에 다녀오면 OS가 손전등을 꺼서 버튼만 켜짐으로 남았다
+        if (flashMode == FLASH_TORCH) restoreTorch(3);
+    }
+
+    /** 손전등을 다시 켠다. 카메라가 아직 덜 열렸으면 잠시 뒤 다시 하고, 끝내 안 되면 버튼을 「끔」으로 맞춘다. */
+    private void restoreTorch(int triesLeft) {
+        final Camera cam = camera;
+        if (cam == null || !cam.getCameraInfo().hasFlashUnit()) return;   // 아직 안 걸렸으면 bind()가 켠다
+        final ListenableFuture<Void> f = cam.getCameraControl().enableTorch(true);
+        f.addListener(() -> {
+            try {
+                f.get();
+            } catch (Exception e) {
+                if (cam != camera || flashMode != FLASH_TORCH || isFinishing()
+                    || !getLifecycle().getCurrentState().isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) return;
+                if (triesLeft > 1) {
+                    handler.postDelayed(() -> { if (flashMode == FLASH_TORCH && !isFinishing()) restoreTorch(triesLeft - 1); }, 400);
+                    return;
+                }
+                android.util.Log.w("BsaCamera", "torch restore failed", e);
+                flashMode = FLASH_OFF;
+                updateFlashButton();
+            }
+        }, ContextCompat.getMainExecutor(this));
     }
 
     @Override
@@ -1754,13 +1778,13 @@ public class CustomCameraActivity extends AppCompatActivity {
                     runOnUiThread(() -> showReview(keep, display, f));
                 } catch (Throwable e) {
                     try { image.close(); } catch (Exception ignored) { }
-                    runOnUiThread(() -> shotFailed(e.getMessage()));
+                    runOnUiThread(() -> shotFailed(e));
                 }
             }
 
             @Override
             public void onError(@NonNull ImageCaptureException e) {
-                runOnUiThread(() -> shotFailed(e.getMessage()));
+                runOnUiThread(() -> shotFailed(e));
             }
         });
     }
@@ -1803,11 +1827,31 @@ public class CustomCameraActivity extends AppCompatActivity {
         return f;
     }
 
-    private void shotFailed(String message) {
+    /** 2026-12-15 [T43] 촬영 실패를 한글로(영문 예외 원문은 로그에만) */
+    private static String shotFailText(Throwable e) {
+        if (e instanceof OutOfMemoryError) return "촬영하지 못했습니다. 기기 메모리가 부족합니다. 다른 앱을 닫고 다시 찍어 주세요.";
+        if (e instanceof java.io.IOException) return "사진을 저장하지 못했습니다. 저장 공간을 확인하고 다시 찍어 주세요.";
+        if (e instanceof ImageCaptureException) {
+            switch (((ImageCaptureException) e).getImageCaptureError()) {
+                case ImageCapture.ERROR_FILE_IO:
+                    return "사진을 저장하지 못했습니다. 저장 공간을 확인하고 다시 찍어 주세요.";
+                case ImageCapture.ERROR_CAMERA_CLOSED:
+                    return "카메라가 닫혀 촬영하지 못했습니다. 카메라를 닫았다가 다시 열어 주세요.";
+                case ImageCapture.ERROR_INVALID_CAMERA:
+                    return "이 렌즈로 촬영하지 못했습니다. 배율을 바꾸거나 카메라를 다시 열어 주세요.";
+                default:
+                    break;
+            }
+        }
+        return "촬영하지 못했습니다. 다시 찍어 주세요.";
+    }
+
+    private void shotFailed(Throwable e) {
+        android.util.Log.w("BsaCamera", "capture failed", e);
         busy = false;
         shutter.setAlpha(1f);
         if (isFinishing() || isDestroyed()) return; // 닫히는 화면에 알림을 띄우면 죽는다
-        Toast.makeText(this, "촬영하지 못했습니다" + (message == null ? "" : ": " + message), Toast.LENGTH_SHORT).show();
+        Toast.makeText(this, shotFailText(e), Toast.LENGTH_SHORT).show();
     }
 
     private void showReview(Bitmap bmp, Bitmap display, File f) {

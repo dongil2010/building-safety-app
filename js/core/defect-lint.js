@@ -15,6 +15,11 @@
 
     /** 구조체 균열폭이 이 값(mm) 이상이면 입력을 다시 보게 한다 */
     const STRUCT_WIDTH_CHECK_MM = 5;
+    /**
+     * 2026-12-15 [I45] 균열 없이 「이격」만 적은 구조체 결함은 이 값(mm)을 넘을 때만 다시 보게 한다.
+     * 접합부·신축이음 이격은 5~20mm가 정상 범위라 균열 기준(5mm)을 그대로 쓰면 멀쩡한 입력에 경보가 떴다.
+     */
+    const STRUCT_GAP_CHECK_MM = 20;
     /** 어떤 부재든 균열폭이 이 값(mm) 이상이면 다른 값을 넣은 것으로 본다 */
     const ANY_WIDTH_CHECK_MM = 30;
     /** 한 결함 안에서 가장 큰 폭이 가장 작은 폭의 이 배수 이상이면 다시 보게 한다 */
@@ -50,6 +55,12 @@
 
     function isCrack(d) {
         return /균열|이격/.test(textOf(d && d.defectType));
+    }
+
+    /** 균열이라는 말 없이 이격만 적은 결함 */
+    function isGapOnly(d) {
+        const t = textOf(d && d.defectType);
+        return /이격/.test(t) && !/균열/.test(t);
     }
 
     /** 명시적 미선택('')은 그대로. 필드 없는 옛 데이터만 구조체(조사표·통계 기본값) */
@@ -121,18 +132,22 @@
         const min = Math.min.apply(null, widths);
         const structural = cat === '구조체' && !masonry && !finish;
 
+        const gap = isGapOnly(d);
+        const widthWord = gap ? '이격 폭' : '균열폭';
+        const largeStruct = gap ? max > STRUCT_GAP_CHECK_MM : max >= STRUCT_WIDTH_CHECK_MM;
+
         const mesh = /망상/.test(textOf(d.defectType));
         const meshAsLength = mesh && entries.some(function (e) { return e.width >= 1 && e.length != null && e.length > 0; });
         if (meshAsLength) {
             issues.push({ code: 'mesh-as-length', message: '망상균열의 범위가 「폭/길이」로 입력되어 있습니다. 측정 구분을 면적(×)으로 바꿔 주세요.' });
         } else if (max >= ANY_WIDTH_CHECK_MM) {
-            issues.push({ code: 'width-too-large', message: '균열폭이 ' + fmt(max) + 'mm로 입력되어 있습니다. 다른 값을 폭 칸에 넣지 않았는지 확인해 주세요.' });
-        } else if (structural && max >= STRUCT_WIDTH_CHECK_MM) {
-            issues.push({ code: 'width-large-structural', message: '구조체 균열폭이 ' + fmt(max) + 'mm로 입력되어 있습니다. 맞는 값인지 확인해 주세요.' });
+            issues.push({ code: 'width-too-large', message: widthWord + '이 ' + fmt(max) + 'mm로 입력되어 있습니다. 다른 값을 폭 칸에 넣지 않았는지 확인해 주세요.' });
+        } else if (structural && largeStruct) {
+            issues.push({ code: 'width-large-structural', message: '구조체 ' + widthWord + '이 ' + fmt(max) + 'mm로 입력되어 있습니다. 맞는 값인지 확인해 주세요.' });
         } else if (entries.length >= 2 && min > 0 && max >= 1 && max >= min * WIDTH_SPREAD_RATIO) {
             issues.push({
                 code: 'width-spread',
-                message: '한 결함 안의 균열폭 차이가 큽니다(' + fmt(min) + 'mm ~ ' + fmt(max) + 'mm). 길이나 면적을 폭 칸에 넣지 않았는지 확인해 주세요.'
+                message: '한 결함 안의 ' + widthWord + ' 차이가 큽니다(' + fmt(min) + 'mm ~ ' + fmt(max) + 'mm). 길이나 면적을 폭 칸에 넣지 않았는지 확인해 주세요.'
             });
         }
         return issues;
@@ -150,6 +165,7 @@
 
     const api = {
         STRUCT_WIDTH_CHECK_MM: STRUCT_WIDTH_CHECK_MM,
+        STRUCT_GAP_CHECK_MM: STRUCT_GAP_CHECK_MM,
         ANY_WIDTH_CHECK_MM: ANY_WIDTH_CHECK_MM,
         isMasonryName: isMasonryName,
         isFinishName: isFinishName,

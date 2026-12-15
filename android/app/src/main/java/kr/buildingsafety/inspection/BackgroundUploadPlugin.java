@@ -1,5 +1,10 @@
 package kr.buildingsafety.inspection;
 
+import android.content.BroadcastReceiver;
+import android.content.Context;
+import android.content.Intent;
+import android.content.IntentFilter;
+import android.os.Build;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
@@ -13,6 +18,32 @@ import com.getcapacitor.annotation.CapacitorPlugin;
 @CapacitorPlugin(name = "BsaBackgroundUpload")
 public class BackgroundUploadPlugin extends Plugin {
     private int lastCount;
+    private BroadcastReceiver powerReceiver;
+
+    /** 2026-12-15 [I43] 충전기를 빼서 서비스가 내려간 뒤 다시 꽂으면 바로 다시 띄운다(앱이 뒤에 있어 막히면 돌아올 때) */
+    @Override
+    public void load() {
+        powerReceiver = new BroadcastReceiver() {
+            @Override
+            public void onReceive(Context ctx, Intent i) {
+                if (lastCount > 0) UploadKeepAliveService.update(getContext(), lastCount);
+            }
+        };
+        IntentFilter f = new IntentFilter(Intent.ACTION_POWER_CONNECTED);
+        try {
+            if (Build.VERSION.SDK_INT >= 33) getContext().registerReceiver(powerReceiver, f, Context.RECEIVER_NOT_EXPORTED);
+            else getContext().registerReceiver(powerReceiver, f);
+        } catch (Throwable ignored) { powerReceiver = null; }
+    }
+
+    @Override
+    protected void handleOnDestroy() {
+        if (powerReceiver != null) {
+            try { getContext().unregisterReceiver(powerReceiver); } catch (Throwable ignored) { }
+            powerReceiver = null;
+        }
+        super.handleOnDestroy();
+    }
 
     @PluginMethod
     public void setPending(PluginCall call) {

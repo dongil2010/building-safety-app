@@ -118,4 +118,18 @@ function testUniqueFloorsAcceptsFloorCodeFallback() {
 
 testMeasureMapsInclude5F();
 testUniqueFloorsAcceptsFloorCodeFallback();
+// 2026-12-15 [B100] 구역 없이 개별 항목으로만 넣은 부재변위 층도 위치도가 나온다
+(function () {
+    const items = [
+        { category: '부재변위', _ndtFloorCode: '2F' }, { category: '부재변위', _ndtFloorCode: '3F' },
+        { category: '강도', _ndtFloorCode: '7F' }, { _ndtFloorCode: '8F' }
+    ];
+    const groups = [{ category: '부재변위', _ndtFloorCode: '1F' }, { _ndtFloorCode: '9F' }];
+    const flags = { memberDisp: false };
+    const floors = (f, i, g) => api.expandLocationMapInserts(f, i, g, 'B1').filter((x) => x.category === '부재변위').map((x) => x.floorCode);
+    assert.deepStrictEqual(floors(flags, items, []), ['2F', '3F']);
+    assert.strictEqual(flags.memberDisp, false, '넘긴 표시는 그대로');
+    assert.deepStrictEqual(floors({ memberDisp: true }, items, groups), ['1F', '2F', '3F']);
+    assert.deepStrictEqual(floors({}, [{ category: '강도', _ndtFloorCode: '7F' }], groups.slice(1)), []);
+})();
 console.log('test-hwpx-ndt-maps: ok');

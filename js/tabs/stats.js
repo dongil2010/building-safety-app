@@ -1478,9 +1478,27 @@
         return out;
     }
 
+    /** 균열과 한 낱말·한 구절로 붙여 쓴 다른 결함을 골라낼 때 쓰는 말 */
+    var NON_CRACK_KIND_RE = /누수|백태|박리|박락|들뜸|층분리|철근노출|파손|탈락|부식|재료분리|오염|처짐|열화|결손|변형/;
+    /** 결함 종류 글자에서 균열·이격만 뗀 나머지. 남는 종류가 없으면 '' */
+    function nonCrackTypeText(raw) {
+        return parseDefectTypeList(raw).map(function (part) {
+            if (!/균열|이격/.test(part)) return part;
+            return part.split(/\s*(?:및|[·ㆍ\/+&])\s*|\s+(?:와|과)\s+/).map(function (piece) {
+                if (!/균열|이격/.test(piece)) return piece.trim();
+                return piece.replace(/철근\s+노출/g, '철근노출').split(/\s+/).map(function (w) {
+                    var rest = w.split(/(?:균열|이격)(?:부위|부)?/).filter(Boolean).join('');
+                    return NON_CRACK_KIND_RE.test(rest) ? rest : '';
+                }).filter(Boolean).join(' ');
+            }).filter(Boolean).join(' 및 ');
+        }).filter(Boolean).join(', ');
+    }
+
     /**
      * 2026-10-22: 묶인 결함(같은 groupId의 X-1·X-2… 행)은 대부분 한 부재다. 그중 균열·이격 행은
      * 균열폭이 가장 큰 한 행만 통계에 남긴다(폭이 같거나 없으면 앞 행). 균열이 아닌 행은 그대로 센다.
+     * 2026-12-15 [B101] 빠지는 균열 행에 누수흔적·백태 등이 같이 적혀 있으면(「균열 및 누수흔적, 백태」) 균열만 뗀 행으로
+     * 남겨 그 종류는 센다. 글자에는 균열뿐이고 누수여부만 켠 행은 평가 표의 「누수중」만 센다(_statsLeakOnly).
      */
     function collapseGroupedCrackRows(rows) {
         var isCrack = function (d) { return /균열|이격/.test(String(d && d.defectType != null ? d.defectType : '')); };
@@ -1503,11 +1521,15 @@
             var w = maxWidth(d);
             if (!best[k] || w > best[k].w) best[k] = { row: d, w: w };
         });
-        return rows.filter(function (d) {
+        var out = [];
+        rows.forEach(function (d) {
             var k = unitKey(d);
-            if (!k || !isCrack(d)) return true;
-            return best[k].row === d;
+            if (!k || !isCrack(d) || best[k].row === d) { out.push(d); return; }
+            var rest = nonCrackTypeText(d.defectType);
+            if (rest) out.push(Object.assign({}, d, { defectType: rest }));
+            else if (d.isLeak) out.push(Object.assign({}, d, { defectType: '', _statsLeakOnly: true }));
         });
+        return out;
     }
 
     function shouldIncludeDefect(d, opts) {
@@ -1622,7 +1644,8 @@
                     });
                 });
             }
-            var typeCounts = collectTypeCounts(rows);
+            var countedRows = rows.filter(function (d) { return !d._statsLeakOnly; });
+            var typeCounts = collectTypeCounts(countedRows);
             Object.keys(typeCounts).forEach(function (t) {
                 overallCounts[t] = (overallCounts[t] || 0) + typeCounts[t];
             });
@@ -1636,13 +1659,15 @@
             var floorComponentEvalNos = {};
             rows.forEach(function (d) {
                 var cat = d.category || '구조체';
-                if (cat === '비구조체') categoryCounts.nonStructural += 1;
-                else if (cat === '마감재') categoryCounts.finishing += 1;
-                else if (cat === '구조체') categoryCounts.structural += 1;
-                else categoryCounts.other += 1;
                 var compGroup = classifyComponentGroup(d.component, cat);
-                componentCounts[compGroup] = (componentCounts[compGroup] || 0) + 1;
-                floorComponentCounts[compGroup] = (floorComponentCounts[compGroup] || 0) + 1;
+                if (!d._statsLeakOnly) {
+                    if (cat === '비구조체') categoryCounts.nonStructural += 1;
+                    else if (cat === '마감재') categoryCounts.finishing += 1;
+                    else if (cat === '구조체') categoryCounts.structural += 1;
+                    else categoryCounts.other += 1;
+                    componentCounts[compGroup] = (componentCounts[compGroup] || 0) + 1;
+                    floorComponentCounts[compGroup] = (floorComponentCounts[compGroup] || 0) + 1;
+                }
                 var nonStructuralMember = isNonStructuralMember(d.component, cat);
                 // 접합부는 맞닿은 두 부재 줄에 같이 센다(보(G)-슬래브 접합부 누수 = 큰보 누수 + 슬래브 누수)
                 var evalGroups = evalGroupsFor(d.component, compGroup);
@@ -1681,11 +1706,11 @@
                     }
                 });
             });
-            totalRows += rows.length;
+            totalRows += countedRows.length;
             floorRows.push({
                 floorCode: floorCode,
                 floorLabel: getFloorLabel(floorCode, bldg),
-                rowCount: rows.length,
+                rowCount: countedRows.length,
                 typeCounts: typeCounts,
                 componentCounts: floorComponentCounts,
                 componentCrackMax: floorComponentCrackMax,
@@ -1785,6 +1810,62 @@
         ].map(function (card) {
             return '<div class="stats-summary-card ' + card.cls + '"><span class="stats-summary-value">' + esc(card.value) + '</span><span class="stats-summary-label">' + esc(card.label) + '</span></div>';
         }).join('');
+    }
+
+    /**
+     * 2026-12-15 [I44·U50] 표를 탭 구분 글자로 복사(상태조사·비파괴조사·평가 공용).
+     * navigator.clipboard가 없거나(비HTTPS·일부 WebView) 거절하면 textarea + execCommand로 다시 해 보고, 그래도 안 되면 알린다.
+     */
+    function copyTableText(text) {
+        var toast = function (ok) {
+            if (!window.showToast) return;
+            if (ok) window.showToast('표를 복사했습니다. 한글·엑셀에 붙여 넣으세요.', 'success', 2000);
+            else window.showToast('표를 복사하지 못했습니다. 표를 직접 끌어서 복사해 주세요.', 'error', 3000);
+        };
+        var legacy = function () {
+            var ta = document.createElement('textarea');
+            ta.value = text;
+            ta.setAttribute('readonly', '');
+            ta.style.cssText = 'position:fixed;left:-9999px;top:0;';
+            document.body.appendChild(ta);
+            var ok = false;
+            try { ta.select(); ok = !!document.execCommand('copy'); } catch (_e) { ok = false; }
+            ta.remove();
+            toast(ok);
+        };
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(text).then(function () { toast(true); }, legacy);
+        } else legacy();
+    }
+
+    /** 화면 표 → 탭 구분 글자. zeroDash: 0건을 '-'로 보여 주는 표는 빈칸으로(평가 표와 같게) */
+    function tableToTsv(table, zeroDash) {
+        return Array.prototype.map.call(table.rows, function (tr) {
+            return Array.prototype.map.call(tr.cells, function (c) {
+                var t = String(c.textContent || '').replace(/\s+/g, ' ').trim();
+                return zeroDash && t === '-' ? '' : t;
+            }).join('\t');
+        }).join('\n');
+    }
+
+    /** 표 제목 줄에 「표 복사」 단추를 붙인다(한 번만). 표에 값이 없으면 숨긴다 */
+    function syncTableCopyButton(head, table, zeroDash) {
+        if (!head) return;
+        var btn = head.querySelector('[data-table-copy]');
+        var has = !!(table && table.tBodies[0] && table.tBodies[0].rows.length && !table.querySelector('td.stats-empty'));
+        if (!btn) {
+            if (!has) return;
+            btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className = 'btn btn-secondary btn-sm';
+            btn.setAttribute('data-table-copy', '');
+            btn.textContent = '표 복사';
+            var title = head.querySelector('.stats-panel-title');
+            head.classList.add('has-copy');
+            head.insertBefore(btn, title ? title.nextSibling : null);
+        }
+        btn.hidden = !has;
+        btn.onclick = function () { copyTableText(tableToTsv(table, zeroDash)); };
     }
 
     function renderMatrixTable(payload, view) {
@@ -2113,6 +2194,7 @@
     var EVAL_UNITS_KEY = 'bsa_stats_eval_units';
     var EVAL_MODE_KEY = 'bsa_stats_eval_mode';
     var evalEditIndex = null;
+    var evalEditBldgId = null;   // [U50] 편집창을 연 건물 — 건물이 바뀌면 닫는다
     function readEvalUnitsAll() {
         try {
             var v = JSON.parse(localStorage.getItem(EVAL_UNITS_KEY) || '{}');
@@ -2157,6 +2239,7 @@
         var bldgId = bldg && bldg.id;
         var mode = readEvalMode();
         var units = bldgId ? readEvalUnits(bldgId) : [];
+        if (evalEditBldgId !== (bldgId || null)) { evalEditIndex = null; evalEditBldgId = bldgId || null; }
         if (evalEditIndex != null && (mode !== 'units' || evalEditIndex >= units.length)) evalEditIndex = null;
         var floorRows = (payload && payload.floorRows) || [];
         var rerender = function () { renderEvalTable(payload, root, bldg); };
@@ -2289,12 +2372,7 @@
             copyBtn.addEventListener('click', function () {
                 if (!rows.length) return;
                 var text = evalTableToTsv(rows);
-                var done = function () { if (window.showToast) window.showToast('표를 복사했습니다. 한글·엑셀에 붙여 넣으세요.', 'success', 2000); };
-                if (navigator.clipboard && navigator.clipboard.writeText) {
-                    navigator.clipboard.writeText(text).then(done, function () {
-                        if (window.showToast) window.showToast('복사하지 못했습니다.', 'error', 2000);
-                    });
-                }
+                copyTableText(text);
             });
         }
         bindBinNoPopup(root);
@@ -2913,6 +2991,15 @@
         if (body) body.innerHTML = '<tr><td class="stats-empty">건물을 선택하면 결함 통계를 볼 수 있습니다.</td></tr>';
     }
 
+    /** 2026-12-15 [U50] 상태조사 종류표·비파괴조사 표마다 「표 복사」 */
+    function syncStatsCopyButtons() {
+        var title = document.getElementById('statsPanelTitle');
+        syncTableCopyButton(title && title.closest('.stats-panel-head'), document.getElementById('statsMatrixTable'), true);
+        document.querySelectorAll('#tab-stats .stats-ndt-panel').forEach(function (panel) {
+            syncTableCopyButton(panel.querySelector('.stats-panel-head'), panel.querySelector('table'), false);
+        });
+    }
+
     window.renderDefectStatsTab = function () {
         var bldg = window.state.currentBuilding;
         var titleEl = document.getElementById('statsBuildingTitle');
@@ -2940,6 +3027,7 @@
             clearDefectStatsPanels();
         }
         renderNdtStatsPanels(bldg);
+        syncStatsCopyButtons();
         renderEvalTable(bldg ? payload : null, ensureEvalMount(), bldg);
         updateHint(statsView, bldg);
         applyCategoryVisibility();
@@ -2978,6 +3066,7 @@
             '층별 결함 종류 표 (현재 선택 층 강조)',
             '층묶음 보기: 지하·지상·옥상·부대 구역별 집계',
             '전체 보기: 건물 합산 결함 종류',
+            '상태조사 종류표·비파괴조사 표: 표 복사(탭 구분, 한글·엑셀 붙여넣기)',
             '정밀안전점검 시 층 구역 묶음 분석',
             '상태양호 제외 · 금회차만 필터',
             '구조체/비구조체/마감재 요약 카드',

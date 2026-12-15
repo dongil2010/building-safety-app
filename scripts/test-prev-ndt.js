@@ -169,6 +169,19 @@ const api = require(path.join(root, 'js', 'core', 'prev-ndt.js'));
     assert.strictEqual(sum.counts['부재변위'], 1);
 }
 
+// 2026-12-15 [B96] 표가 문단 안에 든 실제 한글 구조: 앞 표 글자가 다음 표 제목이 되지 않고, 칸 안의 표가 바깥 행을 끊지 않는다
+{
+    const P = (t) => '<hp:p><hp:run><hp:t>' + t + '</hp:t></hp:run></hp:p>';
+    const T = (rows, pre) => '<hp:p><hp:run>' + (pre ? '<hp:t>' + pre + '</hp:t>' : '') + '<hp:tbl>' + rows.map((r) => '<hp:tr>' + r.map((c) => '<hp:tc>' + (c[0] === '<' ? c : P(c)) + '</hp:tc>').join('') + '</hp:tr>').join('') + '</hp:tbl></hp:run></hp:p>';
+    const inner = T([['안1', '안2'], ['안3', '안4']]);
+    const got = api.extractTablesFromHwpxXml('<s>' + P('반발경도 측정 결과') + '<hp:p id="0"/>'
+        + T([['번호', '추정강도'], ['S-1', '26.5']])
+        + T([['번호', '탄산화 깊이'], ['C-1', '3.0']])
+        + T([['이름', inner, '끝'], ['둘째', '나', '다']], '기타 사항') + '</s>');
+    assert.deepStrictEqual(got.map((t) => [t.title, t.category]), [['반발경도 측정 결과', '강도'], ['반발경도 측정 결과', '탄산화'], ['기타 사항', '']]);
+    assert.deepStrictEqual(got[2].rows, [['이름', '안1 안2 안3 안4', '끝'], ['둘째', '나', '다']]);
+}
+
 // 6) 앱 연결 확인
 const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
 const app = fs.readFileSync(path.join(root, 'app.js'), 'utf8');
