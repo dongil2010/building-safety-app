@@ -16,7 +16,7 @@
     'use strict';
 
     var FIELDS = {
-        defectLocation: { label: '상세 위치', commit: 'blur', recentLocations: true },
+        defectLocation: { label: '상세 위치', commit: 'blur', floorSuggest: true },
         defectComponentInput: { label: '부재 명칭', commit: 'blur', presetMode: true },
         defectTypeInput: { label: '결함 종류', commit: 'blur', presetMode: true },
         defectCauseInput: { label: '발생 원인', commit: 'enter', presetMode: true },
@@ -228,6 +228,34 @@
         return out;
     }
 
+    // 2026-12-16 상세 위치: 최근 쓴 위치 대신, 숫자로 층을 쓰면 1F · 1F~2F 같은 층/층 범위를 제안한다.
+    function floorSeq() {
+        var seq = [];
+        for (var b = 5; b >= 1; b--) seq.push('B' + b + 'F');
+        for (var f = 1; f <= 30; f++) seq.push(f + 'F');
+        return seq;
+    }
+    function floorSuggestions(text) {
+        var m = /^\s*(B?)(\d{1,2})\s*(?:F|층)?\s*(?:~\s*(B?)(\d{0,2})\s*(?:F|층)?)?\s*$/i.exec(String(text || ''));
+        if (!m) return [];
+        var seq = floorSeq();
+        var from = (m[1] ? 'B' : '') + parseInt(m[2], 10) + 'F';
+        var i = seq.indexOf(from);
+        if (i < 0) return [];
+        var hasTilde = String(text).indexOf('~') >= 0;
+        var out = [];
+        if (!hasTilde) {
+            out.push(from);
+            for (var k = 1; k <= 4 && i + k < seq.length; k++) out.push(from + '~' + seq[i + k]);
+            return out;
+        }
+        var typed = ((m[3] ? 'B' : '') + m[4]).toUpperCase();
+        for (var j = i + 1; j < seq.length && out.length < 6; j++) {
+            if (!typed || seq[j].indexOf(typed) === 0) out.push(from + '~' + seq[j]);
+        }
+        return out;
+    }
+
     function open(input, cfg) {
         if (active) close('done');
         if (shieldOverlay && shieldOverlay.parentNode) {
@@ -255,7 +283,7 @@
             '<input type="text" class="bsa-typing-input" autocomplete="off" enterkeyhint="done">' +
             '<button type="button" class="bsa-typing-clear" aria-label="입력 내용 비우기" title="비우기">✕</button>' +
             '</div>' +
-            (cfg.presetMode ? '<div class="bsa-typing-recent bsa-typing-suggest" aria-label="자동완성"></div>' : '') +
+            ((cfg.presetMode || cfg.floorSuggest) ? '<div class="bsa-typing-recent bsa-typing-suggest" aria-label="자동완성"></div>' : '') +
             (cfg.recentLocations ? '<div class="bsa-typing-recent" aria-label="이 층에서 최근 쓴 위치"></div>' : '') +
             '<div class="bsa-typing-actions">' +
             '<button type="button" class="bsa-typing-btn bsa-typing-cancel">취소</button>' +
@@ -290,6 +318,23 @@
             if (!suggestBox) return;
             suggestBox.innerHTML = '';
             var AC = root.BSA && root.BSA.defectAutocomplete;
+            if (cfg.floorSuggest) {
+                floorSuggestions(proxy.value).forEach(function (label) {
+                    var fchip = document.createElement('button');
+                    fchip.type = 'button';
+                    fchip.className = 'bsa-typing-chip';
+                    fchip.textContent = label;
+                    fchip.addEventListener('pointerdown', function (e) { if (e.preventDefault) e.preventDefault(); });
+                    fchip.addEventListener('click', function (e) {
+                        if (e.preventDefault) e.preventDefault();
+                        stopFromParent(e);
+                        // 넣기만 하고 창은 열어 둔다 — 뒤에 "기둥 C1 하부" 등을 이어 쓸 수 있게
+                        if (active && active.proxy === proxy) setProxy(label + ' ');
+                    });
+                    suggestBox.appendChild(fchip);
+                });
+                return;
+            }
             var items = AC && AC.itemsForInput ? AC.itemsForInput(input.id) : null;
             if (!items) return;
             AC.suggest(items, proxy.value).forEach(function (it) {
