@@ -235,7 +235,24 @@
         for (var f = 1; f <= 30; f++) seq.push(f + 'F');
         return seq;
     }
+    // 'r' 만 쓰면 지금 보고 있는 층을 기준으로 현재·아래층·위층과 그 범위를 제안한다.
+    function aroundCurrentFloor() {
+        var cur = String((root.state && root.state.currentFloor) || '').trim().toUpperCase();
+        var seq = floorSeq();
+        var i = seq.indexOf(cur);
+        if (i < 0) return [];
+        var below = i > 0 ? seq[i - 1] : '';
+        var above = i + 1 < seq.length ? seq[i + 1] : '';
+        var out = [cur];
+        if (below) out.push(below + '~' + cur);
+        if (above) out.push(cur + '~' + above);
+        if (below && above) out.push(below + '~' + above);
+        if (below) out.push(below);
+        if (above) out.push(above);
+        return out;
+    }
     function floorSuggestions(text) {
+        if (/^\s*r\s*$/i.test(String(text || ''))) return aroundCurrentFloor();
         var m = /^\s*(B?)(\d{1,2})\s*(?:F|층)?\s*(?:~\s*(B?)(\d{0,2})\s*(?:F|층)?)?\s*$/i.exec(String(text || ''));
         if (!m) return [];
         var seq = floorSeq();

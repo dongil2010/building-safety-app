@@ -40,4 +40,5 @@ assert.strictEqual(typeof api.itemsForInput, 'function');
 assert.ok(tp.includes(":not(.bsa-typing-suggest)")); // 최근 위치 칩이 자동완성 칸에 섞이지 않게
 assert.ok(/defectLocation: \{[^}]*floorSuggest: true/.test(tp) && !/defectLocation: \{[^}]*recentLocations/.test(tp)); // 상세 위치: 최근 위치 대신 층 범위 제안
 assert.ok(tp.includes('function floorSuggestions'));
+assert.ok(tp.includes('function aroundCurrentFloor'));
 console.log('test-defect-autocomplete: ok');
