@@ -716,6 +716,7 @@
             const customOpt = document.createElement('option');
             customOpt.value = currentVal;
             customOpt.textContent = currentVal;
+            customOpt.dataset.typed = '1';
             customOpt.selected = true;
             select.insertBefore(customOpt, select.lastElementChild);
         }
@@ -3973,6 +3974,7 @@
                 const customOpt = document.createElement('option');
                 customOpt.value = p;
                 customOpt.textContent = p;
+                customOpt.dataset.typed = '1';
                 select.insertBefore(customOpt, select.lastElementChild);
                 allOptions.push(p);
             });

@@ -32284,7 +32284,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         ctx.restore();
     }
 
-// @@app-part 07-defect-component.js sha=4e94e6a7c7d4 — 원본은 app/07-defect-component.js (여기 말고 거기서 고칠 것)
+// @@app-part 07-defect-component.js sha=16afad3abd4c — 원본은 app/07-defect-component.js (여기 말고 거기서 고칠 것)
     // --- Dynamic Defect Component(부재 명칭) — 분류별 플랫 프리셋 ---
     // 2026-09-28 접합부는 거더/빔 구분이 필요 없음 — 큰보·작은보 → 보, 철골거더·철골빔 → 철골보
     // 2026-11-04 보(G)·보(B) 다시 넣음(사용자) — 통계 평가 표가 접합부 결함을 맞닿은 부재 줄(큰보·작은보·슬래브…)에 같이 세서
@@ -35616,6 +35616,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                 const customOpt = document.createElement('option');
                 customOpt.value = keep;
                 customOpt.textContent = keep;
+                customOpt.dataset.typed = '1';
                 customOpt.selected = true;
                 select.appendChild(customOpt);
             }
@@ -35649,6 +35650,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             const customOpt = document.createElement('option');
             customOpt.value = currentVal;
             customOpt.textContent = currentVal;
+            customOpt.dataset.typed = '1';
             customOpt.selected = true;
             select.insertBefore(customOpt, select.lastElementChild);
         }
@@ -35660,7 +35662,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         refreshDefectQuickPickBar();
     }
 
-// @@app-part 08-defect-presets.js sha=38e4f6abca89 — 원본은 app/08-defect-presets.js (여기 말고 거기서 고칠 것)
+// @@app-part 08-defect-presets.js sha=a2de6243f0c0 — 원본은 app/08-defect-presets.js (여기 말고 거기서 고칠 것)
     // --- Dynamic Defect Type Presets & Custom Adding ---
     const STEEL_MEMBER_DEFECTS = [
         '상태양호',
@@ -36378,6 +36380,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             const customOpt = document.createElement('option');
             customOpt.value = currentVal;
             customOpt.textContent = currentVal;
+            customOpt.dataset.typed = '1';
             customOpt.selected = true;
             select.insertBefore(customOpt, select.lastElementChild);
         }
@@ -39635,6 +39638,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                 const customOpt = document.createElement('option');
                 customOpt.value = p;
                 customOpt.textContent = p;
+                customOpt.dataset.typed = '1';
                 select.insertBefore(customOpt, select.lastElementChild);
                 allOptions.push(p);
             });

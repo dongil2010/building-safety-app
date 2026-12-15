@@ -76,11 +76,12 @@
     function readItems(field) {
         var out = [];
         var select = document.getElementById(field.selectId);
+        var typedOnly = {};
         if (select) {
             Array.prototype.forEach.call(select.options, function (o) {
                 var v = str(o.value);
                 if (!v || v.indexOf('__') === 0) return;
-                if (o.dataset && o.dataset.typed) return; // 한 번 쳐서 확정만 된 값은 프리셋이 아님
+                if (o.dataset && o.dataset.typed) { typedOnly[v] = true; return; } // 한 번 쳐서 확정만 된 값은 프리셋이 아님
                 out.push({ value: v, label: str(o.textContent) || v });
             });
         }
@@ -89,7 +90,7 @@
             if (box) {
                 Array.prototype.forEach.call(box.querySelectorAll('input[type="checkbox"]'), function (c) {
                     var v = str(c.value);
-                    if (v) out.push({ value: v, label: v });
+                    if (v && !typedOnly[v]) out.push({ value: v, label: v });
                 });
             }
         }

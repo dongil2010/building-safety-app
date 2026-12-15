@@ -3330,6 +3330,7 @@
                 const customOpt = document.createElement('option');
                 customOpt.value = keep;
                 customOpt.textContent = keep;
+                customOpt.dataset.typed = '1';
                 customOpt.selected = true;
                 select.appendChild(customOpt);
             }
@@ -3363,6 +3364,7 @@
             const customOpt = document.createElement('option');
             customOpt.value = currentVal;
             customOpt.textContent = currentVal;
+            customOpt.dataset.typed = '1';
             customOpt.selected = true;
             select.insertBefore(customOpt, select.lastElementChild);
         }
