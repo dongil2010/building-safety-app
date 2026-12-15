@@ -345,7 +345,7 @@
                 if (active && active.proxy === proxy) setProxy('');
             });
         }
-        var recentBox = overlay.querySelector('.bsa-typing-recent');
+        var recentBox = overlay.querySelector('.bsa-typing-recent:not(.bsa-typing-suggest)');
         if (recentBox) {
             recentFloorLocations(input.value, 5).forEach(function (loc) {
                 var chip = document.createElement('button');

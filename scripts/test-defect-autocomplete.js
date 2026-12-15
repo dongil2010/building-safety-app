@@ -37,4 +37,5 @@ assert.ok(fs.readFileSync(path.join(root, 'js/shared/defect-autocomplete.js'), '
 const tp = fs.readFileSync(path.join(root, 'js/shared/typing-popup.js'), 'utf8');
 assert.ok(tp.includes('bsa-typing-suggest') && tp.includes('itemsForInput'));
 assert.strictEqual(typeof api.itemsForInput, 'function');
+assert.ok(tp.includes(":not(.bsa-typing-suggest)")); // 최근 위치 칩이 자동완성 칸에 섞이지 않게
 console.log('test-defect-autocomplete: ok');
