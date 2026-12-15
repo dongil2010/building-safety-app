@@ -57,9 +57,9 @@
     function installChooserApi() {
         return (typeof window !== 'undefined' && window.BSA && window.BSA.installChooser) || null;
     }
-    /** 「설치」 칩 → 설치물 선택 창. 고르면 결함 종류 「OO 설치」 + 원인 「추가하중」 */
-    function openInstallChooser(api, selectedTypeParts) {
-        const prev = (selectedTypeParts || []).find((t) => api.isInstallLabel(t)) || '';
+    /** 부재 「설치」 칩 → 설치물 선택 창. 고르면 부재 「OO 설치」 + 결함 종류 「설치」(자동) + 원인 「추가하중」 */
+    function openInstallChooser(api, currentComponent, onComponentPick) {
+        const prev = api.isInstallLabel(currentComponent) ? currentComponent : '';
         api.open({
             getItems: () => api.listItems(window.state),
             onAdd: (name) => {
@@ -69,13 +69,11 @@
             },
             previousValue: prev,
             onConfirm: (label) => {
+                recordDefectPickUsage('component', '비구조체', api.CHIP);
+                onComponentPick(label);
                 if (isDefectBulkEditMode()) markDefectBulkFieldChanged('defectType');
-                // 이전에 고른 설치물은 바꿔 끼운다(여러 설치물은 칩을 한 번 더 눌러 고른다)
-                const keep = (selectedTypeParts || []).filter((t) => t && t !== '상태양호' && t !== label);
-                const joined = joinDefectTypeList(keep.concat(label));
-                recordDefectPickUsage('type', '비구조체', api.CHIP);
-                syncDefectComboFields(document.getElementById('defectType'), document.getElementById('defectTypeInput'), joined);
-                updateDefectCauseDropdown(label, api.CAUSE);
+                syncDefectComboFields(document.getElementById('defectType'), document.getElementById('defectTypeInput'), api.TYPE);
+                updateDefectCauseDropdown(api.TYPE, api.CAUSE);
                 toggleDefectSizeInputMode();
                 if (typeof scheduleDefectAutoApply === 'function') scheduleDefectAutoApply();
                 refreshDefectQuickPickBar();
@@ -2861,9 +2859,23 @@
         if (jointMode) {
             renderQuickPickChipGroup('quickComponentChips', componentOptions, currentComponent, onComponentPick);
         } else {
+            // 2026-12-15 비구조체 부재 칸에 「설치」 칩 — 누르면 설치물(실외기·조경·물탱크 …)을 고르고, 고르면 부재 「실외기 설치」 +
+            // 결함 종류 「설치」(고르는 칸은 건너뜀) + 원인 「추가하중」. 원인은 추가하중·하중설치·기존 하중 중에서 고른다.
+            const installApi = installChooserApi();
+            const installOn = !!installApi && currentCategory === '비구조체';
+            if (installOn) {
+                componentOptions = componentOptions.filter((v) => v === currentComponent || !installApi.isInstallLabel(v));
+                if (!componentOptions.includes(installApi.CHIP)) componentOptions = componentOptions.concat(installApi.CHIP);
+            }
             const compSplit = computeDefectVisibleChips('component', currentCategory, componentOptions,
                 currentComponent ? [currentComponent] : []);
-            renderDefectChips('quickComponentChips', compSplit, (v) => v === currentComponent, onComponentPick);
+            renderDefectChips('quickComponentChips', compSplit, (v) => v === currentComponent, (value) => {
+                if (installOn && value === installApi.CHIP) {
+                    openInstallChooser(installApi, currentComponent, onComponentPick);
+                    return;
+                }
+                onComponentPick(value);
+            });
         }
 
         renderMemberGbHint(jointMode ? '' : currentComponent, onComponentPick);
@@ -2871,22 +2883,14 @@
             const selectedTypeParts = parseDefectTypeList(currentType);
             const selectedTypeSet = new Set(selectedTypeParts);
             let typeChipOptions = getPinnedDefectTypeChips(currentCategory, currentComponent);
-            // 2026-12-15 비구조체: 「설치」 칩 하나 — 누르면 설치물(실외기·조경·물탱크 …)을 고르고 거기서 새로 추가도 한다.
-            // 고른 결과는 「실외기 설치」처럼 결함 종류에 들어가므로 비어 있지 않은 결함으로 보고 핀 색 규칙이 그대로 적용된다.
-            const installApi = installChooserApi();
-            const installOn = !!installApi && currentCategory === '비구조체' && !jointMode;
-            if (installOn) {
-                // 흩어져 있던 「실외기 설치」「조경설치」 같은 칩은 접고 「설치」 하나로 모은다(지금 고른 값은 남김)
-                typeChipOptions = typeChipOptions.filter((t) => selectedTypeSet.has(t) || !/설치$/.test(String(t).trim()));
-                typeChipOptions.push(installApi.CHIP);
-            }
+            // 2026-12-15 「~~ 설치」 부재는 결함 종류를 고르지 않는다(자동 「설치」) — 원인만 고른다
+            const installApiT = installChooserApi();
+            const installMember = !!installApiT && currentCategory === '비구조체' && !jointMode && installApiT.isInstallLabel(currentComponent);
             const typeFavBucket = typeof defectTypeSettingsBucket === 'function' ? defectTypeSettingsBucket(currentCategory, currentComponent) : currentCategory;
-            const typeSplit = computeDefectVisibleChips('type', currentCategory, typeChipOptions, selectedTypeParts, ['상태양호'], typeFavBucket);
+            const typeSplit = installMember
+                ? { visible: [], hidden: [] }
+                : computeDefectVisibleChips('type', currentCategory, typeChipOptions, selectedTypeParts, ['상태양호'], typeFavBucket);
             renderDefectChips('quickDefectTypeChips', typeSplit, (v) => selectedTypeSet.has(v), (value) => {
-                if (installOn && value === installApi.CHIP) {
-                    openInstallChooser(installApi, selectedTypeParts);
-                    return;
-                }
                 if (value && value !== '상태양호' && !selectedTypeSet.has(value)) {
                     recordDefectPickUsage('type', currentCategory, value);
                 }

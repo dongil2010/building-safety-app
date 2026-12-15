@@ -32284,7 +32284,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         ctx.restore();
     }
 
-// @@app-part 07-defect-component.js sha=5560a209b159 — 원본은 app/07-defect-component.js (여기 말고 거기서 고칠 것)
+// @@app-part 07-defect-component.js sha=17a97a82dafa — 원본은 app/07-defect-component.js (여기 말고 거기서 고칠 것)
     // --- Dynamic Defect Component(부재 명칭) — 분류별 플랫 프리셋 ---
     // 2026-09-28 접합부는 거더/빔 구분이 필요 없음 — 큰보·작은보 → 보, 철골거더·철골빔 → 철골보
     // 2026-11-04 보(G)·보(B) 다시 넣음(사용자) — 통계 평가 표가 접합부 결함을 맞닿은 부재 줄(큰보·작은보·슬래브…)에 같이 세서
@@ -32343,9 +32343,9 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
     function installChooserApi() {
         return (typeof window !== 'undefined' && window.BSA && window.BSA.installChooser) || null;
     }
-    /** 「설치」 칩 → 설치물 선택 창. 고르면 결함 종류 「OO 설치」 + 원인 「추가하중」 */
-    function openInstallChooser(api, selectedTypeParts) {
-        const prev = (selectedTypeParts || []).find((t) => api.isInstallLabel(t)) || '';
+    /** 부재 「설치」 칩 → 설치물 선택 창. 고르면 부재 「OO 설치」 + 결함 종류 「설치」(자동) + 원인 「추가하중」 */
+    function openInstallChooser(api, currentComponent, onComponentPick) {
+        const prev = api.isInstallLabel(currentComponent) ? currentComponent : '';
         api.open({
             getItems: () => api.listItems(window.state),
             onAdd: (name) => {
@@ -32355,13 +32355,11 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             },
             previousValue: prev,
             onConfirm: (label) => {
+                recordDefectPickUsage('component', '비구조체', api.CHIP);
+                onComponentPick(label);
                 if (isDefectBulkEditMode()) markDefectBulkFieldChanged('defectType');
-                // 이전에 고른 설치물은 바꿔 끼운다(여러 설치물은 칩을 한 번 더 눌러 고른다)
-                const keep = (selectedTypeParts || []).filter((t) => t && t !== '상태양호' && t !== label);
-                const joined = joinDefectTypeList(keep.concat(label));
-                recordDefectPickUsage('type', '비구조체', api.CHIP);
-                syncDefectComboFields(document.getElementById('defectType'), document.getElementById('defectTypeInput'), joined);
-                updateDefectCauseDropdown(label, api.CAUSE);
+                syncDefectComboFields(document.getElementById('defectType'), document.getElementById('defectTypeInput'), api.TYPE);
+                updateDefectCauseDropdown(api.TYPE, api.CAUSE);
                 toggleDefectSizeInputMode();
                 if (typeof scheduleDefectAutoApply === 'function') scheduleDefectAutoApply();
                 refreshDefectQuickPickBar();
@@ -35147,9 +35145,23 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         if (jointMode) {
             renderQuickPickChipGroup('quickComponentChips', componentOptions, currentComponent, onComponentPick);
         } else {
+            // 2026-12-15 비구조체 부재 칸에 「설치」 칩 — 누르면 설치물(실외기·조경·물탱크 …)을 고르고, 고르면 부재 「실외기 설치」 +
+            // 결함 종류 「설치」(고르는 칸은 건너뜀) + 원인 「추가하중」. 원인은 추가하중·하중설치·기존 하중 중에서 고른다.
+            const installApi = installChooserApi();
+            const installOn = !!installApi && currentCategory === '비구조체';
+            if (installOn) {
+                componentOptions = componentOptions.filter((v) => v === currentComponent || !installApi.isInstallLabel(v));
+                if (!componentOptions.includes(installApi.CHIP)) componentOptions = componentOptions.concat(installApi.CHIP);
+            }
             const compSplit = computeDefectVisibleChips('component', currentCategory, componentOptions,
                 currentComponent ? [currentComponent] : []);
-            renderDefectChips('quickComponentChips', compSplit, (v) => v === currentComponent, onComponentPick);
+            renderDefectChips('quickComponentChips', compSplit, (v) => v === currentComponent, (value) => {
+                if (installOn && value === installApi.CHIP) {
+                    openInstallChooser(installApi, currentComponent, onComponentPick);
+                    return;
+                }
+                onComponentPick(value);
+            });
         }
 
         renderMemberGbHint(jointMode ? '' : currentComponent, onComponentPick);
@@ -35157,22 +35169,14 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             const selectedTypeParts = parseDefectTypeList(currentType);
             const selectedTypeSet = new Set(selectedTypeParts);
             let typeChipOptions = getPinnedDefectTypeChips(currentCategory, currentComponent);
-            // 2026-12-15 비구조체: 「설치」 칩 하나 — 누르면 설치물(실외기·조경·물탱크 …)을 고르고 거기서 새로 추가도 한다.
-            // 고른 결과는 「실외기 설치」처럼 결함 종류에 들어가므로 비어 있지 않은 결함으로 보고 핀 색 규칙이 그대로 적용된다.
-            const installApi = installChooserApi();
-            const installOn = !!installApi && currentCategory === '비구조체' && !jointMode;
-            if (installOn) {
-                // 흩어져 있던 「실외기 설치」「조경설치」 같은 칩은 접고 「설치」 하나로 모은다(지금 고른 값은 남김)
-                typeChipOptions = typeChipOptions.filter((t) => selectedTypeSet.has(t) || !/설치$/.test(String(t).trim()));
-                typeChipOptions.push(installApi.CHIP);
-            }
+            // 2026-12-15 「~~ 설치」 부재는 결함 종류를 고르지 않는다(자동 「설치」) — 원인만 고른다
+            const installApiT = installChooserApi();
+            const installMember = !!installApiT && currentCategory === '비구조체' && !jointMode && installApiT.isInstallLabel(currentComponent);
             const typeFavBucket = typeof defectTypeSettingsBucket === 'function' ? defectTypeSettingsBucket(currentCategory, currentComponent) : currentCategory;
-            const typeSplit = computeDefectVisibleChips('type', currentCategory, typeChipOptions, selectedTypeParts, ['상태양호'], typeFavBucket);
+            const typeSplit = installMember
+                ? { visible: [], hidden: [] }
+                : computeDefectVisibleChips('type', currentCategory, typeChipOptions, selectedTypeParts, ['상태양호'], typeFavBucket);
             renderDefectChips('quickDefectTypeChips', typeSplit, (v) => selectedTypeSet.has(v), (value) => {
-                if (installOn && value === installApi.CHIP) {
-                    openInstallChooser(installApi, selectedTypeParts);
-                    return;
-                }
                 if (value && value !== '상태양호' && !selectedTypeSet.has(value)) {
                     recordDefectPickUsage('type', currentCategory, value);
                 }
@@ -35644,7 +35648,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         refreshDefectQuickPickBar();
     }
 
-// @@app-part 08-defect-presets.js sha=bbab24139d9f — 원본은 app/08-defect-presets.js (여기 말고 거기서 고칠 것)
+// @@app-part 08-defect-presets.js sha=96172ee7d418 — 원본은 app/08-defect-presets.js (여기 말고 거기서 고칠 것)
     // --- Dynamic Defect Type Presets & Custom Adding ---
     const STEEL_MEMBER_DEFECTS = [
         '상태양호',
@@ -38796,6 +38800,8 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         '변형': [C_WORK, '외부 충격', '지지 불량', '과하중', '기타'],
         // 중량물: 회사 보고서는 원인 칸에 '중량물 적치'/'중량물 설치'를 그대로 씀(조사내용엔 창고·물탱크 설치 등)
         '중량물 적치': ['중량물 적치', '추가하중 적치', '실 변경으로 인한 하중증가', '사용자 부주의', '유지관리 부족', '기타'],
+        // 2026-12-15 비구조체 「~~ 설치」 부재: 결함 종류는 자동 「설치」, 원인만 고른다
+        '설치': ['추가하중', '하중설치', '기존 하중', '기타'],
         '중량물 설치': ['중량물 설치', '추가하중 설치', '실 변경으로 인한 하중증가', C_WORK, '사용자 부주의', '기타'],
         '마감 손상': [
             '충격', '습기', '시공 불량', '노후화', '기타'
@@ -39094,7 +39100,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         '결함부위 수분유입', '경과년수 증대에 따른 노후화', '이질재료 접합부 거동차이', '상부 배관 누수', '피복 두께 부족', '피복두께 부족',
         '철근 부식 팽창', '이질재료 거동차이', '사용자 부주의', '코너부위 응력집중', '관리미흡', '이어치기 시공미흡', '이질재료 접합부 시공미흡',
         '방청 불량', '과하중', 'SRC기둥 이질재료 간 인장변형률 상이', '외부 충격', '배수 불량', '내력부족', '조적 쌓기 불량', '상부 누수', '결로',
-        '추가하중 적치', '지하수 유입', '부식', '누수', '동결융해 반복', '실 변경으로 인한 하중증가', '추가하중 설치', '부착력 저하', '시공 누락',
+        '추가하중 적치', '지하수 유입', '부식', '누수', '동결융해 반복', '실 변경으로 인한 하중증가', '추가하중 설치', '추가하중', '하중설치', '기존 하중', '부착력 저하', '시공 누락',
         '온도변화', '다짐 시공미흡', '기타'];
     /**
      * 2026-11-16 부재·결함 종류에 어울리지 않는 원인 제거(사용자 지정 — 부재별 결함 내용의 원인 전수 점검).
