@@ -117,7 +117,14 @@
     function place(input) {
         var r = input.getBoundingClientRect();
         listEl.style.left = r.left + 'px';
-        listEl.style.top = (r.bottom + 2) + 'px';
+        // 「프리셋에 저장/이번만 사용」 버튼이 입력칸 바로 아래에 떠 있으면 그 아래로 내려 가리지 않게
+        var bottom = r.bottom;
+        var host = document.getElementById('defectTypedPresetMode');
+        if (host && !host.hidden) {
+            var anchor = (input.closest && input.closest('.defect-cause-custom-row')) || input;
+            if (anchor.nextElementSibling === host) bottom = Math.max(bottom, host.getBoundingClientRect().bottom);
+        }
+        listEl.style.top = (bottom + 2) + 'px';
         listEl.style.width = r.width + 'px';
     }
 
