@@ -32284,7 +32284,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         ctx.restore();
     }
 
-// @@app-part 07-defect-component.js sha=becdefb34fcf — 원본은 app/07-defect-component.js (여기 말고 거기서 고칠 것)
+// @@app-part 07-defect-component.js sha=4e94e6a7c7d4 — 원본은 app/07-defect-component.js (여기 말고 거기서 고칠 것)
     // --- Dynamic Defect Component(부재 명칭) — 분류별 플랫 프리셋 ---
     // 2026-09-28 접합부는 거더/빔 구분이 필요 없음 — 큰보·작은보 → 보, 철골거더·철골빔 → 철골보
     // 2026-11-04 보(G)·보(B) 다시 넣음(사용자) — 통계 평가 표가 접합부 결함을 맞닿은 부재 줄(큰보·작은보·슬래브…)에 같이 세서
@@ -32407,6 +32407,14 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         if (q && typeof q.normalizeMemberName === 'function') return q.normalizeMemberName(v);
         return v;
     }
+
+    /** 「실외기 설치」 부재의 결함 종류는 자동 「설치」라서, 이어 붙일 때 「실외기 설치 설치」가 되지 않게 뺀다. [부재, 결함종류] → 같은 순서 배열 */
+    function dropRedundantInstallType(parts) {
+        const list = (parts || []).map((t) => String(t == null ? '' : t).trim());
+        if (list.length >= 2 && list[1] === '설치' && /\S\s*설치$/.test(list[0])) list.splice(1, 1);
+        return list;
+    }
+    window.dropRedundantInstallType = dropRedundantInstallType;
 
     /** 거더(G)/빔(B)을 아직 안 정한 보면 ['보(G)','보(B)'] 같은 선택지, 아니면 null (접합부 등은 null) */
     function getAmbiguousMemberChoices(v) {
@@ -56520,7 +56528,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             measureUndoLast();
         }
     }, true);
-// @@app-part 12-survey-table.js sha=80f731006469 — 원본은 app/12-survey-table.js (여기 말고 거기서 고칠 것)
+// @@app-part 12-survey-table.js sha=85cc19baa027 — 원본은 app/12-survey-table.js (여기 말고 거기서 고칠 것)
     // --- 10. SURVEY TABLE & ALBUM RENDERING ---
 
     // 상태조사표 컬럼 기본 정의 (화면/PDF/엑셀 공통). size와 crackWidth/crackLength는 상호 배타적으로
@@ -57197,7 +57205,12 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                 return defectLocationUsesFloor() ? `${ctx.floorCode || state.currentFloor} ${memberNameOut(d.component) || ''}`.trim() : '';
             // 2026-10-30 안 적은 칸은 빈칸 그대로(예전: 부재 「기둥」, 원인 「건조수축」을 채워 넣음)
             case 'component': return memberNameOut(d.component) || '';
-            case 'defectType': return formatOpeningAwareDefectType(d) || '';
+            case 'defectType': {
+                const typeText = formatOpeningAwareDefectType(d) || '';
+                // 「실외기 설치」 부재의 결함 종류는 자동 「설치」 — 부재명과 이어 쓰는 조사내용에서 「설치 설치」가 되지 않게 '-'(출력 때 빠짐)
+                if (typeText === '설치' && /\S\s*설치$/.test(String(d.component || '').trim())) return '-';
+                return typeText;
+            }
             case 'category': return d.category === '구조체' ? '○' : '-';
             case 'openingCrack': return d.isOpeningCrack ? '○' : '-';
             case 'size': {
@@ -61963,7 +61976,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         }
     }
 
-// @@app-part 13-report-export.js sha=dbe742bc1f84 — 원본은 app/13-report-export.js (여기 말고 거기서 고칠 것)
+// @@app-part 13-report-export.js sha=8553d3fc671a — 원본은 app/13-report-export.js (여기 말고 거기서 고칠 것)
     // --- REPORT PREVIEW MODAL (Instant Modal Open & Pure White Paper Theme) ---
     window.openReportPreviewModalFunc = async function(opts) {
         const manageLoading = !(opts && opts.skipLoading);
@@ -62076,7 +62089,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                         const label = `사진${pNumStr}`;
                         defectPhotoLabels[defectKey].push(label);
 
-                        const componentDefectTitle = `${d.no ? d.no + ' ' : ''}${memberNameOut(d.component) || '부재'} ${d.defectType || '결함'}`;
+                        const componentDefectTitle = `${d.no ? d.no + ' ' : ''}${(typeof dropRedundantInstallType === 'function' ? dropRedundantInstallType : (x) => x)([memberNameOut(d.component) || '부재', d.defectType || '결함']).join(' ')}`;
                         photoItems.push({
                             label: label,
                             title: componentDefectTitle,
@@ -62160,7 +62173,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                             const good = isGoodDefectType(d.defectType);
                             return {
                                 label: e.label,
-                                title: `${d.no ? d.no + ' ' : ''}${memberNameOut(d.component) || '부재'} ${d.defectType || '결함'}`,
+                                title: `${d.no ? d.no + ' ' : ''}${(typeof dropRedundantInstallType === 'function' ? dropRedundantInstallType : (x) => x)([memberNameOut(d.component) || '부재', d.defectType || '결함']).join(' ')}`,
                                 defectNo: d.no,
                                 location: enrichExteriorLocationForReport(d.location, e.floorCode),
                                 cause: good ? '-' : (d.cause || ''),

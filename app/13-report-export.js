@@ -111,7 +111,7 @@
                         const label = `사진${pNumStr}`;
                         defectPhotoLabels[defectKey].push(label);
 
-                        const componentDefectTitle = `${d.no ? d.no + ' ' : ''}${memberNameOut(d.component) || '부재'} ${d.defectType || '결함'}`;
+                        const componentDefectTitle = `${d.no ? d.no + ' ' : ''}${(typeof dropRedundantInstallType === 'function' ? dropRedundantInstallType : (x) => x)([memberNameOut(d.component) || '부재', d.defectType || '결함']).join(' ')}`;
                         photoItems.push({
                             label: label,
                             title: componentDefectTitle,
@@ -195,7 +195,7 @@
                             const good = isGoodDefectType(d.defectType);
                             return {
                                 label: e.label,
-                                title: `${d.no ? d.no + ' ' : ''}${memberNameOut(d.component) || '부재'} ${d.defectType || '결함'}`,
+                                title: `${d.no ? d.no + ' ' : ''}${(typeof dropRedundantInstallType === 'function' ? dropRedundantInstallType : (x) => x)([memberNameOut(d.component) || '부재', d.defectType || '결함']).join(' ')}`,
                                 defectNo: d.no,
                                 location: enrichExteriorLocationForReport(d.location, e.floorCode),
                                 cause: good ? '-' : (d.cause || ''),

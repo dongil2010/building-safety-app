@@ -122,6 +122,14 @@
         return v;
     }
 
+    /** 「실외기 설치」 부재의 결함 종류는 자동 「설치」라서, 이어 붙일 때 「실외기 설치 설치」가 되지 않게 뺀다. [부재, 결함종류] → 같은 순서 배열 */
+    function dropRedundantInstallType(parts) {
+        const list = (parts || []).map((t) => String(t == null ? '' : t).trim());
+        if (list.length >= 2 && list[1] === '설치' && /\S\s*설치$/.test(list[0])) list.splice(1, 1);
+        return list;
+    }
+    window.dropRedundantInstallType = dropRedundantInstallType;
+
     /** 거더(G)/빔(B)을 아직 안 정한 보면 ['보(G)','보(B)'] 같은 선택지, 아니면 null (접합부 등은 null) */
     function getAmbiguousMemberChoices(v) {
         const q = getMemberNameApi();

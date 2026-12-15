@@ -675,7 +675,12 @@
                 return defectLocationUsesFloor() ? `${ctx.floorCode || state.currentFloor} ${memberNameOut(d.component) || ''}`.trim() : '';
             // 2026-10-30 안 적은 칸은 빈칸 그대로(예전: 부재 「기둥」, 원인 「건조수축」을 채워 넣음)
             case 'component': return memberNameOut(d.component) || '';
-            case 'defectType': return formatOpeningAwareDefectType(d) || '';
+            case 'defectType': {
+                const typeText = formatOpeningAwareDefectType(d) || '';
+                // 「실외기 설치」 부재의 결함 종류는 자동 「설치」 — 부재명과 이어 쓰는 조사내용에서 「설치 설치」가 되지 않게 '-'(출력 때 빠짐)
+                if (typeText === '설치' && /\S\s*설치$/.test(String(d.component || '').trim())) return '-';
+                return typeText;
+            }
             case 'category': return d.category === '구조체' ? '○' : '-';
             case 'openingCrack': return d.isOpeningCrack ? '○' : '-';
             case 'size': {
