@@ -134,7 +134,7 @@
             btn.type = 'button';
             btn.className = 'bsa-finish-chooser-choice';
             btn.setAttribute('data-install-item', item);
-            btn.textContent = item;
+            btn.textContent = toLabel(item);
             btn.addEventListener('click', function (e) {
                 if (e.preventDefault) e.preventDefault();
                 stopFromParent(e);
