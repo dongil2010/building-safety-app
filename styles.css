@@ -22380,6 +22380,11 @@ html body #tab-ndt.ndt-table-off #ndtSplitBar {
     margin-bottom: 0.65rem;
 }
 
+/* .btn의 display가 hidden 속성을 이겨, 숨겼어야 할 삭제 단추가 보이던 것 (2026-12-15) */
+#ndtCrackMonitorModal #btnDeleteNdtCrackGaugeMark[hidden] {
+    display: none;
+}
+
 #ndtCrackMonitorModal .ndt-crack-monitor-defect-meta {
     font-size: 0.78rem;
     font-weight: 700;

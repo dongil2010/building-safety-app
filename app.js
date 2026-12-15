@@ -35644,7 +35644,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         refreshDefectQuickPickBar();
     }
 
-// @@app-part 08-defect-presets.js sha=6b848542593e — 원본은 app/08-defect-presets.js (여기 말고 거기서 고칠 것)
+// @@app-part 08-defect-presets.js sha=bbab24139d9f — 원본은 app/08-defect-presets.js (여기 말고 거기서 고칠 것)
     // --- Dynamic Defect Type Presets & Custom Adding ---
     const STEEL_MEMBER_DEFECTS = [
         '상태양호',
@@ -37533,9 +37533,18 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
     /** 게이지 번호 말고 실제 측정(초기값·측정·사진)이 있는가 — 있으면 결함창 「균열 게이지」 체크를 끌 수 없다 */
     function crackMonitorHasMeasurements(rec) {
         if (!rec) return false;
-        const g = rec.crackGaugeLog && typeof rec.crackGaugeLog === 'object'
-            ? Object.assign({}, rec.crackGaugeLog, { gaugeNo: '' }) : rec.crackGaugeLog;
-        return crackMonitorLogsHaveData({ crackGaugeLog: g, crackTipLog: rec.crackTipLog });
+        // 2026-12-15 회차·날짜만 있는 빈 줄은 측정이 아니다 — 게이지 창을 열기만 해도 자동으로 들어가는 줄이라,
+        // 값을 하나도 안 적었는데 결함창 체크가 잠겨 게이지를 뗄 수 없었다
+        const onlyFilled = (log, keys, extra) => {
+            if (!log || typeof log !== 'object') return log;
+            const readings = (Array.isArray(log.readings) ? log.readings : [])
+                .filter((r) => r && keys.some((k) => r[k] != null && String(r[k]).trim()));
+            return Object.assign({}, log, { readings }, extra);
+        };
+        return crackMonitorLogsHaveData({
+            crackGaugeLog: onlyFilled(rec.crackGaugeLog, ['xMm', 'yMm', 'note'], { gaugeNo: '' }),
+            crackTipLog: onlyFilled(rec.crackTipLog, ['lengthMm', 'incrementMm', 'note'])
+        });
     }
 
     /**
@@ -37826,7 +37835,12 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         const delBtn = document.getElementById('btnDeleteNdtCrackGaugeMark');
         const isMark = !!(rec && rec.kind === 'ndt');
         if (wrap) wrap.style.display = isMark ? '' : 'none';
-        if (delBtn) delBtn.hidden = !isMark;
+        if (delBtn) {
+            // 2026-12-15 결함에 붙은 게이지도 여기서 지운다(결함은 남김). 지울 기록이 없으면 숨긴다
+            delBtn.hidden = !(isMark || (rec && rec.kind === 'defect' && crackMonitorLogsHaveData(rec.defect)));
+            delBtn.title = isMark ? '이 게이지 마킹과 기록을 삭제' : '이 결함에 붙은 게이지 기록을 삭제 (결함은 그대로 남습니다)';
+            delBtn.innerHTML = `<i class="fa-solid fa-trash"></i> ${isMark ? '마킹 삭제' : '게이지 삭제'}`;
+        }
         const comp = document.getElementById('crackGaugeMarkComponent');
         const loc = document.getElementById('crackGaugeMarkLocation');
         if (comp) comp.value = isMark ? String(memberNameOut(rec.defect.component) || '') : '';
@@ -37839,6 +37853,37 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                 loc.value = `${floor} ${grid}`.trim();
             }
         }
+    }
+
+    /**
+     * 2026-12-15 결함에 붙은 게이지 삭제 — 게이지·팁 기록(측정·비교사진)만 떼고 결함은 그대로 둔다.
+     * 예전엔 게이지 창 「마킹 삭제」가 이 게이지에서도 보이는데 눌러도 아무 일이 없었다.
+     */
+    async function deleteDefectLinkedCrackGauge(defectId, floorCode) {
+        const first = findCrackMonitorDefectRecord(defectId, floorCode);
+        if (!first || first.kind !== 'defect') return false;
+        const gaugeNo = String((first.defect.crackGaugeLog && first.defect.crackGaugeLog.gaugeNo) || '').trim();
+        const what = gaugeNo ? `게이지 ${gaugeNo}` : '이 게이지';
+        const detail = crackMonitorHasMeasurements(first.defect) ? ' 적어 둔 측정값과 비교 사진도 함께 지워집니다.' : '';
+        if (!await window.confirmDelete(`${what} 기록을 삭제하시겠습니까?${detail} 결함(마킹)은 그대로 남습니다.`)) return false;
+        // 확인창이 떠 있는 동안 동기화가 목록을 바꿨을 수 있다 — 다시 찾는다
+        const rec = findCrackMonitorDefectRecord(defectId, first.floorCode);
+        if (!rec || rec.kind !== 'defect') return false;
+        if (typeof pushDefectHistory === 'function') pushDefectHistory([rec.key]);
+        rec.defect.crackGaugeLog = null;
+        rec.defect.crackTipLog = null;
+        if (typeof touchDefectUpdatedAt === 'function') touchDefectUpdatedAt(rec.defect);
+        else rec.defect.updatedAt = Date.now();
+        if (typeof markFloorKeyDirty === 'function') markFloorKeyDirty(rec.key);
+        if (typeof saveStateToLocalStorage === 'function') saveStateToLocalStorage();
+        if (typeof syncStateToFirebase === 'function') syncStateToFirebase();
+        if (typeof renderNdtSummaryTable === 'function') renderNdtSummaryTable();
+        if (typeof drawNdtCanvas === 'function') drawNdtCanvas();
+        if (typeof drawCanvas === 'function') drawCanvas();
+        if (typeof window.showToast === 'function') {
+            window.showToast(`${what} 기록을 삭제했습니다. 결함은 그대로 있습니다(상태조사 탭 「되돌리기」로 복원).`, 'success', 3500);
+        }
+        return true;
     }
 
     function isNdtCrackMonitorModalOpen() {
@@ -38449,10 +38494,17 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             delMarkBtn.addEventListener('click', async () => {
                 const id = window._ndtCrackMonitorDefectId;
                 const rec = id ? findCrackMonitorDefectRecord(id, window._ndtCrackMonitorFloorCode) : null;
-                if (!rec || rec.kind !== 'ndt') return;
-                if (typeof window.deleteNdtItem !== 'function') return;
-                // 2026-12-14 [I33] 다른 층 게이지도 그 층에서 지운다(예전엔 버튼이 아무 반응 없었다)
-                if (!(await window.deleteNdtItem(id, { floorCode: rec.floorCode }))) return;
+                if (!rec) {
+                    window.showToast?.('지울 게이지를 찾지 못했습니다. 화면을 새로 고친 뒤 다시 해 주세요.', 'warning', 3000);
+                    return;
+                }
+                if (rec.kind === 'defect') {
+                    if (!(await deleteDefectLinkedCrackGauge(id, rec.floorCode))) return;
+                } else {
+                    if (typeof window.deleteNdtItem !== 'function') return;
+                    // 2026-12-14 [I33] 다른 층 게이지도 그 층에서 지운다(예전엔 버튼이 아무 반응 없었다)
+                    if (!(await window.deleteNdtItem(id, { floorCode: rec.floorCode }))) return;
+                }
                 window.clearTimeout(window._ndtCrackMonitorSaveTimer);
                 window._ndtCrackMonitorDefectId = null;
                 window._ndtCrackMonitorFloorCode = null;
