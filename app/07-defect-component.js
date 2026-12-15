@@ -2728,7 +2728,10 @@
         const good = typeof isGoodDefectType === 'function' && isGoodDefectType(typeVal);
         const causeOn = memberOn && !good && typeof hasActionableDefectType === 'function' && hasActionableDefectType(typeVal);
         setDefectProgressiveGroupOpen(document.getElementById('quickComponentGroup'), catOn);
-        setDefectProgressiveGroupOpen(document.getElementById('quickTypeGroup'), memberOn);
+        // 「~~ 설치」 부재는 이름에 이미 설치가 있으니 결함 종류 칸(값은 자동 「설치」)을 통째로 숨겨 둘 중 하나만 보이게
+        const installApiP = typeof installChooserApi === 'function' ? installChooserApi() : null;
+        const installMemberP = !!installApiP && cat === '비구조체' && installApiP.isInstallLabel(member);
+        setDefectProgressiveGroupOpen(document.getElementById('quickTypeGroup'), memberOn && !installMemberP);
         setDefectProgressiveGroupOpen(document.getElementById('quickCauseGroup'), causeOn);
     }
     window.isCompletedDefectMember = isCompletedDefectMember;

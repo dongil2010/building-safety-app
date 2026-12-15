@@ -32284,7 +32284,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         ctx.restore();
     }
 
-// @@app-part 07-defect-component.js sha=6706517d3aca — 원본은 app/07-defect-component.js (여기 말고 거기서 고칠 것)
+// @@app-part 07-defect-component.js sha=becdefb34fcf — 원본은 app/07-defect-component.js (여기 말고 거기서 고칠 것)
     // --- Dynamic Defect Component(부재 명칭) — 분류별 플랫 프리셋 ---
     // 2026-09-28 접합부는 거더/빔 구분이 필요 없음 — 큰보·작은보 → 보, 철골거더·철골빔 → 철골보
     // 2026-11-04 보(G)·보(B) 다시 넣음(사용자) — 통계 평가 표가 접합부 결함을 맞닿은 부재 줄(큰보·작은보·슬래브…)에 같이 세서
@@ -35014,7 +35014,10 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         const good = typeof isGoodDefectType === 'function' && isGoodDefectType(typeVal);
         const causeOn = memberOn && !good && typeof hasActionableDefectType === 'function' && hasActionableDefectType(typeVal);
         setDefectProgressiveGroupOpen(document.getElementById('quickComponentGroup'), catOn);
-        setDefectProgressiveGroupOpen(document.getElementById('quickTypeGroup'), memberOn);
+        // 「~~ 설치」 부재는 이름에 이미 설치가 있으니 결함 종류 칸(값은 자동 「설치」)을 통째로 숨겨 둘 중 하나만 보이게
+        const installApiP = typeof installChooserApi === 'function' ? installChooserApi() : null;
+        const installMemberP = !!installApiP && cat === '비구조체' && installApiP.isInstallLabel(member);
+        setDefectProgressiveGroupOpen(document.getElementById('quickTypeGroup'), memberOn && !installMemberP);
         setDefectProgressiveGroupOpen(document.getElementById('quickCauseGroup'), causeOn);
     }
     window.isCompletedDefectMember = isCompletedDefectMember;
