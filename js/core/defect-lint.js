@@ -16,10 +16,10 @@
     /** 구조체 균열폭이 이 값(mm) 이상이면 입력을 다시 보게 한다 */
     const STRUCT_WIDTH_CHECK_MM = 5;
     /**
-     * 2026-12-15 [I45] 균열 없이 「이격」만 적은 구조체 결함은 이 값(mm)을 넘을 때만 다시 보게 한다.
-     * 접합부·신축이음 이격은 5~20mm가 정상 범위라 균열 기준(5mm)을 그대로 쓰면 멀쩡한 입력에 경보가 떴다.
+     * 균열 없이 「이격」만 적은 구조체 결함은 이 값(mm) 이상이면 보여 준다(문구는 「이격 폭」).
+     * 2026-12-15 사용자: 이격도 0.3mm 이상이면 보여 줄 것([I45]에서 20mm 초과로 완화했던 것을 바꿈).
      */
-    const STRUCT_GAP_CHECK_MM = 20;
+    const STRUCT_GAP_CHECK_MM = 0.3;
     /** 어떤 부재든 균열폭이 이 값(mm) 이상이면 다른 값을 넣은 것으로 본다 */
     const ANY_WIDTH_CHECK_MM = 30;
     /** 한 결함 안에서 가장 큰 폭이 가장 작은 폭의 이 배수 이상이면 다시 보게 한다 */
@@ -134,7 +134,7 @@
 
         const gap = isGapOnly(d);
         const widthWord = gap ? '이격 폭' : '균열폭';
-        const largeStruct = gap ? max > STRUCT_GAP_CHECK_MM : max >= STRUCT_WIDTH_CHECK_MM;
+        const largeStruct = gap ? max >= STRUCT_GAP_CHECK_MM : max >= STRUCT_WIDTH_CHECK_MM;
 
         const mesh = /망상/.test(textOf(d.defectType));
         const meshAsLength = mesh && entries.some(function (e) { return e.width >= 1 && e.length != null && e.length > 0; });

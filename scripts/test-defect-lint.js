@@ -75,10 +75,11 @@ assert.strictEqual(list.length, 2);
 assert.strictEqual(list[0].defect.id, 'b');
 assert.deepStrictEqual(list[0].issues.map((i) => i.code), ['masonry-structural', 'width-too-large'], '한 결함에 두 가지가 다 걸릴 수 있다');
 
-// 2026-12-15 [I45] 이격만 적은 구조체 결함은 20mm까지 정상
+// 2026-12-15 이격만 적은 구조체 결함은 0.3mm 이상이면 「이격 폭」으로 보여 준다(사용자)
 const gapOf = (type, w) => lint.lintDefect({ component: '기둥', defectType: type, category: '구조체', size: w + '/2.0', crackWidth: String(w) });
-assert.deepStrictEqual(gapOf('이격', 5), []);
-assert.deepStrictEqual(gapOf('이격', 20), []);
+assert.deepStrictEqual(gapOf('이격', 0.2), []);
+assert.match(gapOf('이격', 0.3)[0].message, /^구조체 이격 폭이 0.3mm/);
+assert.deepStrictEqual(gapOf('균열', 0.3), [], '균열 기준(5mm)은 그대로');
 assert.match(gapOf('이격', 25)[0].message, /^구조체 이격 폭이 25mm/);
 assert.match(gapOf('이격', 40)[0].message, /^이격 폭이 40mm/);
 assert.match(gapOf('균열 및 이격', 6)[0].message, /^구조체 균열폭이 6mm/);
