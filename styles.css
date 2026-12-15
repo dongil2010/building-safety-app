@@ -23129,3 +23129,33 @@ body.theme-dark #tab-ndt .gauge-floor-nav-touch .ndt-touch-cat-btn.active {
 }
 body.theme-dark #tab-ndt .gauge-floor-nav-empty { color: #a3a3a3; }
 #tab-ndt .gauge-floor-nav-touch .gauge-floor-nav-empty { padding: 0 0.35rem; align-self: center; }
+
+/* 결함 입력창 자동완성 목록 (js/shared/defect-autocomplete.js) */
+.bsa-ac-list {
+    position: fixed;
+    z-index: 100000;
+    max-height: 280px;
+    overflow-y: auto;
+    background: #fff;
+    border: 1px solid #cbd5e1;
+    border-radius: 8px;
+    box-shadow: 0 6px 18px rgba(15, 23, 42, 0.18);
+    padding: 4px;
+    box-sizing: border-box;
+}
+.bsa-ac-item {
+    display: block;
+    width: 100%;
+    text-align: left;
+    padding: 9px 10px;
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    font-size: 0.95rem;
+    color: #0f172a;
+    cursor: pointer;
+}
+.bsa-ac-item:hover,
+.bsa-ac-item.is-active {
+    background: #dbeafe;
+}
