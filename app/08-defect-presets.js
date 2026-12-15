@@ -4242,7 +4242,7 @@
 
     // 2026-12-15 부재 명칭·결함 종류 순서는 코드로 고정(사용자 지정) — 직접 바꿀 수 없다.
     //  부재: 보 → 슬래브 → 벽체 → 철골보 → 기둥 → 철골기둥을 맨 앞에, 나머지는 가나다순.
-    //  결함 종류: 상태양호가 맨 위, 나머지는 가나다순. 저장된 순서(끌어서 바꾼 것)·★·사용 횟수는 순서에 영향 없음.
+    //  결함 종류: 상태양호가 맨 위, 그다음 균열류를 묶어서(가나다순), 나머지는 가나다순. 저장된 순서(끌어서 바꾼 것)·★·사용 횟수는 순서에 영향 없음.
     const FIXED_COMPONENT_LEAD_GROUPS = [
         ['보', '보(G)', '보(B)'], ['슬래브'], ['벽체', 'RC벽체'],
         ['철골보', '철골보(G)', '철골보(B)'], ['기둥', 'RC기둥'], ['철골기둥']
@@ -4259,7 +4259,10 @@
             return lead.concat(uniq.filter((t) => !leadSet.has(t)).sort(ko));
         }
         if (field === 'type') {
-            return uniq.filter((t) => t === '상태양호').concat(uniq.filter((t) => t !== '상태양호').sort(ko));
+            const good = uniq.filter((t) => t === '상태양호');
+            const cracks = uniq.filter((t) => t !== '상태양호' && isCrackFamilyDefectType(t)).sort(ko);
+            const rest = uniq.filter((t) => t !== '상태양호' && !isCrackFamilyDefectType(t)).sort(ko);
+            return good.concat(cracks, rest);
         }
         return uniq;
     }
