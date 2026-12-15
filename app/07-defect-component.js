@@ -2375,7 +2375,7 @@
         if (!q) return { visible: (ordered || []).slice(), hidden: [] };
         return q.computeVisibleChips(ordered, {
             limit: (ordered || []).length, // 접지 않고 전부 표시
-            favorites: getDefectFavoriteList(field, favBucket || bucket),
+            favorites: isFixedOrderField(field) ? [] : getDefectFavoriteList(field, favBucket || bucket), // 부재·결함 종류는 순서 고정
             usage: q.getUsageCounts(window.state.defectPickUsage, field, bucket),
             selected: selected || [],
             pinned: pinned || []
@@ -2787,14 +2787,11 @@
         const compPreset = getDefectComponentPresetForCategory(currentCategory);
         const compHidden = window.state.hiddenDefectComponents[currentCategory];
         const compCustom = window.state.customDefectComponents[currentCategory];
-        let componentOptions = applySavedOptionOrder(
-            getDefaultVisibleOptionTexts({
-                presetList: compPreset,
-                hiddenList: compHidden,
-                customList: compCustom
-            }),
-            ensureOptionOrderEntry('defectComponentOrder', currentCategory)
-        );
+        let componentOptions = fixedOptionSort('component', getDefaultVisibleOptionTexts({
+            presetList: compPreset,
+            hiddenList: compHidden,
+            customList: compCustom
+        }));
         if (jointMode) {
             const jointSet = new Set(DEFECT_JOINT_COMPONENT_PRESET);
             componentOptions = componentOptions.filter((v) => isJointComponentName(v) || jointSet.has(v));
@@ -3338,10 +3335,7 @@
         const hidden = window.state.hiddenDefectComponents[cat];
         const presetList = getDefectComponentPresetForCategory(cat).filter(c => !hidden.includes(c));
         const customList = window.state.customDefectComponents[cat];
-        const ordered = applySavedOptionOrder(
-            presetList.concat(customList.filter(item => !presetList.includes(item))),
-            ensureOptionOrderEntry('defectComponentOrder', cat)
-        );
+        const ordered = fixedOptionSort('component', presetList.concat(customList.filter(item => !presetList.includes(item))));
 
         let html = `<option value="" ${!currentVal ? 'selected' : ''}>—</option>`;
         ordered.forEach(item => {

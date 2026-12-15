@@ -671,7 +671,7 @@
         crackKinds.forEach(push);
         preset.forEach((t) => { if (!crackKinds.includes(t)) push(t); });
         custom.forEach(push);
-        return prioritizeCrackDefectTypes(applySavedOptionOrder(out, ensureOptionOrderEntry('defectTypeOrder', bucket)));
+        return fixedOptionSort('type', out);
     }
 
     function updateDefectTypeDropdown(category, currentVal = null) {
@@ -701,10 +701,7 @@
         customList.forEach(item => {
             if (!allOptions.includes(item)) allOptions.push(item);
         });
-        const orderedOptions = prioritizeCrackDefectTypes(applySavedOptionOrder(
-            allOptions,
-            ensureOptionOrderEntry('defectTypeOrder', typeBucket)
-        ));
+        const orderedOptions = fixedOptionSort('type', allOptions);
         orderedOptions.forEach(item => {
             const sel = (currentVal && currentVal === item) ? 'selected' : '';
             html += `<option value="${item}" ${sel}>${item}</option>`;
@@ -4243,6 +4240,33 @@
         return out;
     }
 
+    // 2026-12-15 부재 명칭·결함 종류 순서는 코드로 고정(사용자 지정) — 직접 바꿀 수 없다.
+    //  부재: 보 → 슬래브 → 벽체 → 철골보 → 기둥 → 철골기둥을 맨 앞에, 나머지는 가나다순.
+    //  결함 종류: 상태양호가 맨 위, 나머지는 가나다순. 저장된 순서(끌어서 바꾼 것)·★·사용 횟수는 순서에 영향 없음.
+    const FIXED_COMPONENT_LEAD_GROUPS = [
+        ['보', '보(G)', '보(B)'], ['슬래브'], ['벽체', 'RC벽체'],
+        ['철골보', '철골보(G)', '철골보(B)'], ['기둥', 'RC기둥'], ['철골기둥']
+    ];
+    function fixedOptionSort(field, items) {
+        const list = Array.isArray(items) ? items.slice() : [];
+        const ko = (a, b) => String(a).localeCompare(String(b), 'ko');
+        const seen = new Set();
+        const uniq = list.filter((t) => { if (seen.has(t)) return false; seen.add(t); return true; });
+        if (field === 'component') {
+            const lead = [];
+            FIXED_COMPONENT_LEAD_GROUPS.forEach((g) => g.forEach((n) => { if (seen.has(n)) lead.push(n); }));
+            const leadSet = new Set(lead);
+            return lead.concat(uniq.filter((t) => !leadSet.has(t)).sort(ko));
+        }
+        if (field === 'type') {
+            return uniq.filter((t) => t === '상태양호').concat(uniq.filter((t) => t !== '상태양호').sort(ko));
+        }
+        return uniq;
+    }
+    function isFixedOrderField(field) {
+        return field === 'component' || field === 'type';
+    }
+
     function ensureOptionOrderEntry(bucket, key) {
         // 2026-11-06 대분류 미선택('') — 저장하지 않는다. '' 칸은 서버가 거부해 자동 올리기 전체가 멈췄다
         if (key === '' || key == null) return [];
@@ -4263,7 +4287,9 @@
 
     function getOrderedVisibleOptionItems(ctx) {
         const order = ctx.favField === 'cause' ? getEffectiveCauseOrder(ctx.causeKey || ctx.favBucket, ctx.orderList) : ctx.orderList;
-        const texts = applySavedOptionOrder(getDefaultVisibleOptionTexts(ctx), order);
+        const texts = isFixedOrderField(ctx.favField)
+            ? fixedOptionSort(ctx.favField, getDefaultVisibleOptionTexts(ctx))
+            : applySavedOptionOrder(getDefaultVisibleOptionTexts(ctx), order);
         return texts.map((text) => ({
             text,
             isPreset: (ctx.presetList || []).includes(text) && !(ctx.hiddenList || []).includes(text)
@@ -4515,13 +4541,16 @@
             row.dataset.value = text;
             row.dataset.idx = String(idx);
 
-            const handle = document.createElement('button');
-            handle.type = 'button';
-            handle.className = 'option-manager-item-handle';
-            handle.title = '끌어서 순서 변경';
-            handle.setAttribute('aria-label', '끌어서 순서 변경');
-            handle.innerHTML = '<i class="fa-solid fa-grip-vertical"></i>';
-            row.appendChild(handle);
+            // 부재·결함 종류는 순서 고정 — 끌어서 바꾸는 손잡이를 두지 않는다
+            if (!isFixedOrderField(ctx.favField)) {
+                const handle = document.createElement('button');
+                handle.type = 'button';
+                handle.className = 'option-manager-item-handle';
+                handle.title = '끌어서 순서 변경';
+                handle.setAttribute('aria-label', '끌어서 순서 변경');
+                handle.innerHTML = '<i class="fa-solid fa-grip-vertical"></i>';
+                row.appendChild(handle);
+            }
 
             if (ctx.favField) {
                 const isFav = favSet.has(text);

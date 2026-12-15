@@ -32284,7 +32284,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         ctx.restore();
     }
 
-// @@app-part 07-defect-component.js sha=08455f4671a2 — 원본은 app/07-defect-component.js (여기 말고 거기서 고칠 것)
+// @@app-part 07-defect-component.js sha=12aea51a2e2d — 원본은 app/07-defect-component.js (여기 말고 거기서 고칠 것)
     // --- Dynamic Defect Component(부재 명칭) — 분류별 플랫 프리셋 ---
     // 2026-09-28 접합부는 거더/빔 구분이 필요 없음 — 큰보·작은보 → 보, 철골거더·철골빔 → 철골보
     // 2026-11-04 보(G)·보(B) 다시 넣음(사용자) — 통계 평가 표가 접합부 결함을 맞닿은 부재 줄(큰보·작은보·슬래브…)에 같이 세서
@@ -34661,7 +34661,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         if (!q) return { visible: (ordered || []).slice(), hidden: [] };
         return q.computeVisibleChips(ordered, {
             limit: (ordered || []).length, // 접지 않고 전부 표시
-            favorites: getDefectFavoriteList(field, favBucket || bucket),
+            favorites: isFixedOrderField(field) ? [] : getDefectFavoriteList(field, favBucket || bucket), // 부재·결함 종류는 순서 고정
             usage: q.getUsageCounts(window.state.defectPickUsage, field, bucket),
             selected: selected || [],
             pinned: pinned || []
@@ -35073,14 +35073,11 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         const compPreset = getDefectComponentPresetForCategory(currentCategory);
         const compHidden = window.state.hiddenDefectComponents[currentCategory];
         const compCustom = window.state.customDefectComponents[currentCategory];
-        let componentOptions = applySavedOptionOrder(
-            getDefaultVisibleOptionTexts({
-                presetList: compPreset,
-                hiddenList: compHidden,
-                customList: compCustom
-            }),
-            ensureOptionOrderEntry('defectComponentOrder', currentCategory)
-        );
+        let componentOptions = fixedOptionSort('component', getDefaultVisibleOptionTexts({
+            presetList: compPreset,
+            hiddenList: compHidden,
+            customList: compCustom
+        }));
         if (jointMode) {
             const jointSet = new Set(DEFECT_JOINT_COMPONENT_PRESET);
             componentOptions = componentOptions.filter((v) => isJointComponentName(v) || jointSet.has(v));
@@ -35624,10 +35621,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         const hidden = window.state.hiddenDefectComponents[cat];
         const presetList = getDefectComponentPresetForCategory(cat).filter(c => !hidden.includes(c));
         const customList = window.state.customDefectComponents[cat];
-        const ordered = applySavedOptionOrder(
-            presetList.concat(customList.filter(item => !presetList.includes(item))),
-            ensureOptionOrderEntry('defectComponentOrder', cat)
-        );
+        const ordered = fixedOptionSort('component', presetList.concat(customList.filter(item => !presetList.includes(item))));
 
         let html = `<option value="" ${!currentVal ? 'selected' : ''}>—</option>`;
         ordered.forEach(item => {
@@ -35654,7 +35648,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         refreshDefectQuickPickBar();
     }
 
-// @@app-part 08-defect-presets.js sha=96172ee7d418 — 원본은 app/08-defect-presets.js (여기 말고 거기서 고칠 것)
+// @@app-part 08-defect-presets.js sha=16ecbd03ca3c — 원본은 app/08-defect-presets.js (여기 말고 거기서 고칠 것)
     // --- Dynamic Defect Type Presets & Custom Adding ---
     const STEEL_MEMBER_DEFECTS = [
         '상태양호',
@@ -36327,7 +36321,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         crackKinds.forEach(push);
         preset.forEach((t) => { if (!crackKinds.includes(t)) push(t); });
         custom.forEach(push);
-        return prioritizeCrackDefectTypes(applySavedOptionOrder(out, ensureOptionOrderEntry('defectTypeOrder', bucket)));
+        return fixedOptionSort('type', out);
     }
 
     function updateDefectTypeDropdown(category, currentVal = null) {
@@ -36357,10 +36351,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         customList.forEach(item => {
             if (!allOptions.includes(item)) allOptions.push(item);
         });
-        const orderedOptions = prioritizeCrackDefectTypes(applySavedOptionOrder(
-            allOptions,
-            ensureOptionOrderEntry('defectTypeOrder', typeBucket)
-        ));
+        const orderedOptions = fixedOptionSort('type', allOptions);
         orderedOptions.forEach(item => {
             const sel = (currentVal && currentVal === item) ? 'selected' : '';
             html += `<option value="${item}" ${sel}>${item}</option>`;
@@ -39899,6 +39890,33 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         return out;
     }
 
+    // 2026-12-15 부재 명칭·결함 종류 순서는 코드로 고정(사용자 지정) — 직접 바꿀 수 없다.
+    //  부재: 보 → 슬래브 → 벽체 → 철골보 → 기둥 → 철골기둥을 맨 앞에, 나머지는 가나다순.
+    //  결함 종류: 상태양호가 맨 위, 나머지는 가나다순. 저장된 순서(끌어서 바꾼 것)·★·사용 횟수는 순서에 영향 없음.
+    const FIXED_COMPONENT_LEAD_GROUPS = [
+        ['보', '보(G)', '보(B)'], ['슬래브'], ['벽체', 'RC벽체'],
+        ['철골보', '철골보(G)', '철골보(B)'], ['기둥', 'RC기둥'], ['철골기둥']
+    ];
+    function fixedOptionSort(field, items) {
+        const list = Array.isArray(items) ? items.slice() : [];
+        const ko = (a, b) => String(a).localeCompare(String(b), 'ko');
+        const seen = new Set();
+        const uniq = list.filter((t) => { if (seen.has(t)) return false; seen.add(t); return true; });
+        if (field === 'component') {
+            const lead = [];
+            FIXED_COMPONENT_LEAD_GROUPS.forEach((g) => g.forEach((n) => { if (seen.has(n)) lead.push(n); }));
+            const leadSet = new Set(lead);
+            return lead.concat(uniq.filter((t) => !leadSet.has(t)).sort(ko));
+        }
+        if (field === 'type') {
+            return uniq.filter((t) => t === '상태양호').concat(uniq.filter((t) => t !== '상태양호').sort(ko));
+        }
+        return uniq;
+    }
+    function isFixedOrderField(field) {
+        return field === 'component' || field === 'type';
+    }
+
     function ensureOptionOrderEntry(bucket, key) {
         // 2026-11-06 대분류 미선택('') — 저장하지 않는다. '' 칸은 서버가 거부해 자동 올리기 전체가 멈췄다
         if (key === '' || key == null) return [];
@@ -39919,7 +39937,9 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
 
     function getOrderedVisibleOptionItems(ctx) {
         const order = ctx.favField === 'cause' ? getEffectiveCauseOrder(ctx.causeKey || ctx.favBucket, ctx.orderList) : ctx.orderList;
-        const texts = applySavedOptionOrder(getDefaultVisibleOptionTexts(ctx), order);
+        const texts = isFixedOrderField(ctx.favField)
+            ? fixedOptionSort(ctx.favField, getDefaultVisibleOptionTexts(ctx))
+            : applySavedOptionOrder(getDefaultVisibleOptionTexts(ctx), order);
         return texts.map((text) => ({
             text,
             isPreset: (ctx.presetList || []).includes(text) && !(ctx.hiddenList || []).includes(text)
@@ -40171,13 +40191,16 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             row.dataset.value = text;
             row.dataset.idx = String(idx);
 
-            const handle = document.createElement('button');
-            handle.type = 'button';
-            handle.className = 'option-manager-item-handle';
-            handle.title = '끌어서 순서 변경';
-            handle.setAttribute('aria-label', '끌어서 순서 변경');
-            handle.innerHTML = '<i class="fa-solid fa-grip-vertical"></i>';
-            row.appendChild(handle);
+            // 부재·결함 종류는 순서 고정 — 끌어서 바꾸는 손잡이를 두지 않는다
+            if (!isFixedOrderField(ctx.favField)) {
+                const handle = document.createElement('button');
+                handle.type = 'button';
+                handle.className = 'option-manager-item-handle';
+                handle.title = '끌어서 순서 변경';
+                handle.setAttribute('aria-label', '끌어서 순서 변경');
+                handle.innerHTML = '<i class="fa-solid fa-grip-vertical"></i>';
+                row.appendChild(handle);
+            }
 
             if (ctx.favField) {
                 const isFav = favSet.has(text);
