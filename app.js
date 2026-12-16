@@ -32284,7 +32284,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         ctx.restore();
     }
 
-// @@app-part 07-defect-component.js sha=16afad3abd4c — 원본은 app/07-defect-component.js (여기 말고 거기서 고칠 것)
+// @@app-part 07-defect-component.js sha=331dba468a72 — 원본은 app/07-defect-component.js (여기 말고 거기서 고칠 것)
     // --- Dynamic Defect Component(부재 명칭) — 분류별 플랫 프리셋 ---
     // 2026-09-28 접합부는 거더/빔 구분이 필요 없음 — 큰보·작은보 → 보, 철골거더·철골빔 → 철골보
     // 2026-11-04 보(G)·보(B) 다시 넣음(사용자) — 통계 평가 표가 접합부 결함을 맞닿은 부재 줄(큰보·작은보·슬래브…)에 같이 세서
@@ -32343,7 +32343,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
     function installChooserApi() {
         return (typeof window !== 'undefined' && window.BSA && window.BSA.installChooser) || null;
     }
-    /** 부재 「설치」 칩 → 설치물 선택 창. 고르면 부재 「OO 설치」 + 결함 종류 「설치」(자동) + 원인 「추가하중」 */
+    /** 부재 「설치」 칩 → 설치물 선택 창. 고르면 부재 「OO 설치」 + 결함 종류 「설치」(자동) + 원인 「-」(2026-12-16부터, 전엔 「추가하중」) */
     function openInstallChooser(api, currentComponent, onComponentPick) {
         const prev = api.isInstallLabel(currentComponent) ? currentComponent : '';
         api.open({
@@ -35155,7 +35155,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             renderQuickPickChipGroup('quickComponentChips', componentOptions, currentComponent, onComponentPick);
         } else {
             // 2026-12-15 비구조체 부재 칸에 「설치」 칩 — 누르면 설치물(실외기·조경·물탱크 …)을 고르고, 고르면 부재 「실외기 설치」 +
-            // 결함 종류 「설치」(고르는 칸은 건너뜀) + 원인 「추가하중」. 원인은 추가하중·하중설치·기존 하중 중에서 고른다.
+            // 결함 종류 「설치」(고르는 칸은 건너뜀) + 원인 「-」(2026-12-16, 전엔 「추가하중」). 원인은 -·추가하중·하중설치·기존 하중 중에서 고른다.
             const installApi = installChooserApi();
             const installOn = !!installApi && currentCategory === '비구조체';
             if (installOn) {
@@ -35662,7 +35662,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         refreshDefectQuickPickBar();
     }
 
-// @@app-part 08-defect-presets.js sha=a2de6243f0c0 — 원본은 app/08-defect-presets.js (여기 말고 거기서 고칠 것)
+// @@app-part 08-defect-presets.js sha=e539dba9b4c5 — 원본은 app/08-defect-presets.js (여기 말고 거기서 고칠 것)
     // --- Dynamic Defect Type Presets & Custom Adding ---
     const STEEL_MEMBER_DEFECTS = [
         '상태양호',
@@ -36465,7 +36465,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
     }
 
     /**
-     * 구조체에서 미장균열을 고르면 비구조체로 옮긴다.
+     * 구조체에서 미장균열(2026-12-16부터 뿜칠 관련 결함도)을 고르면 비구조체로 옮긴다.
      * (카테고리 change 핸들러가 종류를 비우지 않도록 preserve 플래그 사용)
      */
     function maybeReclassifyPlasterCrackToNonStructural() {
@@ -36475,7 +36475,9 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         const typeInput = document.getElementById('defectTypeInput');
         const typeVal = getDefectComboValue(typeSelect, typeInput);
         if (window._defectFormHydrating) return false;   // 저장된 값을 채우는 중에는 몰래 바꾸지 않는다
-        if (!defectTypeListHasPlasterCrack(typeVal)) { window._plasterKeepStructural = false; return false; }
+        // 2026-12-16 뿜칠(내화피복) 관련 결함(「뿜칠 상태양호」「뿜칠 박락」 등, 공백 무시)도 비구조체 — 테스트가 함수를 따로 뽑아 쓰므로 여기서 직접 판정
+        const hasSpray = parseDefectTypeList(typeVal).some((t) => String(t || '').replace(/\s+/g, '').includes('뿜칠'));
+        if (!defectTypeListHasPlasterCrack(typeVal) && !hasSpray) { window._plasterKeepStructural = false; return false; }
         // 2026-11-08 사용자가 일부러 구조체로 되돌렸으면 그대로 둔다(접합부 이격과 같은 방식)
         if (window._plasterKeepStructural) return false;
 
@@ -36498,7 +36500,9 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             window._plasterAutoSwitching = false;
         }
         if (typeof window.showToast === 'function') {
-            window.showToast('미장 관련 결함은 대부분 비구조체라 비구조체로 옮겼어요. 구조체이면 구조체를 다시 눌러 주세요.', 'info', 3500);
+            window.showToast(hasSpray && !defectTypeListHasPlasterCrack(typeVal)
+                ? '뿜칠 관련 결함은 비구조체라 비구조체로 옮겼어요. 구조체이면 구조체를 다시 눌러 주세요.'
+                : '미장 관련 결함은 대부분 비구조체라 비구조체로 옮겼어요. 구조체이면 구조체를 다시 눌러 주세요.', 'info', 3500);
         }
         return true;
     }
@@ -38813,7 +38817,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         // 중량물: 회사 보고서는 원인 칸에 '중량물 적치'/'중량물 설치'를 그대로 씀(조사내용엔 창고·물탱크 설치 등)
         '중량물 적치': ['중량물 적치', '추가하중 적치', '실 변경으로 인한 하중증가', '사용자 부주의', '유지관리 부족', '기타'],
         // 2026-12-15 비구조체 「~~ 설치」 부재: 결함 종류는 자동 「설치」, 원인만 고른다
-        '설치': ['추가하중', '하중설치', '기존 하중', '기타'],
+        '설치': ['-', '추가하중', '하중설치', '기존 하중', '기타'],
         '중량물 설치': ['중량물 설치', '추가하중 설치', '실 변경으로 인한 하중증가', C_WORK, '사용자 부주의', '기타'],
         '마감 손상': [
             '충격', '습기', '시공 불량', '노후화', '기타'

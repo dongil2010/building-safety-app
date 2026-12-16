@@ -146,6 +146,27 @@ function plasterSwitch(state) {
     assert.ok(t.toasts.length >= 1);
 }
 
+// 1-0) 2026-12-16 구조체에서 뿜칠 관련 결함(「뿜칠 상태양호」 등)을 고르면 비구조체로 옮기고 부재·종류를 유지
+{
+    const t = plasterSwitch({ cat: '구조체', comp: '보(G)', type: '뿜칠 상태양호' });
+    assert.strictEqual(t.api.maybeReclassifyPlasterCrackToNonStructural(), true);
+    assert.strictEqual(t.els.defectCategory.value, '비구조체');
+    assert.strictEqual(t.win._preserveDefectTypeOnCategoryChange, '뿜칠 상태양호');
+    assert.strictEqual(t.win._preserveDefectComponentOnCategoryChange, '보(G)');
+    assert.ok(/뿜칠/.test(t.toasts[0]));
+    const sp = plasterSwitch({ cat: '구조체', comp: '슬래브', type: '뿜칠 박락' });
+    assert.strictEqual(sp.api.maybeReclassifyPlasterCrackToNonStructural(), true);
+    const sp2 = plasterSwitch({ cat: '구조체', comp: '슬래브', type: '뿜 칠 상태양호' });
+    assert.strictEqual(sp2.api.maybeReclassifyPlasterCrackToNonStructural(), true, '공백은 무시');
+    const other = plasterSwitch({ cat: '구조체', comp: '슬래브', type: '균열' });
+    assert.strictEqual(other.api.maybeReclassifyPlasterCrackToNonStructural(), false, '뿜칠이 아닌 결함은 그대로');
+    const keep = plasterSwitch({ cat: '구조체', comp: '보(G)', type: '뿜칠 상태양호' });
+    keep.win._plasterKeepStructural = true;
+    assert.strictEqual(keep.api.maybeReclassifyPlasterCrackToNonStructural(), false, '사용자가 구조체로 되돌렸으면 존중');
+    const nonStruct = plasterSwitch({ cat: '비구조체', comp: '보 뿜칠', type: '뿜칠 상태양호' });
+    assert.strictEqual(nonStruct.api.maybeReclassifyPlasterCrackToNonStructural(), false);
+}
+
 // 1-1) 2026-11-08 사용자가 구조체를 다시 눌렀으면(_plasterKeepStructural) 다시 옮기지 않는다, 저장값 채우는 중에도 안 옮긴다
 {
     const t = plasterSwitch({ cat: '구조체', comp: '슬래브', type: '균열, 미장균열' });

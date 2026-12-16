@@ -29,7 +29,7 @@ assert.strictEqual(api.addItem(st, ''), '');
 
 // 설치는 결함(양호 아님) → 핀 색 규칙(1·2종 빨강, 3종 기존 빨강·신규 파랑)이 그대로 적용된다
 ['설치', '실외기 설치', '안테나 설치'].forEach((t) => assert.strictEqual(good.isGoodDefectText(t), false, t));
-assert.strictEqual(api.CAUSE, '추가하중');
+assert.strictEqual(api.CAUSE, '-');
 
 // 연결: 비구조체 칩 목록에 「설치」, 스크립트는 app.js 앞에 로드
 const part = fs.readFileSync(path.join(root, 'app/07-defect-component.js'), 'utf8');

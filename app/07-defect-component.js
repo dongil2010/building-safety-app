@@ -57,7 +57,7 @@
     function installChooserApi() {
         return (typeof window !== 'undefined' && window.BSA && window.BSA.installChooser) || null;
     }
-    /** 부재 「설치」 칩 → 설치물 선택 창. 고르면 부재 「OO 설치」 + 결함 종류 「설치」(자동) + 원인 「추가하중」 */
+    /** 부재 「설치」 칩 → 설치물 선택 창. 고르면 부재 「OO 설치」 + 결함 종류 「설치」(자동) + 원인 「-」(2026-12-16부터, 전엔 「추가하중」) */
     function openInstallChooser(api, currentComponent, onComponentPick) {
         const prev = api.isInstallLabel(currentComponent) ? currentComponent : '';
         api.open({
@@ -2869,7 +2869,7 @@
             renderQuickPickChipGroup('quickComponentChips', componentOptions, currentComponent, onComponentPick);
         } else {
             // 2026-12-15 비구조체 부재 칸에 「설치」 칩 — 누르면 설치물(실외기·조경·물탱크 …)을 고르고, 고르면 부재 「실외기 설치」 +
-            // 결함 종류 「설치」(고르는 칸은 건너뜀) + 원인 「추가하중」. 원인은 추가하중·하중설치·기존 하중 중에서 고른다.
+            // 결함 종류 「설치」(고르는 칸은 건너뜀) + 원인 「-」(2026-12-16, 전엔 「추가하중」). 원인은 -·추가하중·하중설치·기존 하중 중에서 고른다.
             const installApi = installChooserApi();
             const installOn = !!installApi && currentCategory === '비구조체';
             if (installOn) {

@@ -801,7 +801,7 @@
     }
 
     /**
-     * 구조체에서 미장균열을 고르면 비구조체로 옮긴다.
+     * 구조체에서 미장균열(2026-12-16부터 뿜칠 관련 결함도)을 고르면 비구조체로 옮긴다.
      * (카테고리 change 핸들러가 종류를 비우지 않도록 preserve 플래그 사용)
      */
     function maybeReclassifyPlasterCrackToNonStructural() {
@@ -811,7 +811,9 @@
         const typeInput = document.getElementById('defectTypeInput');
         const typeVal = getDefectComboValue(typeSelect, typeInput);
         if (window._defectFormHydrating) return false;   // 저장된 값을 채우는 중에는 몰래 바꾸지 않는다
-        if (!defectTypeListHasPlasterCrack(typeVal)) { window._plasterKeepStructural = false; return false; }
+        // 2026-12-16 뿜칠(내화피복) 관련 결함(「뿜칠 상태양호」「뿜칠 박락」 등, 공백 무시)도 비구조체 — 테스트가 함수를 따로 뽑아 쓰므로 여기서 직접 판정
+        const hasSpray = parseDefectTypeList(typeVal).some((t) => String(t || '').replace(/\s+/g, '').includes('뿜칠'));
+        if (!defectTypeListHasPlasterCrack(typeVal) && !hasSpray) { window._plasterKeepStructural = false; return false; }
         // 2026-11-08 사용자가 일부러 구조체로 되돌렸으면 그대로 둔다(접합부 이격과 같은 방식)
         if (window._plasterKeepStructural) return false;
 
@@ -834,7 +836,9 @@
             window._plasterAutoSwitching = false;
         }
         if (typeof window.showToast === 'function') {
-            window.showToast('미장 관련 결함은 대부분 비구조체라 비구조체로 옮겼어요. 구조체이면 구조체를 다시 눌러 주세요.', 'info', 3500);
+            window.showToast(hasSpray && !defectTypeListHasPlasterCrack(typeVal)
+                ? '뿜칠 관련 결함은 비구조체라 비구조체로 옮겼어요. 구조체이면 구조체를 다시 눌러 주세요.'
+                : '미장 관련 결함은 대부분 비구조체라 비구조체로 옮겼어요. 구조체이면 구조체를 다시 눌러 주세요.', 'info', 3500);
         }
         return true;
     }
@@ -3149,7 +3153,7 @@
         // 중량물: 회사 보고서는 원인 칸에 '중량물 적치'/'중량물 설치'를 그대로 씀(조사내용엔 창고·물탱크 설치 등)
         '중량물 적치': ['중량물 적치', '추가하중 적치', '실 변경으로 인한 하중증가', '사용자 부주의', '유지관리 부족', '기타'],
         // 2026-12-15 비구조체 「~~ 설치」 부재: 결함 종류는 자동 「설치」, 원인만 고른다
-        '설치': ['추가하중', '하중설치', '기존 하중', '기타'],
+        '설치': ['-', '추가하중', '하중설치', '기존 하중', '기타'],
         '중량물 설치': ['중량물 설치', '추가하중 설치', '실 변경으로 인한 하중증가', C_WORK, '사용자 부주의', '기타'],
         '마감 손상': [
             '충격', '습기', '시공 불량', '노후화', '기타'

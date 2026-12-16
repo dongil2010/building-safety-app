@@ -10,7 +10,7 @@
     var CHIP = '설치';
     var BUCKET = '설치물';
     var DEFAULT_ITEMS = ['실외기', '조경', '옥상조경', '물탱크', '태양광', '냉각탑', '모빌렉', '가시설물'];
-    var CAUSE = '추가하중';
+    var CAUSE = '-'; // 2026-12-16 기본 원인은 「-」(사용자) — 추가하중·하중설치·기존 하중은 원인 목록에서 직접 고른다
     var TYPE = '설치'; // 설치 부재의 결함 종류(고르는 칸은 건너뛰고 자동으로 채움)
     var OVERLAY_ID = 'bsaInstallChooser';
     var OVERLAY_CLASS = 'bsa-finish-chooser-overlay';
