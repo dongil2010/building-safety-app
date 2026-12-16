@@ -47945,7 +47945,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         });
     }
 
-// @@app-part 10-marking.js sha=e4da1635ef4f — 원본은 app/10-marking.js (여기 말고 거기서 고칠 것)
+// @@app-part 10-marking.js sha=203c1ff7ef7b — 원본은 app/10-marking.js (여기 말고 거기서 고칠 것)
     // --- 9. BUTTON CONTROLS & LISTENERS ---
 
     // Main Navigation Tabs Click Listener
@@ -50534,12 +50534,8 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             window.showToast?.('이 층에 마킹이 없습니다.', 'info', 2000);
             return;
         }
-        const pick = await window.appChoose('NO. 박스를 지시선이 45° 대각선에 가깝게, 마킹 점·다른 박스와 겹치지 않고 지시선끼리 엇갈리지 않는 자리로 옮깁니다(도면 선·글자 위보다 빈 곳 우선).\n마킹 점(화살표 끝)·영역은 움직이지 않습니다.', [
-            { label: '겹친 박스만', detail: '겹치거나 도면 선·글자 위에 있는 박스만 — 직접 끌어 옮긴 박스는 그대로 둡니다' },
-            { label: '모든 박스', detail: '직접 옮긴 박스도 포함해 이 층 박스를 모두 45° 자리로 다시 놓습니다' }
-        ], { title: '박스 자동 정리', okText: '정리', defaultIndex: 0 });
-        if (pick == null) return;
-        const mode = pick === 1 ? 'all' : 'overlap';
+        // 2026-12-16 사용자: 물어보지 않고 바로 「모든 박스」(직접 옮긴 박스도 포함해 이 층 박스를 모두 45° 자리로). 되돌리기 한 번으로 취소
+        const mode = 'all';
         const plan = planMarkingBoxAutoLayout(mode);
         if (!plan) return;
         if (!plan.movableCount) {
