@@ -2463,6 +2463,9 @@
      */
     let boxAutoLayoutInkCache = null;
     function boxAutoLayoutInkMap() {
+        // 2026-12-16 사용자: 도면 선·글자를 피해 박스를 옮기는 건 하지 않는다(박스끼리·마킹 점과만 안 겹치게). 다시 켜려면 이 줄을 지운다
+        return null;
+        // eslint-disable-next-line no-unreachable
         const L = boxAutoLayoutLib();
         const img = state.bgImage;
         if (!L || typeof L.buildInkMap !== 'function' || !img) return null;
