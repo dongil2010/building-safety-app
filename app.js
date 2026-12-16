@@ -47945,7 +47945,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         });
     }
 
-// @@app-part 10-marking.js sha=203c1ff7ef7b — 원본은 app/10-marking.js (여기 말고 거기서 고칠 것)
+// @@app-part 10-marking.js sha=9274c51866b7 — 원본은 app/10-marking.js (여기 말고 거기서 고칠 것)
     // --- 9. BUTTON CONTROLS & LISTENERS ---
 
     // Main Navigation Tabs Click Listener
@@ -50521,6 +50521,12 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         return ids.length;
     }
 
+    const BOX_AUTO_LAYOUT_INSTANT_KEY = 'bsaBoxAutoLayoutInstant';
+    /** 박스 정리 「바로실행」 체크 — 기본 켬(저장값이 '0'일 때만 끔). 이 기기 설정 */
+    function isBoxAutoLayoutInstant() {
+        try { return localStorage.getItem(BOX_AUTO_LAYOUT_INSTANT_KEY) !== '0'; } catch (e) { return true; }
+    }
+
     async function runMarkingBoxAutoLayout() {
         if (!boxAutoLayoutLib()) {
             window.showToast?.('박스 정리 모듈을 불러오지 못했습니다. 새로고침해 주세요.', 'error', 3000);
@@ -50534,8 +50540,16 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             window.showToast?.('이 층에 마킹이 없습니다.', 'info', 2000);
             return;
         }
-        // 2026-12-16 사용자: 물어보지 않고 바로 「모든 박스」(직접 옮긴 박스도 포함해 이 층 박스를 모두 45° 자리로). 되돌리기 한 번으로 취소
-        const mode = 'all';
+        // 2026-12-16 「바로실행」 체크(기본 켬)면 묻지 않고 「모든 박스」(직접 옮긴 박스도 포함해 이 층 박스를 모두 45° 자리로). 끄면 예전처럼 고르게 한다
+        let mode = 'all';
+        if (!isBoxAutoLayoutInstant()) {
+            const pick = await window.appChoose('NO. 박스를 지시선이 45° 대각선에 가깝게, 마킹 점·다른 박스와 겹치지 않고 지시선끼리 엇갈리지 않는 자리로 옮깁니다(도면 선·글자 위보다 빈 곳 우선).\n마킹 점(화살표 끝)·영역은 움직이지 않습니다.', [
+                { label: '겹친 박스만', detail: '겹치거나 도면 선·글자 위에 있는 박스만 — 직접 끌어 옮긴 박스는 그대로 둡니다' },
+                { label: '모든 박스', detail: '직접 옮긴 박스도 포함해 이 층 박스를 모두 45° 자리로 다시 놓습니다' }
+            ], { title: '박스 자동 정리', okText: '정리', defaultIndex: 0 });
+            if (pick == null) return;
+            mode = pick === 1 ? 'all' : 'overlap';
+        }
         const plan = planMarkingBoxAutoLayout(mode);
         if (!plan) return;
         if (!plan.movableCount) {
@@ -50559,6 +50573,13 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         const b = document.getElementById(id);
         if (b) b.addEventListener('click', () => { runMarkingBoxAutoLayout(); });
     });
+    const boxInstantChk = document.getElementById('chkBoxAutoLayoutInstant');
+    if (boxInstantChk) {
+        boxInstantChk.checked = isBoxAutoLayoutInstant();
+        boxInstantChk.addEventListener('change', () => {
+            try { localStorage.setItem(BOX_AUTO_LAYOUT_INSTANT_KEY, boxInstantChk.checked ? '1' : '0'); } catch (e) { /* 저장 못 해도 이번 화면에선 적용 */ }
+        });
+    }
 
     // 행·열 편집 중: Delete=선택한 선(꺾인 점) 삭제, Esc=꺾기 취소 → 선택 해제 → 편집 끝 (다른 단축키보다 먼저)
     window.addEventListener('keydown', (e) => {
