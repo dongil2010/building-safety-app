@@ -103,8 +103,10 @@ function extractFunction(header) {
 
     const sync = extractFunction('async function syncStateToFirebase(');
     const write = sync.indexOf('await writeFloorSyncBundle(floorBldg, code);');
-    const remark = sync.indexOf('photoFailedFloors.forEach((k) => markFloorKeyDirty(k))');
-    assert.ok(write > 0 && remark > write, '층 쓰기가 표시를 지운 뒤에 다시 남겨야 한다');
+    // 2026-12-17 층을 다시 올리는 대신 못 올린 사진만 일지에 적고 따로 다시 올린다(사진 실패가 마킹 올리기를 멈추지 않게)
+    const remark = sync.indexOf('schedulePhotoRetry()');
+    assert.ok(write > 0 && remark > write, '못 올린 사진은 다시 예약한다');
+    assert.ok(extractFunction('async function uploadInlineDefectPhotosForSync(').includes("journalRecord('photo', job.photoId"), '못 올린 사진을 일지에 남긴다');
 
     // NDT 전용 도면도 동기화가 다시 올린다 — 넣을 때 실패하면 그림이 영영 안 올라갔다(2026-09-28)
     const tried = [];
@@ -128,7 +130,7 @@ function extractFunction(header) {
 (function o20c() {
     assert.ok(/ndtDrawingRefs: window\.state\.ndtDrawingRefs \|\| \{\}/.test(app), '기기 저장에 참조가 없으면 새로고침에 사라진다');
     assert.ok(/window\.state\.ndtDrawingRefs = parsed\.ndtDrawingRefs/.test(app));
-    const write = extractFunction('async function writeFloorSyncBundle(');
+    const write = extractFunction('function buildFloorPack(');
     assert.ok(write.includes('customDrawing: ndtDrawingRefFor(floorKey)'), '층 문서에 실어야 다른 기기로 간다');
     assert.ok(extractFunction('function mergeFloorBundleIntoState(').includes('mergeNdtDrawingRef(floorKey, ndt.customDrawing)'));
     const set = extractFunction('async function setNdtCustomDrawing(');

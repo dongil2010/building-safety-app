@@ -2318,7 +2318,8 @@
             const arr = (state.ndtData && state.ndtData[key]) || [];
             const nIdx = arr.findIndex((it) => it && it.id === defectId);
             if (nIdx < 0) return false;
-            const mark = arr[nIdx];
+            let mark = arr[nIdx];
+            const markBefore = JSON.parse(JSON.stringify(mark));
             const gaugeLog = getCrackGaugeLogFromUi();
             mark.crackGaugeLog = gaugeLog;
             mark.crackTipLog = getCrackTipLogFromUi();
@@ -2329,6 +2330,14 @@
             // 도면 박스 라벨 = 게이지 No. (비우면 처음 붙인 번호 유지)
             const gNo = String(gaugeLog.gaugeNo || '').trim();
             if (gNo) mark.no = gNo;
+            // 창을 연 뒤 다른 기기 측정이 들어왔으면 창에서 바꾼 것만 얹는다. 바꾼 게 없으면(닫기만) 저장하지 않는다
+            if (window._ndtFormBase && window._ndtFormBase.id === mark.id) {
+                const formMark = JSON.parse(JSON.stringify(mark));
+                mark = arr[nIdx] = rebaseNdtFormSave(markBefore, mark);
+                rememberNdtFormBase(formMark);
+                const sm = window.BSA && window.BSA.syncMerge;
+                if (sm && typeof sm.sameNdtContent === 'function' && sm.sameNdtContent(markBefore, mark)) return true;
+            }
             touchNdtUpdatedAt(mark);
             window._ndtCrackMonitorFloorCode = floorCode;
             if (typeof markFloorKeyDirty === 'function') markFloorKeyDirty(key);
@@ -2392,6 +2401,7 @@
         const rec = findCrackMonitorDefectRecord(defectId, floorCode);
         if (!rec || !crackMonitorRecordIsEditable(rec)) return;
         window._ndtCrackMonitorDefectId = defectId;
+        { const gr = findCrackMonitorDefectRecord(defectId, floorCode); if (gr && gr.kind === 'ndt') rememberNdtFormBase(((state.ndtData || {})[gr.key] || []).find((it) => it && it.id === defectId)); }
         window._ndtCrackMonitorFloorCode = rec.floorCode;
         window._ndtCrackMonitorHydrating = true;
         setCrackMonitorLogsToUi(rec.defect);

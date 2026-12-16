@@ -1575,6 +1575,7 @@ document.addEventListener('DOMContentLoaded', () => {
         window.state.deletedSketchIds = {};
         window.state.deletedSketchAt = {};
         window.state.guideShapes = {};
+        window.state.floorAlignLog = {};
         window.state.deletedGuideShapeIds = {};
         window.state.deletedGuideShapeAt = {};
         window.state.structMembers = {};
@@ -3530,6 +3531,8 @@ document.addEventListener('DOMContentLoaded', () => {
                 deletedSketchIds: window.state.deletedSketchIds || {},
                 deletedSketchAt: window.state.deletedSketchAt || {},
                 guideShapes: window.state.guideShapes || {},
+                // 층마다 적용된 「마킹 맞추기」 변환 — 마킹 좌표와 늘 같이 저장해야 한다
+                floorAlignLog: window.state.floorAlignLog || {},
                 deletedGuideShapeIds: window.state.deletedGuideShapeIds || {},
                 deletedGuideShapeAt: window.state.deletedGuideShapeAt || {},
                 structMembers: window.state.structMembers || {},
@@ -3723,9 +3726,11 @@ document.addEventListener('DOMContentLoaded', () => {
                 }
                 if (parsed.ndtData) {
                     window.state.ndtData = parsed.ndtData;
+                    settleNdtBranchBaselines(window.state.ndtData);
                 }
                 if (parsed.ndtDisplacementGroups) {
                     window.state.ndtDisplacementGroups = parsed.ndtDisplacementGroups;
+                    settleNdtBranchBaselines(window.state.ndtDisplacementGroups);
                 }
                 if (parsed.ndtDrawingRefs && typeof parsed.ndtDrawingRefs === 'object') {
                     window.state.ndtDrawingRefs = parsed.ndtDrawingRefs;
@@ -3748,6 +3753,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 if (parsed.sketchMemos && typeof parsed.sketchMemos === 'object') window.state.sketchMemos = parsed.sketchMemos;
                 if (parsed.deletedSketchIds && typeof parsed.deletedSketchIds === 'object') window.state.deletedSketchIds = parsed.deletedSketchIds;
                 if (parsed.deletedSketchAt && typeof parsed.deletedSketchAt === 'object') window.state.deletedSketchAt = parsed.deletedSketchAt;
+                if (parsed.floorAlignLog && typeof parsed.floorAlignLog === 'object') window.state.floorAlignLog = parsed.floorAlignLog;
                 if (parsed.guideShapes && typeof parsed.guideShapes === 'object') window.state.guideShapes = parsed.guideShapes;
                 if (parsed.deletedGuideShapeIds && typeof parsed.deletedGuideShapeIds === 'object') window.state.deletedGuideShapeIds = parsed.deletedGuideShapeIds;
                 if (parsed.deletedGuideShapeAt && typeof parsed.deletedGuideShapeAt === 'object') window.state.deletedGuideShapeAt = parsed.deletedGuideShapeAt;
@@ -4080,7 +4086,7 @@ document.addEventListener('DOMContentLoaded', () => {
         'floorsOrderManual',
         'siteName', 'dong', 'multiDong', 'dongOrder', 'name', 'address', 'inspector', 'contactPhone',
         'floors', 'date', 'structureType', 'facilityGrade', 'completionDate', 'notes',
-        'enabledStrengthFormulas', 'strengthAnvilAvg', 'strengthAgeOverride', 'floorPdfRemovedAt', 'floorPdfUpdatedAt', 'floorDxfAt', 'roundDone', 'floorScopeDong'
+        'enabledStrengthFormulas', 'strengthAnvilAvg', 'strengthAgeOverride', 'floorPdfRemovedAt', 'floorPdfUpdatedAt', 'floorDxfAt', 'roundDone', 'floorScopeDong', 'floorScopeSite', 'floorScopeRound'
     ];
 
     function buildingMetaUpdatedAt(bldg) {
@@ -4406,6 +4412,8 @@ document.addEventListener('DOMContentLoaded', () => {
             mergeBuildingTrashState(merged, localMatch, b);
             if (_buildingMetaMerge && typeof _buildingMetaMerge.overlay === 'function') {
                 _buildingMetaMerge.overlay(merged, localMatch, b);
+                if (typeof fixFloorScopePinByServer === 'function') fixFloorScopePinByServer(merged, localMatch, b);
+                if (typeof noteSiteRename === 'function') noteSiteRename(localMatch, merged);
             } else {
                 if (shouldKeepLocalBuildingMeta(localMatch, b)) {
                     applyLocalBuildingMeta(merged, localMatch);
@@ -4548,6 +4556,7 @@ document.addEventListener('DOMContentLoaded', () => {
         if (window.currentEditingBuilding && window.currentEditingBuilding.id) {
             const editing = (window.state.buildings || []).find((b) => b.id === window.currentEditingBuilding.id);
             if (editing) window.currentEditingBuilding = editing;
+            if (editing && typeof followLiveBuildingInEditForm === 'function') followLiveBuildingInEditForm(editing);
         }
         if (!state.currentBuildingId) return null;
         const fresh = (window.state.buildings || []).find((b) => b.id === state.currentBuildingId);
@@ -5299,10 +5308,30 @@ document.addEventListener('DOMContentLoaded', () => {
     function stampDefectNumberChanged(d, groupNoChanged) {
         if (!d) return;
         const stamp = (typeof bsaStampAfter === 'function') ? bsaStampAfter : ((p) => Math.max(Date.now(), (Number(p) || 0) + 1));
-        d.updatedAt = stamp(Math.max(Number(d.updatedAt) || 0, Number(d.fieldAtThrough) || 0));
-        d.contentUpdatedAt = Math.max(d.updatedAt, (Number(d.contentUpdatedAt) || 0) + 1);
+        const prevUpdatedAt = Number(d.updatedAt) || 0;
+        d.updatedAt = stamp(Math.max(prevUpdatedAt, Number(d.fieldAtThrough) || 0));
+        // 2026-12-16 내용 시각(contentUpdatedAt)은 올리지 않는다 — 올리면 번호만 바꾼 기기의 옛 내용이 「나중 것」이 돼, 그 사이 다른 기기가
+        // 입력한 균열 폭·원인이 덮이고 다른 기기에서 지운 마킹도 되살아났다(빈칸 당기기). 번호는 번호 시각(noAt)으로 따로 합친다.
+        keepDefectContentStamp(d, prevUpdatedAt);
         if (groupNoChanged || d.groupId || d.groupNo) d.groupUpdatedAt = stamp(d.groupUpdatedAt);
+        stampDefectNoNow(d);
         d._numberChanged = true;
+    }
+
+    /** updatedAt만 올릴 때: 내용 시각이 없는 옛 결함은 updatedAt이 내용 시각 노릇을 하므로 먼저 떼어 적어 둔다 */
+    function keepDefectContentStamp(d, prevUpdatedAt) {
+        if (!d || Number(d.contentUpdatedAt) > 0) return;
+        const t = Number(prevUpdatedAt) || 0;
+        if (t > 0) d.contentUpdatedAt = t;
+    }
+
+    /** 번호 시각을 지금(updatedAt)으로 — 값이 옛 번호와 같아도(되돌리기) 나중에 정한 번호로 치게 */
+    function stampDefectNoNow(d) {
+        const sm = window.BSA && window.BSA.syncMerge;
+        if (!d) return;
+        delete d.noAt;
+        delete d.noAtVal;
+        if (sm && typeof sm.settleDefectNo === 'function') sm.settleDefectNo(d);
     }
 
     /** 묶음의 박스 번호(groupNo)가 마킹 번호(no)와 어긋난 것(예전 동기화로 옛 groupNo가 남음)을 no 기준으로 맞춘다 */
@@ -5485,6 +5514,8 @@ document.addEventListener('DOMContentLoaded', () => {
         keys.forEach((k) => {
             ((defectsMap || {})[k] || []).forEach((d) => {
                 if (d && d.id) defectContentSnap().set(d.id, sm.defectContentHashes(d));
+                // 2026-12-16 번호 기준값 — 이후 번호가 바뀐 것만 번호 시각이 올라간다(sync-merge getDefectNoUpdatedAt)
+                if (d && d.id && typeof sm.settleDefectNo === 'function') sm.settleDefectNo(d);
             });
         });
     }
@@ -5667,6 +5698,7 @@ document.addEventListener('DOMContentLoaded', () => {
         // 내용·사진 변경 시각 — 삭제 부활 판정에 사용 (위치만 옮긴 경우는 제외).
         // 늘 앞으로만 간다: 시계가 빠른 기기가 찍은 값보다 작으면, 이 수정을 본 뒤 지운 것으로 오판된다.
         defect.contentUpdatedAt = Math.max(now, (Number(defect.contentUpdatedAt) || 0) + 1);
+        if (defect.noAtVal != null && sm && typeof sm.settleDefectNo === 'function') sm.settleDefectNo(defect); // 번호도 바뀌었으면 번호 시각
         if (journalContentChanged && typeof journalDefectChange === 'function') journalDefectChange('edit', defect);
         // 2026-10-21 오프라인(또는 서버에 닿지 않는 동안)에 고친 내용 — 올리기 전 다른 기기가 지웠어도 이 결함을 살린다.
         // 위치·배치만 옮긴 것은 여기 안 온다(touchDefectPositionUpdatedAt). 온라인 수정은 지금처럼 나중 삭제가 이긴다.
@@ -6028,11 +6060,22 @@ document.addEventListener('DOMContentLoaded', () => {
         return window.purgeDeletedDefectCodes();
     };
 
+    /** 갈래 기록이 없는 비파괴 항목·구역에 지금 값을 기준으로 적어 둔다 */
+    function settleNdtBranchBaselines(map, onlyKeys) {
+        const sm = window.BSA && window.BSA.syncMerge;
+        if (!map || !sm || typeof sm.settleNdtBranches !== 'function') return;
+        (onlyKeys || Object.keys(map)).forEach((k) => {
+            (map[k] || []).forEach((rec) => { if (rec && rec.id && !rec.brAt) sm.settleNdtBranches(rec); });
+        });
+    }
+
     // 비파괴 항목과 부동침하·부재처짐 구역 둘 다 이걸로 합친다(묘비 공용)
     function mergeNdtDataMaps(serverMap, localMap, serverDeleted, localDeleted, serverDeletedAt, localDeletedAt) {
         const result = window.BSA.syncMerge.mergeNdtDataMaps(
             serverMap, localMap, serverDeleted, localDeleted, serverDeletedAt, localDeletedAt
         );
+        // 2026-12-16 갈래(위치·번호·메모·사진·측정값) 기준 — 이후 바뀐 갈래만 나중 것으로 친다
+        settleNdtBranchBaselines(result.ndtData, Object.keys(serverMap || {}));
         handleRevivedRecords(result.revived, 'ndt', result.ndtData);
         return result;
     }

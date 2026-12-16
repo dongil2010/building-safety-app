@@ -33,10 +33,10 @@
     }
 
     function stampNow(rec, now, content) {
-        rec.updatedAt = now;
-        if (content) rec.contentUpdatedAt = now;
-        // 번호만 바꿨다 — 칸별 기록(fieldAt)은 그대로 맞다(sync-merge fieldTrackedThrough)
-        if (content && rec.fieldAt) rec.fieldAtThrough = now;
+        // 2026-12-16 번호만 바꿨다 — 내용 시각은 올리지 않는다(올리면 이 기기의 옛 내용이 다른 기기 수정을 덮는다).
+        // 내용 시각이 없는 옛 결함은 updatedAt이 그 노릇을 하므로 올리기 전 값을 적어 둔다. 번호 시각은 sync-merge가 값으로 알아챈다.
+        if (content && !(Number(rec.contentUpdatedAt) > 0) && Number(rec.updatedAt) > 0) rec.contentUpdatedAt = Number(rec.updatedAt);
+        rec.updatedAt = Math.max(Number(now) || 0, (Number(rec.updatedAt) || 0) + 1);
     }
 
     /**
@@ -92,16 +92,46 @@
      * otherPoolDefects: 같은 번호 공간의 다른 층 결함(외부 입면 등) — 읽기만
      * serverIds: 서버 층 문서에 있던 결함 id(Set)
      */
-    function resolveDefectNoConflicts(floorDefects, otherPoolDefects, serverIds, now) {
+    /**
+     * 2026-12-16 번호를 바꾼 것끼리·바꾼 것과 새 것이 겹치는 경우: A가 NO.01을 NO.04로 바꾸는 사이 B가 새 NO.04를 먼저 올리면
+     * 둘 다 서버에 있는 결함이라 위 규칙으로는 못 잡고 같은 번호가 둘 남았다.
+     * opts.serverItems(합치기 전 서버 목록)·opts.localBefore(합치기 전 이 기기 목록)를 주면, 서버와 번호가 달라진 칸
+     * (= 이 기기가 바꾼 번호)도 옮길 수 있는 것으로 본다. 먼저 올라가 있던 번호는 그대로 둔다.
+     * 합치기 전부터 이 기기에서 겹쳐 있던 번호는 사람이 일부러 준 것일 수 있어 손대지 않는다.
+     */
+    function mainNosById(list) {
+        const m = new Map();
+        (list || []).forEach(function (d) { if (d && d.id) m.set(d.id, mainOf(d.groupId ? (d.groupNo || d.no) : d.no)); });
+        return m;
+    }
+
+    function resolveDefectNoConflicts(floorDefects, otherPoolDefects, serverIds, now, opts) {
+        const o = opts || {};
+        const serverNos = o.serverItems ? mainNosById(o.serverItems) : null;
+        const localNos = o.localBefore ? mainNosById(o.localBefore) : null;
         const t = Number(now) || Date.now();
         const mine = defectUnits(floorDefects, serverIds);
         const others = defectUnits(otherPoolDefects, null);
         const taken = new Set();
         let max = 0;
+        if (serverNos && localNos) {
+            mine.forEach(function (u) {
+                if (u.local) return;
+                const known = u.members.filter(function (m) { return serverNos.has(m.id); });
+                u.renumbered = known.length > 0 && known.every(function (m) { return serverNos.get(m.id) !== u.main; });
+            });
+        }
+        const dupBefore = function (u) {
+            return !!localNos && mine.some(function (v) {
+                return v !== u && v.main === u.main
+                    && v.members.some(function (m) { return localNos.get(m.id) === u.main; })
+                    && u.members.some(function (m) { return localNos.get(m.id) === u.main; });
+            });
+        };
         others.forEach(function (u) { taken.add(u.main); max = Math.max(max, u.main); });
         mine.forEach(function (u) {
             max = Math.max(max, u.main);
-            if (!u.local || u.cad) taken.add(u.main);
+            if ((!u.local && !u.renumbered) || u.cad) taken.add(u.main);
         });
         manualSubMains(otherPoolDefects, null).forEach(function (m) { taken.add(m.main); max = Math.max(max, m.main); });
         manualSubMains(floorDefects, serverIds).forEach(function (m) {
@@ -109,10 +139,11 @@
             if (!m.local) taken.add(m.main);
         });
         const changes = [];
-        mine.filter(function (u) { return u.local && !u.cad; })
-            .sort(function (a, b) { return a.main - b.main || (a.firstId < b.firstId ? -1 : 1); })
+        mine.filter(function (u) { return (u.local || u.renumbered) && !u.cad; })
+            .sort(function (a, b) { return (a.local ? 1 : 0) - (b.local ? 1 : 0) || a.main - b.main || (a.firstId < b.firstId ? -1 : 1); })
             .forEach(function (u) {
                 if (!taken.has(u.main)) { taken.add(u.main); return; }
+                if (u.renumbered && dupBefore(u)) return;
                 max += 1;
                 const from = formatNo(u.main);
                 const to = formatNo(max);

@@ -12,7 +12,7 @@ const between = (a, b) => { const i = app.indexOf(a); const j = app.indexOf(b, i
 assert.ok(extractFunction(app, 'async function runPhotoJobsInBatches(').includes('await yieldToUiGesture()'), '사진 올리기');
 assert.ok(extractFunction(app, 'async function runPool(').includes('yieldToUiGesture'), '층 받기·도면');
 assert.ok(between('const queue = jobs.slice();', "report('photos', 0, jobs.length)").includes('await yieldToUiGesture()'), '사진 받기');
-assert.ok(between('for (const floorKey of floorsToSync) {\n                const floorBldg = findBuildingForFloorKey(floorKey);\n                const code = floorCodeFromFloorKey(floorKey, floorBldg);\n                if (!floorBldg || !code) continue;\n                if (floorsSkipWrite', 'await writeFloorSyncBundle(floorBldg, code);').includes('await yieldToUiGesture()'), '층 쓰기');
+assert.ok(between('if (floorsSkipWrite.has(floorKey) || !floorReadRev.has(floorKey)) return;', 'await writeFloorSyncBundle(floorBldg, code);').includes('await yieldToUiGesture()'), '층 쓰기');
 assert.ok(extractFunction(app, 'function renderSyncProgressUi(').includes('isRealtimeUiGestureBusy()'), '진행률 그리기');
 
 (async () => {

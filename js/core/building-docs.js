@@ -277,11 +277,27 @@
             return n;
         }
         var plan = planBuildingWrites(buildings, deletedIds, docs, { now: c.now, writeIdFor: c.writeIdFor, docMaxBytes: c.docMaxBytes, partBytes: c.partBytes, extraBytesFor: extraBytesFor });
-        var wrote = 0, skipped = 0;
+        var wrote = 0, skipped = 0, mergedAt = {};
         await runPool(plan, c.concurrency || 6, async function (item) {
             var ref = col.doc(item.id);
             var s = await ref.get({ source: 'server' });
             var cur = s.exists ? (s.data() || {}) : null;
+            // (리스너가 받아 둔 문서라도 아직 이 기기 자료에 반영 전일 수 있어, 내용이 다르면 늘 합친다)
+            // 2026-12-16 내가 합친 뒤에 다른 기기가 이 건물을 먼저 썼다(리스너가 늦게 옴) — 방금 읽은 서버 값과 칸별로 합쳐서 쓴다.
+            // 예전엔 서버 시각이 더 늦으면 내 수정을 안 쓰고도 「올라감」으로 지웠고, 내 시각이 더 늦으면 옛 주소·점검일이 든
+            // 건물 정보를 통째로 덮어써 남의 수정이 사라졌다.
+            if (item.kind === 'put' && cur && !cur.deleted && cur.h && cur.h !== item.h && typeof c.mergeFresh === 'function') {
+                var fresh = await resolveDoc(col, item.id, cur, c);
+                var mergedB = docBuilding(fresh) ? c.mergeFresh(docBuilding(fresh), item.id) : null;
+                if (mergedB) {
+                    mergedAt[item.id] = metaAt(mergedB);
+                    docs[item.id] = fresh;
+                    if (hashOf(mergedB) === cur.h) { skipped++; return; }
+                    buildings = buildings.map(function (b) { return b && b.id === item.id ? mergedB : b; });
+                    item = planBuildingWrites([mergedB], [], {}, { now: c.now, writeIdFor: c.writeIdFor, docMaxBytes: c.docMaxBytes, partBytes: c.partBytes, extraBytesFor: extraBytesFor })[0];
+                    if (item.at < (Number(cur.at) || 0)) { item.at = item.data.at = Number(cur.at) || 0; }
+                }
+            }
             // 2026-11-20 서버에 이미 같은 내용(같은 h)이 있으면 쓰지 않는다. 예전엔 기기가 서버 문서 목록을 아직 못 받았을 때
             // 건물 전부(101개)를 똑같은 내용으로 다시 써서, 모든 기기가 알림 101번을 하나씩 처리하느라 수십 초 렉이 났다.
             // (조각으로 써야 하는데 통째 문서인 경우는 다시 쓴다)
@@ -348,7 +364,7 @@
         }
         dataToSync.buildings = c.del();
         dataToSync.rootSplit = { v: 1, at: Number(c.now) || Date.now() };
-        return { wrote: wrote, skipped: skipped, planned: plan.length, migrated: mig.rootDeletes.length };
+        return { wrote: wrote, mergedAt: mergedAt, skipped: skipped, planned: plan.length, migrated: mig.rootDeletes.length };
     }
 
     var api = {

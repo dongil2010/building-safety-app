@@ -1638,7 +1638,9 @@
         if (!bldg || !mm || typeof mm.setRoundDate !== 'function') return;
         const d = (_editRoundDatesDraft && _editRoundDatesDraft.bldgId === bldg.id) ? _editRoundDatesDraft.dates : {};
         Object.keys(d).forEach((k) => { if (k !== selectedKey) mm.setRoundDate(bldg, k, d[k]); });
-        if (selectedDate) mm.setRoundDate(bldg, selectedKey, selectedDate);
+        // 2026-12-17 창에서 안 바꾼 점검일에 새 시각을 찍지 않는다 — 주소만 고쳐 저장해도 다른 기기가 바꾼 점검일을 옛 날짜로 되돌렸다
+        if (selectedDate && mm.getRoundDate(bldg, selectedKey) === selectedDate) mm.seedRoundDate(bldg, selectedKey);
+        else if (selectedDate) mm.setRoundDate(bldg, selectedKey, selectedDate);
     }
 
     // ── 2026-11-26 건물 수정창: 동별 준공일 ──
@@ -2580,6 +2582,17 @@
         }
     }
 
+    /** 입력창을 연 순간의 기록 — 저장할 때 창에서 실제로 바꾼 것만 골라낸다(sync-merge rebaseNdtForm) */
+    function rememberNdtFormBase(rec) {
+        window._ndtFormBase = rec && rec.id ? JSON.parse(JSON.stringify(rec)) : null;
+    }
+    function rebaseNdtFormSave(cur, next) {
+        const sm = window.BSA && window.BSA.syncMerge;
+        const base = window._ndtFormBase;
+        if (!cur || !next || !base || base.id !== cur.id || !sm || typeof sm.rebaseNdtForm !== 'function') return next;
+        return sm.rebaseNdtForm(base, cur, next);
+    }
+
     function openNdtModal(imgX, imgY, existingItem = null, extraOpts = null) {
         bindNdtDispDirectionPad();
         window._ndtFormHydrating = true;
@@ -2606,6 +2619,7 @@
         const statusEl = document.getElementById('ndtStatus');
         const damageStatusEl = document.getElementById('ndtDamageStatus');
 
+        rememberNdtFormBase(existingItem);
         if (existingItem) {
             if (pinIdEl) pinIdEl.value = existingItem.id;
             if (noEl) noEl.value = existingItem.no;
@@ -3225,7 +3239,10 @@
                     photoIds: ndtItemPhotoIds.slice(),
                     inspectorName: existing.inspectorName || window.state.userName || ''
                 };
+                const formRec = state.ndtData[key][idx];
+                state.ndtData[key][idx] = rebaseNdtFormSave(existing, formRec);
                 touchNdtUpdatedAt(state.ndtData[key][idx]);
+                rememberNdtFormBase(formRec); // 창에 지금 적힌 값 — 닫을 때 한 번 더 저장해도 남의 값을 덮지 않게
                 savedItem = state.ndtData[key][idx];
                 window._pendingNdtExtra = {
                     targetX: liveTargetX,
@@ -4412,6 +4429,7 @@
             const pt = group.points.find((p) => p.id === inp.dataset.pointId);
             if (!pt) return;
             const raw = inp.value;
+            if (raw === inp.defaultValue) return; // 창에서 안 건드린 칸 — 그 사이 받은 다른 기기 값을 옛 값으로 되돌리지 않는다
             const next = (raw === '' || raw == null) ? null : parseFloat(raw);
             if (next != null && isNaN(next)) return;
             const cur = isNdtDispLevelFilled(pt.level) ? Number(pt.level) : null;
@@ -4540,6 +4558,7 @@
             if (typeof markFloorKeyDirty === 'function') markFloorKeyDirty(`${state.currentBuildingId}_${state.currentFloor}`);
         }
         document.getElementById('ndtDispEditGroupId').value = group.id;
+        window._ndtDispEditBase = JSON.parse(JSON.stringify(group));
         document.getElementById('ndtDispGroupEditTitle').textContent = `${group.groupNo} 측정 구역 정보`;
         document.getElementById('ndtDispEditLocationType').value = group.locationType || '보';
         const lenEl = document.getElementById('ndtDispEditMeasureLength');
@@ -4834,6 +4853,7 @@
                     const pt = group.points.find((p) => p.id === inp.dataset.pointId);
                     if (!pt) return;
                     const raw = inp.value;
+                    if (raw === inp.defaultValue) return; // 안 건드린 칸은 지금 값 그대로
                     if (raw === '' || raw == null) {
                         pt.level = null;
                         return;
@@ -4849,6 +4869,7 @@
                     window.showToast('레벨값 형식을 확인해 주세요.', 'warning');
                     return;
                 }
+                const liveGroupFields = { locationType: group.locationType, measureLength: group.measureLength, levelUnit: group.levelUnit, color: group.color, hasMinorDamage: group.hasMinorDamage };
                 group.locationType = document.getElementById('ndtDispEditLocationType').value || '보';
                 group.measureLength = len;
                 const unitSelSave = document.getElementById('ndtDispEditLevelUnit');
@@ -4857,6 +4878,14 @@
                 if (colorVal) group.color = colorVal;
                 if (group.category === '부재변위') {
                     group.hasMinorDamage = !!document.getElementById('ndtDispEditHasMinorDamage')?.checked;
+                }
+                // 창을 연 뒤 다른 기기가 바꾼 칸은 창에서 안 고쳤으면 그 값을 따른다
+                const gb = window._ndtDispEditBase;
+                if (gb && gb.id === group.id) {
+                    Object.keys(liveGroupFields).forEach((k) => {
+                        const opened = k === 'locationType' ? (gb[k] || '보') : k === 'levelUnit' ? (gb[k] === 'mm' ? 'mm' : 'cm') : k === 'hasMinorDamage' ? !!gb[k] : gb[k];
+                        if (opened === group[k] && liveGroupFields[k] !== undefined) group[k] = liveGroupFields[k];
+                    });
                 }
                 touchNdtDispGroup(group);
                 setActiveNdtDispGroup(group);
@@ -5670,7 +5699,7 @@
      * (결함을 복제하지 않음: 같은 건물 데이터를 이어 쓰는 방식)
      */
     window.startNextSurveyRound = async function() {
-        const bldg = state.currentBuilding;
+        let bldg = state.currentBuilding;
         if (!bldg || !state.currentBuildingId) {
             window.showToast('건물을 먼저 선택해 주세요.', 'warning');
             return;
@@ -5711,8 +5740,12 @@
         // 2026-10-20 지난 회차 점검일을 그 회차 것으로 남겨 둔다(새 회차 날짜는 건물 수정에서 따로 정함)
         { const mm = window.BSA && window.BSA.buildingMetaMerge;
           if (mm && mm.seedRoundDate && mm.seedRoundDate(bldg, fromKey)) markBuildingMetaDirty(bldg); }
+        // 2026-12-16 회차가 층 칸 경로에 들어간다 — 바꾸기 전 칸을 고정(안 받아 둔 층의 마킹이 옛 칸에 남지 않게)
+        if (typeof window.pinFloorScopesOf === 'function') await window.pinFloorScopesOf([bldg]);
+        bldg = (window.state.buildings || []).find((b) => b && b.id === bldg.id) || bldg; // 기다리는 동안 바뀐 객체
         bldg.inspectionYear = next.year;
         bldg.inspectionPeriod = next.period;
+        markBuildingMetaDirty(bldg);
 
         const toRank = getSurveyRoundOrderRank(toKey);
         let droppedTwins = 0;
@@ -5927,7 +5960,7 @@
 
     /** 동 이름 지정/변경 — 건물 id·결함·도면·사진·회차는 그대로, dong/name만 바꾼다 */
     window.renameDongOfBuilding = async function(bldgId) {
-        const bldg = (window.state.buildings || []).find((b) => b && b.id === bldgId);
+        let bldg = (window.state.buildings || []).find((b) => b && b.id === bldgId);
         if (!bldg) { window.showToast('동을 찾을 수 없습니다.', 'warning'); return false; }
         const siteKey = getBuildingSiteName(bldg);
         const roundKey = getBuildingSurveyRoundKey(bldg);
@@ -5949,6 +5982,7 @@
         if (typeof window.pinSiteFloorScopesBeforeDongChange === 'function') {
             try { window.pinSiteFloorScopesBeforeDongChange(bldg); } catch (e) { console.warn('[층 칸] 현장 고정 실패:', e); }
         }
+        bldg = (window.state.buildings || []).find((b) => b && b.id === bldgId) || bldg; // 기다리는 동안 바뀐 객체
         bldg.siteName = siteKey;
         bldg.dong = dong;
         bldg.multiDong = true;

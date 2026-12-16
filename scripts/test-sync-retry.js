@@ -84,12 +84,16 @@ s = simulate(() => ({ code: 'storage/object-not-found' }), 24);
 assert.strictEqual(s.attempts, 1);
 
 // 일시 오류가 계속: 최대 6번 → 멈춤. 간격은 점점 길어짐(백오프)
-s = simulate(() => ({ code: 'unavailable' }), 24);
+s = simulate(() => ({ code: 'partial-failure' }), 24);
 assert.strictEqual(s.attempts, 6, 'transient attempts ' + s.attempts);
-assert.ok(s.parked);
 for (let i = 1; i < s.delays.length; i++) assert.ok(s.delays[i] > s.delays[i - 1], 'backoff grows ' + s.delays);
+// 2026-12-16 신호 문제는 멈추지 않는다(와이파이만 잡히는 곳은 「온라인 복귀」 이벤트가 안 온다) — 대신 간격이 3분까지 늘어난다
+s = simulate(() => ({ code: 'unavailable' }), 24);
+assert.ok(!s.parked, '신호 문제로 영구히 멈추지 않음');
+assert.ok(s.attempts > 100 && s.attempts < 24 * 60, '간격을 벌려 다시 해 봄: ' + s.attempts);
+assert.ok(Math.max(...s.delays) <= 3 * 60 * 1000 + 2000, '3분 안에는 다시 해 봄');
 // 새로고침해도 처음부터 다시 세지 않는다(기기 저장소)
-s = simulate(() => ({ code: 'unavailable' }), 24, { reloadEvery: 60000 });
+s = simulate(() => ({ code: 'partial-failure' }), 24, { reloadEvery: 60000 });
 assert.ok(s.attempts <= 6, 'reload attempts ' + s.attempts);
 
 // 일시 오류 2번 후 성공: 멈추지 않고 실패 수 초기화
@@ -125,7 +129,7 @@ assert.strictEqual(s.gate.state().fails, 0);
     assert.ok(t.fail('a', { code: 'storage/unauthorized' }).parked);
     assert.ok(!t.shouldTry('a'));
     let tries = 0;
-    for (let i = 0; i < 50; i++) { if (t.shouldTry('b')) { tries++; t.fail('b', { code: 'unavailable' }); } }
+    for (let i = 0; i < 50; i++) { if (t.shouldTry('b')) { tries++; t.fail('b', { code: 'upload-failed' }); } }
     assert.strictEqual(tries, 5);
     t.fail('c', { code: 'unavailable' }); t.ok('c');
     assert.ok(t.shouldTry('c'));
@@ -144,7 +148,8 @@ assert.strictEqual(s.gate.state().fails, 0);
     const st = memStorage();
     const t = R.createItemTracker({ storage: st, storageKey: 'p', maxAttempts: 5, baseMs: 0 });
     for (let i = 0; i < 20; i++) assert.ok(!t.fail('weak', { code: 'storage/retry-limit-exceeded' }).parked, '약한 신호로는 사진이 멈추지 않음');
-    for (let i = 0; i < 5; i++) t.fail('net', { code: 'unavailable' });
+    for (let i = 0; i < 20; i++) assert.ok(!t.fail('net', { code: 'unavailable' }).parked, '신호 문제로 사진이 멈추지 않음');
+    for (let i = 0; i < 5; i++) t.fail('net', { code: 'upload-failed' });
     t.fail('perm', { code: 'storage/unauthorized' });
     t.fail('miss', { code: 'missing-local-blob' });
     t.fail('q', { code: 'storage/quota-exceeded' });
@@ -158,9 +163,14 @@ assert.strictEqual(s.gate.state().fails, 0);
     assert.ok(!g.autoAllowed(), '백오프 중');
     assert.ok(g.clearNetworkBackoff());
     assert.ok(g.autoAllowed(), '인터넷 복귀 → 바로 다시');
-    for (let i = 0; i < 6; i++) g.fail({ code: 'unavailable' });
+    for (let i = 0; i < 6; i++) g.fail({ code: 'partial-failure' });
     assert.ok(g.isParked());
-    assert.ok(g.clearNetworkBackoff() && !g.isParked(), '통신 실패로 멈춘 것도 풀림');
+    now += 31 * 60 * 1000;
+    assert.ok(!g.isParked(), '원인 모르는 일시 오류는 30분 뒤 한 번 더');
+    assert.ok(g.clearNetworkBackoff() && !g.isParked(), '인터넷 복귀 → 풀림');
+    // 예전 버전이 신호 문제로 멈춰 둔 기기: 새 버전에서는 풀린 것으로
+    st.setItem('old', JSON.stringify({ fails: 6, parked: true, kind: 'network', at: now, nextAt: 0 }));
+    assert.ok(R.createGate({ storage: st, storageKey: 'old', now: () => now }).autoAllowed());
     g.fail({ code: 'permission-denied' });
     assert.ok(!g.clearNetworkBackoff() && g.isParked(), '권한 오류는 그대로');
     const app = fs.readFileSync(path.join(root, 'app.js'), 'utf8');
@@ -219,7 +229,7 @@ assert.strictEqual(s.gate.state().fails, 0);
     assert.ok(/if \(isSyncParked\(\)\) \{[\s\S]{0,200}return;/.test(syncFn), '멈춤이면 동기화 안 함');
     assert.ok(syncFn.includes('tryCrossTabLock'), '탭 사이 잠금');
     assert.ok(/if \(!cycleFailReason\) \{\s*_syncRetryFailCount = 0;/.test(syncFn), '일부 실패면 실패 수를 초기화하지 않음');
-    assert.ok(syncFn.includes("scheduleSyncRetryAfterError({ code: 'partial-failure'"), '일부 실패는 백오프');
+    assert.ok(syncFn.includes("scheduleSyncRetryAfterError({ code: cycleSignalError ? 'unavailable' : 'partial-failure'"), '일부 실패는 백오프');
     assert.ok(syncFn.includes('_tabLockRelease()'), '잠금 해제');
     const ret = app.slice(app.indexOf('async function runOfflineReturnSync('), app.indexOf('let _offlineRefreshState = null;'));
     assert.ok(ret.includes('g.autoAllowed()') && ret.includes('vg.autoAllowed()'), '자동 복귀 동기화는 백오프·멈춤을 따름');
@@ -228,7 +238,7 @@ assert.strictEqual(s.gate.state().fails, 0);
     assert.ok(up.includes('tracker.shouldTry(job.photoId)'), '멈춘 사진 건너뜀');
     assert.ok(!/idbDelete/.test(up), '올리기 실패로 기기 사진을 지우지 않음');
     const wf = app.slice(app.indexOf('async function writeFloorSyncBundle('), app.indexOf('function seedPhotoCacheFromUrlMap('));
-    assert.ok(/if \(n <= 2\) markFloorKeyDirty\(floorKey\)/.test(wf), '일지 때문에 다시 올리기는 1분에 2번까지');
+    assert.ok(/if \(n <= 2\) \{ markFloorKeyDirty\(floorKey\); return; \}/.test(app) && wf.includes('redirtyFloorChangedDuringWrite(floorKey'), '일지 때문에 다시 올리기는 1분에 2번까지');
     assert.ok(!/if \(res && res\.remaining\) markFloorKeyDirty\(floorKey\);/.test(wf), '예전 무제한 다시 표시 제거');
     // 진행률 일지: 남은 항목 이름을 돌려준다(원인 기록용)
     const SP = require(path.join(root, 'js', 'core', 'sync-progress.js'));

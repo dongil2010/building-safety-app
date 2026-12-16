@@ -64,7 +64,7 @@ vm.runInContext(sliceFn(app, 'async function heartbeatCompanySyncLease(') + slic
     assert.ok(/const lostLeaseFloorKeys = new Set\(\);/.test(sync));
     assert.ok(/heartbeatCompanySyncLease\(fl\.ref, fl\.info\)\.then\(\(st\) => \{\s*if \(st === 'lost'[^]*?lostLeaseFloorKeys\.add\(key\)/.test(sync), 'heartbeat가 잃은 층을 적음');
     // 층 쓰기 루프: 잠금 확인 → (잃었으면) 올릴 것 표시 남기고 건너뜀 → 그 다음에야 쓰기
-    const loopAt = sync.indexOf('if (floorsSkipWrite.has(floorKey) || !floorReadRev.has(floorKey)) continue;');
+    const loopAt = sync.indexOf('if (floorsSkipWrite.has(floorKey) || !floorReadRev.has(floorKey)) return;');
     assert.ok(loopAt > 0);
     const loop = sync.slice(loopAt, loopAt + 3000);
     const iCheck = loop.indexOf('isSyncLeaseStillMine(myFloorLease.ref, myFloorLease.info)');

@@ -39,7 +39,9 @@ const base = [
     assert.strictEqual(byId.b3x.no, 'NO.05-2', '결함표 추가행은 꼬리를 살려 같이 옮긴다');
     assert.strictEqual(byId.b3x.groupNo, 'NO.05');
     assert.strictEqual(byId.b4.no, 'NO.06');
-    assert.strictEqual(byId.b3.contentUpdatedAt, 999, '바꾼 번호가 서버에서 이기게 수정 시각을 올린다');
+    assert.strictEqual(byId.b3.updatedAt, 999, '바꾼 번호가 서버에서 이기게 수정 시각을 올린다');
+    assert.strictEqual(byId.b3.contentUpdatedAt, 320, '번호만 바꿨으니 내용 시각은 그대로 — 올리면 다른 기기의 내용 수정을 덮는다');
+    assert.strictEqual(merge.mergeDefectRecord({ id: 'b3', no: 'NO.03', contentUpdatedAt: 320, updatedAt: 320 }, byId.b3).no, 'NO.05', '바꾼 번호가 이긴다');
     assert.deepStrictEqual(changes.map((c) => c.from + '→' + c.to), ['NO.03→NO.05', 'NO.04→NO.06']);
     assert.strictEqual(api.describeChanges(changes), '결함 NO.03→NO.05 · 결함 NO.04→NO.06');
 
@@ -112,7 +114,7 @@ const base = [
     const app = fs.readFileSync(path.join(root, 'app.js'), 'utf8');
     const at = app.indexOf('function mergeFloorBundleIntoState(');
     const body = app.slice(at, app.indexOf('\n    }\n', at));
-    assert.ok(/resolveOfflineNoConflicts\(bldg, floorCode, markings, ndt\);\s*$/.test(body), '병합이 모두 끝난 뒤 마지막에');
+    assert.ok(/resolveOfflineNoConflicts\(bldg, floorCode, markings, ndt, defectsBefore\);\s*$/.test(body), '병합이 모두 끝난 뒤 마지막에');
     const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
     assert.ok(html.indexOf('js/core/no-conflict.js') > 0 && html.indexOf('js/core/no-conflict.js') < html.indexOf('src="app.js'));
 }

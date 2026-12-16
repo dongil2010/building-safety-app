@@ -9676,8 +9676,14 @@
     ['selectInspectionType', 'selectInspectionYear', 'selectInspectionPeriod'].forEach(id => {
         const sel = document.getElementById(id);
         if (sel) {
-            sel.addEventListener('change', () => {
+            sel.addEventListener('change', async () => {
                 if (window.state.currentBuilding) {
+                    // 2026-12-16 연도·반기가 층 칸 경로에 들어간다 — 바꾸기 전 칸을 고정
+                    if (id !== 'selectInspectionType' && typeof window.pinFloorScopesOf === 'function') {
+                        const before = window.state.currentBuilding;
+                        await window.pinFloorScopesOf([before]);
+                        if (!window.state.currentBuilding || window.state.currentBuilding.id !== before.id) return;
+                    }
                     if (id === 'selectInspectionType') window.state.currentBuilding.inspectionType = sel.value;
                     if (id === 'selectInspectionYear') window.state.currentBuilding.inspectionYear = sel.value;
                     if (id === 'selectInspectionPeriod') window.state.currentBuilding.inspectionPeriod = sel.value;

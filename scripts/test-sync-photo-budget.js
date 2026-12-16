@@ -52,6 +52,7 @@ function phaseCtx(state) {
         syncProgressFail: () => {},
         isSyncParked: () => !!state.parked,
         scheduleSyncRetryAfterError: (e) => { state.retry.push(e); },
+        schedulePhotoRetry: () => { state.photoRetry = (state.photoRetry || 0) + 1; },
         scheduleSyncToFirebase: (o) => { state.sync.push(o); }
     }, code);
 }
@@ -98,9 +99,9 @@ async function testBudget() {
     await ctx.run(['f1'], slow);
     finish(new Set(['f1']));
     await sleep(5);
-    assert.strictEqual(st.retry.length, 1, '백오프로 재시도');
-    assert.strictEqual(st.retry[0].code, 'partial-failure');
-    assert.strictEqual(st.sync.length, 0);
+    // 2026-12-17 사진 실패는 동기화 실패로 세지 않는다(6번 쌓이면 마킹까지 멈췄다) — 사진만 따로 다시
+    assert.strictEqual(st.retry.length, 0, '마킹 올리기 실패로 세지 않음');
+    assert.strictEqual(st.photoRetry, 1, '사진만 다시 예약');
 
     // 동기화 중에 끝나면 표시가 층 쓰기에 지워지지 않게 끝난 뒤 표시
     st = newState();
@@ -208,7 +209,8 @@ function testTrackerNotParkedByStall() {
 
 function testWiring() {
     const sync = extractFunction(app, 'async function syncStateToFirebase(');
-    assert.ok(sync.indexOf('runPhotoPhaseWithinBudget(') > 0 && sync.indexOf('runPhotoPhaseWithinBudget(') < sync.indexOf('await writeFloorSyncBundle(floorBldg, code);'), '동기화 사진 단계에 제한');
+    assert.ok(sync.indexOf('runPhotoPhaseWithinBudget(') > 0 && sync.indexOf('runPhotoPhaseWithinBudget(') > sync.indexOf('await writeFloorSyncBundle(floorBldg, code);'), '마킹을 먼저 올리고 사진은 그 뒤에');
+    assert.ok(sync.indexOf('runDrawingUploadPhase(') > sync.indexOf('await writeFloorSyncBundle(floorBldg, code);'), '도면도 마킹 뒤에');
     assert.ok(extractFunction(app, 'async function runOfflineReturnSync(').includes('runPhotoPhaseWithinBudget('), '오프라인 복귀도 층 올리기를 막지 않음');
 }
 

@@ -3152,10 +3152,11 @@
                     continue;
                 }
                 if (window._cloudSyncedPdfKeys.has(docId)) continue;
-                if (await cloudFloorDrawingPdfExists(b.id, floorCode)) continue;
+                // 2026-12-16 기기에 PDF가 있는 층만 서버를 확인한다 — 예전엔 PDF가 없는 층까지 동기화마다 모든 건물·모든 층을 서버에 물었다
                 let pdfDataUrl = pdfs[floorCode];
                 if (!pdfDataUrl) pdfDataUrl = await idbGet('floorDrawingPdfs', docId);
                 if (!pdfDataUrl) continue;
+                if (await cloudFloorDrawingPdfExists(b.id, floorCode)) continue;
                 if (!b.floorDrawingPdfs) b.floorDrawingPdfs = {};
                 b.floorDrawingPdfs[floorCode] = pdfDataUrl;
                 await uploadFloorDrawingPdf(b.id, floorCode, pdfDataUrl);
@@ -3293,6 +3294,8 @@
             }
             if (tracker) {
                 const r = tracker.fail(job.photoId, err || (lastErrMap && lastErrMap.get(job.photoId)) || { code: 'upload-failed', message: '사진 업로드 실패' });
+                // 일지에 없던 옛 사진도 적어 둔다 — 층을 다시 열지 않아도 사진만 다시 올린다
+                if (typeof journalRecord === 'function') journalRecord('photo', job.photoId, job.floorKey || '');
                 if (r.parked) {
                     console.warn(`[사진] ${job.photoId} 자동 올리기 멈춤(${r.kind}, ${r.n}번) — 기기 사본은 그대로 둡니다.`);
                     return;
@@ -3967,7 +3970,7 @@
                 }
                 if (_dirtyFloorKeys.size > 0) {
                     // 원격 스냅샷이 로컬 pending보다 먼저 적용되지 않게 — flush 끝날 때까지 차단
-                    _blockRemoteApplyUntilLocalFlush = true;
+                    holdRemoteApplyForLocalFlush();
                     scheduleSyncToFirebase({ skipMarkCurrent: true });
                     return;
                 }
@@ -4775,7 +4778,10 @@
             return await docRef.get({ source: 'server' });
         } catch (e) {
             if (isFirestoreQuotaError(e)) pauseFirestoreReads(SYNC_QUOTA_COOLDOWN_MS);
-            throw new Error('SERVER_READ_FOR_WRITE: 서버 문서를 읽지 못해 이번에는 쓰지 않습니다(다음에 다시) — ' + (e && e.message ? e.message : e));
+            const err = new Error('SERVER_READ_FOR_WRITE: 서버 문서를 읽지 못해 이번에는 쓰지 않습니다(다음에 다시) — ' + (e && e.message ? e.message : e));
+            // 2026-12-16 원래 오류 코드를 잃으면 굳은 연결 다시 붙이기(unavailable)와 신호 문제 판단이 작동하지 않는다
+            if (e && e.code) err.code = e.code;
+            throw err;
         }
     }
     /** 동기화 쓰기에 쓸 서버 기준 루트 문서: 리스너가 서버에서 받은 것이 있으면 그것, 없으면 서버에서 직접 */
@@ -4926,7 +4932,21 @@
     }
     /** 나눠 쓰기(js/core/building-docs.js writeSplit) — 건물 문서 먼저, 루트는 부르는 쪽이 마지막에 */
     async function writeBuildingDocsForSync(docRef, dataToSync, deletedIds, serverRaw) {
-        return buildingDocsApi().writeSplit(docRef, dataToSync, deletedIds, serverRaw, buildingDocsCtx());
+        return buildingDocsApi().writeSplit(docRef, dataToSync, deletedIds, serverRaw, Object.assign(buildingDocsCtx(), {
+            /** 쓰기 직전 서버의 건물 정보 + 이 기기 건물 → 칸별로 합친 것(이 기기에도 반영). 반환: 서버에 쓸 모양 */
+            mergeFresh: (serverB, id) => {
+                const i = (window.state.buildings || []).findIndex((b) => b && b.id === id);
+                if (i < 0) return null;
+                const local = window.state.buildings[i];
+                const merged = mergeBuildingsForSync([serverB], [local], [], captureBuildingDrawingAssetsById([local])).find((b) => b && b.id === id);
+                if (!merged) return null;
+                window.state.buildings[i] = merged;
+                if (state.currentBuildingId === id) refreshCurrentBuildingFromState();
+                const meta = sanitizeBuildingMetaForFirestore(merged);
+                meta.drawingFloorCodes = Array.from(collectKnownFloorCodesForBuilding(merged));
+                return JSON.parse(JSON.stringify(meta));
+            }
+        }));
     }
 
     // --- 옛 버전 앱의 동기화 차단 (2026-09-21) ---
@@ -5036,7 +5056,7 @@
     function unparkFixedSyncErrors() {
         const g = syncGate();
         if (!g || !g.isParked()) return;
-        if (/Field names must not be empty/.test(String((g.state() || {}).reason || ''))) {
+        if (/Field names must not be empty|Unsupported field value: undefined/.test(String((g.state() || {}).reason || ''))) {
             console.info('[동기화] 고쳐진 오류로 멈춰 있던 자동 올리기를 다시 시작합니다.');
             g.unpark();
         }
@@ -5078,6 +5098,10 @@
             return;
         }
         let cycleFailReason = '';
+        let cycleSignalError = false;      // 일부 층 실패가 신호 문제인가(그러면 「멈춤」으로 세지 않는다)
+        const blockedFloorKeys = new Set(); // 서버 칸을 다른 동이 쓰고 있어 올리지 않은 층
+        const dirtyAtStart = _dirtyFloorKeys.size;
+        const isSignalError = (e) => !!(syncRetryApi() && syncRetryApi().isNetworkError && syncRetryApi().isNetworkError(e));
         if (typeof syncProgressBegin === 'function') syncProgressBegin();
         ensureSyncMetaState();
         // 2026-11-05 잠금을 둘로 나눔:
@@ -5158,20 +5182,30 @@
             const currentKey = currentInspectionFloorKey();
             if (currentKey && !floorCandidates.includes(currentKey)) floorCandidates.unshift(currentKey);
             const floorsToSync = new Set();
-            for (const floorKey of floorCandidates) {
-                if (floorsToSync.size >= SYNC_DIRTY_FLOOR_BATCH_MAX && floorKey !== currentKey) continue;
+            // runPool은 일꾼 오류를 삼킨다 — 권한·한도 오류는 모아 두었다가 다시 던져 회차를 멈춘다
+            let fatalError = null;
+            const orFatal = (fn) => async (k) => { if (fatalError) return; try { await fn(k); } catch (e) { fatalError = fatalError || e; } };
+            const leaseFloor = async (floorKey) => {
                 const fb = findBuildingForFloorKey(floorKey);
                 const fc = floorCodeFromFloorKey(floorKey, fb);
                 const fRef = (fb && fc) ? getFloorScopeRef(fb, fc) : null;
                 const fLeaseRef = fRef ? getSyncLeaseDocRef(fRef) : null;
-                if (!fLeaseRef) continue;
+                if (!fLeaseRef) return;
                 const info = await tryAcquireSyncLease(fLeaseRef);
                 if (!info) {
                     busyFloorKeys.add(floorKey);
-                    continue;
+                    return;
                 }
                 floorLeases.set(floorKey, { ref: fLeaseRef, info });
                 floorsToSync.add(floorKey);
+            };
+            // 2026-12-16 층 잠금·읽기를 4개씩 동시에 — 한 층씩 차례로 하면 신호가 느릴수록 층 수만큼 늘어났다
+            const firstFloors = floorCandidates.slice(0, SYNC_DIRTY_FLOOR_BATCH_MAX);
+            await runPool(firstFloors, FLOOR_READ_CONCURRENCY, orFatal(leaseFloor));
+            if (fatalError) throw fatalError;
+            for (const floorKey of floorCandidates.slice(SYNC_DIRTY_FLOOR_BATCH_MAX)) {
+                if (floorsToSync.size >= SYNC_DIRTY_FLOOR_BATCH_MAX) break;
+                await leaseFloor(floorKey);
             }
             // 2026-11-06 진행률 창에 「지금 올리는 현장」으로 보인다. 남은 변경이 없는 층(보고 있는 층)은 현장별 줄에 안 잡힌다
             _syncActiveFloorKeys = new Set(floorsToSync);
@@ -5179,10 +5213,10 @@
             if (busyFloorKeys.size) {
                 console.info('[동기화] 다른 기기가 올리는 중인 층은 이번에 건너뜀(잠시 뒤 다시):', Array.from(busyFloorKeys));
             }
-            for (const floorKey of floorsToSync) {
+            await runPool(Array.from(floorsToSync), FLOOR_READ_CONCURRENCY, orFatal(async (floorKey) => {
                 const floorBldg = findBuildingForFloorKey(floorKey);
                 const code = floorCodeFromFloorKey(floorKey, floorBldg);
-                if (!floorBldg || !code) continue;
+                if (!floorBldg || !code) return;
                 // _lastFloorSnapData는 층 리스너가 마지막으로 받은 문서다. 층을 바꾸면
                 // window.state.currentFloor(=currentKey)는 즉시 바뀌지만 리스너 재구독
                 // (subscribeCurrentFloorSync)은 비동기라, 그 사이 이 캐시는 아직 "이전 층"
@@ -5207,44 +5241,89 @@
                 } catch (e) {
                     console.warn('[동기화] 층을 서버에서 읽지 못해 이번에는 쓰지 않습니다(다음에 다시):', floorKey, e && e.message);
                     floorsSkipWrite.add(floorKey);
+                    // 연결이 굳은 것이면 다시 붙인다 — 예전엔 건물 목록 읽기 실패 때만 했다
+                    if (isSignalError(e)) { cycleSignalError = true; window.bsaKickFirestoreNetworkIfStuck?.(e)?.catch?.(() => {}); }
                     if (syncRetryApi() && syncRetryApi().classify(e) === 'permanent') throw e;
                     // 2026-11-06 보고 있을 뿐 올릴 것이 없는 층의 읽기 실패는 올리기 실패가 아니다
                     if (_dirtyFloorKeys.has(floorKey)) {
                         if (!cycleFailReason) cycleFailReason = `층 읽기 실패(${floorKey}): ${(e && e.message) || e}`;
                         if (typeof syncProgressFail === 'function') syncProgressFail(floorKey, '서버에서 층을 읽지 못함 — 다음 동기화에서 다시');
                     }
-                    continue;
+                    return;
                 }
                 // 서버 층 칸을 다른 동이 쓰고 있으면 덮어쓰지 않는다(이 기기에 그 동 정보가 아직 없을 때 칸이 겹침)
                 if (readRes && readRes.bundle && readRes.bundle.buildingId && readRes.bundle.buildingId !== floorBldg.id) {
                     console.warn('[동기화] 이 층 칸은 다른 동 것이라 쓰지 않습니다:', floorKey, '←', readRes.bundle.buildingId);
                     floorsSkipWrite.add(floorKey);
-                    continue;
+                    blockedFloorKeys.add(floorKey);
+                    return;
                 }
                 floorReadRev.set(floorKey, readRes.rev);
                 floorServerItems.set(floorKey, ((readRes.bundle && readRes.bundle.markings && readRes.bundle.markings.items) || []).slice());
                 mergeFloorBundleIntoState(floorBldg, code, readRes.bundle);
-            }
+            }));
+            if (fatalError) throw fatalError;
 
-            // 사진/도면 업로드 (잠금 유지 + heartbeat)
-            const photoFailedFloors = await runPhotoPhaseWithinBudget(Array.from(floorsToSync), async () => {
-                const failed = await uploadInlineDefectPhotosForSync(subsetDefectsMap(window.state.defects, Array.from(floorsToSync)));
-                await uploadPendingJournalPhotos();
-                return failed;
-            });
-            const fieldRasterOnly = typeof isNativeAndroidApp === 'function' && isNativeAndroidApp() && !layoutIsPcLike();
-            if (!fieldRasterOnly) {
-                await uploadFloorDrawingPdfsForSync(window.state.buildings);
-                await ensureRasterTiersForSync(window.state.buildings);
-            }
-            await uploadFloorDrawingsForSync(window.state.buildings);
-            // 지운 기록의 클라우드 사진 — 보류 기간이 지났고 서버에서도 안 되살아난 것만(읽기만 하므로 기다리지 않는다)
-            processDeferredPhotoDeletes().catch((e) => console.warn('[사진] 미룬 삭제 처리 실패:', e));
             await hydrateLocalImagesFromIndexedDb();
             refreshCurrentBuildingFromState();
 
             // 사진/도면 업로드 동안 드래그가 시작됐으면 재병합·다시 그리기 전에 대기
             await waitForUiGestureIdle();
+
+            // 2026-12-16 층(마킹) 먼저 — 층마다 자기 잠금이 있어 회사 잠금을 기다릴 필요가 없다. 예전엔 다른 기기가 회사 잠금을 쥐고 있으면
+            // 최대 45초를 기다렸고, 이 기기가 층을 쓰는 동안 다른 기기들도 줄을 섰다.
+            // 층마다 잠금·버전 확인·쓰기가 따로라 4개 층씩 같이 올린다
+            await runPool(Array.from(floorsToSync), FLOOR_READ_CONCURRENCY, orFatal(async (floorKey) => {
+                const floorBldg = findBuildingForFloorKey(floorKey);
+                const code = floorCodeFromFloorKey(floorKey, floorBldg);
+                if (!floorBldg || !code) return;
+                if (floorsSkipWrite.has(floorKey) || !floorReadRev.has(floorKey)) return;   // 못 읽은 층은 쓰지 않음(올릴 것 표시 유지)
+                await yieldToUiGesture();
+                // 2026-12-02 B-4 펜싱: 잠금을 빼앗긴 층은 쓰지 않는다(올릴 것 표시를 남겨 다음 회차에 합친 뒤 다시)
+                const myFloorLease = floorLeases.get(floorKey);
+                if (lostLeaseFloorKeys.has(floorKey)
+                    || (myFloorLease && !(await isSyncLeaseStillMine(myFloorLease.ref, myFloorLease.info)))) {
+                    lostLeaseFloorKeys.add(floorKey);
+                    markFloorKeyDirty(floorKey);
+                    console.warn('[동기화] 층 잠금이 더 이상 이 기기 것이 아니라 쓰지 않음(다음에 합친 뒤 다시):', floorKey);
+                    if (typeof syncProgressFail === 'function') syncProgressFail(floorKey, '다른 기기가 같은 층을 올리는 중 — 합친 뒤 다시');
+                    return;
+                }
+                // 2026-10-16 쓰기 직전 서버 버전 재확인 — 읽은 뒤 다른 기기가 썼으면 다시 읽어 합친 뒤 쓴다(최대 3회)
+                const guard = window.BSA && window.BSA.floorSyncGuard;
+                const conf = await guard.confirmRevBeforeWrite(
+                    floorReadRev.get(floorKey),
+                    () => checkFloorRevOnServer(floorBldg, code),
+                    async () => {
+                        await new Promise((r) => setTimeout(r, 700));
+                        const again = await readFloorBundleForSync(floorBldg, code, null);
+                        floorServerItems.set(floorKey, ((again.bundle && again.bundle.markings && again.bundle.markings.items) || []).slice());
+                        mergeFloorBundleIntoState(floorBldg, code, again.bundle);
+                        return again.rev;
+                    },
+                    3
+                );
+                if (!conf.ok) {
+                    console.warn('[동기화] 서버 층이 계속 바뀌거나 확인되지 않아 이번에는 쓰지 않습니다(다음에 다시):', floorKey, conf.reason);
+                    // 2026-11-06 올릴 것이 없는 층(보고 있는 층)은 다른 사람이 쓰는 중이어도 실패가 아니다
+                    if (_dirtyFloorKeys.has(floorKey)) {
+                        if (!cycleFailReason) cycleFailReason = `층 버전 확인 실패(${floorKey}): ${conf.reason || ''}`;
+                        if (typeof syncProgressFail === 'function') syncProgressFail(floorKey, '다른 기기가 같은 층을 올리는 중 — 합친 뒤 다시');
+                    }
+                    return;
+                }
+                const lost = guard.lostServerIds(
+                    floorServerItems.get(floorKey),
+                    window.state.defects[floorKey] || [],
+                    (window.state.deletedDefectIds || {})[floorKey] || []
+                );
+                await writeFloorSyncBundle(floorBldg, code);
+                if (lost.length) {
+                    console.warn('[동기화] 서버에 있던 마킹이 삭제 기록 없이 빠졌습니다:', floorKey, lost);
+                    window.showToast(`주의: ${floorKey.split('_').slice(1).join('_')} 층에서 서버에 있던 마킹 ${lost.length}개가 빠졌습니다. 다른 기기 작업을 확인해 주세요.`, 'warning', 9000);
+                }
+            }));
+            if (fatalError) throw fatalError;
 
             // 2026-11-05 회사 잠금은 여기서부터(건물 목록 다시 읽기 → 층 문서·루트 문서 쓰기)만 쥔다.
             // 사진 올리는 동안엔 회사 잠금이 없었으니 다른 기기가 건물 정보를 바꿨을 수 있다 → 서버 것을 다시 읽어 합친다.
@@ -5271,6 +5350,8 @@
             if (typeof saveStateToLocalStorage === 'function') saveStateToLocalStorage();
             _suppressSyncOnSave = false;
 
+            // 이번에 실어 보낸 건물과 그때의 수정 시각 — 쓰는 동안 또 고친 건물은 대기 표시를 남긴다
+            const rootSentIds = new Map((window.state.buildings || []).filter((b) => b && b.id).map((b) => [b.id, Number(b.metaUpdatedAt || 0)]));
             const sanitizedBuildings = filterDeletedBuildings(window.state.buildings || [], mergedDeletedBuildings)
                 .map((b) => {
                     const meta = sanitizeBuildingMetaForFirestore(b);
@@ -5278,63 +5359,6 @@
                     return meta;
                 });
 
-            for (const floorKey of floorsToSync) {
-                const floorBldg = findBuildingForFloorKey(floorKey);
-                const code = floorCodeFromFloorKey(floorKey, floorBldg);
-                if (!floorBldg || !code) continue;
-                if (floorsSkipWrite.has(floorKey) || !floorReadRev.has(floorKey)) continue;   // 못 읽은 층은 쓰지 않음(올릴 것 표시 유지)
-                await yieldToUiGesture();
-                // 2026-12-02 B-4 펜싱: 잠금을 빼앗긴 층은 쓰지 않는다(올릴 것 표시를 남겨 다음 회차에 합친 뒤 다시)
-                const myFloorLease = floorLeases.get(floorKey);
-                if (lostLeaseFloorKeys.has(floorKey)
-                    || (myFloorLease && !(await isSyncLeaseStillMine(myFloorLease.ref, myFloorLease.info)))) {
-                    lostLeaseFloorKeys.add(floorKey);
-                    markFloorKeyDirty(floorKey);
-                    console.warn('[동기화] 층 잠금이 더 이상 이 기기 것이 아니라 쓰지 않음(다음에 합친 뒤 다시):', floorKey);
-                    if (typeof syncProgressFail === 'function') syncProgressFail(floorKey, '다른 기기가 같은 층을 올리는 중 — 합친 뒤 다시');
-                    continue;
-                }
-                // 2026-10-16 쓰기 직전 서버 버전 재확인 — 읽은 뒤 다른 기기가 썼으면 다시 읽어 합친 뒤 쓴다(최대 3회)
-                const guard = window.BSA && window.BSA.floorSyncGuard;
-                const conf = await guard.confirmRevBeforeWrite(
-                    floorReadRev.get(floorKey),
-                    () => checkFloorRevOnServer(floorBldg, code),
-                    async () => {
-                        await new Promise((r) => setTimeout(r, 700));
-                        const again = await readFloorBundleForSync(floorBldg, code, null);
-                        floorServerItems.set(floorKey, ((again.bundle && again.bundle.markings && again.bundle.markings.items) || []).slice());
-                        mergeFloorBundleIntoState(floorBldg, code, again.bundle);
-                        return again.rev;
-                    },
-                    3
-                );
-                if (!conf.ok) {
-                    console.warn('[동기화] 서버 층이 계속 바뀌거나 확인되지 않아 이번에는 쓰지 않습니다(다음에 다시):', floorKey, conf.reason);
-                    // 2026-11-06 올릴 것이 없는 층(보고 있는 층)은 다른 사람이 쓰는 중이어도 실패가 아니다
-                    if (_dirtyFloorKeys.has(floorKey)) {
-                        if (!cycleFailReason) cycleFailReason = `층 버전 확인 실패(${floorKey}): ${conf.reason || ''}`;
-                        if (typeof syncProgressFail === 'function') syncProgressFail(floorKey, '다른 기기가 같은 층을 올리는 중 — 합친 뒤 다시');
-                    }
-                    continue;
-                }
-                const lost = guard.lostServerIds(
-                    floorServerItems.get(floorKey),
-                    window.state.defects[floorKey] || [],
-                    (window.state.deletedDefectIds || {})[floorKey] || []
-                );
-                await writeFloorSyncBundle(floorBldg, code);
-                if (lost.length) {
-                    console.warn('[동기화] 서버에 있던 마킹이 삭제 기록 없이 빠졌습니다:', floorKey, lost);
-                    window.showToast(`주의: ${floorKey.split('_').slice(1).join('_')} 층에서 서버에 있던 마킹 ${lost.length}개가 빠졌습니다. 다른 기기 작업을 확인해 주세요.`, 'warning', 9000);
-                }
-            }
-            // 층 쓰기가 "올릴 것 있음"을 지웠다 — 사진을 못 올린 층은 다시 남겨 다음 동기화가 재시도하게 한다
-            if (photoFailedFloors && photoFailedFloors.size) {
-                if (!cycleFailReason) cycleFailReason = `사진 업로드 실패(${photoFailedFloors.size}개 층)`;
-                photoFailedFloors.forEach((k) => markFloorKeyDirty(k));
-                if (typeof syncProgressFail === 'function') photoFailedFloors.forEach((k) => syncProgressFail(k, '사진 업로드 실패 — 다시 시도'));
-                console.warn('[사진] 업로드 실패가 있어 다음 동기화에서 다시 올립니다:', Array.from(photoFailedFloors));
-            }
             let rootGuardData = null;
             let rootGuardRaw = null;
             const dataToSync = {
@@ -5414,6 +5438,7 @@
                 if (bdApi && bdApi.shouldSplit(rootGuardRaw || {}, dataToSync, { force: _rootForceSplit })) {
                     const r = await writeBuildingDocsForSync(docRef, dataToSync, mergedDeletedBuildings, rootGuardRaw || {});
                     if (r.wrote || r.migrated) console.info('[건물 문서] 나눠 씀:', r);
+                    Object.keys(r.mergedAt || {}).forEach((id) => rootSentIds.set(id, r.mergedAt[id]));
                     const S = rootDocShardsApi();
                     // 남은 공통 칸(삭제 기록 등)이 그래도 크면 조각으로
                     if (S) {
@@ -5438,6 +5463,37 @@
                 }
             }
             if (csPerKey) await writeCompanySettingsPerKey(docRef, rootGuardData);
+            // 회사 잠금은 여기까지 — 사진·도면을 올리는 동안 다른 기기를 기다리게 하지 않는다
+            await releaseCompanySyncLease(leaseRef, leaseInfo);
+            leaseInfo = null;
+            let clearedPendingCloudSyncEarly = false;
+            (window.state.buildings || []).forEach((b) => { if (b && b._pendingCloudSync && rootSentIds.has(b.id) && rootSentIds.get(b.id) === Number(b.metaUpdatedAt || 0)) { delete b._pendingCloudSync; clearedPendingCloudSyncEarly = true; } });
+
+            // 2026-12-16 사진·도면은 마킹·건물 정보를 다 올린 뒤에. 길어지면 뒤에서 계속(runPhotoPhaseWithinBudget·runDrawingUploadPhase)
+            const photoSigBefore = new Map(Array.from(floorsToSync).map((k) => [k, floorPhotoUrlSig(k)]));
+            const photoFailedFloors = await runPhotoPhaseWithinBudget(Array.from(floorsToSync), async () => {
+                const failed = await uploadInlineDefectPhotosForSync(subsetDefectsMap(window.state.defects, Array.from(floorsToSync)));
+                await uploadPendingJournalPhotos();
+                return failed;
+            });
+            const fieldRasterOnly = typeof isNativeAndroidApp === 'function' && isNativeAndroidApp() && !layoutIsPcLike();
+            await runDrawingUploadPhase(async () => {
+                if (!fieldRasterOnly) {
+                    await uploadFloorDrawingPdfsForSync(window.state.buildings);
+                    await ensureRasterTiersForSync(window.state.buildings);
+                }
+                await uploadFloorDrawingsForSync(window.state.buildings);
+            });
+            // 지운 기록의 클라우드 사진 — 보류 기간이 지났고 서버에서도 안 되살아난 것만(읽기만 하므로 기다리지 않는다)
+            processDeferredPhotoDeletes().catch((e) => console.warn('[사진] 미룬 삭제 처리 실패:', e));
+            // 사진 주소가 새로 생긴 층은 한 번 더 올려 주소를 싣는다
+            photoSigBefore.forEach((sig, k) => { if (sig !== floorPhotoUrlSig(k)) markFloorKeyDirty(k); });
+            // 사진을 못 올린 층은 다시 남겨 다음 동기화가 재시도하게 한다
+            if (photoFailedFloors && photoFailedFloors.size) {
+                schedulePhotoRetry(); // 사진만 따로 다시 — 마킹 올리기 실패로 세지 않는다
+                if (typeof syncProgressFail === 'function') photoFailedFloors.forEach((k) => syncProgressFail(k, '사진 업로드 실패 — 다시 시도'));
+                console.warn('[사진] 업로드 실패가 있어 다음 동기화에서 다시 올립니다:', Array.from(photoFailedFloors));
+            }
             clearSyncErrorRetryTimer();
             // 2026-10-20 일부가 실패한 회차는 성공으로 치지 않는다 — 예전엔 여기서 실패 수를 0으로 돌리고
             // 남은 층 때문에 곧바로(~3.5초) 전체 동기화를 다시 돌려, 같은 실패를 끝없이 반복하며 읽기·쓰기를 태웠다.
@@ -5445,13 +5501,9 @@
                 _syncRetryFailCount = 0;
                 const g = syncGate(); if (g) g.ok();
             }
-            let clearedPendingCloudSync = false;
-            (window.state.buildings || []).forEach((b) => {
-                if (b && b._pendingCloudSync) {
-                    delete b._pendingCloudSync;
-                    clearedPendingCloudSync = true;
-                }
-            });
+            // 2026-12-16 이번에 실은 건물만 대기 표시를 푼다(위 clearedPendingCloudSyncEarly) — 예전엔 올리는 동안 고친 이름·주소·점검일까지
+            // 「올라감」으로 지워서 다음에 또 고칠 때까지 서버에 안 올라갔다
+            const clearedPendingCloudSync = clearedPendingCloudSyncEarly;
             // 해제를 로컬에도 반영한다. 직전 저장(업로드 전)은 플래그가 true인 상태로 기록돼
             // 있어서, 여기서 다시 쓰지 않으면 다음 실행 때 shouldKeepLocal()이 무조건 로컬을
             // 이기게 해 다른 기기의 더 최신 건물 메타 수정을 되돌린다.
@@ -5548,9 +5600,7 @@
                 await releaseCompanySyncLease(leaseRef, leaseInfo);
                 leaseInfo = null;
             }
-            for (const fl of floorLeases.values()) {
-                await releaseCompanySyncLease(fl.ref, fl.info);
-            }
+            await Promise.all(Array.from(floorLeases.values()).map((fl) => releaseCompanySyncLease(fl.ref, fl.info)));
             floorLeases.clear();
             _syncActiveFloorKeys = new Set();
             setTimeout(() => { isRemoteSyncing = false; }, 400);
@@ -5559,7 +5609,7 @@
             // 일부 실패: 곧바로 다시 돌리지 않고 백오프(연속이면 멈춤)
             if (cycleFailReason && !_syncRetryTimer && !isSyncParked()) {
                 _syncPending = false;
-                scheduleSyncRetryAfterError({ code: 'partial-failure', message: cycleFailReason });
+                scheduleSyncRetryAfterError({ code: cycleSignalError ? 'unavailable' : 'partial-failure', message: cycleFailReason });
             }
             if (typeof scheduleSyncProgressRender === 'function') scheduleSyncProgressRender();
             // 온라인 복귀 flush 시도가 끝나면 원격 적용 재개 (실패해도 무한 차단하지 않음.
@@ -5567,8 +5617,10 @@
             if (_blockRemoteApplyUntilLocalFlush) {
                 _blockRemoteApplyUntilLocalFlush = false;
             }
-            const onlyBusyFloorsLeft = busyFloorKeys.size > 0 && _dirtyFloorKeys.size > 0
-                && Array.from(_dirtyFloorKeys).every((k) => busyFloorKeys.has(k));
+            const onlyBusyFloorsLeft = (busyFloorKeys.size > 0 || blockedFloorKeys.size > 0) && _dirtyFloorKeys.size > 0
+                && Array.from(_dirtyFloorKeys).every((k) => busyFloorKeys.has(k) || blockedFloorKeys.has(k));
+            // 2026-12-16 층이 많아 남은 것은 쉬지 않고 이어서 — 예전엔 5개 층마다 3~5초씩 쉬었다(줄어들고 있을 때만: 같은 실패를 맴돌지 않게)
+            const continueNow = !cycleFailReason && !_syncPending && _dirtyFloorKeys.size > 0 && _dirtyFloorKeys.size < dirtyAtStart;
             if (_dirtyFloorKeys.size === 0) {
                 clearOfflinePendingFlush();
             } else if (onlyBusyFloorsLeft) {
@@ -5577,7 +5629,7 @@
                     _floorBusyRetryTimer = setTimeout(() => {
                         _floorBusyRetryTimer = null;
                         if (typeof scheduleSyncToFirebase === 'function') scheduleSyncToFirebase({ skipMarkCurrent: true });
-                    }, SYNC_FLOOR_BUSY_RETRY_MS);
+                    }, busyFloorKeys.size ? SYNC_FLOOR_BUSY_RETRY_MS : 5 * 60 * 1000);
                 }
             } else if (!_syncPending && !_syncRetryTimer && navigator.onLine !== false && !isSyncParked()) {
                 // 배치에 못 들어간 overflow dirty를 이어서 flush
@@ -5594,6 +5646,7 @@
                 } else {
                     // isRemoteSyncing이 400ms 뒤에 풀리므로, 즉시 재호출하지 않고 디바운스로 이어간다.
                     setTimeout(() => {
+                        if (continueNow && !_syncDebounceTimer) { syncStateToFirebase(); return; }
                         if (typeof scheduleSyncToFirebase === 'function') {
                             scheduleSyncToFirebase({ skipMarkCurrent: true });
                         }

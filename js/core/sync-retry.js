@@ -43,12 +43,17 @@
     // 통신 오류로 보는 것(실패로는 센다) — 인터넷이 다시 연결되면 clearNetworkBackoff가 대기·멈춤을 푼다
     var NETWORK_CODES = NETWORK_STALL_CODES.concat(['unavailable', 'deadline-exceeded']);
 
+    /** 신호 문제일 때 다시 해 보는 간격의 상한 */
+    var NETWORK_CAP_MS = 3 * 60 * 1000;
+    /** 원인을 모르는 일시 오류로 멈췄을 때 다시 한 번 해 보기까지 */
+    var TRANSIENT_PARK_MS = 30 * 60 * 1000;
+
     function codeOf(err) { return String((err && err.code) || '').toLowerCase(); }
     function msgOf(err) { return String((err && err.message) || (typeof err === 'string' ? err : '') || ''); }
     function isNetworkError(err) {
         if (!err) return false;
         if (NETWORK_CODES.indexOf(codeOf(err)) >= 0) return true;
-        return /Failed to fetch|NetworkError|network error|ERR_INTERNET_DISCONNECTED|ERR_NETWORK_CHANGED|client is offline/i.test(msgOf(err));
+        return /Failed to get document from server|Failed to fetch|NetworkError|network error|ERR_INTERNET_DISCONNECTED|ERR_NETWORK_CHANGED|client is offline/i.test(msgOf(err));
     }
 
     function classify(err) {
@@ -94,10 +99,18 @@
             return mem;
         }
         function save() { writeJson(o.storage, keyOf(o.storageKey), mem); }
+        /** 멈춤이 아직 유효한가 — 예전 버전이 신호 문제로 멈춘 것은 풀린 것으로, 원인을 모르는 일시 오류는 30분마다 한 번씩 다시 해 본다 */
+        function parkedNow() {
+            load();
+            if (!mem.parked) return false;
+            if (mem.kind === 'network') return false;
+            if (mem.kind === 'permanent' || mem.kind === 'quota') return true;
+            return now() - (Number(mem.at) || 0) < TRANSIENT_PARK_MS;
+        }
         load();
         return {
             state: function () { return Object.assign({}, load()); },
-            isParked: function () { return !!load().parked; },
+            isParked: parkedNow,
             /** 실패 기록 → { parked, delayMs, kind } */
             fail: function (err, reason) {
                 load();
@@ -109,9 +122,12 @@
                 // 2026-11-24 신호 문제로 멈춘 것은 인터넷이 다시 연결되면(clearNetworkBackoff) 저절로 풀린다
                 if (kind === 'transient' && isNetworkError(err)) mem.kind = 'network';
                 if (kind === 'auth') (o.refreshAuth || refreshAuthToken)();
-                if (kind === 'permanent' || mem.fails >= max) mem.parked = true;
+                // 2026-12-16 신호 문제로는 멈추지 않는다 — 와이파이는 잡히는데 인터넷이 안 되는 곳에서는 「온라인 복귀」 이벤트가 안 와서
+                // 6번(1~2분) 실패하고 멈춘 올리기가 앱을 껐다 켜도 안 풀렸다. 닿지 않은 요청은 요금도 없다. 간격만 최대 3분까지 늘린다.
+                var net = mem.kind === 'network';
+                if (kind === 'permanent' || (!net && mem.fails >= max)) mem.parked = true;
                 var delay = mem.parked ? 0 : backoffMs(mem.fails - 1, {
-                    baseMs: o.baseMs, capMs: o.capMs, random: o.random
+                    baseMs: o.baseMs, capMs: net ? Math.min(o.capMs || NETWORK_CAP_MS, NETWORK_CAP_MS) : o.capMs, random: o.random
                 });
                 if (kind === 'quota' && !mem.parked) delay = Math.max(delay, o.quotaMinMs || 120000);
                 mem.nextAt = mem.parked ? 0 : now() + delay;
@@ -137,7 +153,7 @@
                 return true;
             },
             /** 자동 트리거(온라인·포커스·시작)가 지금 돌려도 되는지 — 멈췄거나 백오프 중이면 false */
-            autoAllowed: function () { load(); return !mem.parked && now() >= (mem.nextAt || 0); }
+            autoAllowed: function () { return !parkedNow() && now() >= (mem.nextAt || 0); }
         };
     }
 
@@ -164,7 +180,7 @@
             },
             fail: function (id, err) {
                 load();
-                if (NETWORK_STALL_CODES.indexOf(codeOf(err)) >= 0) {
+                if (NETWORK_STALL_CODES.indexOf(codeOf(err)) >= 0 || (classify(err) === 'transient' && isNetworkError(err))) {
                     return { parked: false, kind: 'transient', n: (map[id] && map[id].n) || 0 };
                 }
                 var kind = classify(err);

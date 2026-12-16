@@ -844,6 +844,7 @@
             return map;
         };
 
+        if (typeof window.followSiteRename === 'function') window.followSiteRename();
         const selectedSiteKey = window.state.dashboardSiteKey || null;
         const selectedRoundKey = window.state.dashboardRoundKey || null;
         if (selectedSiteKey && selectedRoundKey) {
@@ -3956,6 +3957,8 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
 
         const mode = focusSection === 'drawing' ? 'drawing' : 'info';
         window.currentEditingBuilding = bldg;
+        window._editBldgFormBase = null;
+        setTimeout(() => { if (window.currentEditingBuilding && window.currentEditingBuilding.id === bldg.id) rememberEditBuildingForm(bldg.id); }, 0);
         window.selectedEditUploadedDrawings = [];
         window._editDrawingTargetFloor = null;
         window.editDrawingPreviewManualOrder = false;
@@ -5150,12 +5153,45 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         save: replaceFloorDrawingFromEditor
     };
 
+    // 2026-12-17 수정 창을 열어 둔 사이 다른 기기가 고친 이름·주소·점검일을, 창에 남은 옛 값으로 되돌리지 않게 한다.
+    // 열었을 때 값(_editBldgFormBase)에서 안 바뀐 칸은 사람이 안 건드린 칸 → 새로 받은 값을 창에도 보여 주고 저장 때도 그 값을 쓴다.
+    const EDIT_BLDG_INPUTS = {
+        siteName: 'inputEditBuildingSiteName', dong: 'inputEditBuildingDong', address: 'inputEditBuildingAddress', inspector: 'inputEditBuildingInspector',
+        contactPhone: 'inputEditBuildingContactPhone', floors: 'inputEditBuildingFloors', date: 'inputEditBuildingDate',
+        structureType: 'inputEditBuildingStructureType', completionDate: 'inputEditBuildingCompletionDate', notes: 'inputEditBuildingNotes'
+    };
+    function rememberEditBuildingForm(id) {
+        const v = {};
+        Object.entries(EDIT_BLDG_INPUTS).forEach(([k, el]) => { const e = document.getElementById(el); if (e) v[k] = e.value; });
+        window._editBldgFormBase = { id, v };
+    }
+    function liveEditBuildingValue(b, k) {
+        if (k === 'siteName') return getBuildingSiteName(b);
+        if (k === 'dong') return getBuildingDongLabel(b);
+        if (k === 'date') return (typeof getBuildingInspectionDate === 'function' && getBuildingInspectionDate(b, getBuildingSurveyRoundKey(b))) || b.date || '';
+        return b[k] == null ? '' : String(b[k]);
+    }
+    function followLiveBuildingInEditForm(live) {
+        const base = window._editBldgFormBase;
+        if (!base || !live || base.id !== live.id) return;
+        Object.entries(EDIT_BLDG_INPUTS).forEach(([k, el]) => {
+            const e = document.getElementById(el);
+            if (!e || base.v[k] === undefined || e.value !== base.v[k] || document.activeElement === e) return;
+            const now = liveEditBuildingValue(live, k);
+            if (!now || now === e.value) return;
+            e.value = now;
+            base.v[k] = e.value;
+        });
+    }
+
     // Save Edit Building & Merge New Drawings Action
     const btnSaveEditBuilding = document.getElementById('btnSaveEditBuilding');
     if (btnSaveEditBuilding) {
         btnSaveEditBuilding.addEventListener('click', async () => {
-            const bldg = window.currentEditingBuilding;
+            let bldg = window.currentEditingBuilding;
             if (!bldg) return;
+            // 저장을 누른 순간의 기준값(기다리는 동안 창 값이 새로 받은 것으로 바뀔 수 있다)
+            const formBase = (window._editBldgFormBase && window._editBldgFormBase.id === bldg.id) ? Object.assign({}, window._editBldgFormBase.v) : null;
             if (await blockSaveForUnassignedDrawingFloors(window.selectedEditUploadedDrawings)) return;
 
             const siteNameInput = document.getElementById('inputEditBuildingSiteName');
@@ -5166,6 +5202,12 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             if (!siteName) {
                 window.showToast('현장명을 입력해 주세요.', 'warning');
                 if (siteNameInput) siteNameInput.focus();
+                return;
+            }
+            if (!multiDong && getBuildingDongLabel(bldg)
+                && filterActiveBuildings(window.state.buildings || [], window.state.deletedBuildingIds)
+                    .some((b) => b && b.id !== bldg.id && getBuildingSiteName(b) === getBuildingSiteName(bldg) && getBuildingDongLabel(b))) {
+                window.showToast('이 현장에는 다른 동이 있어 단일 건물로 바꿀 수 없습니다.', 'warning', 5000);
                 return;
             }
             if (multiDong && dong) {
@@ -5363,6 +5405,26 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
 
             // Update building metadata
             const prevSiteName = getBuildingSiteName(bldg);
+            // 2026-12-16 현장 이름·점검 연도·반기도 층 칸 경로에 들어간다 — 바꾸기 전에 이 건물과 같이 바뀔 건물의 칸을 고정
+            const siteRenamed = !!prevSiteName && prevSiteName !== siteName;
+            const roundChanged = prevRoundKey !== `${inspectionYear}_${inspectionPeriod}`;
+            let renameSiblings = [];
+            if (siteRenamed) {
+                const sibs = filterActiveBuildings(window.state.buildings || [], window.state.deletedBuildingIds)
+                    .filter((b) => b && b.id !== bldg.id && getBuildingSiteName(b) === prevSiteName);
+                // 이 건물만 바꾸면 같은 현장의 다른 동·지난 회차가 옛 이름으로 남아 현장이 둘로 갈라진다
+                if (sibs.length && await window.appConfirm(
+                    `현장 이름을 「${prevSiteName}」 → 「${siteName}」(으)로 바꿉니다.\n\n같은 현장의 다른 동·회차 ${sibs.length}개도 함께 바꿀까요?\n함께 바꾸지 않으면 현장이 둘로 나뉘어 보입니다.`,
+                    { title: '현장 이름 변경', okText: '모두 바꾸기', cancelText: '이 건물만' }
+                )) renameSiblings = sibs;
+            }
+            if ((siteRenamed || roundChanged) && typeof window.pinFloorScopesOf === 'function') {
+                const roundSibs = roundChanged
+                    ? filterActiveBuildings(window.state.buildings || [], window.state.deletedBuildingIds)
+                        .filter((b) => b && b.id !== bldg.id && [prevSiteName, siteName].includes(getBuildingSiteName(b)) && getBuildingSurveyRoundKey(b) === prevRoundKey)
+                    : [];
+                await window.pinFloorScopesOf([bldg].concat(Array.from(new Set(renameSiblings.concat(roundSibs)))));
+            }
             // 2026-12-11 동 이름·여러 동 설정이 바뀌면 층 칸(…/dongs/{동})이 바뀌어 마킹이 사라졌다 — 바꾸기 전 칸 고정
             if (prevSiteName === siteName && (getBuildingDongLabel(bldg) !== normalizeDongLabel(dong) || bldg.multiDong !== !!multiDong)) {
                 if (typeof window.pinFloorScopeBeforeDongRename === 'function') {
@@ -5372,20 +5434,33 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                     try { window.pinSiteFloorScopesBeforeDongChange(bldg); } catch (e) { console.warn('[층 칸] 현장 고정 실패:', e); }
                 }
             }
+            // 2026-12-17 위에서 서버 확인·도면 처리를 기다리는 동안 동기화가 목록의 건물을 새 객체로 바꿨으면 그 객체에 적는다 —
+            // 옛 객체에 적으면 고친 이름·주소·점검일이 저장되지 않고 사라진다
+            {
+                const live = (window.state.buildings || []).find((b) => b && b.id === bldg.id);
+                if (live && live !== bldg) {
+                    ['floorDrawings', 'floorDrawingPdfs', 'floorDrawingTiers', 'floorDrawingSources', 'floorsList', 'drawingFloorCodes',
+                        'floorsOrderManual', 'floorsOrderUpdatedAt', 'floorPdfUpdatedAt', 'floorPdfRemovedAt', 'floorDxfAt'].forEach((k) => { if (bldg[k] !== undefined) live[k] = bldg[k]; });
+                    bldg = live;
+                    window.currentEditingBuilding = live;
+                }
+            }
+            // 저장을 누른 뒤 기다리는 동안 들어온 남의 수정: 이 창에서 안 바꾼 칸은 지금 값을 둔다
+            const keepIfUntouched = (k, v) => (formBase && formBase[k] !== undefined && String(v == null ? '' : v) === formBase[k].trim() && bldg[k] != null && bldg[k] !== '') ? bldg[k] : v;
             bldg.siteName = siteName;
             bldg.dong = dong;
             bldg.multiDong = !!multiDong;
             bldg.name = composeBuildingStorageName(siteName, dong);
             bldg.siteVaultKey = siteVaultDocId(siteName);
-            bldg.address = address;
-            bldg.inspector = inspector;
-            bldg.contactPhone = contactPhone;
-            bldg.floors = floors;
+            bldg.address = keepIfUntouched('address', address);
+            bldg.inspector = keepIfUntouched('inspector', inspector);
+            bldg.contactPhone = keepIfUntouched('contactPhone', contactPhone);
+            bldg.floors = keepIfUntouched('floors', floors);
             // 2026-10-20 회차별 점검일 — 이 칸은 고른 회차의 점검일. 다른 회차 날짜는 아래 목록에서 따로 저장.
             const editRoundDateKey = `${inspectionYear}_${inspectionPeriod}`;
             const editRoundDatePrev = (typeof getBuildingInspectionDate === 'function') ? (getBuildingInspectionDate(bldg, editRoundDateKey) || '') : '';
             applyEditRoundDates(bldg, editRoundDateKey, date);
-            bldg.date = date;
+            bldg.date = keepIfUntouched('date', date);
             bldg.inspectionType = inspectionType;
             bldg.inspectionYear = inspectionYear;
             bldg.inspectionPeriod = inspectionPeriod;
@@ -5441,7 +5516,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             if (siteKey && window.state.dashboardSiteKey === siteKey) {
                 window.state.dashboardRoundKey = newRoundKey;
             }
-            bldg.structureType = structureType;
+            bldg.structureType = keepIfUntouched('structureType', structureType);
             const prevFacilityGrade = bldg.facilityGrade || '';
             bldg.facilityGrade = facilityGrade;
             if (inArr && inArr !== bldg) inArr.facilityGrade = facilityGrade;
@@ -5466,11 +5541,19 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             const dongCompletionMine = applyEditDongCompletionDates(bldg);
             bldg.completionDate = dongCompletionMine != null ? dongCompletionMine : completionDate;
             if (inArr && inArr !== bldg) inArr.completionDate = bldg.completionDate;
-            bldg.notes = notes;
+            bldg.notes = keepIfUntouched('notes', notes);
             setSiteMultiDongFlag(siteName, multiDong);
-            if (prevSiteName && prevSiteName !== siteName) {
-                // 현장명을 바꾼 경우 이전 키에 남은 형제 동은 건드리지 않음
-            }
+            // 기다리는 동안 동기화가 건물 객체를 바꿨을 수 있다 — id로 지금 객체를 찾아 바꾼다
+            renameSiblings.forEach(({ id }) => {
+                const sib = (window.state.buildings || []).find((b) => b && b.id === id);
+                if (!sib) return;
+                const sibDong = getBuildingDongLabel(sib);
+                sib.siteName = siteName;
+                sib.name = composeBuildingStorageName(siteName, sibDong);
+                sib.siteVaultKey = siteVaultDocId(siteName);
+                markBuildingMetaDirty(sib);
+            });
+            if (siteRenamed && typeof window.noteSiteRename === 'function') window.noteSiteRename({ siteName: prevSiteName }, { siteName });
 
             // Save state & sync
             syncBuildingDrawingFloorCodes(bldg);

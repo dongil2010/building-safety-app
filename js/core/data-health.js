@@ -752,12 +752,16 @@
         rec.positionUpdatedAt = ts;
         // 사진 목록도 되살린 쪽이 이기게 — 안 찍으면 병합이 서버의 (사진을 지운) 목록을 택한다
         rec.photosUpdatedAt = ts;
+        // 2026-12-16 번호 시각도 지금으로 — 백업 때의 옛 시각이 남으면 병합에서 서버의 지금 번호에 진다(sync-merge getDefectNoUpdatedAt)
+        delete rec.noAt;
+        delete rec.noAtVal;
         return rec;
     }
 
     function stampRestoredNdt(rec, now) {
         if (!rec) return rec;
         rec.updatedAt = now || Date.now();
+        delete rec.brAt; // 2026-12-16 갈래 시각도 지금으로(sync-merge settleNdtBranches)
         return rec;
     }
 

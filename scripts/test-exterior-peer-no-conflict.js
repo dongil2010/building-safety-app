@@ -18,6 +18,7 @@ const app = fs.readFileSync(path.join(root, 'app.js'), 'utf8').replace(/\r\n/g, 
 const src = [
     'function refreshExteriorPeerFloorsFromServer(',
     'async function refreshExteriorPeerFloorsOnce(',
+    'function reconcileFloorAlign(',
     'function mergeFloorDefectsOnlyIntoState(',
     'function resolveExteriorDefectNoConflicts('
 ].map((h) => extractFunction(app, h)).join('\n');

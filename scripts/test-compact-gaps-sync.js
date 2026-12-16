@@ -15,7 +15,7 @@ function fn(name) {
         else if (app[i] === '}' && --depth === 0) return app.slice(start, i + 1);
     }
 }
-const names = ['stripDefectNoSuffix', 'formatDefectNoSeq', 'applyDefectGroupNumbering', 'stampDefectNumberChanged',
+const names = ['stripDefectNoSuffix', 'formatDefectNoSeq', 'applyDefectGroupNumbering', 'stampDefectNumberChanged', 'stampDefectNoNow', 'keepDefectContentStamp',
     'healStaleDefectGroupNos', 'findDefectMarkingNumberGaps', 'compactDefectMarkingNumberGaps'];
 const window = {};
 const api = new Function('window', names.map(fn).join('\n') + '\nreturn {' + names.join(',') + '};')(window);

@@ -119,7 +119,7 @@ const mk = (id, no, extra) => Object.assign({ id, no, defectType: '균열', comp
 // ---- 앱 정리 함수가 직접 준 하위번호를 건드리지 않음
 const names = ['parseDefectNoParts', 'parseDefectSortNoValue', 'stripDefectNoSuffix', 'formatDefectNoSeq',
     'applyDefectGroupNumbering', 'normalizeDefectGroupNos', 'normalizeAllDefectGroupNos', 'repairLegacyMarkingSuffixGroups',
-    'stampDefectNumberChanged', 'healStaleDefectGroupNos', 'findDefectMarkingNumberGaps', 'compactDefectMarkingNumberGaps'];
+    'stampDefectNumberChanged', 'stampDefectNoNow', 'keepDefectContentStamp', 'healStaleDefectGroupNos', 'findDefectMarkingNumberGaps', 'compactDefectMarkingNumberGaps'];
 const win = {};
 const A = new Function('window', names.map((n) => extractFunction(app, 'function ' + n + '(')).join('\n')
     + '\nreturn {' + names.join(',') + '};')(win);

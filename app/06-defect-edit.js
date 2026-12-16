@@ -2613,12 +2613,25 @@
                 const numChanged = String(prev.no || '') !== String(d.no || '') || String(prev.cadNo || '') !== String(d.cadNo || '');
                 if (numChanged) {
                     d.updatedAt = bsaStampAfter(Math.max(Number(d.updatedAt) || 0, Number(prev.updatedAt) || 0));
-                    d.contentUpdatedAt = Math.max(d.updatedAt, (Number(d.contentUpdatedAt) || 0) + 1, (Number(prev.contentUpdatedAt) || 0) + 1);
+                    // 내용 시각은 그대로(stampDefectNumberChanged와 같은 이유) — 번호는 번호 시각으로 따로 합친다
+                    if (typeof stampDefectNoNow === 'function') stampDefectNoNow(d);
                     if (d.groupId || d.groupNo) d.groupUpdatedAt = bsaStampAfter(Math.max(Number(d.groupUpdatedAt) || 0, Number(prev.groupUpdatedAt) || 0));
                 }
                 if (!br.content && !numChanged && (br.position || br.photos || br.group)) d.updatedAt = bsaStampAfter(d.updatedAt);
             }
         });
+        // 2026-12-16 「마킹 맞추기」를 되돌렸거나 다시 실행했으면 그것도 기록 — 다른 기기 마킹과 좌표 기준이 어긋나지 않게
+        const MA = window.BSA && window.BSA.markingAlign;
+        const back = (MA && typeof MA.detectAlignReversal === 'function' && window.state.floorAlignLog)
+            ? MA.detectAlignReversal(window.state.floorAlignLog[key], beforeList, afterList, bsaSyncNow()) : null;
+        if (back) {
+            window.state.floorAlignLog[key] = window.state.floorAlignLog[key].concat([back]);
+            // 맞추기를 물린 것은 사람이 마킹을 옮긴 것이 아니다 — 지금 시각을 찍으면 다른 기기가 그 사이 옮긴 자리를 덮는다
+            afterById.forEach((d, id) => {
+                const p = beforeById.get(id);
+                if (p && Number(p.positionUpdatedAt) > 0) d.positionUpdatedAt = Number(p.positionUpdatedAt) + 1;
+            });
+        }
         beforeById.forEach((d, id) => {
             if (afterById.has(id)) return;
             trackDefectDeletion(key, id, d);

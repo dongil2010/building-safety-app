@@ -31,7 +31,7 @@
         'ndtData', 'ndtDisplacementGroups', 'ndtDrawingRefs', 'deletedNdtIds', 'deletedNdtAt',
         'drawingMemos', 'deletedMemoIds', 'deletedMemoAt',
         'sketchMemos', 'deletedSketchIds', 'deletedSketchAt',
-        'guideShapes', 'deletedGuideShapeIds', 'deletedGuideShapeAt',
+        'guideShapes', 'deletedGuideShapeIds', 'deletedGuideShapeAt', 'floorAlignLog',
         'structMembers', 'deletedStructMemberIds', 'deletedStructMemberAt'
     ];
 

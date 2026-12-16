@@ -275,7 +275,7 @@ async function readView(db, root) {
     assert.ok(/cannot be called with an empty path\/i\.test\(st\.reason/.test(app), '이 버그로 멈춘 기기는 한 번 풀어 줌');
     assert.ok(/bdApi\.shouldSplit\(rootGuardRaw \|\| \{\}, dataToSync, \{ force: _rootForceSplit \}\)/.test(app), '루트 쓰기 분기');
     assert.ok(/writeBuildingDocsForSync\(docRef, dataToSync, mergedDeletedBuildings, rootGuardRaw \|\| \{\}\)/.test(app));
-    assert.ok(/buildingDocsApi\(\)\.writeSplit\(docRef, dataToSync, deletedIds, serverRaw, buildingDocsCtx\(\)\)/.test(app));
+    assert.ok(/buildingDocsApi\(\)\.writeSplit\(docRef, dataToSync, deletedIds, serverRaw, Object\.assign\(buildingDocsCtx\(\), \{[\s\S]{0,200}mergeFresh:/.test(app), '쓰기 직전 서버 값과 합침');
     assert.ok(/fields: \['deletedBuildingIds'\]/.test(app), '남은 큰 공통 칸은 조각');
     assert.ok(/const guardData = await expandRootDocData\(docRef, rootGuardRaw, \{ strict: true \}\);/.test(app), '쓰기 전 확인 = 펼친 보기(엄격)');
     assert.ok(/listenBuildingMetaDocs\(docId\);/.test(app) && /_bldgMetaUnsub\(\);/.test(app), '건물 문서 리스너·해제');

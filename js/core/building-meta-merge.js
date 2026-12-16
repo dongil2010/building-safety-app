@@ -35,7 +35,9 @@
         // 회차별 보고서/결함위치도 작성완료 표시(round-done.js) — 2026-10-21
         'roundDone',
         // 서버 층 칸(dongs/b_{id}) 고정 — 같은 이름 건물을 지워도 칸이 바뀌지 않게(2026-12-02, getFloorScopeRef)
-        'floorScopeDong'
+        'floorScopeDong',
+        // 현장 이름·회차를 바꾸기 전의 서버 층 칸(sites/{현장}/rounds/{회차}) 고정 — 2026-12-16, getFirestoreSiteKey·getFirestoreRoundKey
+        'floorScopeSite', 'floorScopeRound'
     ];
 
     function metaUpdatedAt(bldg) {

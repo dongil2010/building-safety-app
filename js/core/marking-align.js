@@ -250,6 +250,139 @@
         return { a: A, b: B, tx: p.x, ty: p.y };
     }
 
+    // ---- 2026-12-16 층마다 「마킹 맞추기」 기록 — 옛 도면에서 작업한 기기와 합칠 때 좌표 기준을 맞춘다 ----
+    // 예전엔 A가 도면을 바꾸고 마킹을 맞춘 뒤, 아직 옛 도면을 보던 B가 옮기거나 새로 찍은 마킹이 옛 좌표 그대로 새 도면에 남았다.
+    // 기록 한 건: { id, at, T:{a,b,c,d,e,f}, s:{ d:1 결함, n:1 비파괴 } }. 층 묶음(pack.alignLog)과 state.floorAlignLog에 같이 둔다.
+    // 서버 사본과 기기 사본에 적용된 기록이 다르면, 합치기 전에 빠진 변환을 적용해 같은 도면 좌표로 만든다.
+    function matrixOf(T) { return { a: T.a, b: T.b, c: mC(T), d: mD(T), e: T.e, f: T.f }; }
+
+    function invertTransform(T) {
+        if (!T) return null;
+        var m = matrixOf(T);
+        var det = m.a * m.d - m.b * m.c;
+        if (!isFinite(det) || Math.abs(det) < 1e-12) return null;
+        return {
+            a: m.d / det, b: -m.b / det, c: -m.c / det, d: m.a / det,
+            e: (m.c * m.f - m.d * m.e) / det, f: (m.b * m.e - m.a * m.f) / det
+        };
+    }
+
+    function validAlignLog(log) {
+        return (Array.isArray(log) ? log : []).filter(function (e) {
+            return e && e.id && e.T && isNum(e.T.a) && isNum(e.T.b) && isNum(e.T.e) && isNum(e.T.f);
+        });
+    }
+
+    function makeAlignEntry(T, scope, at, id) {
+        var s = scope || {};
+        return {
+            id: id || ('al_' + Number(at || Date.now()).toString(36) + '_' + Math.random().toString(36).slice(2, 8)),
+            at: Number(at) || Date.now(),
+            T: matrixOf(T),
+            s: { d: s.d ? 1 : 0, n: s.n ? 1 : 0 }
+        };
+    }
+
+    function mapBySteps(x, y, steps, kind) {
+        var p = { x: x, y: y };
+        (steps || []).forEach(function (st) { if (st.s && st.s[kind]) p = applyPoint(st.T, p.x, p.y); });
+        return p;
+    }
+
+    /**
+     * 같은 마킹의 좌표로 확인: 이미 같은 도면 좌표인데 기록만 없는 경우(이 기능 전 버전이 올린 층 등)에 변환을 두 번 하지 않게 한다.
+     * 반환: 'same' 이미 같은 좌표 · 'moved' 변환하면 맞음 · '' 알 수 없음
+     */
+    function alignEvidence(fromList, toList, steps, kind) {
+        var to = new Map((toList || []).filter(function (r) { return r && r.id; }).map(function (r) { return [r.id, r]; }));
+        var raw = 0, moved = 0;
+        (fromList || []).forEach(function (r) {
+            var o = r && to.get(r.id);
+            if (!o) return;
+            [['x', 'y'], ['targetX', 'targetY'], ['boxX', 'boxY']].forEach(function (k) {
+                if (!isNum(r[k[0]]) || !isNum(r[k[1]]) || !isNum(o[k[0]]) || !isNum(o[k[1]])) return;
+                if (Math.hypot(r[k[0]] - o[k[0]], r[k[1]] - o[k[1]]) < 0.06) raw++;
+                var p = mapBySteps(r[k[0]], r[k[1]], steps, kind);
+                if (Math.hypot(p.x - o[k[0]], p.y - o[k[1]]) < 0.06) moved++;
+            });
+        });
+        if (raw > moved) return 'same';
+        return moved > 0 ? 'moved' : '';
+    }
+
+    /**
+     * 서버·기기 기록을 견줘 각 사본에 적용할 변환을 정한다.
+     *  - 한쪽에만 더 있으면 다른 쪽에 그만큼 적용.
+     *  - 두 기기가 같은 옛 도면에서 따로 맞췄으면 나중에 맞춘 쪽을 따르고, 진 쪽 좌표는 자기 변환을 되돌린 뒤 이긴 변환을 적용.
+     * serverLog가 undefined면 이 기능 전 버전이 쓴 층 — 좌표로 확인될 때만 변환한다.
+     * lists: { server:{d,n}, local:{d,n} }
+     */
+    function planAlignReconcile(serverLog, localLog, lists) {
+        var sl = validAlignLog(serverLog), ll = validAlignLog(localLog);
+        var k = 0;
+        while (k < sl.length && k < ll.length && sl[k].id === ll[k].id) k++;
+        var su = sl.slice(k), lu = ll.slice(k);
+        var plan = { server: [], local: [], log: ll };
+        if (!su.length && !lu.length) return plan;
+        var undo = function (list) {
+            return list.slice().reverse().map(function (e) { return { T: invertTransform(e.T), s: e.s }; });
+        };
+        var localWins;
+        if (!su.length) localWins = true;
+        else if (!lu.length) localWins = false;
+        else {
+            var sa = su[su.length - 1], la = lu[lu.length - 1];
+            localWins = la.at > sa.at || (la.at === sa.at && la.id > sa.id);
+        }
+        var steps = localWins ? undo(su).concat(lu) : undo(lu).concat(su);
+        if (steps.some(function (st) { return !st.T; })) return plan;
+        plan.log = localWins ? ll : sl;
+        var L = lists || {};
+        var from = (localWins ? L.server : L.local) || {}, to = (localWins ? L.local : L.server) || {};
+        var out = steps.map(function (st) { return { T: st.T, s: { d: st.s && st.s.d, n: st.s && st.s.n } }; });
+        // 한 종류로 알 수 없으면 다른 종류의 판단을 따른다 — 결함이 이미 맞춰져 있으면 같이 옮긴 비파괴도 맞춰진 것이다(두 번 옮기지 않게)
+        var evs = {};
+        ['d', 'n'].forEach(function (kind) { evs[kind] = alignEvidence(from[kind], to[kind], steps, kind); });
+        ['d', 'n'].forEach(function (kind) {
+            var ev = evs[kind] || evs[kind === 'd' ? 'n' : 'd'];
+            if (ev === 'same' || (ev === '' && localWins && serverLog === undefined)) {
+                out.forEach(function (st) { st.s[kind] = 0; });
+            }
+        });
+        out = out.filter(function (st) { return st.s.d || st.s.n; });
+        if (localWins) plan.server = out; else plan.local = out;
+        return plan;
+    }
+
+    function applyAlignSteps(steps, kind, fn) {
+        (steps || []).forEach(function (st) { if (st.s && st.s[kind]) fn(st.T); });
+    }
+
+    /**
+     * 되돌리기·다시 실행으로 마킹 전체가 마지막 맞추기 전 좌표로 돌아갔는지 — 맞으면 되돌린 변환 기록을 돌려준다.
+     * (기록을 안 남기면 이 기기 좌표는 옛 도면인데 다른 기기 마킹만 변환돼 서로 어긋난다)
+     */
+    function detectAlignReversal(log, beforeList, afterList, at, scope) {
+        var l = validAlignLog(log);
+        if (!l.length) return null;
+        var last = l[l.length - 1];
+        var kind = scope === 'n' ? 'n' : 'd';
+        var kx = kind === 'n' ? 'boxX' : 'x', ky = kind === 'n' ? 'boxY' : 'y';
+        var inv = last.s && last.s[kind] ? invertTransform(last.T) : null;
+        if (!inv) return null;
+        var before = new Map((beforeList || []).filter(function (d) { return d && d.id; }).map(function (d) { return [d.id, d]; }));
+        var hit = 0, total = 0;
+        (afterList || []).forEach(function (d) {
+            var b = d && before.get(d.id);
+            if (!b || !isNum(b[kx]) || !isNum(b[ky]) || !isNum(d[kx]) || !isNum(d[ky])) return;
+            total++;
+            var p = applyPoint(inv, b[kx], b[ky]);
+            if (Math.hypot(p.x - d[kx], p.y - d[ky]) < 0.1 && Math.hypot(b[kx] - d[kx], b[ky] - d[ky]) > 0.1) hit++;
+        });
+        if (!hit || hit < total * 0.8) return null;
+        return makeAlignEntry(inv, { d: kind === 'd', n: kind === 'n' }, at);
+    }
+
     var POS_KEYS = ['x', 'y', 'targetX', 'targetY', 'boxX', 'boxY', 'areaX1', 'areaY1', 'areaX2', 'areaY2', 'areaAngle'];
     var POS_LIST_KEYS = ['areaPoints', 'areaDrawings', 'points'];
 
@@ -1159,6 +1292,11 @@
         snapshotPositions: snapshotPositions,
         restorePositions: restorePositions,
         hasPosition: hasPosition,
+        invertTransform: invertTransform,
+        makeAlignEntry: makeAlignEntry,
+        planAlignReconcile: planAlignReconcile,
+        applyAlignSteps: applyAlignSteps,
+        detectAlignReversal: detectAlignReversal,
         tintGhostPixels: tintGhostPixels
     };
     if (typeof module !== 'undefined' && module.exports) module.exports = api;

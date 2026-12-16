@@ -54,9 +54,11 @@ assert.match(app, /const fLeaseRef = fRef \? getSyncLeaseDocRef\(fRef\) : null;/
     const photo = app.indexOf('uploadInlineDefectPhotosForSync(', s);
     const companyLease = app.indexOf('leaseInfo = await acquireCompanySyncLease(leaseRef);', s);
     const floorWrite = app.indexOf('await writeFloorSyncBundle(floorBldg, code);', s);
-    assert.ok(s > 0 && photo > s && companyLease > photo, '회사 잠금은 사진 업로드 뒤에 잡는다');
-    assert.ok(floorWrite > companyLease, '층 문서 쓰기는 회사 잠금 안에서');
-    assert.ok(app.indexOf('floorLeases.set(floorKey', s) < photo, '층 잠금은 층을 읽기 전에');
+    // 2026-12-16 층(마킹) → 건물 정보(회사 잠금) → 사진·도면 순서. 회사 잠금은 건물 정보를 쓰는 동안만 쥔다
+    const companyRelease = app.indexOf('await releaseCompanySyncLease(leaseRef, leaseInfo);', companyLease);
+    assert.ok(s > 0 && floorWrite > s && companyLease > floorWrite, '층 문서는 회사 잠금을 기다리지 않고 먼저 쓴다');
+    assert.ok(companyRelease > companyLease && photo > companyRelease, '사진을 올리는 동안 회사 잠금을 쥐지 않는다');
+    assert.ok(app.indexOf('floorLeases.set(floorKey', s) < app.indexOf('await readFloorBundleForSync(', s), '층 잠금은 층을 읽기 전에');
 }
 assert.doesNotMatch(app, /leaseInfo\.serverData/);
 assert.match(rules, /match \/syncLeases\/\{leaseId\} \{[\s\S]*allow read, write: if isCompanyMember\(companyId\);/);

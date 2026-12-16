@@ -1530,16 +1530,15 @@
         if (o.ndt) {
             ((state.ndtData && state.ndtData[floorKey]) || []).forEach((it) => {
                 if (!it || !MA.hasPosition(it)) return;
-                MA.transformNdtItem(it, T);
-                if (typeof touchNdtUpdatedAt === 'function') touchNdtUpdatedAt(it);
-                else it.updatedAt = Date.now();
+                // 2026-12-16 시각은 「바로 다음」으로만 — 지금 시각을 찍으면 다른 기기가 그 전에 옮기거나 지운 것을 이겨 버린다(기록: alignLog)
+                window.BSA.syncMerge.transformNdtKeepingStamps(it, (r) => MA.transformNdtItem(r, T), 1);
+                if (it.id && typeof journalRecord === 'function') journalRecord('ndt', it.id, floorKey);
                 out.ndt++;
             });
             ((state.ndtDisplacementGroups && state.ndtDisplacementGroups[floorKey]) || []).forEach((g) => {
                 if (!g || !MA.hasPosition(g)) return;
-                MA.transformDispGroup(g, T);
-                if (typeof touchNdtDispGroup === 'function') touchNdtDispGroup(g);
-                else g.updatedAt = Date.now();
+                window.BSA.syncMerge.transformNdtKeepingStamps(g, (r) => MA.transformDispGroup(r, T), 1);
+                if (g.id && typeof journalRecord === 'function') journalRecord('ndt', g.id, floorKey);
                 out.ndt++;
             });
         }
@@ -2610,12 +2609,18 @@
         let nDef = 0;
         ((state.defects && state.defects[floorKey]) || []).forEach((d) => {
             if (!d || !MA.hasPosition(d)) return;
+            const posAt = Number(d.positionUpdatedAt) || 0;
             MA.transformDefect(d, T);
             if (typeof touchDefectPositionUpdatedAt === 'function') touchDefectPositionUpdatedAt(d);
+            // 2026-12-16 위치 시각은 「바로 다음」으로만 — 다른 기기가 그 전에 옮긴 자리는 alignLog로 변환해 살린다(reconcileFloorAlign)
+            d.positionUpdatedAt = posAt + 1;
             nDef++;
         });
         const extra = moveFloorExtrasByTransform(floorKey, T, { ndt: moveNdt, struct: st.moveStruct });
         const nNdt = extra.ndt, nStruct = extra.struct;
+        if (!state.floorAlignLog) state.floorAlignLog = {};
+        state.floorAlignLog[floorKey] = (state.floorAlignLog[floorKey] || [])
+            .concat([MA.makeAlignEntry(T, { d: true, n: !!moveNdt }, bsaSyncNow())]);
         // 행·열 선도 같은 변환으로 — 마킹만 옮기면 선과 어긋나 행·열 위치가 틀어진다
         let gridMoved = false;
         if (st.moveGrid) {

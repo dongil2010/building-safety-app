@@ -198,6 +198,7 @@
         let changed = false;
         const g = syncGate(); if (g && typeof g.clearNetworkBackoff === 'function' && g.clearNetworkBackoff()) changed = true;
         const t = photoRetryTracker(); if (t && typeof t.clearNetworkBackoff === 'function' && t.clearNetworkBackoff()) changed = true;
+        _photoRetryN = 0;
         if (changed) {
             _syncRetryFailCount = 0;
             _photoSyncUploadFailCount.clear();
@@ -430,6 +431,8 @@
                 if (typeof saveStateToLocalStorage === 'function') saveStateToLocalStorage();
                 _suppressSyncOnSave = false;
                 refreshCurrentBuildingFromState();
+                // 건물 정보가 바뀌어 보던 층의 서버 칸이 달라졌으면 그 칸으로 다시 구독(같은 칸이면 아무것도 안 함)
+                if (typeof subscribeCurrentFloorSync === 'function') subscribeCurrentFloorSync();
 
                 if (state.currentBuildingId) {
                     const activeBldg = (window.state.buildings || []).find(b => b.id === state.currentBuildingId);
@@ -744,7 +747,9 @@
                 // settings는 다른 Firestore 호출(enablePersistence 포함)보다 먼저여야 한다.
                 try {
                     const isNativeApp = !!(window.Capacitor && typeof window.Capacitor.isNativePlatform === 'function' && window.Capacitor.isNativePlatform());
-                    db.settings(isNativeApp ? { experimentalForceLongPolling: true } : { experimentalAutoDetectLongPolling: true });
+                    // 2026-12-17 ignoreUndefinedProperties: 건물 정보에 빈 값(undefined) 하나만 있어도 쓰기가 거절되고 「잘못된 값」 영구 오류로
+                    // 그 기기의 올리기가 전부 멈췄다(다음 회차 만들기 뒤 locationMapLegendBox)
+                    db.settings(Object.assign({ ignoreUndefinedProperties: true }, isNativeApp ? { experimentalForceLongPolling: true } : { experimentalAutoDetectLongPolling: true }));
                 } catch (err) {
                     console.warn('Firestore 연결 방식 설정 실패:', err);
                 }
@@ -759,6 +764,7 @@
                         }
                     });
                 }
+                installFirestoreTimeouts();
                 startSingleTabHeartbeat();
                 if (firebase.auth) {
                     auth = firebase.auth();
@@ -783,6 +789,48 @@
      * 2026-12-14 Firestore가 「오프라인」으로 굳었을 때(기기는 온라인인데 서버 읽기가 unavailable) 연결을 끊었다 다시 붙인다.
      * 30초에 한 번만. 대기 중인 쓰기는 기기 캐시에 남아 다시 붙으면 그대로 올라간다.
      */
+    /**
+     * 2026-12-17 서버 읽기·잠금(트랜잭션)에 시간 제한. SDK는 연결이 굳으면 실패도 안 하고 영원히 기다린다 — 끊겼다 붙은 직후
+     * 읽기 하나가 굳으면 동기화가 「진행 중」인 채로 남아 앱을 다시 열 때까지 아무것도 안 올라갔다.
+     * 넘으면 unavailable로 실패시켜 연결을 다시 붙이고 재시도한다. 느린 통신에서 큰 층을 받다 끊기지 않게, 이어서 넘을 때마다 두 배로(최대 2분).
+     */
+    const FS_READ_TIMEOUT_MS = 20000;
+    let _fsReadTimeouts = 0;
+    function installFirestoreTimeouts() {
+        if (!db || db.__bsaTimeouts) return;
+        db.__bsaTimeouts = true;
+        const guard = (run, label) => {
+            const ms = Math.min(120000, FS_READ_TIMEOUT_MS * Math.pow(2, Math.min(3, _fsReadTimeouts)));
+            let timer = null;
+            const started = Date.now();
+            const timeout = new Promise((_, reject) => {
+                timer = setTimeout(() => {
+                    // 화면이 꺼져 타이머가 늦게 온 것은 굳은 것으로 세지 않는다
+                    if (Date.now() - started < ms * 2) _fsReadTimeouts++;
+                    const e = new Error('서버 응답 없음(' + label + ') — Failed to get document from server');
+                    e.code = 'unavailable';
+                    kickFirestoreNetworkIfStuck(e).catch(() => {});
+                    reject(e);
+                }, ms);
+            });
+            return Promise.race([run.then((v) => { _fsReadTimeouts = 0; return v; }), timeout]).finally(() => clearTimeout(timer));
+        };
+        const wrapGet = (proto, label) => {
+            if (!proto || proto.__bsaGet || typeof proto.get !== 'function') return;
+            proto.__bsaGet = proto.get;
+            proto.get = function (...a) { return guard(proto.__bsaGet.apply(this, a), label); };
+        };
+        try {
+            const doc = db.collection('safety_app').doc('_');
+            wrapGet(Object.getPrototypeOf(doc), '문서');
+            let q = Object.getPrototypeOf(db.collection('safety_app'));
+            while (q && !Object.prototype.hasOwnProperty.call(q, 'get')) q = Object.getPrototypeOf(q);
+            wrapGet(q, '목록');
+            const tx = db.runTransaction.bind(db);
+            db.runTransaction = (fn) => guard(tx(fn), '잠금');
+        } catch (e) { console.warn('[Firestore] 시간 제한 설치 실패:', e); }
+    }
+
     let _fsKickAt = 0;
     async function kickFirestoreNetworkIfStuck(e) {
         if (!db || !e || String(e.code || '') !== 'unavailable') return false;
@@ -4492,7 +4540,12 @@
 
     // 2026-11-07 ① 동기화가 사진을 기다리는 최대 시간. 넘으면 사진은 뒤에서 계속 올리고 마킹·건물 정보부터 올린다.
     // 예전엔 밀린 사진이 다 올라갈 때까지 글자 데이터가 못 올라가고 층 잠금도 그동안 계속 잡혀 있었다.
-    const PHOTO_SYNC_WAIT_MS = 15000;
+    // 2026-12-16 15초 → 1.5초. 사진은 층·건물 정보를 다 올린 뒤에 시작한다(syncStateToFirebase)
+    const PHOTO_SYNC_WAIT_MS = 1500;
+    /** 층 묶음에 실리는 사진 주소 — 사진을 올린 뒤 달라졌으면 그 층을 한 번 더 올린다 */
+    function floorPhotoUrlSig(floorKey) {
+        try { return JSON.stringify(collectFloorPhotoUrlMap((window.state.defects || {})[floorKey] || [])); } catch (_e) { return ''; }
+    }
     let _photoDrain = null;
 
     /**
@@ -4502,10 +4555,10 @@
      */
     async function runPhotoPhaseWithinBudget(floorKeys, uploadPhotos) {
         if (_photoDrain) {
-            (floorKeys || []).forEach((k) => _photoDrain.floors.add(k));
+            (floorKeys || []).forEach((k) => { _photoDrain.floors.add(k); if (_photoDrain.sigs && !_photoDrain.sigs.has(k)) _photoDrain.sigs.set(k, floorPhotoUrlSig(k)); });
             return new Set();
         }
-        const drain = { floors: new Set(floorKeys || []), failedFloors: new Set(), error: null, done: false, detached: false };
+        const drain = { sigs: typeof floorPhotoUrlSig === 'function' ? new Map((floorKeys || []).map((k) => [k, floorPhotoUrlSig(k)])) : null, floors: new Set(floorKeys || []), failedFloors: new Set(), error: null, done: false, detached: false };
         _photoDrain = drain;
         const finished = (async () => {
             try {
@@ -4528,6 +4581,41 @@
         return new Set();
     }
 
+    /**
+     * 2026-12-16 도면 올리기는 뒤에서 — 예전엔 큰 도면(PDF·고해상도)이 다 올라갈 때까지 마킹·건물 정보가 못 올라갔다.
+     * 한 번에 하나만 돈다. 끝났을 때 올린 도면이 있으면(도면 시각이 바뀜) 건물 정보를 한 번 더 올려 다른 기기가 새 도면을 받게 한다.
+     */
+    let _drawingDrain = null;
+    async function runDrawingUploadPhase(upload) {
+        if (!_drawingDrain) {
+            const before = pendingDrawingUploadKeys().length;
+            const cid = window.state.companyId;
+            _drawingDrain = (async () => {
+                try { await upload(); } catch (e) {
+                    console.warn('[도면] 올리기 실패(다음 동기화에서 다시):', e);
+                    if (typeof window.bsaKickFirestoreNetworkIfStuck === 'function') window.bsaKickFirestoreNetworkIfStuck(e).catch(() => {});
+                }
+                _drawingDrain = null;
+                if (window.state.companyId !== cid) return;
+                const metaLeft = (window.state.buildings || []).some((b) => b && b._pendingCloudSync);
+                if (pendingDrawingUploadKeys().length < before || metaLeft) scheduleSyncToFirebase({ skipMarkCurrent: true });
+            })();
+        }
+        await Promise.race([_drawingDrain, sleepMs(PHOTO_SYNC_WAIT_MS)]);
+    }
+
+    /** 못 올린 사진만 다시 — 1분 뒤부터 간격을 늘려 최대 10분. 층·건물 정보 올리기와 따로 돈다 */
+    let _photoRetryTimer = null;
+    let _photoRetryN = 0;
+    function schedulePhotoRetry() {
+        if (_photoRetryTimer) return;
+        const wait = Math.min(10 * 60000, 60000 * Math.pow(2, Math.min(4, _photoRetryN++)));
+        _photoRetryTimer = setTimeout(() => {
+            _photoRetryTimer = null;
+            window.bsaKickPendingUploads('online');
+        }, wait);
+    }
+
     /** 뒤에서 돌던 사진이 끝났다 — 맡은 층을 한 번 더 올려 사진 주소를 싣는다. 실패가 있으면 평소처럼 백오프로 재시도. */
     function finishDetachedPhotoDrain(drain) {
         // 층 쓰기가 끝나면 「올릴 것」 표시를 지우므로, 동기화 중에 표시하면 사라진다 — 끝난 뒤에 표시
@@ -4536,16 +4624,13 @@
             return;
         }
         try {
-            const floors = new Set(drain.floors);
-            drain.failedFloors.forEach((k) => floors.add(k));
+            const floors = new Set(Array.from(drain.floors).filter((k) => !drain.sigs || drain.sigs.get(k) !== floorPhotoUrlSig(k)));
             floors.forEach((k) => markFloorKeyDirty(k));
             if (typeof syncProgressFail === 'function') drain.failedFloors.forEach((k) => syncProgressFail(k, '사진 업로드 실패 — 다시 시도'));
             if (isSyncParked()) return;
-            if (drain.error || drain.failedFloors.size) {
-                scheduleSyncRetryAfterError(drain.error || { code: 'partial-failure', message: `사진 업로드 실패(${drain.failedFloors.size}개 층)` });
-            } else if (floors.size) {
-                scheduleSyncToFirebase({ skipMarkCurrent: true });
-            }
+            // 2026-12-17 사진 실패는 마킹 올리기를 멈추게 하지 않는다 — 사진마다 따로 세고(photoRetryTracker) 사진만 다시 올린다
+            if (drain.error || drain.failedFloors.size) schedulePhotoRetry();
+            if (floors.size) scheduleSyncToFirebase({ skipMarkCurrent: true });
         } catch (e) {
             console.warn('[사진] 뒤에서 올린 뒤 처리 실패:', e);
         }
@@ -4949,7 +5034,8 @@
             if (window.state.currentBuildingId !== bldg.id) break; // 다른 건물로 넘어감 — 다음에 그 건물에서 다시
             if (typeof navigator !== 'undefined' && navigator.onLine === false) break;
             const fk = `${bldg.id}_${fc}`;
-            if (_drawingIntegrityCheckedFloors.has(fk)) continue;
+            // 한 번 본 층도 서버에 더 새 도면이 올라왔으면 다시 본다
+            if (_drawingIntegrityCheckedFloors.has(fk) && !floorDrawingRefreshDue(bldg, fc)) continue;
             await yieldToUiGesture();
             let r;
             try {
@@ -5000,6 +5086,18 @@
         const cur = window.state.currentBuilding
             || (window.state.buildings || []).find((b) => b && b.id === window.state.currentBuildingId);
         if (cur) scheduleFloorDrawingIntegrityCheck(cur, { delayMs: 8000 });
+        // 지금 보는 층은 바로 — 빈 화면으로 열어 둔 층은 받아서 띄우고, 새 도면이 올라온 층은 8초를 기다리지 않고 바꾼다.
+        // (건물 전체를 한꺼번에 받으면 현장 데이터를 많이 쓴다)
+        let tries = 0;
+        const refreshOpenFloor = () => {
+            const fc = window.state.currentFloor;
+            if (navigator.onLine === false || !cur || window.state.currentBuildingId !== cur.id || !fc || window.state.currentTab !== 'tab-map') return;
+            const live = (window.state.buildings || []).find((b) => b && b.id === cur.id) || cur;
+            if (!window.state.bgImage) { if (typeof loadFloorDrawing === 'function') loadFloorDrawing(fc, { preserveView: true }); return; }
+            if (floorDrawingRefreshDue(live, fc)) { scheduleFloorDrawingIntegrityCheck(live, { delayMs: 0, firstFloor: fc }); return; }
+            if (++tries < 6) setTimeout(refreshOpenFloor, 1000); // 새 도면 시각이 아직 안 왔을 수 있다
+        };
+        setTimeout(refreshOpenFloor, 700);
     });
 
     async function uploadFloorDrawingTiers(buildingId, floorCode, tiers) {
@@ -5694,12 +5792,12 @@
     function setSiteMultiDongFlag(siteKey, multiDong) {
         const key = String(siteKey || '').trim();
         if (!key) return;
-        filterActiveBuildings(window.state.buildings || [], window.state.deletedBuildingIds)
-            .filter((b) => getBuildingSiteName(b) === key)
-            .forEach((b) => {
-                b.multiDong = !!multiDong;
-                if (!multiDong) b.dong = '';
-            });
+        const list = filterActiveBuildings(window.state.buildings || [], window.state.deletedBuildingIds)
+            .filter((b) => getBuildingSiteName(b) === key);
+        // 2026-12-17 동 이름이 있는 건물이 남아 있으면 여러 동 현장이다 — 예전엔 건물 하나를 「단일 건물」로 저장하면
+        // 같은 현장 모든 동의 이름을 지워, 층 칸이 바뀌고 마킹이 안 보였다
+        const multi = !!multiDong || list.some((b) => !!getBuildingDongLabel(b));
+        list.forEach((b) => { b.multiDong = multi; });
     }
 
     function readSiteLayoutRadio(name, fallbackMulti) {
@@ -5833,11 +5931,18 @@
     }
 
     /** 회사 작업자(users/members)와 별개 — 점검 칸은 현장/회차/동/층이 전부 다른 문서 */
+    /**
+     * 2026-12-16 층 칸 경로(sites/{현장}/rounds/{회차}/…)에 현장 이름·점검 연도·반기가 들어가서, 이걸 고치면 칸이 통째로 바뀌었다 —
+     * 고친 기기에 안 받아 둔 층의 마킹이 옛 칸에 남아 안 보이고, 오프라인이던 기기는 다른 칸에 올렸다.
+     * 고치기 전 칸을 건물에 적어 두고(floorScopeSite·floorScopeRound) 이름·회차가 바뀌어도 그 칸을 계속 쓴다.
+     */
     function getFirestoreSiteKey(bldg) {
+        if (bldg && bldg.floorScopeSite) return String(bldg.floorScopeSite);
         return siteVaultDocId(getBuildingSiteName(bldg));
     }
 
     function getFirestoreRoundKey(bldg) {
+        if (bldg && bldg.floorScopeRound) return String(bldg.floorScopeRound);
         const raw = (typeof getBuildingSurveyRoundKey === 'function')
             ? getBuildingSurveyRoundKey(bldg)
             : '';
@@ -5850,6 +5955,19 @@
         if (!multi) return '';
         const dong = getBuildingDongLabel(bldg);
         return dong ? siteVaultDocId(dong) : '';
+    }
+
+    /** 실제로 쓰는 동 칸 — 고정한 칸이 있으면 그것(이름이 바뀌었어도) */
+    function effectiveFloorDongKey(bldg) {
+        if (bldg && bldg.floorScopeDong) return bldg.floorScopeDong === '-' ? '' : String(bldg.floorScopeDong);
+        return getFirestoreDongKey(bldg);
+    }
+
+    /** 같은 칸을 쓰는 건물들의 주인 순서: 칸을 고정한 건물(원래 그 칸에 자료가 있음) 먼저, 그다음 먼저 만든 것 */
+    function floorScopeOwnerOrder(a, b) {
+        const pa = (a.floorScopeDong || a.floorScopeSite || a.floorScopeRound) ? 0 : 1;
+        const pb = (b.floorScopeDong || b.floorScopeSite || b.floorScopeRound) ? 0 : 1;
+        return pa - pb || (String(a.id) < String(b.id) ? -1 : 1);
     }
 
     /** floorScopeDong에 「동 칸 없이 회차 바로 아래」를 적을 때 쓰는 값 */
@@ -5886,9 +6004,9 @@
             const round = getFirestoreRoundKey(bldg);
             const ids = filterActiveBuildings(window.state.buildings || [], window.state.deletedBuildingIds)
                 .filter((b) => b && b.id && getFirestoreSiteKey(b) === site && getFirestoreRoundKey(b) === round
-                    && getFirestoreDongKey(b) === dongKey)
-                .map((b) => String(b.id))
-                .sort();
+                    && effectiveFloorDongKey(b) === dongKey)
+                .sort(floorScopeOwnerOrder)
+                .map((b) => String(b.id));
             if (ids.length < 2) return '';
             return ids.indexOf(String(bldg.id)) >= 0 ? ids[0] : '';
         } catch (_e) {
@@ -5909,13 +6027,13 @@
             const groups = new Map();
             filterActiveBuildings(window.state.buildings || [], window.state.deletedBuildingIds).forEach((b) => {
                 if (!b || !b.id) return;
-                const key = [getFirestoreSiteKey(b), getFirestoreRoundKey(b), getFirestoreDongKey(b)].join('\u0001');
+                const key = [getFirestoreSiteKey(b), getFirestoreRoundKey(b), effectiveFloorDongKey(b)].join('\u0001');
                 if (!groups.has(key)) groups.set(key, []);
                 groups.get(key).push(b);
             });
             groups.forEach((list) => {
                 if (list.length < 2) return;
-                const ownerId = list.map((b) => String(b.id)).sort()[0];
+                const ownerId = String(list.slice().sort(floorScopeOwnerOrder)[0].id);
                 list.forEach((b) => {
                     if (String(b.id) === ownerId || b.floorScopeDong) return;
                     b.floorScopeDong = siteVaultDocId(`b_${b.id}`);
@@ -5945,7 +6063,7 @@
      * 반환: 'kept'(이미 고정) | 'pinned' | 'empty'(서버 칸이 비어 고정 안 함)
      */
     async function pinFloorScopeBeforeDongRename(bldg) {
-        if (!bldg || bldg.floorScopeDong) return 'kept';
+        if (!bldg || (bldg.floorScopeDong && bldg.floorScopeSite && bldg.floorScopeRound)) return 'kept';
         const codes = (typeof collectKnownFloorCodesForBuilding === 'function')
             ? collectKnownFloorCodesForBuilding(bldg)
             : (bldg.floorsList || []).map((f) => f && f.floorCode).filter(Boolean);
@@ -5973,11 +6091,68 @@
             const dk = getFirestoreDongKey(bldg);
             key = dk || FLOOR_SCOPE_NO_DONG;
         }
-        bldg.floorScopeDong = key;
-        if (typeof markBuildingMetaDirty === 'function') markBuildingMetaDirty(bldg);
-        console.info('[층 칸] 동 이름 바꾸기 전 칸 고정:', bldg.id, key);
+        const siteKeyNow = getFirestoreSiteKey(bldg);
+        const roundKeyNow = getFirestoreRoundKey(bldg);
+        // 목록의 건물과 수정 창 사본이 갈라져 있을 수 있다 — 저장은 목록 쪽을 쓰므로 둘 다 적는다
+        const targets = new Set([bldg].concat((window.state.buildings || []).filter((b) => b && b.id === bldg.id)));
+        targets.forEach((b) => {
+            if (!b.floorScopeDong) b.floorScopeDong = key;
+            b.floorScopeSite = siteKeyNow;
+            b.floorScopeRound = roundKeyNow;
+            if (typeof markBuildingMetaDirty === 'function') markBuildingMetaDirty(b);
+        });
+        console.info('[층 칸] 이름·회차 바꾸기 전 칸 고정:', bldg.id, siteKeyNow, roundKeyNow, key);
         return 'pinned';
     }
+
+    /** 여러 건물의 칸을 차례로 고정 */
+    window.pinFloorScopesOf = async function (list) {
+        for (const b of (list || [])) {
+            try { await pinFloorScopeBeforeDongRename(b); } catch (e) { console.warn('[층 칸] 고정 실패:', b && b.id, e); }
+        }
+    };
+
+    /**
+     * 고정한 칸이 서버와 다르면 서버를 따른다. 서버 건물에 고정 표시가 없으면 「서버에 적힌 이름·회차」가 지금 자료가 있는 칸이다 —
+     * 남이 이름을 바꾼 걸 모르는 오프라인 기기가 옛 이름 기준으로 칸을 고정해 모두를 빈 칸으로 보내지 않게.
+     */
+    function fixFloorScopePinByServer(merged, localMatch, remote) {
+        if (!merged || !localMatch || !remote) return;
+        if (remote.floorScopeSite || remote.floorScopeRound) return;
+        let changed = false;
+        if (merged.floorScopeSite) {
+            const k = getFirestoreSiteKey(remote);
+            if (merged.floorScopeSite !== k) { merged.floorScopeSite = k; changed = true; }
+        }
+        if (merged.floorScopeRound) {
+            const k = getFirestoreRoundKey(remote);
+            if (merged.floorScopeRound !== k) { merged.floorScopeRound = k; changed = true; }
+        }
+        if (changed) {
+            console.info('[층 칸] 고정한 칸을 서버 기준으로 바로잡음:', merged.id, merged.floorScopeSite, merged.floorScopeRound);
+            if (typeof markBuildingMetaDirty === 'function') markBuildingMetaDirty(merged);
+        }
+    }
+
+    /** 보고 있던 현장의 이름이 바뀌면(이 기기·다른 기기) 새 이름으로 따라가게 적어 둔다 — 예전엔 옛 이름을 계속 찾아 빈 화면이 됐다 */
+    const _siteRenames = new Map();
+    function noteSiteRename(before, after) {
+        if (!before || !after) return;
+        const from = getBuildingSiteName(before);
+        const to = getBuildingSiteName(after);
+        if (from && to && from !== to) { _siteRenames.set(from, to); _siteRenames.delete(to); }
+    }
+    window.noteSiteRename = noteSiteRename;
+    window.followSiteRename = function () {
+        const key = window.state.dashboardSiteKey;
+        if (!key || !_siteRenames.has(key)) return false;
+        const alive = filterActiveBuildings(window.state.buildings || [], window.state.deletedBuildingIds);
+        if (alive.some((b) => getBuildingSiteName(b) === key)) return false;
+        const to = _siteRenames.get(key);
+        if (!alive.some((b) => getBuildingSiteName(b) === to)) return false;
+        window.state.dashboardSiteKey = to;
+        return true;
+    };
     window.pinFloorScopeBeforeDongRename = pinFloorScopeBeforeDongRename;
 
     /** 지금 계산되는 층 칸(동 키). 동 칸 없음은 FLOOR_SCOPE_NO_DONG */
@@ -6020,11 +6195,48 @@
      * 반환: 찾아서 고정했으면 true
      */
     const _scopeRecoverTried = new Set();
+    /**
+     * 2026-12-16 고정하기 전 버전에서 점검 연도·반기를 바꿔 옛 회차 칸에 남은 층을 찾는다. 층 묶음에 적힌 건물 id가 같을 때만.
+     * 칸을 옮기지 않고 이 기기에 합친 뒤 지금 칸에 올린다(이미 새 칸에 올라간 다른 층이 안 보이게 되지 않도록). 옛 칸은 그대로 둔다.
+     */
+    async function recoverFloorFromOldRound(bldg, floorCode) {
+        if (bldg.floorScopeRound || typeof db.collection !== 'function') return false;
+        const cur = getFirestoreRoundKey(bldg);
+        const keys = new Set(Object.keys(bldg.roundDates || {}));
+        const y = parseInt(bldg.inspectionYear, 10);
+        if (y > 2000) [y, y - 1, y + 1].forEach((yy) => ['상반기', '하반기', '수시점검'].forEach((p) => keys.add(`${yy}년_${p}`)));
+        const dong = effectiveFloorDongKey(bldg);
+        const site = db.collection('safety_app').doc(getCompanyDocId()).collection('sites').doc(getFirestoreSiteKey(bldg));
+        for (const k of Array.from(keys).map(siteVaultDocId).filter((x) => x !== cur).slice(0, 12)) {
+            let ref = site.collection('rounds').doc(k);
+            if (dong) ref = ref.collection('dongs').doc(dong);
+            ref = ref.collection('floors').doc(String(floorCode));
+            try {
+                const snap = await ref.get({ source: 'server' });
+                if (!snap.exists) continue;
+                const pack = await decodeFloorPackFromSnap(ref, snap.data() || {});
+                if (!pack || pack.buildingId !== bldg.id) continue;
+                mergeFloorBundleIntoState(bldg, floorCode, bundleFromPackObject(pack));
+                markFloorKeyDirty(`${bldg.id}_${floorCode}`);
+                if (typeof saveStateToLocalStorage === 'function') saveStateToLocalStorage();
+                console.info('[층 칸] 옛 회차 칸에서 층 자료를 찾아 합침:', bldg.id, floorCode, k, '→', cur);
+                window.showToast('점검 회차를 바꾼 뒤 안 보이던 마킹을 찾아 다시 불러왔습니다.', 'success', 4000);
+                if (typeof drawCanvas === 'function') drawCanvas();
+                return true;
+            } catch (_e) {
+                _scopeRecoverTried.delete(`${bldg.id}_${floorCode}`);
+                return false;
+            }
+        }
+        return false;
+    }
     async function recoverMovedFloorScope(bldg, floorCode) {
-        if (!db || !bldg || !bldg.id || !floorCode || bldg.floorScopeDong) return false;
+        if (!db || !bldg || !bldg.id || !floorCode) return false;
         const tryKey = `${bldg.id}_${floorCode}`;
         if (_scopeRecoverTried.has(tryKey)) return false;
         _scopeRecoverTried.add(tryKey);
+        if (await recoverFloorFromOldRound(bldg, floorCode)) return false; // 이 기기에 합쳤다 — 지금 칸에 다시 올라간다
+        if (bldg.floorScopeDong) return false;
         const cur = currentFloorScopeKey(bldg);
         const site = getFirestoreSiteKey(bldg);
         const round = getFirestoreRoundKey(bldg);
@@ -6292,6 +6504,32 @@
     const _dirtyFloorKeys = new Set();
     /** 오프라인 편집 후 새로고침해도 dirty 층이 살아남도록 회사별로 유지 */
     let _blockRemoteApplyUntilLocalFlush = false;
+    let _blockRemoteApplyTimer = null;
+    /**
+     * 온라인 복귀 때 이 기기 것을 먼저 올리려고 원격 반영을 잠깐 미룬다. 2026-12-16 시간을 정해 저절로 풀리게 —
+     * 예전엔 올리기가 시작도 못 하고 끝나면(옛 버전·기기 날짜 틀림·멈춤·다른 탭이 올리는 중) 잠긴 채로 남아,
+     * 앱을 다시 열 때까지 남의 수정·새 도면·건물 정보를 하나도 못 받았다. 병합은 시각 기준이라 먼저 받아도 내 것이 덮이지 않는다.
+     */
+    const REMOTE_APPLY_BLOCK_MAX_MS = 12000;
+    function holdRemoteApplyForLocalFlush() {
+        if (isSyncParked()) return;
+        _blockRemoteApplyUntilLocalFlush = true;
+        if (_blockRemoteApplyTimer) clearTimeout(_blockRemoteApplyTimer);
+        _blockRemoteApplyTimer = setTimeout(() => {
+            _blockRemoteApplyTimer = null;
+            if (!_blockRemoteApplyUntilLocalFlush) return;
+            _blockRemoteApplyUntilLocalFlush = false;
+            scheduleFlushPendingRemoteSync();
+        }, REMOTE_APPLY_BLOCK_MAX_MS);
+    }
+    /** 이 층에 아직 안 올라간 수정이 일지에 있는가(사진 제외 — 사진은 따로 올라간다) */
+    function floorHasJournalPending(floorKey) {
+        try {
+            const j = typeof syncJournal === 'function' ? syncJournal() : null;
+            if (!j) return true; // 모르면 예전처럼 표시
+            return j.pendingEntries().some((e) => e && e.k !== 'photo' && e.fk === floorKey);
+        } catch (_e) { return true; }
+    }
     // 2026-12-02 B-1: 메모리 내용의 주인 회사(_activeLocalStateCompanyId) 칸 — 회사 전환 사이에 앞 회사 층이 새 회사 목록에 들어가지 않게
     function dirtyFloorsStorageKey() {
         const cid = _activeLocalStateCompanyId || '';
@@ -6428,33 +6666,16 @@
         const str = String(s || '');
         const len = str.length;
         if (!len) return '0';
-        // 앞·중간(1/4·1/2·3/4)·뒤 샘플 + 성긴 롤링 해시로 중간만 바뀐 변경도 잡는다.
-        const sliceAt = (ratio, half) => {
-            const i = Math.min(len - 1, Math.max(0, Math.floor(len * ratio)));
-            const a = Math.max(0, i - half);
-            const b = Math.min(len, i + half);
-            return str.slice(a, b);
-        };
-        let h = 2166136261;
-        const step = Math.max(1, Math.floor(len / 512));
-        for (let i = 0; i < len; i += step) {
-            h ^= str.charCodeAt(i);
-            h = Math.imul(h, 16777619);
+        // 2026-12-17 모든 글자를 본다. 예전엔 512곳만 띄엄띄엄 봐서, 균열 폭 0.2 → 0.5처럼 글자 수가 같은 수정은 「안 바뀐 층」으로 보였다 —
+        // 다른 기기 화면에 안 뜨고, 그 기기가 올릴 때 옛 사본과 합쳐 서버의 수정까지 지웠다. (850KB도 수 ms)
+        let h1 = 2166136261;
+        let h2 = 5381;
+        for (let i = 0; i < len; i++) {
+            const c = str.charCodeAt(i);
+            h1 = Math.imul(h1 ^ c, 16777619);
+            h2 = (Math.imul(h2, 33) + c) | 0;
         }
-        // 끝 구간도 한 번 더
-        for (let i = Math.max(0, len - 64); i < len; i++) {
-            h ^= str.charCodeAt(i);
-            h = Math.imul(h, 16777619);
-        }
-        return [
-            String(len),
-            str.slice(0, 24),
-            sliceAt(0.25, 12),
-            sliceAt(0.5, 12),
-            sliceAt(0.75, 12),
-            str.slice(-24),
-            (h >>> 0).toString(36)
-        ].join(':');
+        return [String(len), (h1 >>> 0).toString(36), (h2 >>> 0).toString(36)].join(':');
     }
 
     function bulkPayloadIdentity(data) {
@@ -6770,6 +6991,7 @@
             // 2026-10-16 손글씨 메모 + (예전엔 여기서 빠져 서버 값이 병합되지 않던) 평가단위·부재 수·가이드·구조 부재도 넘긴다
             sketches: (obj.sketches && typeof obj.sketches === 'object') ? obj.sketches : null,
             guideShapes: (obj.guideShapes && typeof obj.guideShapes === 'object') ? obj.guideShapes : undefined,
+            alignLog: Array.isArray(obj.alignLog) ? obj.alignLog : undefined,
             structMembers: (obj.structMembers && typeof obj.structMembers === 'object') ? obj.structMembers : undefined
         };
     }
@@ -6915,13 +7137,9 @@
 
     /** 층마다 「일지에 남은 변경 때문에 다시 올림」 횟수(1분 창) — 자동 기록이 만드는 끝없는 다시 올리기 차단 */
     const _journalRedirty = new Map();
-    async function writeFloorSyncBundle(bldg, floorCode) {
-        if (!bldg || !bldg.id || !floorCode) return;
-        const floorRef = getFloorScopeRef(bldg, floorCode);
-        if (!floorRef) return;
+    /** 이 기기의 층 자료를 서버 층 묶음 모양으로. 반환 { pack, items, offlineSent } */
+    function buildFloorPack(bldg, floorCode) {
         const floorKey = `${bldg.id}_${floorCode}`;
-        // 2026-10-19 진행률: 이 순번까지의 변경이 이번 묶음에 실린다(이후 고친 것은 다음에)
-        const journalSeq = (typeof syncJournal === 'function' && syncJournal()) ? syncJournal().mark() : 0;
         const sanitizedMap = sanitizeDefectsForFirestore({
             [floorKey]: window.state.defects[floorKey] || []
         });
@@ -6951,6 +7169,8 @@
             // 이 묶음이 어느 동(건물) 것인지 — 같은 층 칸을 두 동이 나눠 쓰면 읽는 쪽이 남의 것을 버린다(2026-10-20)
             buildingId: bldg.id,
             drawing: collectFloorDrawingUrlPayload(bldg, floorCode),
+            // 이 묶음의 마킹 좌표에 적용된 「마킹 맞추기」 기록(없으면 빈 목록 — 옛 버전이 쓴 층과 구분)
+            alignLog: (window.state.floorAlignLog || {})[floorKey] || [],
             // 도면 메모(결함 아님) — 결함처럼 updatedAt·묘비로 합친다
             memos: (window.BSA && window.BSA.drawingMemo) ? window.BSA.drawingMemo.packFor(window.state, floorKey) : undefined,
             // 손글씨 메모(벡터 선) — 텍스트 메모와 같은 규칙
@@ -6960,12 +7180,47 @@
             // 구조 부재 레이어(구조도에서 가져온 부재 기호, 화면 전용)
             structMembers: (window.BSA && window.BSA.structMembers) ? window.BSA.structMembers.packFor(window.state, floorKey) : undefined
         };
+        return { pack, items, offlineSent };
+    }
+
+    const _redirtyTimers = new Map();
+    /**
+     * 올리는 동안 또 바뀐 층을 다시 「올릴 것」으로. 1분에 2번까지는 바로, 그 뒤엔 1분 뒤 한 번(동기화 중 저절로 바뀌는 값이 있어도 끝없이 돌지 않게).
+     * 2026-12-16 예전엔 3번째부터 표시를 안 해서, 느린 통신에서 계속 입력하면 마지막 입력이 다음에 또 고칠 때까지 안 올라갔다.
+     */
+    function redirtyFloorChangedDuringWrite(floorKey, why) {
+        const now = Date.now();
+        const prev = _journalRedirty.get(floorKey);
+        const inWindow = prev && now - prev.at < 60000;
+        const n = inWindow ? prev.n + 1 : 1;
+        _journalRedirty.set(floorKey, { n, at: inWindow ? prev.at : now });
+        if (n <= 2) { markFloorKeyDirty(floorKey); return; }
+        if (_redirtyTimers.has(floorKey)) return;
+        console.info('[동기화] 올리는 동안 계속 바뀌는 층 — 1분 뒤 다시 올립니다:', floorKey, why || '');
+        const cid = window.state.companyId;
+        _redirtyTimers.set(floorKey, setTimeout(() => {
+            _redirtyTimers.delete(floorKey);
+            if (window.state.companyId !== cid) return;
+            markFloorKeyDirty(floorKey);
+            scheduleSyncToFirebase({ skipMarkCurrent: true });
+        }, 60000));
+    }
+
+    async function writeFloorSyncBundle(bldg, floorCode) {
+        if (!bldg || !bldg.id || !floorCode) return;
+        const floorRef = getFloorScopeRef(bldg, floorCode);
+        if (!floorRef) return;
+        const floorKey = `${bldg.id}_${floorCode}`;
+        // 2026-10-19 진행률: 이 순번까지의 변경이 이번 묶음에 실린다(이후 고친 것은 다음에)
+        const journalSeq = (typeof syncJournal === 'function' && syncJournal()) ? syncJournal().mark() : 0;
+        const { pack, items, offlineSent } = buildFloorPack(bldg, floorCode);
         if (!floorBundleHasContent(pack)) {
             console.warn('빈 층 묶음은 클라우드에 올리지 않음:', floorKey);
             _dirtyFloorKeys.delete(floorKey);
             return;
         }
-        await writeChunkedPdfToDocRef(floorRef, JSON.stringify(pack), {
+        const sentJson = JSON.stringify(pack);
+        await writeChunkedPdfToDocRef(floorRef, sentJson, {
             syncLease: firebase.firestore.FieldValue.delete(),
             // 2026-10-16 층 버전 — 쓸 때마다 서버가 1 올림(읽은 뒤 바뀌었는지 비교용). updatedAt은 서버 시각으로 이미 기록됨
             syncRev: firebase.firestore.FieldValue.increment(1)
@@ -6978,6 +7233,10 @@
         }
         _dirtyFloorKeys.delete(floorKey);
         persistDirtyFloorKeys();
+        // 2026-12-16 쓰는 동안 화면에서 바뀐 것이 있으면(메모·도형처럼 일지에 안 적히는 것도) 다시 올린다
+        let changedDuringWrite = false;
+        try { changedDuringWrite = JSON.stringify(buildFloorPack(bldg, floorCode).pack) !== sentJson; } catch (_e) { changedDuringWrite = true; }
+        if (changedDuringWrite) redirtyFloorChangedDuringWrite(floorKey);
         // 2026-10-19 서버가 층 묶음 저장을 확인했다 → 실린 변경만 「올라감」. 묶음을 만든 뒤 또 고친 것은 남겨 다시 올린다
         if (typeof noteServerDefectIds === 'function') noteServerDefectIds(floorKey, items);
         try {
@@ -6993,14 +7252,7 @@
                 // 매 회차 새 기록 → 다시 표시 → 곧바로 전체 동기화(서버 읽기·쓰기)를 끝없이 반복했다.
                 // 같은 층을 일지 때문에만 다시 올리는 것은 1분에 2번까지 — 넘으면 다시 표시하지 않고(일지는 그대로 남음 →
                 // 다음 사용자 수정·「지금 다시 올리기」 때 함께 올라감) 무엇이 남았는지 기록만 한다.
-                if (res && res.remaining) {
-                    const now = Date.now();
-                    const prev = _journalRedirty.get(floorKey);
-                    const n = (prev && now - prev.at < 60000) ? prev.n + 1 : 1;
-                    _journalRedirty.set(floorKey, { n, at: prev && now - prev.at < 60000 ? prev.at : now });
-                    if (n <= 2) markFloorKeyDirty(floorKey);
-                    else if (n === 3) console.warn('[동기화] 올린 뒤에도 일지에 새 변경이 계속 생겨 다시 올리기를 멈춤(1분):', floorKey, res.remainingKeys);
-                }
+                if (res && res.remaining && !changedDuringWrite) redirtyFloorChangedDuringWrite(floorKey, res.remainingKeys);
             }
         } catch (_e) { /* 진행률 실패는 동기화에 영향 없음 */ }
     }
@@ -7020,6 +7272,56 @@
         });
     }
 
+    /**
+     * 2026-12-16 합치기 전에 서버 사본과 이 기기 사본의 마킹 좌표를 같은 도면 기준으로 맞춘다(js/core/marking-align.js planAlignReconcile).
+     * 이 기기 마킹은 제자리에서, 서버 마킹은 복사본에서 바꾼다. 위치 시각은 그대로 — 변환은 사람이 옮긴 것이 아니다.
+     */
+    function reconcileFloorAlign(floorKey, bundle) {
+        const MA = window.BSA && window.BSA.markingAlign;
+        const SM = window.BSA && window.BSA.syncMerge;
+        if (!MA || !SM || typeof MA.planAlignReconcile !== 'function' || !bundle) return bundle;
+        const st = window.state;
+        const localLog = (st.floorAlignLog || {})[floorKey];
+        if (!(localLog && localLog.length) && !(bundle.alignLog && bundle.alignLog.length)) return bundle;
+        const mk = bundle.markings || {};
+        const nd = bundle.ndt || {};
+        const lDef = (st.defects || {})[floorKey] || [];
+        const lNdt = (st.ndtData || {})[floorKey] || [];
+        const lGrp = (st.ndtDisplacementGroups || {})[floorKey] || [];
+        const plan = MA.planAlignReconcile(bundle.alignLog, localLog, {
+            server: { d: mk.items || [], n: (nd.items || []).concat(nd.displacementGroups || []) },
+            local: { d: lDef, n: lNdt.concat(lGrp) }
+        });
+        const moveNdt = (list, steps, fn) => list.forEach((r) => {
+            if (r) SM.transformNdtKeepingStamps(r, (x) => MA.applyAlignSteps(steps, 'n', (T) => fn(x, T)), 0);
+        });
+        const moveAll = (defs, items, groups, steps) => {
+            defs.forEach((d) => { if (d) MA.applyAlignSteps(steps, 'd', (T) => MA.transformDefect(d, T)); });
+            if (steps.some((x) => x.s.n)) {
+                moveNdt(items, steps, MA.transformNdtItem);
+                moveNdt(groups, steps, MA.transformDispGroup);
+            }
+        };
+        if (plan.local.length) {
+            moveAll(lDef, lNdt, lGrp, plan.local);
+            console.info('[마킹 맞추기] 다른 기기가 맞춘 도면 기준으로 이 기기 마킹을 옮김:', floorKey);
+        }
+        let out = bundle;
+        if (plan.server.length) {
+            out = Object.assign({}, bundle, {
+                markings: Object.assign({}, mk, { items: JSON.parse(JSON.stringify(mk.items || [])) }),
+                ndt: Object.assign({}, nd, {
+                    items: JSON.parse(JSON.stringify(nd.items || [])),
+                    displacementGroups: JSON.parse(JSON.stringify(nd.displacementGroups || []))
+                })
+            });
+            moveAll(out.markings.items, out.ndt.items, out.ndt.displacementGroups, plan.server);
+        }
+        if (!st.floorAlignLog) st.floorAlignLog = {};
+        st.floorAlignLog[floorKey] = plan.log;
+        return out;
+    }
+
     function mergeFloorBundleIntoState(bldg, floorCode, bundle) {
         if (!bldg || !bldg.id || !floorCode || !bundle) return;
         // 다른 동이 쓴 층 묶음이면 손대지 않는다 — 옆 동 도면·마킹이 이 동에 붙던 문제(2026-10-20)
@@ -7029,11 +7331,13 @@
         }
         const floorKey = `${bldg.id}_${floorCode}`;
         const empty = emptyFloorBundle();
+        bundle = reconcileFloorAlign(floorKey, bundle);
         const markings = bundle.markings || empty.markings;
         const ndt = bundle.ndt || empty.ndt;
         if (typeof noteServerDefectIds === 'function') noteServerDefectIds(floorKey, markings.items || []);
         seedPhotoCacheFromUrlMap(bundle.photos && bundle.photos.urlsById);
         if (floorCode !== 'ROUND_SKETCH_MEMO') applyFloorDrawingPayload(bldg, floorCode, bundle.drawing || empty.drawing); // 메모 자리는 층이 아님
+        const defectsBefore = ((window.state.defects || {})[floorKey] || []).slice(); // 번호 겹침 판단용(합치기 전 이 기기 번호)
         const defectMerge = mergeDefectsMaps(
             { [floorKey]: markings.items || [] },
             window.state.defects || {},
@@ -7083,14 +7387,14 @@
             window.BSA.structMembers.mergePackIntoState(window.state, floorKey, bundle.structMembers, window.BSA.syncMerge.mergeNdtDataMaps);
             if (floorKey === currentMemoFloorKey()) syncStructLayer();
         }
-        resolveOfflineNoConflicts(bldg, floorCode, markings, ndt);
+        resolveOfflineNoConflicts(bldg, floorCode, markings, ndt, defectsBefore);
     }
 
     /**
      * 오프라인 동시 작업으로 겹친 번호를 자동으로 옮기고 알린다 (2026-09-29, js/core/no-conflict.js).
      * 서버 층 문서에 아직 없는 것(이 기기가 오프라인에서 새로 만든 것)만 바꾼다 — 먼저 올린 사람 번호는 그대로.
      */
-    function resolveOfflineNoConflicts(bldg, floorCode, markings, ndt) {
+    function resolveOfflineNoConflicts(bldg, floorCode, markings, ndt, defectsBefore) {
         const api = window.BSA && window.BSA.noConflict;
         if (!api || !bldg || !bldg.id) return [];
         const floorKey = `${bldg.id}_${floorCode}`;
@@ -7113,7 +7417,7 @@
             const floorDefects = (window.state.defects || {})[floorKey];
             if (Array.isArray(floorDefects)) {
                 const pool = isExt(floorCode) ? othersOf(window.state.defects, isExt) : [];
-                api.resolveDefectNoConflicts(floorDefects, pool, idsOf(markings && markings.items), now)
+                api.resolveDefectNoConflicts(floorDefects, pool, idsOf(markings && markings.items), now, { serverItems: (markings && markings.items) || [], localBefore: defectsBefore || null })
                     .forEach((c) => changes.push(c));
             }
             // 비파괴 항목·구역: 번호 공간은 건물 전체, 분류별
@@ -7152,6 +7456,11 @@
         // 오프라인 편집이 아직 서버에 안 올라간 층: 원격 스냅샷이 더 신선한 로컬을 덮지 않게 스킵
         // (flush 경로의 mergeFloorBundleIntoState는 이 함수를 거치지 않음)
         if (_blockRemoteApplyUntilLocalFlush || _dirtyFloorKeys.has(floorKeyForGuard)) {
+            // 2026-12-16 마킹은 미루더라도 도면 주소는 받는다 — 안 올라간 마킹이 있는 층에서 새 도면을 못 받던 것
+            if (floorCode !== 'ROUND_SKETCH_MEMO' && bundle.drawing && (!bundle.buildingId || bundle.buildingId === bldg.id)
+                && !readPendingDrawingUploads()[floorKeyForGuard] && !isDrawingReplaceGuarded(bldg, floorCode)) {
+                applyFloorDrawingPayload(bldg, floorCode, bundle.drawing);
+            }
             return;
         }
         mergeFloorBundleIntoState(bldg, floorCode, bundle);
@@ -7323,6 +7632,7 @@
         if (!bldg || !bldg.id || !floorCode || !bundle) return false;
         if (bundle.buildingId && bundle.buildingId !== bldg.id) return false;   // 다른 동이 쓴 층 묶음
         const floorKey = `${bldg.id}_${floorCode}`;
+        bundle = reconcileFloorAlign(floorKey, bundle);
         const markings = bundle.markings || emptyFloorBundle().markings;
         if (typeof noteServerDefectIds === 'function') noteServerDefectIds(floorKey, markings.items || []);
         seedPhotoCacheFromUrlMap(bundle.photos && bundle.photos.urlsById);
@@ -7490,6 +7800,19 @@
 
     function writeBulkFloorSlice(floorKey, slice) {
         if (typeof ensureSyncMetaState === 'function') ensureSyncMetaState();
+        // 2026-12-16 「마킹 맞추기」 전 백업으로 되살리면 좌표가 옛 도면 기준으로 돌아간다 — 기록도 되돌려 다른 기기와 기준을 맞춘다
+        const MA = window.BSA && window.BSA.markingAlign;
+        const log = (state.floorAlignLog || {})[floorKey];
+        if (MA && typeof MA.detectAlignReversal === 'function' && log && log.length) {
+            const ndtOf = (a, b) => (a || []).concat(b || []);
+            const at = bsaSyncNow();
+            const back = [
+                MA.detectAlignReversal(log, state.defects[floorKey], slice.defects, at),
+                MA.detectAlignReversal(log, ndtOf((state.ndtData || {})[floorKey], (state.ndtDisplacementGroups || {})[floorKey]),
+                    ndtOf(slice.ndtData, slice.ndtDisplacementGroups), at, 'n')
+            ].filter(Boolean);
+            if (back.length) state.floorAlignLog[floorKey] = log.concat(back);
+        }
         state.defects[floorKey] = slice.defects || [];
         if (!state.ndtData) state.ndtData = {};
         state.ndtData[floorKey] = slice.ndtData || [];

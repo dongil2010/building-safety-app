@@ -19,7 +19,7 @@ const svStart = app.indexOf('    function siteVaultDocId(');
 const svEnd = app.indexOf("return id || 'unnamed';", svStart);
 assert.ok(svStart > 0 && svEnd > svStart);
 const fns = [app.slice(svStart, app.indexOf('}', svEnd) + 1)].concat(
-    ['function getFloorScopeRef(', 'function floorScopeOwnerId(', 'function pinDuplicateFloorScopes(']
+    ['function effectiveFloorDongKey(', 'function floorScopeOwnerOrder(', 'function getFloorScopeRef(', 'function floorScopeOwnerId(', 'function pinDuplicateFloorScopes(']
         .map((h) => extractFunction(app, h))).join('\n');
 
 function makeEnv(buildings) {
@@ -80,7 +80,7 @@ assert.strictEqual(B3.floorScopeDong, 'b_bldg-1796120811311');
 // 7) 다른 기기로 가는 칸
 const mm = require('../js/core/building-meta-merge.js');
 assert.ok(mm.KEYS.includes('floorScopeDong'), 'floorScopeDong 은 건물 정보 병합 칸');
-assert.ok(/'roundDone', 'floorScopeDong'\n\s*\];/.test(app), 'app.js 예비 KEYS 에도');
+assert.ok(/'roundDone', 'floorScopeDong', 'floorScopeSite', 'floorScopeRound'\n\s*\];/.test(app), 'app.js 예비 KEYS 에도');
 
 // 8) 회차 목록: 같은 회차 건물을 모두 그리고, 삭제는 그 건물만 / 목록 그리기 전에 칸 고정
 const dash = app.slice(app.indexOf('const allBldgs = filterActiveBuildings(window.state.buildings, window.state.deletedBuildingIds);'));

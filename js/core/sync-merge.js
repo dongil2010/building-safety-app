@@ -50,6 +50,31 @@
         return getRecordUpdatedAt(rec, 'pin');
     }
 
+    /**
+     * 2026-12-16 번호(no·직접 준 하위번호 표시) 전용 시각. 예전엔 번호도 updatedAt(아무 칸이나 고친 시각)을 따라, A가 번호를
+     * 바꾼 뒤 B가 다른 칸을 고치면 B의 옛 번호가 이겨 번호가 되돌아가거나(맞바꾼 경우) 같은 번호가 둘이 됐다.
+     *  - noAtVal: noAt이 맞는 번호 값. 지금 번호와 다르면 = 시각을 안 찍고 바꾼 것 → updatedAt을 번호 시각으로 본다
+     *    (번호를 직접 바꾸는 곳이 여러 군데라, 한 곳이 빠져도 되돌아가지 않게 값으로 확인한다).
+     *  - 기록이 없는 옛 데이터는 예전 규칙(updatedAt) 그대로.
+     */
+    function defectNoKey(rec) {
+        return String(rec && rec.no != null ? rec.no : '') + (rec && rec.noManual ? '*' : '');
+    }
+
+    function getDefectNoUpdatedAt(rec) {
+        if (!rec) return 0;
+        if (rec.noAtVal != null && rec.noAtVal === defectNoKey(rec)) return Number(rec.noAt) || 0;
+        return Math.max(getDefectContentUpdatedAt(rec), Number(rec.updatedAt) || 0);
+    }
+
+    /** 지금 번호와 그 시각을 적어 둔다 — 이미 맞으면 그대로 */
+    function settleDefectNo(rec) {
+        if (!rec || rec.noAtVal === defectNoKey(rec)) return rec;
+        rec.noAt = getDefectNoUpdatedAt(rec);
+        rec.noAtVal = defectNoKey(rec);
+        return rec;
+    }
+
     function getDefectPositionUpdatedAt(rec) {
         if (!rec) return 0;
         return Number(rec.positionUpdatedAt) || 0;
@@ -190,7 +215,8 @@
         if (!rec || !rec.id) return false;
         var ts = Number(deletedAt) || 0;
         if (ts <= 0) return false;
-        if (kind === 'ndt') return getRecordUpdatedAt(rec, 'ndt') > ts;
+        // 2026-12-17 번호 당기기·위치 이동만 한 것은 지운 것을 되살리지 않는다(결함과 같은 규칙)
+        if (kind === 'ndt') return getNdtContentUpdatedAt(rec) > ts;
         // 2026-10-21 되살린 결함(오프라인 내용 수정이 삭제를 이김)은 되살린 시각이 묘비보다 나중이면 산다 — 다른 기기의 옛 묘비가 다시 지우지 않게
         if ((Number(rec.revivedAt) || 0) > ts) return true;
         // 아직 안 올라간 **오프라인** 내용 수정(위치만 옮긴 것은 아님) — 지운 쪽이 볼 수 없었던 수정이라 이긴다
@@ -426,7 +452,7 @@
     //   절댓값이 큰 쪽을 따르고, 기록이 없는 사진은 양쪽 목록을 합친다.
     // -----------------------------------------------------------------------------------------
     var NON_CONTENT_FIELDS = new Set([
-        'id', 'no', 'noManual', 'groupNo', 'cadNo', 'isCadImported', 'groupId', 'surveyExtra', 'surveyNumbered', 'mergedFrom',
+        'id', 'no', 'noManual', 'noAt', 'noAtVal', 'groupNo', 'cadNo', 'isCadImported', 'groupId', 'surveyExtra', 'surveyNumbered', 'mergedFrom',
         'updatedAt', 'contentUpdatedAt', 'positionUpdatedAt', 'groupUpdatedAt', 'photosUpdatedAt', 'photoOrderAt',
         'fieldAt', 'contentBaseAt', 'fieldAtThrough', 'photoState', 'prevPhotoState', 'revivedAt', 'offlineEditAt',
         'photos', 'photoIds', 'photoUrls', 'prevRoundPhotos', 'prevRoundPhotoIds', 'prevRoundPhotoUrls'
@@ -644,7 +670,12 @@
         var serverNoTs = Math.max(serverContentTs, Number(serverRec.updatedAt) || 0);
         var localNoTs = Math.max(localContentTs, Number(localRec.updatedAt) || 0);
         // 번호도 동점이면 서버 — 같은 날 창평 B1F에서 옛 기기의 옛 번호가 이겨 번호가 겹쳤다
-        var noSource = localNoTs > serverNoTs ? localRec : serverRec;
+        var serverNumTs = getDefectNoUpdatedAt(serverRec);
+        var localNumTs = getDefectNoUpdatedAt(localRec);
+        var mergedNumTs = Math.max(serverNumTs, localNumTs);
+        var noSource = localNumTs > serverNumTs ? localRec : serverRec;
+        // 번호가 아닌 나머지(캐드 원본 번호·조사표 번호 표시)는 예전처럼 나중에 고친 쪽
+        var metaSource = localNoTs > serverNoTs ? localRec : serverRec;
         if (noSource.no != null && noSource.no !== '') merged.no = noSource.no;
         else if (serverRec.no) merged.no = serverRec.no;
         else if (localRec.no) merged.no = localRec.no;
@@ -654,13 +685,13 @@
         if (noSource.groupNo != null && noSource.groupNo !== '') merged.groupNo = noSource.groupNo;
         else if (serverRec.groupNo) merged.groupNo = serverRec.groupNo;
         else if (localRec.groupNo) merged.groupNo = localRec.groupNo;
-        if (noSource.cadNo != null && noSource.cadNo !== '') merged.cadNo = noSource.cadNo;
-        if (noSource.isCadImported != null) merged.isCadImported = noSource.isCadImported;
+        if (metaSource.cadNo != null && metaSource.cadNo !== '') merged.cadNo = metaSource.cadNo;
+        if (metaSource.isCadImported != null) merged.isCadImported = metaSource.isCadImported;
         if (serverRec.groupId) merged.groupId = serverRec.groupId;
         else if (localRec.groupId) merged.groupId = localRec.groupId;
         if (serverRec.surveyExtra || localRec.surveyExtra) merged.surveyExtra = true;
-        if (Object.prototype.hasOwnProperty.call(noSource, 'surveyNumbered')) {
-            merged.surveyNumbered = !!noSource.surveyNumbered;
+        if (Object.prototype.hasOwnProperty.call(metaSource, 'surveyNumbered')) {
+            merged.surveyNumbered = !!metaSource.surveyNumbered;
         } else if (localRec.surveyNumbered === false || serverRec.surveyNumbered === false) {
             merged.surveyNumbered = false;
         }
@@ -677,6 +708,10 @@
             if (String(serverRec.groupId || '') !== String(localRec.groupId || '')
                 && groupSide.no != null && groupSide.no !== '') {
                 merged.no = groupSide.no;
+            }
+            // 2026-12-16 같은 묶음인데 번호가 갈렸으면 박스 번호(groupNo)도 번호를 정한 쪽 것 — 표와 도면 번호가 어긋나지 않게
+            else if (String(serverRec.no || '') !== String(localRec.no || '') && merged.groupId && noSource.groupNo) {
+                merged.groupNo = noSource.groupNo;
             }
             merged.groupUpdatedAt = Math.max(serverGroupTs, localGroupTs);
             // 2026-10-16 소속이 갈렸으면 NO.박스 자리(x, y)도 소속을 정한 쪽 것 — 풀린 마킹이 옛 공유 박스 자리에
@@ -844,7 +879,264 @@
             merged.positionUpdatedAt,
             Number(merged.updatedAt) || 0
         );
+        merged.noAt = mergedNumTs;
+        merged.noAtVal = defectNoKey(merged);
         return merged;
+    }
+
+    // ---- 2026-12-16 비파괴 갈래별 병합 ----
+    // 예전엔 항목을 통째로 나중 것으로 덮어, A가 측정값을 고치고 B가 메모를 적으면 먼저 고친 쪽이 사라졌다.
+    // 갈래: p 위치 / n 번호 / m 메모 / d 나머지(측정값과 계산 결과) + 목록(측점·사진)은 하나씩.
+    // 측정값은 칸마다 섞지 않는다 — A의 타격값에 B의 평균·등급이 붙으면 없는 결과가 만들어진다. d는 한 묶음으로 나중 것.
+    // brAt { 갈래: [시각, 값 해시] }: 해시가 지금 값과 다르면 시각을 안 찍고 바꾼 것 → updatedAt을 그 갈래 시각으로 본다.
+    var NDT_BRANCH_FIELDS = {
+        p: ['x', 'y', 'boxX', 'boxY', 'targetX', 'targetY'],
+        n: ['no', 'groupNo'],
+        m: ['memo']
+    };
+    var NDT_BRANCHES = ['p', 'n', 'm', 'd'];
+    // 목록 칸은 하나씩 합친다 — 같은 측정 구역에 둘이 다른 측점을 넣거나, 같은 항목에 둘이 사진을 넣어도 모두 남게.
+    // brAt[칸] { 항목 id: [시각, 값 해시(0 = 지움)] }. 기록에 있던 것이 목록에 없으면 지운 것, 기록에도 없으면 모르는 것(상대가 새로 넣음).
+    var NDT_LIST_KEY = {
+        points: function (p) { return p && p.id ? String(p.id) : ''; },
+        photoIds: function (p) { return typeof p === 'string' ? p : ''; },
+        // 균열 게이지·팁 회차별 측정 — 회차·날짜마다 한 줄
+        'crackGaugeLog.readings': gaugeReadingKey,
+        'crackTipLog.readings': gaugeReadingKey
+    };
+    function gaugeReadingKey(r) { return r && (r.roundKey || r.date) ? String(r.roundKey || '') + '|' + String(r.date || '') : ''; }
+    function getListField(rec, f) {
+        var i = f.indexOf('.');
+        if (i < 0) return rec ? rec[f] : undefined;
+        var o = rec && rec[f.slice(0, i)];
+        return o && typeof o === 'object' ? o[f.slice(i + 1)] : undefined;
+    }
+    function setListField(rec, f, v) {
+        var i = f.indexOf('.');
+        if (i < 0) { rec[f] = v; return; }
+        var k = f.slice(0, i);
+        var o = Object.assign({}, rec[k] || {});
+        o[f.slice(i + 1)] = v;
+        rec[k] = o;
+    }
+    var NDT_LIST_FIELDS = Object.keys(NDT_LIST_KEY);
+    var NDT_FIELD_BRANCH = {};
+    Object.keys(NDT_BRANCH_FIELDS).forEach(function (b) {
+        NDT_BRANCH_FIELDS[b].forEach(function (k) { NDT_FIELD_BRANCH[k] = b; });
+    });
+    var NDT_META_FIELDS = new Set(['id', 'updatedAt', 'brAt']);
+    // 저장할 때마다 날짜로 다시 계산되는 칸·기기에만 있는 사진 — 이것만 달라진 것은 측정값을 고친 것이 아니다
+    var NDT_HASH_SKIP = new Set([
+        'strengthAgeDays', 'strengthAlpha', 'carbAgeDays', 'carbRemainMm', 'carbRate', 'carbLifeYears', 'carbRemainingLifeYears',
+        'ageDays', 'alpha', 'ro', 'results', 'formulaAvg', 'finalStrength', 'ratio',
+        'strengthResults', 'strengthRo', 'strengthFormulaAvg', 'strengthFinal', 'strengthRatio', 'strengthGrade',
+        'tiltRatio', 'sectionRatio', 'sectionGrade', 'fpAvg', 'prevPhoto', 'currPhoto', 'hasPrevPhoto', 'hasCurrPhoto', 'inspectorName'
+    ]);
+
+    /** 빈 값(없음·null·''·false·빈 목록)은 같은 것으로 — 저장만 다시 눌러도 생기는 빈 칸을 수정으로 세지 않게. 키 순서도 무시 */
+    function ndtCanon(v, depth) {
+        if (v === undefined || v === null || v === '' || v === false) return undefined;
+        if (typeof v === 'number') return isFinite(v) ? v : undefined;
+        if (Array.isArray(v)) {
+            if (!v.length) return undefined;
+            return v.map(function (x) { var c = ndtCanon(x, depth + 1); return c === undefined ? null : c; });
+        }
+        if (typeof v === 'object') {
+            var out = {};
+            var any = false;
+            Object.keys(v).sort().forEach(function (k) {
+                if (NDT_HASH_SKIP.has(k)) return;
+                var c = ndtCanon(v[k], depth + 1);
+                if (c !== undefined) { out[k] = c; any = true; }
+            });
+            return any ? out : undefined;
+        }
+        return v;
+    }
+
+    /** 하나씩 합칠 수 있는 목록인가 — id 없는 측점이 섞인 옛 기록은 예전처럼 통째(d 갈래)로 */
+    function ndtListMergeable(rec, field) {
+        var v = getListField(rec, field);
+        if (v === undefined || v === null) return true;
+        if (!Array.isArray(v)) return false;
+        var seen = new Set();
+        return v.every(function (x) {
+            var k = NDT_LIST_KEY[field](x);
+            if (!k || seen.has(k)) return false;
+            seen.add(k);
+            return true;
+        });
+    }
+
+    function ndtBranchOf(key) { return NDT_FIELD_BRANCH[key] || 'd'; }
+
+    /** 목록 항목마다 { 시각, 지움? } — 지금 목록과 기록(brAt)을 견준다 */
+    function ndtListStates(rec, field) {
+        var out = new Map();
+        var base = (rec.brAt && rec.brAt[field]) || {};
+        var at = getRecordUpdatedAt(rec, 'ndt');
+        var list = getListField(rec, field);
+        (Array.isArray(list) ? list : []).forEach(function (item) {
+            var k = NDT_LIST_KEY[field](item);
+            var h = hashValue(ndtCanon(item, 0));
+            var e = base[k];
+            out.set(k, { item: item, hash: h, at: (Array.isArray(e) && e[1] === h) ? Number(e[0]) || 0 : at });
+        });
+        Object.keys(base).forEach(function (k) {
+            if (out.has(k)) return;
+            var e = base[k];
+            out.set(k, { item: null, hash: 0, at: e[1] === 0 ? Number(e[0]) || 0 : at });
+        });
+        return out;
+    }
+
+    function ndtListBase(states) {
+        var o = {};
+        states.forEach(function (s, k) { o[k] = [s.at, s.hash]; });
+        return o;
+    }
+
+    function mergeNdtList(serverRec, localRec, field, localNewer) {
+        var s = ndtListStates(serverRec, field);
+        var l = ndtListStates(localRec, field);
+        var states = new Map();
+        var first = localNewer ? l : s;
+        var second = localNewer ? s : l;
+        [first, second].forEach(function (m) {
+            m.forEach(function (_v, k) {
+                if (states.has(k)) return;
+                var a = s.get(k), b = l.get(k);
+                states.set(k, !a ? b : !b ? a : (b.at > a.at ? b : a)); // 동점이면 서버
+            });
+        });
+        var items = [];
+        states.forEach(function (v) { if (v.hash !== 0) items.push(v.item); });
+        return { items: items, base: ndtListBase(states) };
+    }
+
+    function ndtBranchHash(rec, branch) {
+        var part = {};
+        // 강도: 타격값이 있으면 평균 글·등급은 타격값과 재령으로 저절로 계산된 것 — 날짜가 바뀌어 달라진 것을 수정으로 세지 않는다
+        var derived = (Array.isArray(rec.strengthReadings) && rec.strengthReadings.length)
+            || (Array.isArray(rec.strengthSlots) && rec.strengthSlots.some(function (s) { return s && Array.isArray(s.readings) && s.readings.length; }))
+            || (rec.carbDepth !== undefined && rec.carbDepth !== null && rec.carbDepth !== '');
+        Object.keys(rec).forEach(function (k) {
+            if (NDT_META_FIELDS.has(k) || k.charAt(0) === '_' || ndtBranchOf(k) !== branch) return;
+            if (derived && (k === 'avgValue' || k === 'valuesText' || k === 'grade')) return;
+            if (NDT_LIST_KEY[k] && ndtListMergeable(rec, k)) return;
+            part[k] = rec[k];
+            if (k === 'strengthSlots' && Array.isArray(rec[k])) {
+                part[k] = rec[k].map(function (s) { var o = Object.assign({}, s); if (Array.isArray(o.readings) && o.readings.length) { delete o.grade; delete o.avg; delete o.finalAvg; } return o; });
+            }
+            var sub = k + '.readings';
+            if (NDT_LIST_KEY[sub] && rec[k] && typeof rec[k] === 'object' && ndtListMergeable(rec, sub)) {
+                part[k] = Object.assign({}, rec[k]);
+                delete part[k].readings;
+            }
+        });
+        return hashValue(ndtCanon(part, 0));
+    }
+
+    /**
+     * 입력창 저장을 지금 기록 위에 다시 얹는다. 창을 연 뒤(base) 다른 기기 값이 들어왔으면(cur), 창에서 실제로 바꾼 것만 next에서 가져온다.
+     * 예전엔 창을 열 때의 옛 값까지 통째로 저장돼, 메모 한 줄만 적어도 그 사이 받은 남의 측정값·번호가 지워졌다.
+     */
+    function rebaseNdtForm(base, cur, next) {
+        if (!base || !cur || !next) return next;
+        var same = function (a, b) { return hashValue(ndtCanon(a, 0)) === hashValue(ndtCanon(b, 0)); };
+        var pick = {};
+        NDT_BRANCHES.forEach(function (b) { pick[b] = ndtBranchHash(next, b) === ndtBranchHash(base, b) ? cur : next; });
+        var out = Object.assign({}, next);
+        Object.keys(cur).concat(Object.keys(next)).forEach(function (k) {
+            if (NDT_META_FIELDS.has(k)) return;
+            var from = pick[ndtBranchOf(k)];
+            if (from[k] !== undefined) out[k] = from[k];
+            else delete out[k];
+        });
+        NDT_LIST_FIELDS.forEach(function (f) {
+            if (![base, cur, next].every(function (r) { return ndtListMergeable(r, f); })) return;
+            var key = NDT_LIST_KEY[f];
+            var toMap = function (r) { return new Map((getListField(r, f) || []).map(function (x) { return [key(x), x]; })); };
+            var B = toMap(base), C = toMap(cur), N = toMap(next);
+            if (!B.size && !C.size && !N.size) return;
+            var list = [];
+            N.forEach(function (x, k) {
+                if (B.has(k) && same(x, B.get(k))) { if (C.has(k)) list.push(C.get(k)); return; } // 창에서 안 건드림 → 지금 값(남이 지웠으면 지움)
+                list.push(x);
+            });
+            C.forEach(function (x, k) { if (!N.has(k) && !B.has(k)) list.push(x); }); // 창을 연 뒤 남이 새로 넣은 것
+            setListField(out, f, list);
+        });
+        out.id = cur.id;
+        out.updatedAt = cur.updatedAt;
+        if (cur.brAt) out.brAt = cur.brAt; else delete out.brAt;
+        return out;
+    }
+
+    /** 측정값·메모·측점·사진을 마지막으로 고친 시각. 갈래 기록이 없으면 updatedAt */
+    function getNdtContentUpdatedAt(rec) {
+        if (!rec || !rec.brAt) return getRecordUpdatedAt(rec, 'ndt');
+        var t = Math.max(ndtBranchTs(rec, 'd'), ndtBranchTs(rec, 'm'));
+        NDT_LIST_FIELDS.forEach(function (f) {
+            if (!ndtListMergeable(rec, f)) return;
+            ndtListStates(rec, f).forEach(function (s) { t = Math.max(t, s.at); });
+        });
+        return t;
+    }
+
+    /** 비파괴 기록 두 개의 내용이 같은가(시각·저절로 계산되는 칸은 빼고) */
+    function sameNdtContent(a, b) {
+        return NDT_BRANCHES.every(function (x) { return ndtBranchHash(a, x) === ndtBranchHash(b, x); })
+            && NDT_LIST_FIELDS.every(function (f) { return hashValue(ndtCanon(getListField(a, f), 0)) === hashValue(ndtCanon(getListField(b, f), 0)); });
+    }
+
+    function ndtBranchTs(rec, branch) {
+        var e = rec && rec.brAt && rec.brAt[branch];
+        if (Array.isArray(e) && e[1] === ndtBranchHash(rec, branch)) return Number(e[0]) || 0;
+        return getRecordUpdatedAt(rec, 'ndt');
+    }
+
+    /** 지금 값 기준으로 갈래 시각을 적어 둔다(읽어 들인 뒤·합친 뒤). 이후 바뀐 갈래만 새 시각이 된다 */
+    function settleNdtBranches(rec) {
+        if (!rec || !rec.id) return rec;
+        var br = {};
+        NDT_BRANCHES.forEach(function (b) { br[b] = [ndtBranchTs(rec, b), ndtBranchHash(rec, b)]; });
+        NDT_LIST_FIELDS.forEach(function (f) {
+            if (!ndtListMergeable(rec, f)) return;
+            var st = ndtListStates(rec, f);
+            if (st.size) br[f] = ndtListBase(st);
+        });
+        rec.brAt = br;
+        return rec;
+    }
+
+    /**
+     * 도면 맞추기처럼 사람이 고친 게 아닌 좌표 변환 — 갈래 시각을 유지한다(바뀐 갈래만 bump만큼).
+     * 지금 시각을 찍으면 그 전에 다른 기기가 옮긴 것·지운 것을 이겨 버린다.
+     */
+    function transformNdtKeepingStamps(rec, fn, bump) {
+        if (!rec || typeof fn !== 'function') return rec;
+        settleNdtBranches(rec);
+        var before = rec.brAt;
+        fn(rec);
+        var br = {};
+        NDT_BRANCHES.forEach(function (b) {
+            var h = ndtBranchHash(rec, b);
+            br[b] = [before[b][0] + (h !== before[b][1] ? (Number(bump) || 0) : 0), h];
+        });
+        NDT_LIST_FIELDS.forEach(function (f) {
+            if (!before[f]) return;
+            var o = {};
+            Object.keys(before[f]).forEach(function (k) { o[k] = before[f][k].slice(); });
+            (getListField(rec, f) || []).forEach(function (item) {
+                var e = o[NDT_LIST_KEY[f](item)];
+                var h = hashValue(ndtCanon(item, 0));
+                if (e && e[1] !== h) { e[0] += Number(bump) || 0; e[1] = h; }
+            });
+            br[f] = o;
+        });
+        rec.brAt = br;
+        return rec;
     }
 
     // 비파괴 기록·부동침하 구역. 결함과 같은 이유로 시각이 같으면 서버 (2026-09-27)
@@ -854,7 +1146,36 @@
         var localWins = localTs > serverTs;
         var newer = localWins ? localRec : serverRec;
         var older = localWins ? serverRec : localRec;
-        return Object.assign({}, older, newer);
+        var merged = Object.assign({}, older, newer);
+        // 갈래 기록이 없는 것(옛 데이터·메모·가이드 도형 등 이 함수를 같이 쓰는 기록)은 예전처럼 통째로
+        if (!serverRec.brAt && !localRec.brAt) return merged;
+        var side = {};
+        var ts = {};
+        NDT_BRANCHES.forEach(function (b) {
+            var s = ndtBranchTs(serverRec, b);
+            var l = ndtBranchTs(localRec, b);
+            side[b] = l > s ? localRec : serverRec;   // 동점이면 서버
+            ts[b] = Math.max(s, l);
+        });
+        Object.keys(merged).forEach(function (k) {
+            if (NDT_META_FIELDS.has(k)) return;
+            var win = side[ndtBranchOf(k)];
+            var lose = win === localRec ? serverRec : localRec;
+            if (win[k] !== undefined) merged[k] = win[k];
+            else if (lose[k] !== undefined) merged[k] = lose[k];
+        });
+        var br = {};
+        NDT_LIST_FIELDS.forEach(function (f) {
+            if (!getListField(serverRec, f) && !getListField(localRec, f)) return;
+            if (!ndtListMergeable(serverRec, f) || !ndtListMergeable(localRec, f)) return;
+            var r = mergeNdtList(serverRec, localRec, f, localWins);
+            setListField(merged, f, r.items);
+            br[f] = r.base;
+        });
+        merged.updatedAt = Math.max(serverTs, localTs);
+        NDT_BRANCHES.forEach(function (b) { br[b] = [ts[b], ndtBranchHash(merged, b)]; });
+        merged.brAt = br;
+        return merged;
     }
 
     function mergeIdRecordArrays(serverArr, localArr, deletedIds, kind, deletedAtById, photoCache) {
@@ -1053,6 +1374,12 @@
         extractInlinePhotos: extractInlinePhotos,
         mergeDefectRecord: mergeDefectRecord,
         mergeNdtRecord: mergeNdtRecord,
+        getDefectNoUpdatedAt: getDefectNoUpdatedAt,
+        settleDefectNo: settleDefectNo,
+        settleNdtBranches: settleNdtBranches,
+        rebaseNdtForm: rebaseNdtForm,
+        sameNdtContent: sameNdtContent,
+        transformNdtKeepingStamps: transformNdtKeepingStamps,
         mergeIdRecordArrays: mergeIdRecordArrays,
         mergeDefectsMaps: mergeDefectsMaps,
         mergeNdtDataMaps: mergeNdtDataMaps

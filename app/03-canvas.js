@@ -931,7 +931,9 @@
         recordLastLocation();
         if ((prevBuildingId !== state.currentBuildingId || prevFloor !== floorCode)
             && typeof subscribeCurrentFloorSync === 'function') {
-            if (prevFloor && prevBuildingId) {
+            // 2026-12-16 층을 바꿔 보기만 해도 이전 층을 「올릴 것」으로 찍던 것 — 안 고친 층까지 올리고, 그동안 그 층의 남의 수정·새 도면을 안 받았다.
+            // 일지에 안 올라간 수정이 남은 층만 표시한다(표시가 빠져 유실되는 것은 계속 막는다)
+            if (prevFloor && prevBuildingId && floorHasJournalPending(`${prevBuildingId}_${prevFloor}`)) {
                 markFloorKeyDirty(`${prevBuildingId}_${prevFloor}`);
             }
             subscribeCurrentFloorSync();
