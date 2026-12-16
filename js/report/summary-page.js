@@ -256,6 +256,12 @@
         });
     }
 
+    /** 2026-12-16 앱이 한글 문서 정보(주제)에 적어 둔 「현장명 동」 — 파일 이름에는 동 이름만 있다 */
+    function sourceNameFromHpf(text) {
+        const m = String(text || '').match(/<opf:meta name="subject"[^>]*[^/>]>([^<]*)<\/opf:meta>/);
+        return m ? m[1].replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, '&').trim() : '';
+    }
+
     async function parseSurveyHwpx(buffer) {
         if (typeof JSZip === 'undefined') throw new Error('JSZip 라이브러리를 불러오지 못했습니다. 인터넷 연결을 확인해 주세요.');
         const zip = await JSZip.loadAsync(buffer);
@@ -302,9 +308,11 @@
 
         // 그림 식별자 → 파일
         const hrefById = {};
+        let sourceName = '';
         const hpf = zip.file('Contents/content.hpf');
         if (hpf) {
             const text = await hpf.async('string');
+            sourceName = sourceNameFromHpf(text);
             text.replace(/<opf:item\b[^>]*>/g, (tag) => {
                 const id = (tag.match(/\bid="([^"]*)"/) || [])[1];
                 const href = (tag.match(/\bhref="([^"]*)"/) || [])[1];
@@ -355,7 +363,7 @@
                 photoUrl[id] = URL.createObjectURL(blob);
             }
         }
-        return { floors: withRows, overview: overview, photoUrl: photoUrl, photoSrc: { zip: zip, hrefById: hrefById, picXmlById: picXmlById } };
+        return { floors: withRows, sourceName: sourceName, overview: overview, photoUrl: photoUrl, photoSrc: { zip: zip, hrefById: hrefById, picXmlById: picXmlById } };
     }
 
     /* ───────── 전회차 보고서(.hwp/.hwpx) 읽기 ───────── */
@@ -461,9 +469,15 @@
 
     /* ───────── 상태 계산 ───────── */
 
-    function guessMeta(fileName) {
+    /**
+     * 건물명·회차 추정. 한글 파일 이름은 동 이름뿐이라(2026-12-16) 문서 정보의 「현장명 동」(sourceName)을 먼저 쓴다.
+     * 글자 정리는 예전 파일 이름과 똑같이 해서(특수문자 → 빈칸) 전에 저장한 작업이 이어진다.
+     */
+    function guessMeta(fileName, sourceName) {
         const base = String(fileName || '').replace(/\.hwpx$/i, '');
-        const name = (base.match(/^(.+?)_상태조사표/) || [null, base])[1].replace(/_/g, ' ').trim();
+        const name = (sourceName
+            ? String(sourceName).replace(/[^a-zA-Z0-9가-힣_-]/g, '_')
+            : (base.match(/^(.+?)_상태조사표/) || [null, base])[1]).replace(/_/g, ' ').trim();
         const dm = base.match(/(20\d{2})(\d{2})\d{2}/);
         const round = dm ? dm[1] + '년 ' + (parseInt(dm[2], 10) >= 7 ? '하반기' : '상반기') : '';
         return { buildingName: name, roundLabel: round };
@@ -1860,7 +1874,7 @@
         state.defects.forEach((d) => { state.byId[d.id] = d; });
         state.overview = parsed.overview || [];
 
-        const guess = opts.meta || guessMeta(fileName);
+        const guess = opts.meta || guessMeta(fileName, parsed.sourceName);
         // 저장 이름은 불러올 때 정한다 — 건물명·회차 칸을 고쳐도 바뀌지 않게(2026-12-09: 고칠 때마다 저장 이름이 바뀌어
         // 다음에 불러오면 고른 것이 안 나오던 것)
         state.storeId = opts.storeId || ((guess.buildingName || fileName || 'unknown') + (guess.roundLabel ? '|' + guess.roundLabel : ''));

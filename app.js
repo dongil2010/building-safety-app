@@ -62012,7 +62012,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         }
     }
 
-// @@app-part 13-report-export.js sha=8553d3fc671a — 원본은 app/13-report-export.js (여기 말고 거기서 고칠 것)
+// @@app-part 13-report-export.js sha=ed9441f197ed — 원본은 app/13-report-export.js (여기 말고 거기서 고칠 것)
     // --- REPORT PREVIEW MODAL (Instant Modal Open & Pure White Paper Theme) ---
     window.openReportPreviewModalFunc = async function(opts) {
         const manageLoading = !(opts && opts.skipLoading);
@@ -64502,6 +64502,32 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         return squash(t).startsWith(squash(d)) ? t : `${d} ${t}`;
     }
 
+    /**
+     * 2026-12-16 한글 파일 이름: 「현장명 동」이 아니라 동 이름만. 동이 없는 현장은 현장명 그대로.
+     * 현장명이 「○○ 치평동」처럼 동으로 끝나도(동 칸은 비었음) 현장명을 자르지 않는다.
+     */
+    function hwpxFileDongName(bldg) {
+        const full = String((bldg && bldg.name) || '건축물').replace(/^🏢\s*/, '').trim();
+        const dong = normalizeDongLabel(bldg && bldg.dong)
+            || (full !== getBuildingSiteName(bldg) ? getBuildingDongLabel(bldg) : '');
+        return dong || full;
+    }
+
+    /**
+     * 2026-12-16 파일 이름에서 현장명이 빠졌으므로 「현장명_동」은 문서 정보(주제)에 적어 둔다.
+     * 「보고서 요약」에 파일을 직접 넣을 때 이걸로 건물을 가린다(다른 현장의 같은 「A동」 작업과 섞이지 않게).
+     */
+    async function stampHwpxBuildingName(zip, fullName) {
+        const path = 'Contents/content.hpf';
+        const hpf = zip.file(path);
+        if (!hpf) return;
+        const esc = String(fullName || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+        zip.file(path, (await hpf.async('string')).replace(
+            /<opf:meta name="subject" content="text"\s*(?:\/>|>[^<]*<\/opf:meta>)/,
+            () => `<opf:meta name="subject" content="text">${esc}</opf:meta>`
+        ));
+    }
+
     /** 결과표 위치 칸: 위치와 부재명을 한 칸 띄워 잇는다(「지상 5층보」 → 「지상 5층 보」, 2026-11-28) */
     function hwpxNdtLocMember(location, member) {
         return [location, member].map((s) => String(s == null ? '' : s).trim()).filter(Boolean).join(' ');
@@ -65094,7 +65120,8 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         const dongOpts = {
             parts,
             setCurrent: (p) => { cur.part = p || home; },
-            fileName: `${siteName}_${parts.map((p) => p.dongLabel).join('_')}`
+            fileName: parts.map((p) => hwpxFileDongName(p.bldg)).join('_'),
+            fullName: `${siteName}_${parts.map((p) => p.dongLabel).join('_')}`
         };
         window.showLoading(`한글(hwpx) 상태조사표를 생성하는 중입니다... (${parts.length}개 동)`);
         try {
@@ -68571,7 +68598,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                 mimeType: 'application/hwp+zip'
             });
 
-            const bldgName = ((dongOpts && dongOpts.fileName) || bldg.name || '건축물').replace(/^🏢\s*/, '').replace(/[^a-zA-Z0-9가-힣_-]/g, '_');
+            const bldgName = ((dongOpts && dongOpts.fileName) || hwpxFileDongName(bldg)).replace(/[^a-zA-Z0-9가-힣_-]/g, '_');
             const dateStr = bsaKoreaDateStr().replace(/-/g, '');
             const filename = `${bldgName}_상태조사표_전체층_${dateStr}.hwpx`;
 
@@ -70965,6 +70992,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             // 쓰면 안 되고, 내부 맵(zip.files)에서 그 폴더 키 하나만 직접 지운다.
             Object.keys(zip.files).forEach(name => { if (zip.files[name].dir) delete zip.files[name]; });
 
+            await stampHwpxBuildingName(zip, (dongOpts && dongOpts.fullName) || String(bldg.name || '').replace(/^🏢\s*/, '').trim());
             await reportHwpxStructure(zip, sectionPath, newXml, bldg);
 
             if (typeof window.updateLoadingText === 'function') {
@@ -70977,7 +71005,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                 mimeType: 'application/hwp+zip'
             });
 
-            const bldgName = ((dongOpts && dongOpts.fileName) || bldg.name || '건축물').replace(/^🏢\s*/, '').replace(/[^a-zA-Z0-9가-힣_-]/g, '_');
+            const bldgName = ((dongOpts && dongOpts.fileName) || hwpxFileDongName(bldg)).replace(/[^a-zA-Z0-9가-힣_-]/g, '_');
             const dateStr = bsaKoreaDateStr().replace(/-/g, '');
             const filename = `${bldgName}_상태조사표_전체층_${dateStr}.hwpx`;
 

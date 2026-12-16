@@ -20,7 +20,7 @@ assert.ok(hwpxStart > 0 && hwpxEnd > hwpxStart);
 const shared = ['function paginateSurveyDefects(', 'function formatSurveyReportNo(', 'function getReportSurveyRowValues(']
     .map((h) => extractFunction(app, h)).join('\n');
 const FP = {
-    "hwpxExport": "f1c9bc3288483545", // 2026-12-14 [T29] 내화피복 표 「플렌지」→「플랜지」(일부러 바꿈) + [T31] 완료 안내 「한글(HWPX)」, 같은 구간 버튼 연결([B57]·[B61]). 이전: 12-13 [T26] 실패 안내 한글화
+    "hwpxExport": "05f07c684af8b7a2", // 2026-12-16 한글 파일 이름을 동 이름만으로(현장명은 문서 정보에) — 일부러 바꿈. 이전: 12-14 [T29] 내화피복 표 「플렌지」→「플랜지」(일부러 바꿈) + [T31] 완료 안내 「한글(HWPX)」, 같은 구간 버튼 연결([B57]·[B61]). 이전: 12-13 [T26] 실패 안내 한글화
     "sharedRows": "0ce605cc38dd62c3", // 2026-11-11 번호 칸: 직접 준 하위번호(noManual, NO.74-2)는 꼬리 유지 — 일부러 바꿈
     "hwpx-survey-row-fit.js": "3d22dcdf170a4bc4",
     "hwpx-font-8pt.js": "792b4169159c5676",
