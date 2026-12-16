@@ -32284,7 +32284,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         ctx.restore();
     }
 
-// @@app-part 07-defect-component.js sha=331dba468a72 — 원본은 app/07-defect-component.js (여기 말고 거기서 고칠 것)
+// @@app-part 07-defect-component.js sha=eeab2c7a342c — 원본은 app/07-defect-component.js (여기 말고 거기서 고칠 것)
     // --- Dynamic Defect Component(부재 명칭) — 분류별 플랫 프리셋 ---
     // 2026-09-28 접합부는 거더/빔 구분이 필요 없음 — 큰보·작은보 → 보, 철골거더·철골빔 → 철골보
     // 2026-11-04 보(G)·보(B) 다시 넣음(사용자) — 통계 평가 표가 접합부 결함을 맞닿은 부재 줄(큰보·작은보·슬래브…)에 같이 세서
@@ -33339,6 +33339,14 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                 return;
             }
             if (!chip) return;
+            // 2026-12-16 마우스 왼쪽 버튼만 주석을 잡는다 — 휠클릭 드래그는 도면 이동(PAN)이라 주석이 딸려 옮겨지지 않게
+            if (e.pointerType === 'mouse' && e.button !== 0) {
+                if (e.button === 1) {
+                    e.preventDefault();
+                    handleDragStart(e.clientX, e.clientY, false, true);
+                }
+                return;
+            }
             // 2026-10-20 고른 마킹 바로 근처면 메모가 가로채지 않고 마킹을 잡는다(PC 마우스)
             if (e.pointerType === 'mouse' && e.button === 0 && state.mode !== 'MEMO' && selectedMarkingClaimsClient(e.clientX, e.clientY)) {
                 handleDragStart(e.clientX, e.clientY, false, false, { ctrlKey: e.ctrlKey, metaKey: e.metaKey, shiftKey: e.shiftKey });

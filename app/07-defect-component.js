@@ -1053,6 +1053,14 @@
                 return;
             }
             if (!chip) return;
+            // 2026-12-16 마우스 왼쪽 버튼만 주석을 잡는다 — 휠클릭 드래그는 도면 이동(PAN)이라 주석이 딸려 옮겨지지 않게
+            if (e.pointerType === 'mouse' && e.button !== 0) {
+                if (e.button === 1) {
+                    e.preventDefault();
+                    handleDragStart(e.clientX, e.clientY, false, true);
+                }
+                return;
+            }
             // 2026-10-20 고른 마킹 바로 근처면 메모가 가로채지 않고 마킹을 잡는다(PC 마우스)
             if (e.pointerType === 'mouse' && e.button === 0 && state.mode !== 'MEMO' && selectedMarkingClaimsClient(e.clientX, e.clientY)) {
                 handleDragStart(e.clientX, e.clientY, false, false, { ctrlKey: e.ctrlKey, metaKey: e.metaKey, shiftKey: e.shiftKey });
