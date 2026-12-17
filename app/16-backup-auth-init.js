@@ -5236,6 +5236,11 @@
             const currentKey = currentInspectionFloorKey();
             // 2026-12-17 보고 있는 층도 서버와 다를 때만 — 예전엔 건물 정보만 올릴 때도 매번 층을 통째로 다시 썼다
             if (currentKey && !floorCandidates.includes(currentKey) && floorNeedsUpload(currentKey)) floorCandidates.unshift(currentKey);
+            // 방향을 새로 정한 층은 돌린 도면이 올라간 뒤에(아래 runDrawingUploadPhase가 끝나면 이어서 올린다)
+            floorCandidates.filter((k) => floorWaitsForTurnedDrawing(k)).forEach((k) => {
+                floorCandidates.splice(floorCandidates.indexOf(k), 1);
+                busyFloorKeys.add(k);
+            });
             const floorsToSync = new Set();
             // runPool은 일꾼 오류를 삼킨다 — 권한·한도 오류는 모아 두었다가 다시 던져 회차를 멈춘다
             let fatalError = null;
@@ -5266,7 +5271,7 @@
             _syncActiveFloorKeys = new Set(floorsToSync);
             if (typeof scheduleSyncProgressRender === 'function') scheduleSyncProgressRender();
             if (busyFloorKeys.size) {
-                console.info('[동기화] 다른 기기가 올리는 중인 층은 이번에 건너뜀(잠시 뒤 다시):', Array.from(busyFloorKeys));
+                console.info('[동기화] 다른 기기가 올리는 중이거나 돌린 도면을 기다리는 층은 이번에 건너뜀(잠시 뒤 다시):', Array.from(busyFloorKeys));
             }
             await runPool(Array.from(floorsToSync), FLOOR_READ_CONCURRENCY, orFatal(async (floorKey) => {
                 const floorBldg = findBuildingForFloorKey(floorKey);

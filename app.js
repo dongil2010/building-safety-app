@@ -54082,7 +54082,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         });
     }
 
-// @@app-part 11-cad-import.js sha=4bb91f5a2f1c — 원본은 app/11-cad-import.js (여기 말고 거기서 고칠 것)
+// @@app-part 11-cad-import.js sha=b3a12cd0a16d — 원본은 app/11-cad-import.js (여기 말고 거기서 고칠 것)
     // --- 9-1. CAD Defect Pins 2-Point Calibration Engine (v2.0) ---
     window.cadCalibrationState = null;
 
@@ -56827,6 +56827,14 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             GS.listFor(state, floorKey).slice().forEach((g) => {
                 const p1 = MA.applyPoint(T, Number(g.x1), Number(g.y1)), p2 = MA.applyPoint(T, Number(g.x2), Number(g.y2));
                 GS.update(state, floorKey, g.id, { x1: p1.x, y1: p1.y, x2: p2.x, y2: p2.y }, Date.now());
+            });
+        }
+        // 도면 위 글자 메모(손글씨 메모는 따로 있는 종이라 도면 좌표가 없다)
+        const DM = window.BSA.drawingMemo;
+        if (DM) {
+            DM.listFor(state, floorKey).forEach((m) => {
+                const p = MA.applyPoint(T, Number(m.x) || 0, Number(m.y) || 0);
+                DM.updateMemo(state, floorKey, m.id, { x: p.x, y: p.y }, Date.now());
             });
         }
         const side = deg % 180 !== 0;
@@ -74565,7 +74573,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         e.preventDefault();
         toggleShortcutHelp();
     });
-// @@app-part 15-firebase-sync.js sha=ce50296fe067 — 원본은 app/15-firebase-sync.js (여기 말고 거기서 고칠 것)
+// @@app-part 15-firebase-sync.js sha=91effd86525f — 원본은 app/15-firebase-sync.js (여기 말고 거기서 고칠 것)
     // ==========================================================================
     // 🌐 FIREBASE REALTIME SYNC ENGINE (구글 파이어베이스 실시간 1초 동기화)
     // ==========================================================================
@@ -79274,6 +79282,19 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         await Promise.race([_drawingDrain, sleepMs(PHOTO_SYNC_WAIT_MS)]);
     }
 
+    /**
+     * 2026-12-17 「지금 방향을 0도로」 한 층은 돌린 도면이 먼저 올라간 뒤에 좌표를 올린다 — 좌표가 먼저 가면 다른 기기는
+     * 옛 도면 위에 돌아간 마킹을 보게 된다. 도면이 계속 실패해도 마킹이 묶이지 않게 처음 올리려던 때부터 10분까지만 기다린다.
+     */
+    const _turnHoldSince = new Map();
+    function floorWaitsForTurnedDrawing(floorKey) {
+        const pendingAt = Number(readPendingDrawingUploads()[floorKey]) || 0;
+        const turned = pendingAt > 0 && ((window.state.floorAlignLog || {})[floorKey] || []).some((e) => e && e.rot0 && Number(e.at) >= pendingAt);
+        if (!turned) { _turnHoldSince.delete(floorKey); return false; }
+        if (!_turnHoldSince.has(floorKey)) _turnHoldSince.set(floorKey, Date.now());
+        return Date.now() - _turnHoldSince.get(floorKey) < 10 * 60000;
+    }
+
     /** 못 올린 사진만 다시 — 1분 뒤부터 간격을 늘려 최대 10분. 층·건물 정보 올리기와 따로 돈다 */
     let _photoRetryTimer = null;
     let _photoRetryN = 0;
@@ -82352,6 +82373,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         try {
             const byBldg = new Map();
             Object.entries(readMovedAwayQueue()).forEach(([id, v]) => {
+                if (v.c && v.c !== window.state.companyId && Date.now() - v.at <= 30 * 24 * 3600 * 1000) return; // 다른 회사 것 — 그 회사로 들어갔을 때
                 if (!byBldg.has(v.b)) byBldg.set(v.b, []);
                 byBldg.get(v.b).push([id, v]);
             });
@@ -82361,7 +82383,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             const now = Date.now();
             for (const [bid, rows] of byBldg) {
                 const live = () => (window.state.buildings || []).find((b) => b && b.id === bid);
-                if (!live() || rows.some((r) => r[1].c && r[1].c !== window.state.companyId)) { // 다른 회사로 들어와 있거나 지운 건물 — 한 달 뒤 버린다
+                if (!live()) { // 지운 건물 — 한 달 뒤 버린다
                     rows.forEach((r) => { if (Date.now() - r[1].at > 30 * 24 * 3600 * 1000) done.push(r); });
                     continue;
                 }
@@ -82408,7 +82430,11 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             later.forEach(([id, v, nv]) => { if (q[id] && q[id].at === v.at) q[id] = nv; });
             writeMovedAwayQueue(q);
             if (done.length) saveStateToLocalStorage();
-            if (failed || later.length) scheduleMovedAwayRecheck(60000);
+            // 다음에 볼 시각이 가장 이른 것에 맞춰 다시(읽기 실패는 1분 뒤). 아직 때가 안 돼 건너뛴 것도 센다 — 안 세면 두 번째부터 다시 안 봤다
+            const waits = Object.values(q).filter((v) => v.to && (!v.c || v.c === window.state.companyId)
+                && (window.state.buildings || []).some((b) => b && b.id === v.b)).map((v) => (v.nx || 0) - Date.now());
+            if (failed) waits.push(60000);
+            if (waits.length) scheduleMovedAwayRecheck(Math.max(5000, Math.min(...waits) + 500));
         } finally { _movedAwayRunning = false; }
     }
 
@@ -83366,7 +83392,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         }
     };
 
-// @@app-part 16-backup-auth-init.js sha=1e9a0a84b24d — 원본은 app/16-backup-auth-init.js (여기 말고 거기서 고칠 것)
+// @@app-part 16-backup-auth-init.js sha=a36381ebad03 — 원본은 app/16-backup-auth-init.js (여기 말고 거기서 고칠 것)
     // ==========================================================================
     // 건물 백업(체크포인트) — 2026-09-27
     // safety_app/{회사}/buildingCheckpoints/{id}          요약 + 이 백업이 쓰는 사진 id(photoIds)
@@ -88604,6 +88630,11 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             const currentKey = currentInspectionFloorKey();
             // 2026-12-17 보고 있는 층도 서버와 다를 때만 — 예전엔 건물 정보만 올릴 때도 매번 층을 통째로 다시 썼다
             if (currentKey && !floorCandidates.includes(currentKey) && floorNeedsUpload(currentKey)) floorCandidates.unshift(currentKey);
+            // 방향을 새로 정한 층은 돌린 도면이 올라간 뒤에(아래 runDrawingUploadPhase가 끝나면 이어서 올린다)
+            floorCandidates.filter((k) => floorWaitsForTurnedDrawing(k)).forEach((k) => {
+                floorCandidates.splice(floorCandidates.indexOf(k), 1);
+                busyFloorKeys.add(k);
+            });
             const floorsToSync = new Set();
             // runPool은 일꾼 오류를 삼킨다 — 권한·한도 오류는 모아 두었다가 다시 던져 회차를 멈춘다
             let fatalError = null;
@@ -88634,7 +88665,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             _syncActiveFloorKeys = new Set(floorsToSync);
             if (typeof scheduleSyncProgressRender === 'function') scheduleSyncProgressRender();
             if (busyFloorKeys.size) {
-                console.info('[동기화] 다른 기기가 올리는 중인 층은 이번에 건너뜀(잠시 뒤 다시):', Array.from(busyFloorKeys));
+                console.info('[동기화] 다른 기기가 올리는 중이거나 돌린 도면을 기다리는 층은 이번에 건너뜀(잠시 뒤 다시):', Array.from(busyFloorKeys));
             }
             await runPool(Array.from(floorsToSync), FLOOR_READ_CONCURRENCY, orFatal(async (floorKey) => {
                 const floorBldg = findBuildingForFloorKey(floorKey);

@@ -2745,6 +2745,14 @@
                 GS.update(state, floorKey, g.id, { x1: p1.x, y1: p1.y, x2: p2.x, y2: p2.y }, Date.now());
             });
         }
+        // 도면 위 글자 메모(손글씨 메모는 따로 있는 종이라 도면 좌표가 없다)
+        const DM = window.BSA.drawingMemo;
+        if (DM) {
+            DM.listFor(state, floorKey).forEach((m) => {
+                const p = MA.applyPoint(T, Number(m.x) || 0, Number(m.y) || 0);
+                DM.updateMemo(state, floorKey, m.id, { x: p.x, y: p.y }, Date.now());
+            });
+        }
         const side = deg % 180 !== 0;
         const GL = gridLib();
         const rawGrid = state.floorGridLines && state.floorGridLines[floorKey];

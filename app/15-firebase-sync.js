@@ -4707,6 +4707,19 @@
         await Promise.race([_drawingDrain, sleepMs(PHOTO_SYNC_WAIT_MS)]);
     }
 
+    /**
+     * 2026-12-17 「지금 방향을 0도로」 한 층은 돌린 도면이 먼저 올라간 뒤에 좌표를 올린다 — 좌표가 먼저 가면 다른 기기는
+     * 옛 도면 위에 돌아간 마킹을 보게 된다. 도면이 계속 실패해도 마킹이 묶이지 않게 처음 올리려던 때부터 10분까지만 기다린다.
+     */
+    const _turnHoldSince = new Map();
+    function floorWaitsForTurnedDrawing(floorKey) {
+        const pendingAt = Number(readPendingDrawingUploads()[floorKey]) || 0;
+        const turned = pendingAt > 0 && ((window.state.floorAlignLog || {})[floorKey] || []).some((e) => e && e.rot0 && Number(e.at) >= pendingAt);
+        if (!turned) { _turnHoldSince.delete(floorKey); return false; }
+        if (!_turnHoldSince.has(floorKey)) _turnHoldSince.set(floorKey, Date.now());
+        return Date.now() - _turnHoldSince.get(floorKey) < 10 * 60000;
+    }
+
     /** 못 올린 사진만 다시 — 1분 뒤부터 간격을 늘려 최대 10분. 층·건물 정보 올리기와 따로 돈다 */
     let _photoRetryTimer = null;
     let _photoRetryN = 0;
@@ -7785,6 +7798,7 @@
         try {
             const byBldg = new Map();
             Object.entries(readMovedAwayQueue()).forEach(([id, v]) => {
+                if (v.c && v.c !== window.state.companyId && Date.now() - v.at <= 30 * 24 * 3600 * 1000) return; // 다른 회사 것 — 그 회사로 들어갔을 때
                 if (!byBldg.has(v.b)) byBldg.set(v.b, []);
                 byBldg.get(v.b).push([id, v]);
             });
@@ -7794,7 +7808,7 @@
             const now = Date.now();
             for (const [bid, rows] of byBldg) {
                 const live = () => (window.state.buildings || []).find((b) => b && b.id === bid);
-                if (!live() || rows.some((r) => r[1].c && r[1].c !== window.state.companyId)) { // 다른 회사로 들어와 있거나 지운 건물 — 한 달 뒤 버린다
+                if (!live()) { // 지운 건물 — 한 달 뒤 버린다
                     rows.forEach((r) => { if (Date.now() - r[1].at > 30 * 24 * 3600 * 1000) done.push(r); });
                     continue;
                 }
@@ -7841,7 +7855,11 @@
             later.forEach(([id, v, nv]) => { if (q[id] && q[id].at === v.at) q[id] = nv; });
             writeMovedAwayQueue(q);
             if (done.length) saveStateToLocalStorage();
-            if (failed || later.length) scheduleMovedAwayRecheck(60000);
+            // 다음에 볼 시각이 가장 이른 것에 맞춰 다시(읽기 실패는 1분 뒤). 아직 때가 안 돼 건너뛴 것도 센다 — 안 세면 두 번째부터 다시 안 봤다
+            const waits = Object.values(q).filter((v) => v.to && (!v.c || v.c === window.state.companyId)
+                && (window.state.buildings || []).some((b) => b && b.id === v.b)).map((v) => (v.nx || 0) - Date.now());
+            if (failed) waits.push(60000);
+            if (waits.length) scheduleMovedAwayRecheck(Math.max(5000, Math.min(...waits) + 500));
         } finally { _movedAwayRunning = false; }
     }
 

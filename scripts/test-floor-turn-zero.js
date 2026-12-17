@@ -96,4 +96,24 @@ assert.ok(/id="btnFixDrawingRotation"/.test(fs.readFileSync(path.join(__dirname,
     assert.deepStrictEqual(state.defects.b_1F[1], { id: 'mine', x: h - 700, y: 300 }, '두 번 안 돌림');
     assert.strictEqual(fixed.length, 1, '그 뒤 사용자가 돌려 보는 각도는 안 건드림');
 }
+// 글자 메모도 같이 돈다 · 돌린 도면이 올라가기 전에는 좌표를 올리지 않는다(10분까지)
+{
+    const { extractFunction } = require('./lib-extract-fn');
+    const DM = require('../js/core/drawing-memo.js');
+    const state = { drawingMemos: { b_1F: [{ id: 'm', x: 100, y: 200, text: 'a', updatedAt: 5 }] } };
+    const turn = new Function('window', 'state', 'floorNdtUsesOwnDrawing', 'moveFloorExtrasByTransform', 'gridLib', 'bsaSyncNow',
+        extractFunction(app, 'function turnFloorCoordinates(') + '\nreturn turnFloorCoordinates;')(
+        { BSA: { markingAlign: MA, drawingMemo: DM } }, state, () => true, () => ({ ndt: 0, struct: 0 }), () => null, () => 2000);
+    turn('b_1F', MA.quarterTurnTransform(90, w, h), 90, w, h);
+    const m = state.drawingMemos.b_1F[0];
+    assert.deepStrictEqual([m.x, m.y, m.updatedAt > 5], [h - 200, 100, true]);
+    let pend = { b_1F: 1500 }; let clock = 1e6;
+    const waits = new Function('window', 'readPendingDrawingUploads', 'Date', 'const _turnHoldSince = new Map();' + extractFunction(app, 'function floorWaitsForTurnedDrawing(') + '\nreturn floorWaitsForTurnedDrawing;')(
+        { state }, () => pend, { now: () => clock });
+    assert.strictEqual(waits('b_1F'), true);
+    clock += 11 * 60000; assert.strictEqual(waits('b_1F'), false, '도면이 계속 안 올라가도 마킹은 올린다');
+    pend = {}; assert.strictEqual(waits('b_1F'), false);
+    pend = { b_1F: 9000 }; assert.strictEqual(waits('b_1F'), false, '나중에 넣은 다른 도면은 기다리지 않는다');
+    assert.ok(/floorCandidates\.filter\(\(k\) => floorWaitsForTurnedDrawing\(k\)\)/.test(app));
+}
 console.log('test-floor-turn-zero: ok');

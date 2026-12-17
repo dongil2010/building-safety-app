@@ -125,6 +125,7 @@ assert.ok(/if \(mode === 'copy'\) touchDefectPositionUpdatedAt\(c\);/.test(app),
         } else ctx.noteMovedAwayCandidates({ id: 'b' }, '1F', [{ id: 'd1', keptLocal: true }, { id: 'd9', keptLocal: true }]);
         await ctx.recheckMovedAwayDefects();
         const q = JSON.parse(store.k || '{}');
+        if (o.again) { await o.again({ ctx, store, timers, reads }); return; }
         return o.movedOut ? { merged, reads, left: q } : { merged, left: Object.keys(q) };
     };
     (async () => {
@@ -138,6 +139,23 @@ assert.ok(/if \(mode === 'copy'\) touchDefectPositionUpdatedAt\(c\);/.test(app),
         // 옮긴 층이 아직 안 올라왔으면 남겨 두고 나중에 다시
         const late = await run({}, null, mo);
         assert.ok(late.merged.length === 0 && late.left.d1.to === '2F' && late.left.d1.nx > Date.now());
+        // 때가 안 돼 건너뛰어도 타이머는 이어진다 / 다른 회사의 같은 건물 번호가 남아 있어도 이 회사 것은 본다
+        await run({}, null, Object.assign({ again: async ({ ctx, store, timers, reads }) => {
+            ctx.setTimeout = null;
+            vm.runInContext('_movedAwayTimer = null', ctx);
+            const n = timers.length, r = reads.length;
+            const q = JSON.parse(store.k); q.zz = { c: 'other', b: 'b', f: '1F', to: '2F', at: Date.now() }; store.k = JSON.stringify(q);
+            ctx.setTimeout = (fn, ms) => { timers.push(ms); return 1; };
+            await ctx.recheckMovedAwayDefects();
+            assert.strictEqual(reads.length, r, '때가 안 됐으면 읽지 않는다');
+            assert.strictEqual(timers.length, n + 1);
+            assert.ok(timers[n] > 50000 && timers[n] <= 60500, String(timers[n]));
+            const q2 = JSON.parse(store.k); q2.d1.nx = 0; store.k = JSON.stringify(q2);
+            await ctx.recheckMovedAwayDefects();
+            assert.strictEqual(reads.length, r + 1);
+            assert.strictEqual(JSON.parse(store.k).d1.n, 2);
+            assert.ok(JSON.parse(store.k).zz, '다른 회사 것은 남겨 둔다');
+        } }, mo));
         // 옮긴 층에서 지웠으면 끝, 또 옮겨 갔으면 따라간다
         assert.deepStrictEqual((await run({}, null, Object.assign({ extra: { '2F': { deletedIds: ['d1'] } } }, mo))).left, {});
         assert.strictEqual((await run({}, null, Object.assign({ extra: { '2F': { deletedIds: ['d1'], movedOut: { d1: { to: '3F', at: 400 } } } } }, mo))).left.d1.to, '3F');
