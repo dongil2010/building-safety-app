@@ -2742,7 +2742,7 @@
         if (GS) {
             GS.listFor(state, floorKey).slice().forEach((g) => {
                 const p1 = MA.applyPoint(T, Number(g.x1), Number(g.y1)), p2 = MA.applyPoint(T, Number(g.x2), Number(g.y2));
-                GS.update(state, floorKey, g.id, { x1: p1.x, y1: p1.y, x2: p2.x, y2: p2.y }, Date.now());
+                GS.update(state, floorKey, g.id, { x1: p1.x, y1: p1.y, x2: p2.x, y2: p2.y }, 1); // 시각은 「바로 다음」으로만(아래 메모와 같음)
             });
         }
         // 도면 위 글자 메모(손글씨 메모는 따로 있는 종이라 도면 좌표가 없다)
@@ -2750,7 +2750,8 @@
         if (DM) {
             DM.listFor(state, floorKey).forEach((m) => {
                 const p = MA.applyPoint(T, Number(m.x) || 0, Number(m.y) || 0);
-                DM.updateMemo(state, floorKey, m.id, { x: p.x, y: p.y }, Date.now());
+                // 지금 시각을 찍으면 다른 기기가 그 전에 고친 글자를 이겨 버린다 — 옛 방향 자리는 합칠 때 돌린다(reconcileFloorAlign)
+                DM.updateMemo(state, floorKey, m.id, { x: p.x, y: p.y }, 1);
             });
         }
         const side = deg % 180 !== 0;
@@ -2771,7 +2772,7 @@
             if (moveNdt && crops[floorKey + '#ndt']) crops[floorKey + '#ndt'] = MA.rotateStoredCrop(crops[floorKey + '#ndt'], deg);
         }
         if (!state.floorAlignLog) state.floorAlignLog = {};
-        const entry = MA.makeAlignEntry(T, { d: true, n: moveNdt }, bsaSyncNow());
+        const entry = MA.makeAlignEntry(T, { d: true, n: moveNdt, m: true }, bsaSyncNow());
         entry.rot0 = 1; // 이 변환은 도면 방향을 새 0도로 정한 것 — 받은 기기는 보기 각도를 0으로
         state.floorAlignLog[floorKey] = (state.floorAlignLog[floorKey] || []).concat([entry]);
         if (moveNdt) resetNdtRotationForFloor(floorKey);

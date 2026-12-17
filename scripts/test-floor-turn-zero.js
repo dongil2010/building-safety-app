@@ -106,7 +106,34 @@ assert.ok(/id="btnFixDrawingRotation"/.test(fs.readFileSync(path.join(__dirname,
         { BSA: { markingAlign: MA, drawingMemo: DM } }, state, () => true, () => ({ ndt: 0, struct: 0 }), () => null, () => 2000);
     turn('b_1F', MA.quarterTurnTransform(90, w, h), 90, w, h);
     const m = state.drawingMemos.b_1F[0];
-    assert.deepStrictEqual([m.x, m.y, m.updatedAt > 5], [h - 200, 100, true]);
+    assert.deepStrictEqual([m.x, m.y, m.updatedAt], [h - 200, 100, 6], '시각은 바로 다음으로만');
+    // 다른 기기가 오프라인에서 나중에 고친 글자·새로 적은 메모·가이드: 글자는 남고 자리는 돌아간다
+    {
+        const SM = require('../js/core/sync-merge.js');
+        const GS = require('../js/core/guide-shapes.js');
+        const log = state.floorAlignLog.b_1F;
+        const B = { defects: {}, ndtData: {}, ndtDisplacementGroups: {},
+            drawingMemos: { b_1F: [{ id: 'm', x: 100, y: 200, text: 'B가 고침', updatedAt: 50 }, { id: 'n', x: 300, y: 700, text: '새', updatedAt: 60 }] },
+            guideShapes: { b_1F: [{ id: 'g', type: 'line', x1: 100, y1: 200, x2: 300, y2: 700, updatedAt: 9 }] } };
+        const rec = (st) => new Function('window', 'applyRemoteRotationFix', extractFunction(app, 'function reconcileFloorAlign(') + '\nreturn reconcileFloorAlign;')(
+            { state: st, BSA: { markingAlign: MA, syncMerge: SM } }, () => {});
+        const bundle = { alignLog: log, memos: DM.packFor(state, 'b_1F') };
+        for (let i = 0; i < 2; i++) DM.mergePackIntoState(B, 'b_1F', rec(B)('b_1F', JSON.parse(JSON.stringify(bundle))).memos, SM.mergeNdtDataMaps);
+        const got = Object.fromEntries(B.drawingMemos.b_1F.map((x) => [x.id, [x.x, x.y, x.text]]));
+        assert.deepStrictEqual(got, { m: [h - 200, 100, 'B가 고침'], n: [h - 700, 300, '새'] });
+        const g = B.guideShapes.b_1F[0];
+        assert.deepStrictEqual([g.x1, g.y1, g.x2, g.y2, g.updatedAt], [h - 200, 100, h - 700, 300, 9]);
+        // 반대로 돌린 기기가 아직 안 돌린 서버 층을 받을 때: 서버 사본을 돌려서 합친다
+        const A = JSON.parse(JSON.stringify(Object.assign({ defects: {}, ndtData: {}, ndtDisplacementGroups: {} }, state)));
+        const old = { alignLog: [], memos: { items: [{ id: 'm', x: 100, y: 200, text: '서버', updatedAt: 70 }] } };
+        assert.deepStrictEqual(rec(A)('b_1F', old).memos.items.map((x) => [x.x, x.y]), [[h - 200, 100]]);
+        assert.strictEqual(old.memos.items[0].x, 100);
+        // 「마킹 맞추기」(메모를 안 옮기는 기록)에는 메모가 안 움직인다
+        const C = { defects: {}, drawingMemos: { b_1F: [{ id: 'm', x: 1, y: 2, updatedAt: 1 }] } };
+        rec(C)('b_1F', { alignLog: [MA.makeAlignEntry({ a: 2, b: 0, e: 5, f: 5 }, { d: 1, n: 1 }, 9, 'z')] });
+        assert.strictEqual(C.drawingMemos.b_1F[0].x, 1);
+        assert.ok(GS);
+    }
     let pend = { b_1F: 1500 }; let clock = 1e6;
     const waits = new Function('window', 'readPendingDrawingUploads', 'Date', 'const _turnHoldSince = new Map();' + extractFunction(app, 'function floorWaitsForTurnedDrawing(') + '\nreturn floorWaitsForTurnedDrawing;')(
         { state }, () => pend, { now: () => clock });

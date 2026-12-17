@@ -54082,7 +54082,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         });
     }
 
-// @@app-part 11-cad-import.js sha=b3a12cd0a16d — 원본은 app/11-cad-import.js (여기 말고 거기서 고칠 것)
+// @@app-part 11-cad-import.js sha=c5c4405c624f — 원본은 app/11-cad-import.js (여기 말고 거기서 고칠 것)
     // --- 9-1. CAD Defect Pins 2-Point Calibration Engine (v2.0) ---
     window.cadCalibrationState = null;
 
@@ -56826,7 +56826,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         if (GS) {
             GS.listFor(state, floorKey).slice().forEach((g) => {
                 const p1 = MA.applyPoint(T, Number(g.x1), Number(g.y1)), p2 = MA.applyPoint(T, Number(g.x2), Number(g.y2));
-                GS.update(state, floorKey, g.id, { x1: p1.x, y1: p1.y, x2: p2.x, y2: p2.y }, Date.now());
+                GS.update(state, floorKey, g.id, { x1: p1.x, y1: p1.y, x2: p2.x, y2: p2.y }, 1); // 시각은 「바로 다음」으로만(아래 메모와 같음)
             });
         }
         // 도면 위 글자 메모(손글씨 메모는 따로 있는 종이라 도면 좌표가 없다)
@@ -56834,7 +56834,8 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         if (DM) {
             DM.listFor(state, floorKey).forEach((m) => {
                 const p = MA.applyPoint(T, Number(m.x) || 0, Number(m.y) || 0);
-                DM.updateMemo(state, floorKey, m.id, { x: p.x, y: p.y }, Date.now());
+                // 지금 시각을 찍으면 다른 기기가 그 전에 고친 글자를 이겨 버린다 — 옛 방향 자리는 합칠 때 돌린다(reconcileFloorAlign)
+                DM.updateMemo(state, floorKey, m.id, { x: p.x, y: p.y }, 1);
             });
         }
         const side = deg % 180 !== 0;
@@ -56855,7 +56856,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             if (moveNdt && crops[floorKey + '#ndt']) crops[floorKey + '#ndt'] = MA.rotateStoredCrop(crops[floorKey + '#ndt'], deg);
         }
         if (!state.floorAlignLog) state.floorAlignLog = {};
-        const entry = MA.makeAlignEntry(T, { d: true, n: moveNdt }, bsaSyncNow());
+        const entry = MA.makeAlignEntry(T, { d: true, n: moveNdt, m: true }, bsaSyncNow());
         entry.rot0 = 1; // 이 변환은 도면 방향을 새 0도로 정한 것 — 받은 기기는 보기 각도를 0으로
         state.floorAlignLog[floorKey] = (state.floorAlignLog[floorKey] || []).concat([entry]);
         if (moveNdt) resetNdtRotationForFloor(floorKey);
@@ -74573,7 +74574,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         e.preventDefault();
         toggleShortcutHelp();
     });
-// @@app-part 15-firebase-sync.js sha=91effd86525f — 원본은 app/15-firebase-sync.js (여기 말고 거기서 고칠 것)
+// @@app-part 15-firebase-sync.js sha=8db9c327f020 — 원본은 app/15-firebase-sync.js (여기 말고 거기서 고칠 것)
     // ==========================================================================
     // 🌐 FIREBASE REALTIME SYNC ENGINE (구글 파이어베이스 실시간 1초 동기화)
     // ==========================================================================
@@ -82148,8 +82149,8 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         const lNdt = (st.ndtData || {})[floorKey] || [];
         const lGrp = (st.ndtDisplacementGroups || {})[floorKey] || [];
         const plan = MA.planAlignReconcile(bundle.alignLog, localLog, {
-            server: { d: mk.items || [], n: (nd.items || []).concat(nd.displacementGroups || []) },
-            local: { d: lDef, n: lNdt.concat(lGrp) }
+            server: { d: mk.items || [], n: (nd.items || []).concat(nd.displacementGroups || []), m: (bundle.memos && bundle.memos.items) || [] },
+            local: { d: lDef, n: lNdt.concat(lGrp), m: (st.drawingMemos || {})[floorKey] || [] }
         });
         const moveNdt = (list, steps, fn) => list.forEach((r) => {
             if (r) SM.transformNdtKeepingStamps(r, (x) => MA.applyAlignSteps(steps, 'n', (T) => fn(x, T)), 0);
@@ -82161,8 +82162,23 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                 moveNdt(groups, steps, MA.transformDispGroup);
             }
         };
+        // 글자 메모·가이드·구조 부재 — 「지금 방향을 0도로」만(기록의 s.m). 고친 시각은 그대로 둔다
+        const moveScreenItems = (memos, guides, members, steps) => MA.applyAlignSteps(steps, 'm', (T) => {
+            (memos || []).forEach((m) => {
+                if (!m) return;
+                const p = MA.applyPoint(T, Number(m.x) || 0, Number(m.y) || 0);
+                m.x = Math.round(p.x); m.y = Math.round(p.y);
+            });
+            (guides || []).forEach((g) => {
+                if (!g) return;
+                const p = MA.applyPoint(T, Number(g.x1), Number(g.y1)), q = MA.applyPoint(T, Number(g.x2), Number(g.y2));
+                g.x1 = p.x; g.y1 = p.y; g.x2 = q.x; g.y2 = q.y;
+            });
+            (members || []).forEach((r) => { const p = r && MA.transformStructMember(r, T); if (p) Object.assign(r, p); });
+        });
         if (plan.local.length) {
             moveAll(lDef, lNdt, lGrp, plan.local);
+            moveScreenItems((st.drawingMemos || {})[floorKey], (st.guideShapes || {})[floorKey], (st.structMembers || {})[floorKey], plan.local);
             console.info('[마킹 맞추기] 다른 기기가 맞춘 도면 기준으로 이 기기 마킹을 옮김:', floorKey);
         }
         let out = bundle;
@@ -82175,6 +82191,10 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                 })
             });
             moveAll(out.markings.items, out.ndt.items, out.ndt.displacementGroups, plan.server);
+            ['memos', 'guideShapes', 'structMembers'].forEach((k) => {
+                if (bundle[k] && Array.isArray(bundle[k].items)) out[k] = Object.assign({}, bundle[k], { items: JSON.parse(JSON.stringify(bundle[k].items)) });
+            });
+            moveScreenItems(out.memos && out.memos.items, out.guideShapes && out.guideShapes.items, out.structMembers && out.structMembers.items, plan.server);
         }
         if (!st.floorAlignLog) st.floorAlignLog = {};
         st.floorAlignLog[floorKey] = plan.log;
@@ -82371,13 +82391,16 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         if (_syncInFlight || isRemoteSyncing) { scheduleMovedAwayRecheck(3000); return; }
         _movedAwayRunning = true;
         try {
+            const done = [];
             const byBldg = new Map();
             Object.entries(readMovedAwayQueue()).forEach(([id, v]) => {
-                if (v.c && v.c !== window.state.companyId && Date.now() - v.at <= 30 * 24 * 3600 * 1000) return; // 다른 회사 것 — 그 회사로 들어갔을 때
+                if (v.c && v.c !== window.state.companyId) { // 다른 회사 것 — 그 회사로 들어갔을 때 본다. 한 달 지나면 버린다
+                    if (Date.now() - v.at > 30 * 24 * 3600 * 1000) done.push([id, v]);
+                    return;
+                }
                 if (!byBldg.has(v.b)) byBldg.set(v.b, []);
                 byBldg.get(v.b).push([id, v]);
             });
-            const done = [];
             const later = []; // 옮긴 층이 아직 안 올라왔거나 또 옮겨 간 것 — [id, 예전 값, 새 값]
             let failed = false;
             const now = Date.now();
@@ -83392,7 +83415,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         }
     };
 
-// @@app-part 16-backup-auth-init.js sha=a36381ebad03 — 원본은 app/16-backup-auth-init.js (여기 말고 거기서 고칠 것)
+// @@app-part 16-backup-auth-init.js sha=826e4e2dd0bd — 원본은 app/16-backup-auth-init.js (여기 말고 거기서 고칠 것)
     // ==========================================================================
     // 건물 백업(체크포인트) — 2026-09-27
     // safety_app/{회사}/buildingCheckpoints/{id}          요약 + 이 백업이 쓰는 사진 id(photoIds)
@@ -88368,7 +88391,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         if (!_bldgSyncBaseline && api && typeof api.createBaseline === 'function') {
             _bldgSyncBaseline = api.createBaseline({
                 storage: localStorage,
-                storageKey: () => 'bsa_bldg_synced_fields_v1_' + ((window.state && window.state.companyId) || '')
+                storageKey: () => 'bsa_bldg_synced_fields_v1_' + (_activeLocalStateCompanyId || '')
             });
         }
         return _bldgSyncBaseline;
@@ -88558,6 +88581,8 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         let leaseInfo = null;            // ② 회사 잠금
         const floorLeases = new Map();   // ① floorKey → { ref, info }
         const busyFloorKeys = new Set(); // 다른 기기가 올리는 중이라 이번에 건너뛴 층
+        // 돌린 도면이 올라가길 기다리는 층 — 8초마다 다시 돌지 않는다. 도면이 올라가면 runDrawingUploadPhase가, 실패하면 scheduleDrawingRetry가 부른다
+        const turnHeldFloorKeys = new Set();
         const lostLeaseFloorKeys = new Set(); // 올리는 도중 잠금을 빼앗긴 층 — 이번 회차엔 더 쓰지 않는다(B-4 펜싱)
         let leaseHeartbeatTimer = null;
         const docId = getCompanyDocId();
@@ -88633,8 +88658,9 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             // 방향을 새로 정한 층은 돌린 도면이 올라간 뒤에(아래 runDrawingUploadPhase가 끝나면 이어서 올린다)
             floorCandidates.filter((k) => floorWaitsForTurnedDrawing(k)).forEach((k) => {
                 floorCandidates.splice(floorCandidates.indexOf(k), 1);
-                busyFloorKeys.add(k);
+                turnHeldFloorKeys.add(k);
             });
+            if (turnHeldFloorKeys.size) console.info('[동기화] 돌린 도면이 올라간 뒤에 올릴 층:', Array.from(turnHeldFloorKeys));
             const floorsToSync = new Set();
             // runPool은 일꾼 오류를 삼킨다 — 권한·한도 오류는 모아 두었다가 다시 던져 회차를 멈춘다
             let fatalError = null;
@@ -88665,7 +88691,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             _syncActiveFloorKeys = new Set(floorsToSync);
             if (typeof scheduleSyncProgressRender === 'function') scheduleSyncProgressRender();
             if (busyFloorKeys.size) {
-                console.info('[동기화] 다른 기기가 올리는 중이거나 돌린 도면을 기다리는 층은 이번에 건너뜀(잠시 뒤 다시):', Array.from(busyFloorKeys));
+                console.info('[동기화] 다른 기기가 올리는 중인 층은 이번에 건너뜀(잠시 뒤 다시):', Array.from(busyFloorKeys));
             }
             await runPool(Array.from(floorsToSync), FLOOR_READ_CONCURRENCY, orFatal(async (floorKey) => {
                 const floorBldg = findBuildingForFloorKey(floorKey);
@@ -88934,7 +88960,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
 
             // 2026-12-16 사진·도면은 마킹·건물 정보를 다 올린 뒤에. 길어지면 뒤에서 계속(runPhotoPhaseWithinBudget·runDrawingUploadPhase)
             // 보고 있는 층은 층 자료를 안 올려도 사진은 챙긴다(아직 안 올라간 사진이 있으면 올림)
-            const photoFloors = Array.from(new Set(Array.from(floorsToSync).concat(currentKey || []))).filter((k) => !busyFloorKeys.has(k));
+            const photoFloors = Array.from(new Set(Array.from(floorsToSync).concat(currentKey || []))).filter((k) => !busyFloorKeys.has(k) && !turnHeldFloorKeys.has(k));
             const photoSigBefore = new Map(photoFloors.map((k) => [k, floorPhotoUrlSig(k)]));
             const photoFailedFloors = await runPhotoPhaseWithinBudget(photoFloors, async () => {
                 const failed = await uploadInlineDefectPhotosForSync(subsetDefectsMap(window.state.defects, photoFloors));
@@ -89085,15 +89111,15 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             if (_blockRemoteApplyUntilLocalFlush) {
                 _blockRemoteApplyUntilLocalFlush = false;
             }
-            const onlyBusyFloorsLeft = (busyFloorKeys.size > 0 || blockedFloorKeys.size > 0) && _dirtyFloorKeys.size > 0
-                && Array.from(_dirtyFloorKeys).every((k) => busyFloorKeys.has(k) || blockedFloorKeys.has(k));
+            const onlyBusyFloorsLeft = (busyFloorKeys.size > 0 || blockedFloorKeys.size > 0 || turnHeldFloorKeys.size > 0) && _dirtyFloorKeys.size > 0
+                && Array.from(_dirtyFloorKeys).every((k) => busyFloorKeys.has(k) || blockedFloorKeys.has(k) || turnHeldFloorKeys.has(k));
             // 2026-12-16 층이 많아 남은 것은 쉬지 않고 이어서 — 예전엔 5개 층마다 3~5초씩 쉬었다(줄어들고 있을 때만: 같은 실패를 맴돌지 않게)
             const continueNow = !cycleFailReason && !_syncPending && _dirtyFloorKeys.size > 0 && _dirtyFloorKeys.size < dirtyAtStart;
             if (_dirtyFloorKeys.size === 0) {
                 clearOfflinePendingFlush();
             } else if (onlyBusyFloorsLeft) {
                 // 남은 층이 전부 다른 기기가 올리는 중 — 바로 다시 돌면 잠금만 두드리므로 잠시 뒤 한 번
-                if (!_floorBusyRetryTimer && navigator.onLine !== false && !isSyncParked()) {
+                if ((busyFloorKeys.size || blockedFloorKeys.size) && !_floorBusyRetryTimer && navigator.onLine !== false && !isSyncParked()) {
                     _floorBusyRetryTimer = setTimeout(() => {
                         _floorBusyRetryTimer = null;
                         if (typeof scheduleSyncToFirebase === 'function') scheduleSyncToFirebase({ skipMarkCurrent: true });

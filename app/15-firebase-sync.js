@@ -7573,8 +7573,8 @@
         const lNdt = (st.ndtData || {})[floorKey] || [];
         const lGrp = (st.ndtDisplacementGroups || {})[floorKey] || [];
         const plan = MA.planAlignReconcile(bundle.alignLog, localLog, {
-            server: { d: mk.items || [], n: (nd.items || []).concat(nd.displacementGroups || []) },
-            local: { d: lDef, n: lNdt.concat(lGrp) }
+            server: { d: mk.items || [], n: (nd.items || []).concat(nd.displacementGroups || []), m: (bundle.memos && bundle.memos.items) || [] },
+            local: { d: lDef, n: lNdt.concat(lGrp), m: (st.drawingMemos || {})[floorKey] || [] }
         });
         const moveNdt = (list, steps, fn) => list.forEach((r) => {
             if (r) SM.transformNdtKeepingStamps(r, (x) => MA.applyAlignSteps(steps, 'n', (T) => fn(x, T)), 0);
@@ -7586,8 +7586,23 @@
                 moveNdt(groups, steps, MA.transformDispGroup);
             }
         };
+        // 글자 메모·가이드·구조 부재 — 「지금 방향을 0도로」만(기록의 s.m). 고친 시각은 그대로 둔다
+        const moveScreenItems = (memos, guides, members, steps) => MA.applyAlignSteps(steps, 'm', (T) => {
+            (memos || []).forEach((m) => {
+                if (!m) return;
+                const p = MA.applyPoint(T, Number(m.x) || 0, Number(m.y) || 0);
+                m.x = Math.round(p.x); m.y = Math.round(p.y);
+            });
+            (guides || []).forEach((g) => {
+                if (!g) return;
+                const p = MA.applyPoint(T, Number(g.x1), Number(g.y1)), q = MA.applyPoint(T, Number(g.x2), Number(g.y2));
+                g.x1 = p.x; g.y1 = p.y; g.x2 = q.x; g.y2 = q.y;
+            });
+            (members || []).forEach((r) => { const p = r && MA.transformStructMember(r, T); if (p) Object.assign(r, p); });
+        });
         if (plan.local.length) {
             moveAll(lDef, lNdt, lGrp, plan.local);
+            moveScreenItems((st.drawingMemos || {})[floorKey], (st.guideShapes || {})[floorKey], (st.structMembers || {})[floorKey], plan.local);
             console.info('[마킹 맞추기] 다른 기기가 맞춘 도면 기준으로 이 기기 마킹을 옮김:', floorKey);
         }
         let out = bundle;
@@ -7600,6 +7615,10 @@
                 })
             });
             moveAll(out.markings.items, out.ndt.items, out.ndt.displacementGroups, plan.server);
+            ['memos', 'guideShapes', 'structMembers'].forEach((k) => {
+                if (bundle[k] && Array.isArray(bundle[k].items)) out[k] = Object.assign({}, bundle[k], { items: JSON.parse(JSON.stringify(bundle[k].items)) });
+            });
+            moveScreenItems(out.memos && out.memos.items, out.guideShapes && out.guideShapes.items, out.structMembers && out.structMembers.items, plan.server);
         }
         if (!st.floorAlignLog) st.floorAlignLog = {};
         st.floorAlignLog[floorKey] = plan.log;
@@ -7796,13 +7815,16 @@
         if (_syncInFlight || isRemoteSyncing) { scheduleMovedAwayRecheck(3000); return; }
         _movedAwayRunning = true;
         try {
+            const done = [];
             const byBldg = new Map();
             Object.entries(readMovedAwayQueue()).forEach(([id, v]) => {
-                if (v.c && v.c !== window.state.companyId && Date.now() - v.at <= 30 * 24 * 3600 * 1000) return; // 다른 회사 것 — 그 회사로 들어갔을 때
+                if (v.c && v.c !== window.state.companyId) { // 다른 회사 것 — 그 회사로 들어갔을 때 본다. 한 달 지나면 버린다
+                    if (Date.now() - v.at > 30 * 24 * 3600 * 1000) done.push([id, v]);
+                    return;
+                }
                 if (!byBldg.has(v.b)) byBldg.set(v.b, []);
                 byBldg.get(v.b).push([id, v]);
             });
-            const done = [];
             const later = []; // 옮긴 층이 아직 안 올라왔거나 또 옮겨 간 것 — [id, 예전 값, 새 값]
             let failed = false;
             const now = Date.now();

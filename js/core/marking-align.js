@@ -310,12 +310,14 @@
 
     function makeAlignEntry(T, scope, at, id) {
         var s = scope || {};
-        return {
+        var out = {
             id: id || ('al_' + Number(at || Date.now()).toString(36) + '_' + Math.random().toString(36).slice(2, 8)),
             at: Number(at) || Date.now(),
             T: matrixOf(T),
             s: { d: s.d ? 1 : 0, n: s.n ? 1 : 0 }
         };
+        if (s.m) out.s.m = 1; // 글자 메모·가이드·구조 부재도 같이 옮겼다
+        return out;
     }
 
     function mapBySteps(x, y, steps, kind) {
@@ -374,17 +376,21 @@
         plan.log = localWins ? ll : sl;
         var L = lists || {};
         var from = (localWins ? L.server : L.local) || {}, to = (localWins ? L.local : L.server) || {};
-        var out = steps.map(function (st) { return { T: st.T, s: { d: st.s && st.s.d, n: st.s && st.s.n } }; });
+        var out = steps.map(function (st) {
+            var s = { d: st.s && st.s.d, n: st.s && st.s.n };
+            if (st.s && st.s.m) s.m = 1;
+            return { T: st.T, s: s };
+        });
         // 한 종류로 알 수 없으면 다른 종류의 판단을 따른다 — 결함이 이미 맞춰져 있으면 같이 옮긴 비파괴도 맞춰진 것이다(두 번 옮기지 않게)
         var evs = {};
-        ['d', 'n'].forEach(function (kind) { evs[kind] = alignEvidence(from[kind], to[kind], steps, kind); });
-        ['d', 'n'].forEach(function (kind) {
-            var ev = evs[kind] || evs[kind === 'd' ? 'n' : 'd'];
+        ['d', 'n', 'm'].forEach(function (kind) { evs[kind] = alignEvidence(from[kind], to[kind], steps, kind); });
+        ['d', 'n', 'm'].forEach(function (kind) {
+            var ev = evs[kind] || (kind === 'm' ? evs.d || evs.n : evs[kind === 'd' ? 'n' : 'd']);
             if (ev === 'same' || (ev === '' && localWins && serverLog === undefined)) {
-                out.forEach(function (st) { st.s[kind] = 0; });
+                out.forEach(function (st) { if (kind === 'm') delete st.s.m; else st.s[kind] = 0; });
             }
         });
-        out = out.filter(function (st) { return st.s.d || st.s.n; });
+        out = out.filter(function (st) { return st.s.d || st.s.n || st.s.m; });
         if (localWins) plan.server = out; else plan.local = out;
         return plan;
     }

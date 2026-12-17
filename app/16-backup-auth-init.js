@@ -4974,7 +4974,7 @@
         if (!_bldgSyncBaseline && api && typeof api.createBaseline === 'function') {
             _bldgSyncBaseline = api.createBaseline({
                 storage: localStorage,
-                storageKey: () => 'bsa_bldg_synced_fields_v1_' + ((window.state && window.state.companyId) || '')
+                storageKey: () => 'bsa_bldg_synced_fields_v1_' + (_activeLocalStateCompanyId || '')
             });
         }
         return _bldgSyncBaseline;
@@ -5164,6 +5164,8 @@
         let leaseInfo = null;            // ② 회사 잠금
         const floorLeases = new Map();   // ① floorKey → { ref, info }
         const busyFloorKeys = new Set(); // 다른 기기가 올리는 중이라 이번에 건너뛴 층
+        // 돌린 도면이 올라가길 기다리는 층 — 8초마다 다시 돌지 않는다. 도면이 올라가면 runDrawingUploadPhase가, 실패하면 scheduleDrawingRetry가 부른다
+        const turnHeldFloorKeys = new Set();
         const lostLeaseFloorKeys = new Set(); // 올리는 도중 잠금을 빼앗긴 층 — 이번 회차엔 더 쓰지 않는다(B-4 펜싱)
         let leaseHeartbeatTimer = null;
         const docId = getCompanyDocId();
@@ -5239,8 +5241,9 @@
             // 방향을 새로 정한 층은 돌린 도면이 올라간 뒤에(아래 runDrawingUploadPhase가 끝나면 이어서 올린다)
             floorCandidates.filter((k) => floorWaitsForTurnedDrawing(k)).forEach((k) => {
                 floorCandidates.splice(floorCandidates.indexOf(k), 1);
-                busyFloorKeys.add(k);
+                turnHeldFloorKeys.add(k);
             });
+            if (turnHeldFloorKeys.size) console.info('[동기화] 돌린 도면이 올라간 뒤에 올릴 층:', Array.from(turnHeldFloorKeys));
             const floorsToSync = new Set();
             // runPool은 일꾼 오류를 삼킨다 — 권한·한도 오류는 모아 두었다가 다시 던져 회차를 멈춘다
             let fatalError = null;
@@ -5271,7 +5274,7 @@
             _syncActiveFloorKeys = new Set(floorsToSync);
             if (typeof scheduleSyncProgressRender === 'function') scheduleSyncProgressRender();
             if (busyFloorKeys.size) {
-                console.info('[동기화] 다른 기기가 올리는 중이거나 돌린 도면을 기다리는 층은 이번에 건너뜀(잠시 뒤 다시):', Array.from(busyFloorKeys));
+                console.info('[동기화] 다른 기기가 올리는 중인 층은 이번에 건너뜀(잠시 뒤 다시):', Array.from(busyFloorKeys));
             }
             await runPool(Array.from(floorsToSync), FLOOR_READ_CONCURRENCY, orFatal(async (floorKey) => {
                 const floorBldg = findBuildingForFloorKey(floorKey);
@@ -5540,7 +5543,7 @@
 
             // 2026-12-16 사진·도면은 마킹·건물 정보를 다 올린 뒤에. 길어지면 뒤에서 계속(runPhotoPhaseWithinBudget·runDrawingUploadPhase)
             // 보고 있는 층은 층 자료를 안 올려도 사진은 챙긴다(아직 안 올라간 사진이 있으면 올림)
-            const photoFloors = Array.from(new Set(Array.from(floorsToSync).concat(currentKey || []))).filter((k) => !busyFloorKeys.has(k));
+            const photoFloors = Array.from(new Set(Array.from(floorsToSync).concat(currentKey || []))).filter((k) => !busyFloorKeys.has(k) && !turnHeldFloorKeys.has(k));
             const photoSigBefore = new Map(photoFloors.map((k) => [k, floorPhotoUrlSig(k)]));
             const photoFailedFloors = await runPhotoPhaseWithinBudget(photoFloors, async () => {
                 const failed = await uploadInlineDefectPhotosForSync(subsetDefectsMap(window.state.defects, photoFloors));
@@ -5691,15 +5694,15 @@
             if (_blockRemoteApplyUntilLocalFlush) {
                 _blockRemoteApplyUntilLocalFlush = false;
             }
-            const onlyBusyFloorsLeft = (busyFloorKeys.size > 0 || blockedFloorKeys.size > 0) && _dirtyFloorKeys.size > 0
-                && Array.from(_dirtyFloorKeys).every((k) => busyFloorKeys.has(k) || blockedFloorKeys.has(k));
+            const onlyBusyFloorsLeft = (busyFloorKeys.size > 0 || blockedFloorKeys.size > 0 || turnHeldFloorKeys.size > 0) && _dirtyFloorKeys.size > 0
+                && Array.from(_dirtyFloorKeys).every((k) => busyFloorKeys.has(k) || blockedFloorKeys.has(k) || turnHeldFloorKeys.has(k));
             // 2026-12-16 층이 많아 남은 것은 쉬지 않고 이어서 — 예전엔 5개 층마다 3~5초씩 쉬었다(줄어들고 있을 때만: 같은 실패를 맴돌지 않게)
             const continueNow = !cycleFailReason && !_syncPending && _dirtyFloorKeys.size > 0 && _dirtyFloorKeys.size < dirtyAtStart;
             if (_dirtyFloorKeys.size === 0) {
                 clearOfflinePendingFlush();
             } else if (onlyBusyFloorsLeft) {
                 // 남은 층이 전부 다른 기기가 올리는 중 — 바로 다시 돌면 잠금만 두드리므로 잠시 뒤 한 번
-                if (!_floorBusyRetryTimer && navigator.onLine !== false && !isSyncParked()) {
+                if ((busyFloorKeys.size || blockedFloorKeys.size) && !_floorBusyRetryTimer && navigator.onLine !== false && !isSyncParked()) {
                     _floorBusyRetryTimer = setTimeout(() => {
                         _floorBusyRetryTimer = null;
                         if (typeof scheduleSyncToFirebase === 'function') scheduleSyncToFirebase({ skipMarkCurrent: true });

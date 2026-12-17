@@ -155,6 +155,10 @@ assert.ok(/if \(mode === 'copy'\) touchDefectPositionUpdatedAt\(c\);/.test(app),
             assert.strictEqual(reads.length, r + 1);
             assert.strictEqual(JSON.parse(store.k).d1.n, 2);
             assert.ok(JSON.parse(store.k).zz, '다른 회사 것은 남겨 둔다');
+            const q3 = JSON.parse(store.k); q3.zz.at = Date.now() - 31 * 24 * 3600 * 1000; store.k = JSON.stringify(q3);
+            const r3 = reads.length;
+            await ctx.recheckMovedAwayDefects();
+            assert.ok(!JSON.parse(store.k).zz && reads.length === r3, '한 달 지난 다른 회사 것은 읽지 않고 버린다');
         } }, mo));
         // 옮긴 층에서 지웠으면 끝, 또 옮겨 갔으면 따라간다
         assert.deepStrictEqual((await run({}, null, Object.assign({ extra: { '2F': { deletedIds: ['d1'] } } }, mo))).left, {});
