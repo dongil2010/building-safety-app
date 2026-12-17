@@ -315,4 +315,27 @@ assert.ok(app.includes('L.inkAtCurrent(items, opts)') && app.includes("!((inkNow
     assert.ok(app.includes("lead: Object.assign(L.boxExtent(dims.w, dims.h, rot, null), { shape:"), '앱: 박스 모서리·모양 넘김');
 }
 
+// 2026-12-17 「45도 규칙 수정」 — 도면을 90° 돌려 보는 층에서 박스가 도면 끝까지 밀려났다(단위를 박스 너비로 잡음). 사용자 화면의 마킹 점 106개
+{
+    const PTS = [[949,456], [617,255], [617,270], [674,452], [674,352], [616,440], [973,474], [283,436], [735,278], [364,279], [476,358], [901,418], [883,433], [596,259], [613,301], [611,379], [385,499], [612,502], [633,439], [989,482], [623,358], [733,508], [1001,476], [498,334], [572,363], [952,428], [644,361], [396,433], [597,508], [281,407], [546,349], [329,363], [286,351], [686,362], [484,505], [490,432], [491,455], [492,414], [657,361], [782,296], [560,358], [742,497], [315,423], [845,406], [787,477], [731,358], [731,523], [668,362], [827,366], [480,427], [500,381], [811,557], [310,362], [280,390], [701,361], [505,439], [725,359], [720,258], [737,352], [259,392], [607,254], [752,309], [550,517], [551,281], [615,415], [550,262], [693,343], [735,443], [988,462], [360,511], [673,525], [686,502], [709,279], [523,483], [907,305], [953,489], [986,497], [504,526], [664,351], [673,337], [722,350], [594,524], [709,256], [441,473], [609,406], [407,359], [213,426], [835,462], [611,359], [286,373], [656,260], [211,460], [827,398], [391,527], [595,452], [934,474], [638,365], [385,436], [676,279], [640,501], [358,256], [635,522], [359,378], [786,281], [817,449], [573,479]];
+    const W0 = 1191; const H0 = 846;
+    const run = (rot) => {
+        const e = rot ? { l: 5.5, r: 5.5, t: 14, b: 14 } : { l: 14, r: 14, t: 5.5, b: 5.5 };
+        const at = (x, y) => (rot ? { x: y, y: W0 - x } : { x, y });
+        const its = PTS.map(([x, y], i) => { const c = at(x + 18, y - 12); return { id: 'n' + i, cx: c.x, cy: c.y, ext: e, lead: Object.assign({ shape: 'rect' }, e), targets: [at(x, y)], movable: true }; });
+        const r = L.layoutBoxes(its, { bounds: rot ? { w: H0, h: W0 } : { w: W0, h: H0 }, fresh: true });
+        const lens = its.map((it) => {
+            const q = r.moves[it.id] || { x: it.cx, y: it.cy }; const t = it.targets[0];
+            return Math.min(...[[-e.l, -e.t], [e.r, -e.t], [-e.l, e.b], [e.r, e.b]].map(([dx, dy]) => Math.hypot(q.x + dx - t.x, q.y + dy - t.y))) / 11;
+        }).sort((a, b) => a - b);
+        return { r, unit: r.unit, max: lens[lens.length - 1], mid: lens[lens.length >> 1], long: lens.filter((v) => v > 6).length };
+    };
+    const flat = run(false); const turned = run(true);
+    assert.strictEqual(flat.unit, 11); assert.strictEqual(turned.unit, 11, '돌려도 단위 = 화면에 보이는 박스 높이(너비 28이 아님)');
+    [flat, turned].forEach((o, i) => {
+        assert.ok(o.mid < 2 && o.long === 0 && o.max < 6, `${i ? '돌린' : '안 돌린'} 도면: 지시선이 짧다 — 중앙 ${o.mid.toFixed(1)}배, 최대 ${o.max.toFixed(1)}배`);
+        assert.ok(o.r.after <= 8 && o.r.before > 250, `겹침도 그대로 없앰 ${o.r.before}→${o.r.after}`);
+    });
+}
+
 console.log('test-box-auto-layout: ok');

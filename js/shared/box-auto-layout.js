@@ -8,7 +8,7 @@
  * - 비용(2026-11-24 +): 박스가 도면 선·글자 위에 올라간 정도(opts.ink — 잉크 비율, 약하게: 빈 곳을 고르게).
  * - 비용: 박스끼리 겹침, 박스가 마킹 점을 가림, 박스가 다른 지시선을 가림(또는 내 지시선이 다른 박스를 지남),
  *         지시선끼리 교차, 지시선이 다른 마킹 점을 지남 — 이것들은 「충돌」(강하게).
- *         지시선이 45° 대각선에서 벗어난 각도(중간), 지시선 길이(아주 약하게 — 길어져도 됨), 도면 밖,
+ *         지시선이 45° 대각선에서 벗어난 각도(중간), 지시선 길이(짧으면 약하게, 박스 높이 2배를 넘으면 제곱으로 강하게), 도면 밖,
  *         지금 자리에서 옮긴 거리(opts.fresh면 0 — 「모든 박스」는 지금 자리에 매이지 않고 새로 놓는다).
  * - 탐욕 배치(붐비는 박스부터) → 개선 몇 번. 같은 입력이면 늘 같은 결과(난수 없음, 동점은 후보 순서).
  * - 이웃(닿을 수 있는 범위가 겹치는 박스)만 비교해 수백 개도 빠르게.
@@ -19,7 +19,7 @@
  *   targets: [{ x, y }] 또는 [{ rect: { x1, y1, x2, y2 } }](영역: 지시선이 영역 테두리에 꽂힘),
  *   movable: bool
  * }
- * opts: { bounds: { w, h }, fresh: bool, obstacles: [{ x1, y1, x2, y2 }](범례 등 — 박스가 피함), unit(박스 높이 기준, 없으면 중앙값),
+ * opts: { bounds: { w, h }, fresh: bool, obstacles: [{ x1, y1, x2, y2 }](범례 등 — 박스가 피함), unit(화면에 보이는 박스 높이 기준, 없으면 짧은 쪽 중앙값),
  *         ink: buildInkMap(...) 결과(도면 선·글자 밀도 — 박스가 빈 곳을 고르게, 2026-11-24) }
  * 결과: { moves: { id: { x, y } }, before: 충돌 수, after: 충돌 수, cost }
  */
@@ -35,7 +35,7 @@
         leaderPoint: 500, // 지시선이 다른 마킹 점을 지남
         diag: 60,         // 지시선이 45° 대각선에서 벗어난 각도(라디안당)
         diagInk: 6,       // 도면(잉크)을 볼 때는 45°에 매이지 않음(2026-11-24 현장) — 같은 조건일 때만 45° 쪽
-        length: 0.5,      // 지시선 길이(단위당) — 길어져도 됨, 같은 조건이면 가까운 쪽
+        length: 0.5,      // 지시선 길이(단위당) — 같은 조건이면 가까운 쪽(길면 아래 far가 강하게)
         outside: 2000,    // 도면 밖
         obstacle: 600,    // 범례 등 가림
         area: 40,         // 다른 영역 마킹 위에 올라감(약하게)
@@ -43,7 +43,9 @@
         move: 0.25,       // 지금 자리에서 옮긴 거리(단위당)
         stay: 3           // 지금 자리 그대로 두면 덜어 줌(충돌 없는 박스가 괜히 안 움직이게)
     };
-    W.far = 4;           // 지시선이 FAR_FREE(박스 높이 배수)보다 길면 (넘은 길이)² 당 — 잉크 볼 때만
+    // 지시선이 FAR_FREE(박스 높이 배수)보다 길면 (넘은 길이)² 당. 2026-12-17 늘 적용 — 예전엔 도면(잉크)을 볼 때만이라,
+    // 12-16에 「도면 선 피하기」를 끄면서 같이 꺼져 45°를 지키려고 멀리 뺐다. 이제 45°보다 가까운 자리가 먼저
+    W.far = 4;
     const FAR_FREE = 2;
     const HARD = 100; // 이보다 큰 비용 항목 = 「충돌」
 
@@ -205,7 +207,9 @@
                 // 잉크를 볼 칸(숫자 부분 — 「NO.」는 도면에 걸쳐도 됨). 없으면 박스 전체
                 inkExt: validInkExt(it.inkExt)
             }));
-        const unit = num(o.unit, 0) > 0 ? Number(o.unit) : Math.max(4, median(list.map((it) => it.ext.t + it.ext.b)) || 20);
+        // 2026-12-17 거리 단위 = 화면에 보이는 박스 높이(짧은 쪽). 도면을 90° 돌려 보는 층은 이미지 좌표에서 박스가 세로로 길어,
+        // 예전엔 박스 **너비**(높이의 약 2.6배)를 단위로 잡았다 — 지시선·여백이 모두 그만큼 커져 박스가 도면 끝까지 밀려났다
+        const unit = num(o.unit, 0) > 0 ? Number(o.unit) : Math.max(4, median(list.map((it) => Math.min(it.ext.t + it.ext.b, it.ext.l + it.ext.r))) || 20);
         const bounds = o.bounds && num(o.bounds.w, 0) > 0 && num(o.bounds.h, 0) > 0 ? { x1: 0, y1: 0, x2: Number(o.bounds.w), y2: Number(o.bounds.h) } : null;
         const obstacles = (Array.isArray(o.obstacles) ? o.obstacles : []).filter((r) => r && [r.x1, r.y1, r.x2, r.y2].every((v) => Number.isFinite(Number(v))));
         const ink = o.ink && o.ink.I && o.ink.cw > 0 && o.ink.ch > 0 ? o.ink : null;
@@ -328,8 +332,8 @@
         leads.forEach((l) => {
             const len = Math.hypot(l.b.x - l.a.x, l.b.y - l.a.y) / u;
             cost += W.length * len;
-            // 도면 피하느라 지시선을 길게 빼지 않게(2026-11-24 현장): 잉크 볼 때만, 박스 높이 3배 넘는 만큼 제곱으로
-            if (P.ink && len > FAR_FREE) cost += W.far * (len - FAR_FREE) * (len - FAR_FREE);
+            // 지시선을 길게 빼지 않게(2026-11-24 현장): 박스 높이 FAR_FREE배 넘는 만큼 제곱으로
+            if (len > FAR_FREE) cost += W.far * (len - FAR_FREE) * (len - FAR_FREE);
         });
         if (!P.fresh) cost += W.move * Math.hypot(x - it.cx0, y - it.cy0) / u;
         // 지시선이 가장 가까운 45° 대각선에서 벗어난 각도 — 어느 대각선이든 같다 (새로 놓는 게 아니면 지금 자리는 따지지 않음 — 충돌 없는 박스가 괜히 안 움직이게)
