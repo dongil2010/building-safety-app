@@ -2848,8 +2848,10 @@
                     const prevSnap = await docRef.get();
                     if (prevSnap.exists) previousStoragePath = storagePathFromSnapData(prevSnap.data() || {});
                 } catch (_e) { /* ignore */ }
+                const drawnAt = floorDrawingDrawnAt(docId);
                 await uploadAssetToFirebaseStorageAndMeta(docRef, path, pdfDataUrl, {
                     freshName: true,
+                    drawnAt,
                     buildingId,
                     floorCode,
                     site: scope.site,
@@ -2869,6 +2871,7 @@
             }
             return true;
         } catch (e) {
+            if (e && e.code === 'newer-drawing' && !floorDrawingDrawnAt(docId)) { window._cloudSyncedPdfKeys?.add(docId); return true; }
             console.warn('PDF 원본 서버 업로드 실패:', e);
             return false;
         }
@@ -2923,7 +2926,7 @@
         }
     }
 
-    async function deleteFloorDrawingPdfFromCloud(buildingId, floorCode) {
+    async function deleteFloorDrawingPdfFromCloud(buildingId, floorCode, onlyBefore) {
         if (!db || !window.state.companyId) return;
         const docId = `${buildingId}_${floorCode}`;
         try {
@@ -2932,7 +2935,7 @@
             const fallback = storagePathFloorDrawingPdf(
                 getCompanyDocId(), buildingId, floorCode, storageScopeForBuildingId(buildingId)
             );
-            await deleteCloudAssetDoc(docRef, fallback);
+            await deleteCloudAssetDoc(docRef, fallback, onlyBefore);
             if (window._cloudSyncedPdfKeys) {
                 window._cloudSyncedPdfKeys.delete(docId);
                 scheduleSaveCloudSyncedKeys();
@@ -2973,9 +2976,11 @@
                 const cloud = await readCloudFloorDrawingState(b.id, floorCode);
                 if (cloud.error) continue;
                 if (pendingAt) {
-                    if (cloud.exists && cloud.usable && cloud.updatedAtMs > pendingAt) {
-                        // 다른 기기가 이 기기보다 나중에 도면을 올렸다 — 이 기기 것은 옛 도면
-                        clearPendingDrawingUpload(docId, pendingAt);
+                    // 2026-12-17 「올린 시각」이 아니라 「바꾼 시각」끼리 비교한다(시각이 없는 옛 문서만 올린 시각)
+                    const cloudAt = cloud.drawnAt || cloud.updatedAtMs;
+                    if (cloud.exists && cloud.usable && cloudAt > pendingAt) {
+                        // 다른 기기가 이 기기보다 나중에 도면을 바꿨다 — 서버 도면으로 맞춘다(못 받으면 표시를 남겨 다음에 다시)
+                        if (!(await adoptNewerServerDrawing(b.id, floorCode, cloud.drawnAt))) continue;
                         synced.add(docId);
                         scheduleSaveCloudSyncedKeys();
                         continue;
@@ -3021,7 +3026,7 @@
                         if (localTiers && typeof deleteMissingFloorDrawingTiersFromCloud === 'function') {
                             await deleteMissingFloorDrawingTiersFromCloud(b.id, floorCode, localTiers);
                         }
-                        if (typeof stampFloorDrawingUpdated === 'function') stampFloorDrawingUpdated(b, floorCode);
+                        if (typeof stampFloorDrawingUpdated === 'function') stampFloorDrawingUpdated(b, floorCode, pendingAt);
                         if (typeof invalidateCloudDrawingFloorCodesCache === 'function') invalidateCloudDrawingFloorCodesCache(b);
                     }
                     continue;

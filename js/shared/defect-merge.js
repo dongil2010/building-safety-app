@@ -294,7 +294,138 @@
         return out;
     }
 
+    /**
+     * 2026-12-17 여러 기기가 오프라인에서 겹치는 마킹을 각자 통합·해제한 뒤 합쳐지면 묶음이 깨졌다
+     * (원래 마킹이 다른 묶음으로 간 결함표 행, 대표 없는 묶음, 같은 행 두 개, 갈린 번호). 합친 직후 한 번 정리한다.
+     *  - 같은 자료면 어느 기기에서 돌려도 같은 결과(시각을 새로 찍지 않고 +1, 정렬은 번호·id).
+     *  - 마킹은 절대 지우지 않는다. 지우는 것은 내용이 없는 중복 「결함표 행」뿐이고, 사진을 따로 넣은 행은 남긴다.
+     * ops: formatNo(n), deletedIds(이 층에서 지운 id), removeExtra(extra)
+     */
+    function reconcileGroups(list, ops) {
+        const arr = Array.isArray(list) ? list : [];
+        const o = ops || {};
+        const fmt = typeof o.formatNo === 'function' ? o.formatNo : (n) => `NO.${String(n).padStart(2, '0')}`;
+        const deleted = new Set(o.deletedIds || []);
+        const res = { changed: false, removed: [], unmerged: [], collapsed: [] };
+        const has = (v) => Array.isArray(v) && v.filter(Boolean).length > 0;
+        const ownPhotos = (e) => ['photos', 'photoIds', 'photoUrls', 'prevRoundPhotos', 'prevRoundPhotoIds', 'prevRoundPhotoUrls'].some((k) => has(e[k]));
+        const byId = new Map();
+        arr.forEach((d) => { if (d && d.id) byId.set(d.id, d); });
+        const suffix = (d) => { const m = /-(\d+)$/.exec(String((d && d.no) || '')); return m ? Number(m[1]) : 0; };
+        const byIdAsc = (a, b) => (String(a.id) < String(b.id) ? -1 : 1);
+        const bump = (d) => { d.groupUpdatedAt = (Number(d.groupUpdatedAt) || 0) + 1; res.changed = true; };
+        const drop = new Set();
+
+        // 1) 결함표 행: 원래 마킹이 있는 묶음으로 옮기거나(사진이 있을 때) 뺀다, 같은 마킹의 행은 하나만
+        const rowOf = new Map();
+        const linked = arr.filter((e) => e && e.surveyExtra && e.mergeSourceId)
+            .sort((a, b) => (ownPhotos(b) - ownPhotos(a)) || byIdAsc(a, b));
+        const inPlace = (e) => { const s = byId.get(e.mergeSourceId); return !!(s && isMergedArrow(s) && s.groupId && s.groupId === e.groupId); };
+        linked.filter(inPlace).concat(linked.filter((e) => !inPlace(e))).forEach((e) => {
+            const src = byId.get(e.mergeSourceId);
+            if (!src && !deleted.has(e.mergeSourceId)) return; // 원래 마킹을 모르면 손대지 않는다
+            const ok = !!(src && isMergedArrow(src) && src.groupId);
+            if (ok && !rowOf.has(src.id)) {
+                rowOf.set(src.id, e);
+                if (e.groupId !== src.groupId) { e.groupId = src.groupId; e.groupNo = src.groupNo; bump(e); }
+                return;
+            }
+            if (ownPhotos(e)) return;
+            drop.add(e);
+        });
+
+        const groupsOf = () => {
+            const g = new Map();
+            arr.forEach((d) => {
+                if (!d || !d.groupId || drop.has(d)) return;
+                if (!g.has(d.groupId)) g.set(d.groupId, []);
+                g.get(d.groupId).push(d);
+            });
+            return Array.from(g.entries()).sort((a, b) => (String(a[0]) < String(b[0]) ? -1 : 1));
+        };
+        const freeNo = (want, self) => {
+            const used = usedMainNumbers(arr.filter((d) => !drop.has(d)), new Set(self));
+            let n = want;
+            if (!(n > 0) || used.has(n)) { n = 1; while (used.has(n)) n += 1; }
+            return n;
+        };
+
+        // 2) 대표가 다른 묶음으로 갔거나 풀렸거나 지워진 묶음: 하나 남으면 통합 해제, 여럿이면 가장 작은 원래 번호가 새 대표
+        groupsOf().forEach(([, members]) => {
+            const marks = members.filter((m) => !m.surveyExtra);
+            if (!marks.length || marks.some((m) => !isMergedArrow(m))) return;
+            marks.sort((a, b) => (mainNoOf({ no: a.mergedFrom.no }) - mainNoOf({ no: b.mergedFrom.no })) || byIdAsc(a, b));
+            const head = marks[0];
+            const rows = members.filter((m) => m.surveyExtra && m.mergeSourceId === head.id);
+            if (marks.length === 1 && rows.every((e) => !ownPhotos(e)) && members.length === 1 + rows.length) {
+                const mf = head.mergedFrom;
+                rows.forEach((e) => drop.add(e));
+                head.no = fmt(freeNo(mainNoOf({ no: mf.no }), [head.id]));
+                delete head.groupId;
+                delete head.groupNo;
+                if (mf.surveyNumbered === null || mf.surveyNumbered === undefined) delete head.surveyNumbered;
+                else head.surveyNumbered = mf.surveyNumbered;
+                if (Number.isFinite(mf.x)) head.x = mf.x;
+                if (Number.isFinite(mf.y)) head.y = mf.y;
+                head.mergedFrom = null;
+                bump(head);
+                res.unmerged.push(head.id);
+                return;
+            }
+            const no = fmt(freeNo(mainNoOf({ no: head.mergedFrom.no }), marks.map((m) => m.id)));
+            rows.forEach((e) => { if (!ownPhotos(e)) drop.add(e); });
+            head.mergedFrom = null;
+            marks.forEach((m) => { m.groupNo = no; m.no = no; bump(m); });
+            members.forEach((m) => { if (m.surveyExtra) m.groupNo = no; });
+            res.unmerged.push(head.id);
+        });
+
+        // 3) 혼자 남은 묶음은 푼다
+        groupsOf().forEach(([, members]) => {
+            if (members.length !== 1 || !drop.size || members[0].surveyExtra) return;
+            const d = members[0];
+            d.no = String(d.groupNo || d.no || '').replace(/-\d+$/, '') || d.no;
+            delete d.groupId;
+            delete d.groupNo;
+            if (d.surveyNumbered === false) delete d.surveyNumbered;
+            bump(d);
+            res.collapsed.push(d.id);
+        });
+
+        // 4) 통합 묶음 번호: 대표 번호 하나로, 결함표 행은 N-2, N-3 …(겹치지 않게)
+        groupsOf().forEach(([, members]) => {
+            if (!members.some(isMergedArrow)) return;
+            const marks = members.filter((m) => !m.surveyExtra);
+            const rep = marks.filter((m) => !isMergedArrow(m)).sort((a, b) => (a.id === a.groupId ? -1 : b.id === b.groupId ? 1 : byIdAsc(a, b)))[0];
+            if (!rep) return;
+            const no = String(rep.groupNo || rep.no || '').replace(/-\d+$/, '');
+            if (!no) return;
+            const set = (d, n) => {
+                if (d.groupNo === no && d.no === n) return;
+                d.groupNo = no;
+                d.no = n;
+                res.changed = true;
+            };
+            marks.forEach((m) => set(m, no));
+            members.filter((m) => m.surveyExtra).sort((a, b) => (suffix(a) - suffix(b)) || byIdAsc(a, b))
+                .forEach((e, i) => set(e, `${no}-${i + 2}`));
+        });
+
+        if (drop.size) {
+            res.changed = true;
+            for (let i = arr.length - 1; i >= 0; i--) {
+                if (!drop.has(arr[i])) continue;
+                const e = arr[i];
+                arr.splice(i, 1);
+                res.removed.push(e.id);
+                if (typeof o.removeExtra === 'function') o.removeExtra(e);
+            }
+        }
+        return res;
+    }
+
     const api = {
+        reconcileGroups,
         repairStaleRemergedArrows,
         mainNoOf,
         isMergedArrow,

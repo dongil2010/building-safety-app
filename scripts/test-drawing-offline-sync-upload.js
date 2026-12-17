@@ -73,6 +73,10 @@ function createSyncSandbox(opts) {
             _cloudSyncedPdfKeys: new Set(Object.keys(cloud.pdfs))
         },
         getCompanyDocId: () => 'co1',
+        bsaSyncNow: () => clock,
+        floorDrawingDrawnAt: (k) => Number(sandbox.readPendingDrawingUploads()[k]) || 0,
+        // 서버 도면으로 맞추기(받기 성공) — 표시만 지운다
+        adoptNewerServerDrawing: async (id, fc) => { sandbox.clearPendingDrawingUpload(`${id}_${fc}`); return true; },
         scheduleSaveCloudSyncedKeys() {
             ls.set('bsa_cloud_synced_drawings_co1', JSON.stringify(Array.from(sandbox.window._cloudSyncedDrawingKeys || [])));
         },

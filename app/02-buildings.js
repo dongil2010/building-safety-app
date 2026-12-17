@@ -4764,6 +4764,10 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         stripDeletedDrawingFloorsFromBuilding(bldg);
         // 목록 쪽 건물 객체가 따로 있으면(동기화가 바꿔 끼움) 거기에도 삭제를 그대로 넣는다
         mirrorFloorTombstoneToLiveBuildings(bldg, floorCode);
+        // 2026-12-17 마킹 삭제 기록도 서버 층에 올린다 — 안 올려서 지운 층의 마킹이 서버에 숨어 있다가 다시 나타났다
+        markFloorKeyDirty(floorKey);
+        const floorDeletedAt = Number(bldg.deletedDrawingFloorAt && bldg.deletedDrawingFloorAt[floorCode]) || 0;
+        noteFloorDeletedHere(floorKey, floorDeletedAt);
 
         if (window.state.currentBuildingId === bldg.id && window.state.currentFloor === floorCode) {
             const avail = (typeof window.getBuildingAvailableFloors === 'function')
@@ -4792,9 +4796,9 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                 idbDelete('floorDrawings', floorKey),
                 idbDelete('floorDrawingPdfs', floorKey),
                 idbDelete('floorDrawingSources', floorKey),
-                deleteFloorDrawingRasterFromCloud(bldg.id, floorCode),
-                deleteFloorDrawingPdfFromCloud(bldg.id, floorCode),
-                deleteFloorDrawingTiersFromCloud(bldg.id, floorCode)
+                deleteFloorDrawingRasterFromCloud(bldg.id, floorCode, floorDeletedAt),
+                deleteFloorDrawingPdfFromCloud(bldg.id, floorCode, floorDeletedAt),
+                deleteFloorDrawingTiersFromCloud(bldg.id, floorCode, floorDeletedAt)
             ]);
         } catch (e) {
             console.warn('도면 삭제 정리 실패:', floorKey, e);
@@ -4814,6 +4818,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         }
         // 클라우드 정리를 기다리는 사이 동기화가 목록 객체를 또 바꿨을 수 있다 — 한 번 더 맞추고 저장
         mirrorFloorTombstoneToLiveBuildings(bldg, floorCode);
+        markFloorKeyDirty(floorKey); // 정리하는 사이 동기화가 지나갔어도 남은 작업이 있는지 한 번 더 본다
         if (typeof saveStateToLocalStorage === 'function') saveStateToLocalStorage();
 
         if (typeof scheduleSyncToFirebase === 'function') scheduleSyncToFirebase();
@@ -5121,7 +5126,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         }
         mirrorFloorDrawingToLiveBuildings(bldg, floorCode);
         syncBuildingDrawingFloorCodes(bldg);
-        if (typeof markPendingDrawingUpload === 'function') markPendingDrawingUpload(`${bldg.id}_${floorCode}`, Date.now());
+        if (typeof markPendingDrawingUpload === 'function') markPendingDrawingUpload(`${bldg.id}_${floorCode}`, floorDrawingDrawnAt(`${bldg.id}_${floorCode}`) || bsaSyncNow());
         saveStateToLocalStorage();
         if (window.state.currentBuildingId === bldg.id && window.state.currentFloor === floorCode
             && typeof loadFloorDrawing === 'function') {

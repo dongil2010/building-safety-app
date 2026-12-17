@@ -427,10 +427,71 @@
         return stamp > floorDrawingAppliedAt(bldg.id, floorCode);
     }
 
+    /**
+     * 2026-12-17 이 기기에서 도면을 「바꾼」 시각(서버 시계 보정). 올린 시각이 아니다 — 오프라인에서 먼저 바꾼 도면이 늦게 올라와
+     * 나중에 바꾼 도면을 이기거나, 나중에 바꾼 기기가 자기 도면을 안 올리고 혼자 다른 도면을 보던 문제.
+     */
+    const _drawingReplacedAt = new Map();
+    function floorDrawingDrawnAt(floorKey) {
+        const pend = typeof readPendingDrawingUploads === 'function' ? Number(readPendingDrawingUploads()[floorKey]) || 0 : 0;
+        return Math.max(pend, _drawingReplacedAt.get(floorKey) || 0);
+    }
+
+    /** 다른 기기가 더 나중에 바꾼 도면이 서버에 있다 — 이 기기 도면을 내려놓고 서버 도면으로 맞춘다 */
+    async function adoptNewerServerDrawing(bldgId, floorCode, serverDrawnAt) {
+        const floorKey = `${bldgId}_${floorCode}`;
+        const objsNow = () => {
+            const o = new Set((window.state.buildings || []).filter((b) => b && b.id === bldgId));
+            if (state.currentBuilding && state.currentBuilding.id === bldgId) o.add(state.currentBuilding);
+            return [...o];
+        };
+        const mineAt = floorDrawingDrawnAt(floorKey);
+        const url = await fetchCloudFloorDrawingDataUrl(bldgId, floorCode);
+        if (!isUsableRasterDrawingUrl(url)) return false;         // 못 받으면 이 기기 도면을 그대로 두고 다음 동기화에서 다시
+        if (floorDrawingDrawnAt(floorKey) !== mineAt) return false; // 받는 사이 사용자가 또 바꿈
+        const first = objsNow()[0];
+        if (!first) return false;
+        await retireFloorDrawingContentBeforeReplace(first, floorCode);
+        if (typeof window.unretireNewFloorDrawingContent === 'function') {
+            window.unretireNewFloorDrawingContent(bldgId, floorCode, { rasterDataUrl: url, tiers: { 4000: url } });
+        }
+        clearPendingDrawingUpload(floorKey);
+        _drawingReplacedAt.delete(floorKey);
+        clearLocalDrawingPersistFlags(bldgId, floorCode);
+        await clearFloorDrawingTierCacheForFloor(bldgId, floorCode, true);
+        await idbDelete('floorDrawingPdfs', floorKey).catch?.(() => {});
+        if (await idbSet('floorDrawings', floorKey, url)) _idbPersistedDrawingKeys.add(floorKey, url);
+        objsNow().forEach((b) => {
+            if (b._drawingReplaceGuard) delete b._drawingReplaceGuard[floorCode];
+            bumpDrawingEpoch(b, floorCode);
+            if (b.floorDrawingPdfs) delete b.floorDrawingPdfs[floorCode];
+            if (b.floorDrawingSources) delete b.floorDrawingSources[floorCode];
+            b.floorDrawings = Object.assign({}, b.floorDrawings, { [floorCode]: url });
+            b.floorDrawingTiers = Object.assign({}, b.floorDrawingTiers, { [floorCode]: { 4000: url } });
+            const at = Math.max(floorPdfUpdatedAtOf(b, floorCode), Number(serverDrawnAt) || 0);
+            if (at) b.floorPdfUpdatedAt = Object.assign({}, b.floorPdfUpdatedAt, { [floorCode]: at });
+        });
+        markFloorDrawingApplied(bldgId, floorCode, 1); // PDF·확대 그림은 다음에 열 때 서버 것으로
+        if (state.floorImageCache) delete state.floorImageCache[floorKey];
+        if (state.floorDrawingTierImageCache) {
+            Object.keys(state.floorDrawingTierImageCache).forEach((k) => { if (k.startsWith(`${floorKey}_`)) delete state.floorDrawingTierImageCache[k]; });
+        }
+        if (typeof window.invalidatePdfPageCache === 'function') window.invalidatePdfPageCache(floorKey);
+        saveStateToLocalStorage();
+        if (state.currentBuildingId === bldgId && state.currentFloor === floorCode && typeof loadFloorDrawing === 'function') {
+            state.floorPlanRef = null;
+            loadFloorDrawing(floorCode, { forceClear: true });
+        }
+        let label = floorCode;
+        try { label = window.getFloorLabelFromCode(floorCode) || floorCode; } catch (_e) { /* 코드 그대로 */ }
+        window.showToast?.(`${label}: 다른 기기가 더 나중에 바꾼 도면으로 맞췄습니다. 마킹 위치가 맞는지 확인해 주세요.`, 'warning', 12000);
+        return true;
+    }
+
     /** 이 기기에서 도면을 다시 넣었다. 다른 기기는 이 시각을 보고 옛 PDF를 버린다. */
-    function stampFloorDrawingUpdated(bldg, floorCode) {
+    function stampFloorDrawingUpdated(bldg, floorCode, drawnAt) {
         if (!bldg || !floorCode) return 0;
-        const now = Date.now();
+        let now = Number(drawnAt) || floorDrawingDrawnAt(`${bldg.id}_${floorCode}`) || bsaSyncNow();
         // 2026-10-20 고흥군립남부도서관 외부: 건물 수정창 저장은 시작할 때 잡은 건물 객체(bldg)를 들고 도면을 차례로 올리는데,
         // 그 사이 동기화가 state.buildings를 새 병합 객체로 바꾸면 시각이 버려진 옛 객체에만 찍혔다 →
         // 클라우드 시각이 그대로라 다른 기기(폰)가 옛 도면을 계속 썼다. 지금 살아 있는 같은 건물 객체에도 찍는다.
@@ -438,6 +499,8 @@
         const live = (window.state.buildings || []).find((b) => b && b.id === bldg.id);
         if (live) targets.add(live);
         if (state.currentBuilding && state.currentBuilding.id === bldg.id) targets.add(state.currentBuilding);
+        // 이미 더 큰 시각(옛 버전이 올린 시각으로 찍은 것)이 있으면 그보다 1 크게 — 다른 기기가 새 도면인 줄 알게
+        targets.forEach((b) => { const cur = floorPdfUpdatedAtOf(b, floorCode); if (cur > now) now = cur + 1; });
         targets.forEach((b) => {
             b.floorPdfUpdatedAt = Object.assign({}, b.floorPdfUpdatedAt, { [floorCode]: now });
             markBuildingMetaDirty(b);
@@ -493,6 +556,7 @@
         if (!bldg || !bldg.id || !floorCode) return;
         const bldgId = bldg.id;
         const floorKey = `${bldgId}_${floorCode}`;
+        _drawingReplacedAt.set(floorKey, Math.max(bsaSyncNow(), floorDrawingDrawnAt(floorKey) + 1));
         // 2026-11-12 지우기 전에 옛 도면 그림을 보관 — 바꾼 뒤 「마킹 맞추기」에서 새 도면 위에 겹쳐 기준점을 찍는다(실패해도 교체는 계속)
         // 2026-11-24 도면 편집기로 고친 도면은 크기·위치가 그대로라 맞출 필요가 없다(skipAlignCapture)
         if (!(opts && opts.skipAlignCapture) && typeof window.captureFloorDrawingForAlign === 'function') {

@@ -10,7 +10,7 @@ const vm = require('vm');
 const { extractFunction } = require('./lib-extract-fn');
 
 const app = fs.readFileSync(path.join(__dirname, '..', 'app.js'), 'utf8').replace(/\r\n/g, '\n');
-const src = extractFunction(app, 'function stampFloorDrawingUpdated(');
+const src = extractFunction(app, 'function floorPdfUpdatedAtOf(') + '\n' + extractFunction(app, 'function stampFloorDrawingUpdated(');
 
 const applied = {};
 const dirty = [];
@@ -19,7 +19,8 @@ const ctx = {
     state: null,
     markBuildingMetaDirty: (b) => { dirty.push(b); b._pendingCloudSync = true; },
     markFloorDrawingApplied: (id, fc, ts) => { applied[id + '_' + fc] = ts; },
-    Date, Set, Object
+    floorDrawingDrawnAt: () => 0, bsaSyncNow: () => Date.now(),
+    Date, Set, Object, Number
 };
 vm.createContext(ctx);
 vm.runInContext(src + '\nthis.stampFloorDrawingUpdated = stampFloorDrawingUpdated;', ctx);

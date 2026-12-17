@@ -2486,7 +2486,8 @@ document.addEventListener('DOMContentLoaded', () => {
             // 삭제 시각을 같이 남긴다 — 이게 있어야 "내가 방금 지운 것"과
             // "남이 나중에 다시 올린 것"을 구분할 수 있다.
             _drawingFloorTombstone.rememberDeletedDrawingFloor(
-                bldg, floorCode, _sessionDeletedDrawingKeys, Date.now()
+                bldg, floorCode, _sessionDeletedDrawingKeys,
+                Math.max(bsaSyncNow(), (Number(bldg && bldg.floorPdfUpdatedAt && bldg.floorPdfUpdatedAt[floorCode]) || 0) + 1)
             );
         }
         if (typeof _drawingFloorTombstone.stripDeletedDrawingFloorsFromBuilding === 'function') {
@@ -2526,7 +2527,7 @@ document.addEventListener('DOMContentLoaded', () => {
             // 2026-10-13 사용자가 직접 다시 넣은 것(force)은 「다시 넣은 시각」을 남긴다 — 서버·다른 기기의 옛 묘비가
             // 합집합 병합으로 돌아와 새 도면을 다시 지우던 문제(삭제 → 같은 층 새 도면 → 동기화하면 사라짐)
             _drawingFloorTombstone.forgetDeletedDrawingFloor(bldg, floorCode, _sessionDeletedDrawingKeys,
-                options.force ? Date.now() : 0);
+                options.force ? bsaSyncNow() : 0);
         }
         if (inflightKey) _sessionDeletingDrawingFloors.delete(inflightKey);
         // 다시 넣은 층은 층 묶음을 바로 올려 옛 표시 묘비가 서버·다른 기기에 닿게 한다
@@ -2534,6 +2535,86 @@ document.addEventListener('DOMContentLoaded', () => {
         if (wasDeleted && inflightKey && typeof markFloorKeyDirty === 'function') {
             try { markFloorKeyDirty(inflightKey); } catch (_e) { /* ignore */ }
         }
+        return true;
+    }
+
+    /** 이 층에 살아 있는 마킹·비파괴·측정 구역이 있나 */
+    function floorHasLiveWork(floorKey) {
+        const s = window.state;
+        return [s.defects, s.ndtData, s.ndtDisplacementGroups].some((m) => m && Array.isArray(m[floorKey]) && m[floorKey].length > 0);
+    }
+
+    function noteFloorKeptForWork(bldg, floorCode) {
+        console.warn('[층 삭제] 다른 기기가 지운 층에 남은 작업이 있어 층을 살렸습니다:', bldg && bldg.id, floorCode);
+        let label = floorCode;
+        try { label = window.getFloorLabelFromCode(floorCode, bldg) || floorCode; } catch (_e) { /* 코드 그대로 */ }
+        window.showToast?.(`${label}: 지워진 층이지만 다른 기기의 작업이 남아 있어 층을 남겼습니다. 필요 없으면 확인 후 다시 지워 주세요.`, 'warning', 12000);
+    }
+
+    /**
+     * 2026-12-17 「한 사람은 층을 지우고, 다른 사람은 오프라인에서 그 층에 작업」 — 예전엔 층은 사라지고 마킹만 서버에 숨어 남았다.
+     * 다른 기기의 삭제를 받을 때 (1) 이 기기에 아직 안 올린 작업이 있거나 (2) 삭제보다 나중에 도면을 바꿨으면 층을 살린다.
+     * 이 기기가 직접 지운 층은 건드리지 않는다.
+     */
+    function keepRemotelyDeletedFloorsWithWork(merged, localMatch, remote) {
+        if (!merged || !merged.id || !localMatch) return;
+        const mine = new Set((localMatch.deletedDrawingFloorCodes || []).map((c) => String(c || '').trim()));
+        const pending = typeof readPendingDrawingUploads === 'function' ? readPendingDrawingUploads() : {};
+        (merged.deletedDrawingFloorCodes || []).slice().forEach((c) => {
+            const code = String(c || '').trim();
+            const delAt = Number(merged.deletedDrawingFloorAt && merged.deletedDrawingFloorAt[code]) || 0;
+            if (!code || !delAt) return;
+            const key = `${merged.id}_${code}`;
+            if (_sessionDeletingDrawingFloors.has(key)) return;
+            const stampOf = (x) => Number(x && x.floorPdfUpdatedAt && x.floorPdfUpdatedAt[code]) || 0;
+            const drawnAt = Math.max(stampOf(localMatch), stampOf(remote), Number(pending[key]) || 0);
+            const unsent = !mine.has(code) && _dirtyFloorKeys.has(key) && floorHasLiveWork(key);
+            if (!unsent && !(drawnAt > delAt)) return;
+            forgetDeletedDrawingFloor(merged, code, { force: true });
+            const meta = (localMatch.floorsList || []).find((f) => f && f.floorCode === code)
+                || { floorCode: code, floorLabel: window.getFloorLabelFromCode(code) };
+            if (!Array.isArray(merged.floorsList)) merged.floorsList = [];
+            if (!merged.floorsList.some((f) => f && f.floorCode === code)) merged.floorsList.push({ ...meta });
+            if (!Array.isArray(merged.drawingFloorCodes)) merged.drawingFloorCodes = [];
+            if (!merged.drawingFloorCodes.includes(code)) merged.drawingFloorCodes.push(code);
+            merged._pendingCloudSync = true;
+            // 지운 쪽이 서버 도면을 없앴다 — 이 기기에 남은 도면을 다시 올린다
+            if (!pending[key] && typeof markPendingDrawingUpload === 'function'
+                && collectDrawingPayloadEvidenceCodes(localMatch).has(code)) {
+                if (window._cloudSyncedPdfKeys) window._cloudSyncedPdfKeys.delete(key);
+                markPendingDrawingUpload(key, bsaSyncNow());
+            }
+            localMatch.floorsOrderUpdatedAt = bsaSyncNow(); // 층 자리는 작업하던 이 기기 순서로
+            if (unsent) noteFloorKeptForWork(merged, code);
+        });
+    }
+
+    const FLOORS_DELETED_HERE_KEY = 'bsa_floors_deleted_here_v1';
+    function readFloorsDeletedHere() {
+        try { return JSON.parse(localStorage.getItem(FLOORS_DELETED_HERE_KEY) || '{}') || {}; } catch (_e) { return {}; }
+    }
+    function noteFloorDeletedHere(floorKey, at) {
+        try { localStorage.setItem(FLOORS_DELETED_HERE_KEY, JSON.stringify(Object.assign(readFloorsDeletedHere(), { [floorKey]: at }))); } catch (_e) { /* ignore */ }
+    }
+
+    /** 층을 지운 기기가 서버 층을 합쳐 보니 모르던(나중에 추가·수정된) 작업이 남아 있으면 층을 다시 살린다 */
+    function reviveDeletedFloorIfWorkRemains(bldg, floorCode) {
+        if (!bldg || !bldg.id || !floorCode || floorCode === 'ROUND_SKETCH_MEMO') return false;
+        const key = `${bldg.id}_${floorCode}`;
+        if (!isDeletedDrawingFloor(bldg, floorCode) || _sessionDeletingDrawingFloors.has(key)) return false;
+        if (!(Number(bldg.deletedDrawingFloorAt && bldg.deletedDrawingFloorAt[floorCode]) > 0) || !floorHasLiveWork(key)) return false;
+        // 예전에 지운 층의 남은 찌꺼기로는 살리지 않는다: 이 기기가 방금 지웠거나(모르던 작업이 서버에 있었다), 삭제보다 나중에 고친 것이 있을 때만
+        const delAt = Number(bldg.deletedDrawingFloorAt[floorCode]);
+        const s = window.state;
+        const newer = [s.defects, s.ndtData, s.ndtDisplacementGroups].some((m) => ((m && m[key]) || []).some((r) => r
+            && Math.max(Number(r.updatedAt) || 0, Number(r.contentUpdatedAt) || 0, Number(r.positionUpdatedAt) || 0) > delAt));
+        if (!newer && readFloorsDeletedHere()[key] !== delAt) return false;
+        forgetDeletedDrawingFloor(bldg, floorCode, { force: true });
+        mergeDiscoveredFloorsIntoBuilding(bldg, new Set([floorCode]));
+        if (!Array.isArray(bldg.drawingFloorCodes)) bldg.drawingFloorCodes = [];
+        if (!bldg.drawingFloorCodes.includes(floorCode)) bldg.drawingFloorCodes.push(floorCode);
+        bldg._pendingCloudSync = true;
+        noteFloorKeptForWork(bldg, floorCode);
         return true;
     }
 
@@ -4328,6 +4409,7 @@ document.addEventListener('DOMContentLoaded', () => {
             if (clearedFalseTombstones > 0) {
                 merged._pendingCloudSync = true;
             }
+            keepRemotelyDeletedFloorsWithWork(merged, localMatch, b);
             stripDeletedDrawingFloorsFromBuilding(merged);
             // 원격이 옛 floorsList(1층만)를 갖고 와도, 로컬에서 추가한 층이 사라지지 않게 합친다
             const localFloorOrderWins = preferLocalFloorOrder(localMatch, b);
@@ -4449,6 +4531,7 @@ document.addEventListener('DOMContentLoaded', () => {
             }
             return merged;
         });
+        if (typeof checkOpenFloorDrawingSoon === 'function') checkOpenFloorDrawingSoon();
         return [...localOnly, ...mergedRemote];
     }
 
