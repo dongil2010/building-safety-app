@@ -4966,9 +4966,24 @@
             } catch (e) { console.warn('[건물 문서] 반영 실패', e); }
         }, wait);
     }
+    /** 지난번 동기화 때 이 기기의 건물 칸별 지문 — 이 기기에서 고친 건물만 올리려고(js/core/building-docs.js createBaseline) */
+    let _bldgSyncBaseline = null;
+    function buildingSyncBaseline() {
+        const api = buildingDocsApi();
+        if (!_bldgSyncBaseline && api && typeof api.createBaseline === 'function') {
+            _bldgSyncBaseline = api.createBaseline({
+                storage: localStorage,
+                storageKey: () => 'bsa_bldg_synced_fields_v1_' + ((window.state && window.state.companyId) || '')
+            });
+        }
+        return _bldgSyncBaseline;
+    }
     /** 나눠 쓰기(js/core/building-docs.js writeSplit) — 건물 문서 먼저, 루트는 부르는 쪽이 마지막에 */
     async function writeBuildingDocsForSync(docRef, dataToSync, deletedIds, serverRaw) {
+        const pendingIds = new Set((window.state.buildings || []).filter((b) => b && b._pendingCloudSync).map((b) => b.id));
         return buildingDocsApi().writeSplit(docRef, dataToSync, deletedIds, serverRaw, Object.assign(buildingDocsCtx(), {
+            baseline: buildingSyncBaseline(),
+            isPending: (id) => pendingIds.has(id),
             /** 쓰기 직전 서버의 건물 정보 + 이 기기 건물 → 칸별로 합친 것(이 기기에도 반영). 반환: 서버에 쓸 모양 */
             mergeFresh: (serverB, id) => {
                 const i = (window.state.buildings || []).findIndex((b) => b && b.id === id);

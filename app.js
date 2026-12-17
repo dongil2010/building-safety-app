@@ -74291,7 +74291,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         e.preventDefault();
         toggleShortcutHelp();
     });
-// @@app-part 15-firebase-sync.js sha=b8582f523d5b — 원본은 app/15-firebase-sync.js (여기 말고 거기서 고칠 것)
+// @@app-part 15-firebase-sync.js sha=4146387d1508 — 원본은 app/15-firebase-sync.js (여기 말고 거기서 고칠 것)
     // ==========================================================================
     // 🌐 FIREBASE REALTIME SYNC ENGINE (구글 파이어베이스 실시간 1초 동기화)
     // ==========================================================================
@@ -75036,13 +75036,16 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                 db = firebase.firestore();
                 // 2026-12-14 현장 폰: 와이파이는 되는데 Firestore만 「unavailable — Failed to get document from server」로
                 // 굳어 사진(Storage)만 올라가고 마킹·건물 정보는 안 올라갔다. 일부 망·WebView는 실시간 스트림(WebChannel)을
-                // 막거나 버퍼링한다 — 앱(Capacitor)은 롱 폴링 고정, 브라우저는 자동 감지로 그런 망에서도 붙게 한다.
+                // 막거나 버퍼링한다 — 롱 폴링이면 그런 망에서도 붙는다.
+                // 2026-12-17 PC 설치판·브라우저도 롱 폴링 고정(예전엔 자동 감지 = 대개 스트림). 스트림은 한 연결로 받은 글자를 끝까지 쌓아 두고
+                // 소식이 올 때마다 처음부터 통째로 다시 복사한다 — 회사 자료 몇십 MB를 받은 뒤에는 작은 알림 하나에도 화면이 수십 ms씩 멈춰
+                // 몇 분씩 먹통이 되고, 그사이 서버 읽기가 시간 초과로 실패해 올리기·받기가 다 막혔다. 롱 폴링은 소식마다 새로 받아 쌓이지 않는다.
+                // (같은 29MB를 받을 때 60초 중 바쁜 시간: 스트림 49초 → 롱 폴링 12초)
                 // settings는 다른 Firestore 호출(enablePersistence 포함)보다 먼저여야 한다.
                 try {
-                    const isNativeApp = !!(window.Capacitor && typeof window.Capacitor.isNativePlatform === 'function' && window.Capacitor.isNativePlatform());
                     // 2026-12-17 ignoreUndefinedProperties: 건물 정보에 빈 값(undefined) 하나만 있어도 쓰기가 거절되고 「잘못된 값」 영구 오류로
                     // 그 기기의 올리기가 전부 멈췄다(다음 회차 만들기 뒤 locationMapLegendBox)
-                    db.settings(Object.assign({ ignoreUndefinedProperties: true }, isNativeApp ? { experimentalForceLongPolling: true } : { experimentalAutoDetectLongPolling: true }));
+                    db.settings({ ignoreUndefinedProperties: true, experimentalForceLongPolling: true });
                 } catch (err) {
                     console.warn('Firestore 연결 방식 설정 실패:', err);
                 }
@@ -83008,7 +83011,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         }
     };
 
-// @@app-part 16-backup-auth-init.js sha=aede6d07a126 — 원본은 app/16-backup-auth-init.js (여기 말고 거기서 고칠 것)
+// @@app-part 16-backup-auth-init.js sha=6eaad3894ee4 — 원본은 app/16-backup-auth-init.js (여기 말고 거기서 고칠 것)
     // ==========================================================================
     // 건물 백업(체크포인트) — 2026-09-27
     // safety_app/{회사}/buildingCheckpoints/{id}          요약 + 이 백업이 쓰는 사진 id(photoIds)
@@ -87976,9 +87979,24 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             } catch (e) { console.warn('[건물 문서] 반영 실패', e); }
         }, wait);
     }
+    /** 지난번 동기화 때 이 기기의 건물 칸별 지문 — 이 기기에서 고친 건물만 올리려고(js/core/building-docs.js createBaseline) */
+    let _bldgSyncBaseline = null;
+    function buildingSyncBaseline() {
+        const api = buildingDocsApi();
+        if (!_bldgSyncBaseline && api && typeof api.createBaseline === 'function') {
+            _bldgSyncBaseline = api.createBaseline({
+                storage: localStorage,
+                storageKey: () => 'bsa_bldg_synced_fields_v1_' + ((window.state && window.state.companyId) || '')
+            });
+        }
+        return _bldgSyncBaseline;
+    }
     /** 나눠 쓰기(js/core/building-docs.js writeSplit) — 건물 문서 먼저, 루트는 부르는 쪽이 마지막에 */
     async function writeBuildingDocsForSync(docRef, dataToSync, deletedIds, serverRaw) {
+        const pendingIds = new Set((window.state.buildings || []).filter((b) => b && b._pendingCloudSync).map((b) => b.id));
         return buildingDocsApi().writeSplit(docRef, dataToSync, deletedIds, serverRaw, Object.assign(buildingDocsCtx(), {
+            baseline: buildingSyncBaseline(),
+            isPending: (id) => pendingIds.has(id),
             /** 쓰기 직전 서버의 건물 정보 + 이 기기 건물 → 칸별로 합친 것(이 기기에도 반영). 반환: 서버에 쓸 모양 */
             mergeFresh: (serverB, id) => {
                 const i = (window.state.buildings || []).findIndex((b) => b && b.id === id);

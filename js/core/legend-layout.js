@@ -104,9 +104,16 @@
         if (!box || typeof box !== 'object') return box;
         var w = Number(imgW) || 0;
         var h = Number(imgH) || 0;
-        if (box.x !== undefined && w > 0) box.nx = box.x / w;
-        if (box.y !== undefined && h > 0) box.ny = box.y / h;
+        // 2026-12-17 도면이 뜨기 전(임시 그림 1×1)에 재면 비율이 211.5처럼 되어 서버로 올라갔다(다른 기기에서 범례가 화면 밖) — 그때는 안 잰다
+        if (w < MIN_DRAWING_PX || h < MIN_DRAWING_PX) return box;
+        if (box.x !== undefined) box.nx = box.x / w;
+        if (box.y !== undefined) box.ny = box.y / h;
         return box;
+    }
+    var MIN_DRAWING_PX = 20;
+    /** 0..1 근처의 쓸 만한 비율인가(도면 밖으로 조금 나간 것은 허용). 깨진 값이면 x·y를 쓴다 */
+    function isUsableRatio(v) {
+        return v != null && isFinite(Number(v)) && Math.abs(Number(v)) <= 5;
     }
 
     /**
@@ -117,9 +124,9 @@
         var m = margin || 0;
         var w = Number(imgW) || 0;
         var h = Number(imgH) || 0;
-        if (box && box.nx != null && isFinite(Number(box.nx)) && w > 0) {
+        if (box && isUsableRatio(box.nx) && w > 0) {
             var y;
-            if (box.ny != null && isFinite(Number(box.ny)) && h > 0) y = Number(box.ny) * h;
+            if (isUsableRatio(box.ny) && h > 0) y = Number(box.ny) * h;
             else y = (box.y !== undefined) ? box.y : m;
             return { x: Number(box.nx) * w, y: y };
         }

@@ -11,7 +11,9 @@
  * 읽기(펼친 보기): 루트 + 건물 문서들 → 예전 루트 모양(buildings 배열, 설정 맵, settingsAt) 그대로 만들어 기존 병합 코드에 넘긴다.
  *   buildings: 건물 문서 + 루트에 남은 옛 buildings(구버전 기기가 쓴 것)를 id로 합침, metaUpdatedAt 큰 쪽(같으면 문서).
  *   층 설정: 칸마다 settingsAt 큰 쪽(루트 칸 vs 건물 문서 칸). 삭제 표시 문서는 목록에서 빼고 삭제 기록에 넣는다.
- * 쓰기: 바뀐 건물 문서만(해시가 다르고, 서버 문서가 더 최근이 아닐 때). 처음 나눌 때는 전부 쓴 뒤에 루트 buildings를 지운다.
+ * 쓰기: 이 기기에서 바뀐 건물 문서만(내용이 다르고, 서버 문서가 더 최근이 아닐 때). 처음 나눌 때는 전부 쓴 뒤에 루트 buildings를 지운다.
+ *   2026-12-17 「바뀜」 판단 — ① 칸 순서가 달라도 내용이 같으면 같음 ② 서버와 다르기만 한 것이 아니라 이 기기에서 달라진 칸이 있을 때만
+ *   (planBuildingWrites·createBaseline 주석 참고). 이 규칙을 느슨하게 하면 기기끼리 회사 건물 전체를 끝없이 서로 덮어쓴다.
  * Firestore를 직접 부르지 않는다(app.js·테스트 공용).
  */
 (function (root) {
@@ -28,13 +30,118 @@
         try { return require('./root-doc-shards.js'); } catch (_e) { return null; }
     }
 
-    function hashOf(v) {
-        var s;
-        try { s = JSON.stringify(v); } catch (_e) { s = String(v); }
-        s = s === undefined ? 'u' : s;
+    /**
+     * 칸 순서와 상관없는 JSON 글자.
+     * 2026-12-17 예전엔 JSON.stringify 그대로라 칸 순서까지 지문에 들어갔다. 순서는 기기마다 다르므로(서버에서 받은 것·이 기기에서
+     * 만든 것·합친 것) 내용이 똑같은 건물도 전부 「바뀜」으로 보여, 건물 하나를 고칠 때마다 회사 건물 164개를 통째로 다시 썼다.
+     */
+    function canon(v) {
+        if (v === null || typeof v !== 'object') { var j = JSON.stringify(v); return j === undefined ? 'null' : j; }
+        if (typeof v.toJSON === 'function') return canon(v.toJSON());
+        if (Array.isArray(v)) return '[' + v.map(canon).join(',') + ']';
+        return '{' + Object.keys(v).filter(function (k) { return v[k] !== undefined && typeof v[k] !== 'function'; }).sort()
+            .map(function (k) { return JSON.stringify(k) + ':' + canon(v[k]); }).join(',') + '}';
+    }
+    function hashText(s) {
         var h = 5381;
         for (var i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) | 0;
         return s.length.toString(36) + ':' + (h >>> 0).toString(36);
+    }
+    /** 건물 정보의 칸별 지문. 「_」로 시작하는 칸(_drawingEpoch 등)은 이 기기 안에서만 쓰는 값이라 뺀다 */
+    function fieldSigs(b) {
+        var f = {};
+        Object.keys(b || {}).forEach(function (k) {
+            if (k.charAt(0) === '_' || b[k] === undefined || typeof b[k] === 'function') return;
+            f[k] = hashText(canon(b[k]));
+        });
+        return f;
+    }
+    function sigOf(b) {
+        var f = fieldSigs(b);
+        return { f: f, all: hashText(Object.keys(f).sort().map(function (k) { return k + '=' + f[k]; }).join('\n')) };
+    }
+    /** 건물 정보의 내용 지문(문서의 h) */
+    function hashOf(b) { return sigOf(b).all; }
+    /**
+     * 서버 문서의 내용 지문. 받은 그때 재어 둔 것(_sig)을 쓴다 — 문서 안의 객체를 화면 쪽이 그대로 물고 있다가 고치면
+     * 나중에 재는 지문은 이 기기 수정까지 「서버 내용」으로 보게 된다(→ 안 올라감). 못 재면 null
+     */
+    function docSig(d) {
+        if (!d || d.deleted) return null;
+        if (d._sig) return d._sig;
+        var b = docBuilding(d);
+        return b ? sigOf(b) : null;
+    }
+    function withSig(d) {
+        var b = d && !d.deleted ? docBuilding(d) : null;
+        return b ? Object.assign({}, d, { _sig: sigOf(b) }) : d;
+    }
+
+    /** 합칠 때 늘 이 기기 값을 남기는 칸(js/core/legend-layout.js) — 서버와 달라도 그것만으로는 이 기기가 고쳤다는 뜻이 아니다 */
+    var LOCAL_VIEW_FIELDS = ['locationMapLegend', 'locationMapLegendBox'];
+    /**
+     * 서버와 다른 칸 중 「이 기기에서 달라진 칸」. base = 지난번 동기화 때 이 기기의 칸별 지문(없으면 null).
+     * base가 없으면(업데이트 뒤 첫 동기화) 언제 달라졌는지 모르니 올리는 쪽으로 보되, 범례 자리와 이 기기에 없는 칸은 뺀다.
+     */
+    function locallyChangedFields(mine, server, base) {
+        var seen = {};
+        return Object.keys(mine.f).concat(Object.keys(server.f)).filter(function (k) {
+            if (seen[k]) return false;
+            seen[k] = true;
+            if (mine.f[k] === server.f[k]) return false;
+            if (base) return (base[k] || '') !== (mine.f[k] || '');
+            return mine.f[k] !== undefined && LOCAL_VIEW_FIELDS.indexOf(k) < 0;
+        });
+    }
+    /**
+     * 지난번 동기화 때 이 기기의 건물 칸별 지문 { 건물id: {칸: 지문} } — 기기 저장소에 줄여서 둔다(건물 170개 ≈ 80KB).
+     * opts: { storage, storageKey() }
+     */
+    function createBaseline(opts) {
+        var o = opts || {};
+        var keyFn = o.storageKey || function () { return 'bsa_bldg_synced_fields_v1'; };
+        var loaded = null, map = {}, dirty = false;
+        function load() {
+            var k = keyFn();
+            if (loaded === k) return map;
+            loaded = k; map = {}; dirty = false;
+            try {
+                var raw = JSON.parse((o.storage && o.storage.getItem(k)) || 'null');
+                if (raw && Array.isArray(raw.k) && isObj(raw.b)) {
+                    Object.keys(raw.b).forEach(function (id) {
+                        var f = {};
+                        String(raw.b[id]).split('|').forEach(function (h, i) { if (h && raw.k[i]) f[raw.k[i]] = h; });
+                        map[id] = f;
+                    });
+                }
+            } catch (_e) { map = {}; }
+            return map;
+        }
+        return {
+            get: function (id) { return load()[id] || null; },
+            set: function (id, f) {
+                load();
+                var old = map[id];
+                if (old && canon(old) === canon(f)) return;
+                map[id] = Object.assign({}, f);
+                dirty = true;
+            },
+            /** 없어진 건물 기록을 지우고, 바뀐 것이 있으면 저장 */
+            flush: function (aliveIds) {
+                load();
+                if (aliveIds) {
+                    var alive = {};
+                    aliveIds.forEach(function (id) { alive[id] = true; });
+                    Object.keys(map).forEach(function (id) { if (!alive[id]) { delete map[id]; dirty = true; } });
+                }
+                if (!dirty) return;
+                dirty = false;
+                var idx = {}, keys = [], out = {};
+                Object.keys(map).forEach(function (id) { Object.keys(map[id]).forEach(function (k) { if (!(k in idx)) { idx[k] = keys.length; keys.push(k); } }); });
+                Object.keys(map).forEach(function (id) { out[id] = keys.map(function (k) { return map[id][k] || ''; }).join('|'); });
+                try { if (o.storage) o.storage.setItem(loaded, JSON.stringify({ k: keys, b: out })); } catch (_e) { /* 저장 공간 부족 — 이번 실행에서만 기억 */ }
+            }
+        };
     }
     function metaAt(b) { var n = Number(b && b.metaUpdatedAt); return isFinite(n) && n > 0 ? n : 0; }
     function isObj(v) { return !!v && typeof v === 'object' && !Array.isArray(v); }
@@ -118,6 +225,10 @@
     /**
      * 쓸 건물 문서 계획.
      * buildings: 이번에 쓸 건물 정보 배열(정리된 것) · deletedIds · serverDocs: {id: 서버 문서(리스너·읽기로 아는 것)}
+     * opts.baseline(createBaseline)·opts.isPending(id): 있으면 이 기기에서 달라진 건물만 쓴다.
+     * 2026-12-17 예전엔 서버와 다르기만 하면 썼다. 고친 시각이 같은데 값이 다른 칸·범례 자리는 합칠 때 기기마다 제 값을 남기므로,
+     * 두 기기가 서로의 값을 보고 「다르다」며 번갈아 덮어썼다. 쓴 것이 모든 기기에 다시 내려가(한 번에 7MB) 화면이 몇 분씩 멈추고,
+     * 그사이 서버 읽기가 시간 초과(SERVER_READ_FOR_WRITE)로 실패해 새 건물·도면이 올라가지도 받아지지도 않았다.
      * → [{ id, kind:'put'|'delete', data, parts?:[{id,data}], h, at }]
      */
     function planBuildingWrites(buildings, deletedIds, serverDocs, opts) {
@@ -129,12 +240,19 @@
         (deletedIds || []).forEach(function (id) { if (id) del[id] = true; });
         (buildings || []).forEach(function (b) {
             if (!b || !b.id || del[b.id]) return;
-            var h = hashOf(b);
+            var sig = sigOf(b);
+            var h = sig.all;
             var cur = sd[b.id];
             var extra = o.extraBytesFor ? (Number(o.extraBytesFor(b.id)) || 0) : 0;
             var needChunk = !!S && S.jsonBytes({ v: 1, at: metaAt(b), h: h, b: b, deleted: false }) + extra > (o.docMaxBytes || DOC_MAX_BYTES);
             // 같음 — 단, 예전에 통째로 쓴 문서가 이제 설정까지 합쳐 크면 조각으로 다시 쓴다
-            if (cur && !cur.deleted && cur.h === h && !(needChunk && !cur.chunk)) return;
+            if (cur && !cur.deleted && !(needChunk && !cur.chunk)) {
+                var curSig = docSig(cur);
+                var same = cur.h === h || !!(curSig && curSig.all === h);
+                var notMine = !same && curSig && o.baseline && !(o.isPending && o.isPending(b.id))
+                    && !locallyChangedFields(sig, curSig, o.baseline.get(b.id)).length;
+                if (same || notMine) { if (o.baseline) o.baseline.set(b.id, sig.f); return; }
+            }
             if (cur && !cur.deleted && (Number(cur.at) || 0) > metaAt(b)) return; // 서버가 더 최근 — 받아서 합친다
             var data = { v: 1, at: metaAt(b), h: h, b: b, deleted: false };
             var item = { id: b.id, kind: 'put', data: data, h: h, at: metaAt(b) };
@@ -208,17 +326,17 @@
 
     async function resolveDoc(col, id, d, ctx) {
         var S = shardsApi();
-        if (!d || !d.chunk || !S) return d;
+        if (!d || !d.chunk || !S) return withSig(d);
         var cache = (ctx && ctx.chunkCache) || {};
         var wid = d.chunk.writeId;
-        if (cache[id] && cache[id].writeId === wid) return Object.assign({}, d, { _b: cache[id].b });
+        if (cache[id] && cache[id].writeId === wid) return withSig(Object.assign({}, d, { _b: cache[id].b }));
         var n = Number(d.chunk.n) || 0;
         var snaps = await Promise.all(Array.from({ length: n }, function (_, i) {
             return col.doc(id).collection('parts').doc(S.shardDocId(wid, i)).get();
         }));
         var full = attachChunk(d, snaps.map(function (s) { return s && s.exists ? s.data() : null; }));
         if (full) cache[id] = { writeId: wid, b: full._b };
-        return full;
+        return withSig(full);
     }
 
     /** 건물 문서 전부 읽기 → { docs, fromServer }. 조각을 못 붙이면 예외 */
@@ -276,8 +394,9 @@
             (mig0.byBuilding[id] || []).forEach(function (w) { n += S ? S.jsonBytes(w.value) + S.utf8Bytes(String(w.path || '')) * 2 + 16 : 0; });
             return n;
         }
-        var plan = planBuildingWrites(buildings, deletedIds, docs, { now: c.now, writeIdFor: c.writeIdFor, docMaxBytes: c.docMaxBytes, partBytes: c.partBytes, extraBytesFor: extraBytesFor });
+        var plan = planBuildingWrites(buildings, deletedIds, docs, { now: c.now, writeIdFor: c.writeIdFor, docMaxBytes: c.docMaxBytes, partBytes: c.partBytes, extraBytesFor: extraBytesFor, baseline: c.baseline, isPending: c.isPending });
         var wrote = 0, skipped = 0, mergedAt = {};
+        function noteSynced(id, b) { if (c.baseline && b) c.baseline.set(id, fieldSigs(b)); }
         await runPool(plan, c.concurrency || 6, async function (item) {
             var ref = col.doc(item.id);
             var s = await ref.get({ source: 'server' });
@@ -288,11 +407,20 @@
             // 건물 정보를 통째로 덮어써 남의 수정이 사라졌다.
             if (item.kind === 'put' && cur && !cur.deleted && cur.h && cur.h !== item.h && typeof c.mergeFresh === 'function') {
                 var fresh = await resolveDoc(col, item.id, cur, c);
+                var freshSig = docSig(fresh);
+                var fixChunk = !!(item.parts && !cur.chunk);
+                if (freshSig && freshSig.all === item.h && !fixChunk) {   // 칸 순서·옛 방식 지문만 다르고 내용은 같음
+                    docs[item.id] = fresh;
+                    noteSynced(item.id, docBuilding(fresh));
+                    skipped++;
+                    return;
+                }
                 var mergedB = docBuilding(fresh) ? c.mergeFresh(docBuilding(fresh), item.id) : null;
                 if (mergedB) {
                     mergedAt[item.id] = metaAt(mergedB);
                     docs[item.id] = fresh;
-                    if (hashOf(mergedB) === cur.h) { skipped++; return; }
+                    var mergedH = hashOf(mergedB);
+                    if ((mergedH === cur.h || (freshSig && mergedH === freshSig.all)) && !fixChunk) { noteSynced(item.id, mergedB); skipped++; return; }
                     buildings = buildings.map(function (b) { return b && b.id === item.id ? mergedB : b; });
                     item = planBuildingWrites([mergedB], [], {}, { now: c.now, writeIdFor: c.writeIdFor, docMaxBytes: c.docMaxBytes, partBytes: c.partBytes, extraBytesFor: extraBytesFor })[0];
                     if (item.at < (Number(cur.at) || 0)) { item.at = item.data.at = Number(cur.at) || 0; }
@@ -306,6 +434,7 @@
                 try { same = await resolveDoc(col, item.id, cur, c); } catch (_e) { same = null; }
                 if (same) {   // 조각이 깨져 못 붙이면 아래에서 다시 써서 고친다
                     docs[item.id] = same;
+                    noteSynced(item.id, buildings.filter(function (b) { return b && b.id === item.id; })[0]);
                     skipped++;
                     return;
                 }
@@ -340,8 +469,10 @@
                 delete known.b;
                 known._b = buildings.filter(function (b) { return b && b.id === item.id; })[0];
             } else delete known.chunk;
-            docs[item.id] = known;
+            docs[item.id] = withSig(known);
+            if (item.kind === 'put') noteSynced(item.id, docBuilding(known));
         });
+        if (c.baseline) c.baseline.flush(buildings.map(function (b) { return b && b.id; }).filter(Boolean));
         // 루트에 남은 건물 층 설정 → 건물 문서(시각 그대로)
         var ids = buildings.map(function (b) { return b && b.id; }).filter(Boolean).concat(Object.keys(docs));
         var mig = planRootSettingsMigration(serverRaw || {}, ids);
@@ -370,7 +501,7 @@
     var api = {
         // 2026-11-04 상수 내보내기 ? 이 줄이 빠져 app.js가 collection(undefined)를 불러 「empty path」 오류로 멈췄다
         COLLECTION: COLLECTION, FLOOR_SETTING_KEYS: FLOOR_SETTING_KEYS, DOC_MAX_BYTES: DOC_MAX_BYTES,
-        hashOf: hashOf, buildingIdForSub: buildingIdForSub, expandView: expandView, shouldSplit: shouldSplit,
+        hashOf: hashOf, fieldSigs: fieldSigs, createBaseline: createBaseline, buildingIdForSub: buildingIdForSub, expandView: expandView, shouldSplit: shouldSplit,
         planBuildingWrites: planBuildingWrites, routeSettingsWrites: routeSettingsWrites, settingsDocPatch: settingsDocPatch,
         planRootSettingsMigration: planRootSettingsMigration, attachChunk: attachChunk, docBuilding: docBuilding,
         resolveDoc: resolveDoc, loadAll: loadAll, writeSplit: writeSplit
