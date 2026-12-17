@@ -1690,9 +1690,10 @@
         function spans(s, lo, hi) { return s.a <= lo + tol && s.b >= hi - tol; }
         if (!spans(bot, fr.minX, fr.maxX) || !spans(top, fr.minX, fr.maxX) ||
             !spans(lef, fr.minY, fr.maxY) || !spans(rig, fr.minY, fr.maxY)) return null;
-        // 이미 도곽이 곧 전체 범위면 할 일 없음
+        // 도곽이 곧 전체 범위면 버릴 것이 없다 — 4배 거르기도 하지 않게 알린다(2026-12-17, 장성병원 옥탑층:
+        // 계단에 점이 몰려 도곽이 5.6배로 보여서 치수·통심·글자가 빠지고 도곽이 종이 밖으로 나갔다)
         if (full.minX >= fr.minX - tol && full.maxX <= fr.maxX + tol &&
-            full.minY >= fr.minY - tol && full.maxY <= fr.maxY + tol) return null;
+            full.minY >= fr.minY - tol && full.maxY <= fr.maxY + tol) return { whole: true };
         var inCnt = 0;
         for (var k = 0; k < xs.length; k++) {
             if (xs[k] >= fr.minX - tol && xs[k] <= fr.maxX + tol && ys[k] >= fr.minY - tol && ys[k] <= fr.maxY + tol) inCnt++;
@@ -1769,7 +1770,7 @@
         var size = Math.max(tw, th);
         if (!(size > 0)) return untrimmed();
         var framed = trimOutsideFrame(polylines, texts, stats, full, t, xs, ys);
-        if (framed) return framed;
+        if (framed) return framed.whole ? untrimmed() : framed;
         var fw = full.maxX - full.minX, fh = full.maxY - full.minY;
         if (Math.max(fw, fh) <= size * TRIM_RATIO) return untrimmed();
         // 여유: 걸러낸 범위 크기의 절반씩

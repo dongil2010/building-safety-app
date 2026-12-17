@@ -46,7 +46,8 @@ assert(del(server) && del(A), '다시 지운 것이 이겨야 함');
 
 // PNG/JPG 교체도 다른 기기 새로고침 도장을 찍는다
 const app = fs.readFileSync(path.join(__dirname, '..', 'app.js'), 'utf8');
-assert(/if \(rasterUploaded\) stampFloorDrawingUpdated\(bldg, item\.floorCode\)/.test(app), '이미지 교체 때 floorPdfUpdatedAt 도장');
+// 2026-12-17 서버 올리기가 동기화로 옮겨져 도장도 거기서 — 그림이든 PDF든 기본 도면까지 올라간 뒤에만 찍는다
+assert(/const rasterOk = !!\(await uploadFloorDrawing\(b\.id, floorCode, raster, \{ fromSync: true, pendingAt \}\)\);\s*if \(rasterOk\) \{[\s\S]{0,500}stampFloorDrawingUpdated\(b, floorCode, pendingAt\)/.test(app), '도면을 바꾸면 올라간 뒤 floorPdfUpdatedAt 도장');
 assert(/purgeFloorMarkings\?\.\(window\.state, floorKey/.test(app), '층 삭제 때 도면 위 표시 정리');
 
 // 여러 동: 층 묶음에 건물 id, 남의 묶음은 안 읽고 안 덮음, 겹치는 칸은 건물 id 칸, 보관함 키에 동

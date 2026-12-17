@@ -33,9 +33,9 @@ function extractFunction(header) {
 
 // ---- O-05: PDF를 그림으로 바꾸면 옛 PDF를 모든 곳에서 버리고, 다른 기기도 버리게 표시를 동기화 ----
 (function o05() {
-    const loop = app.slice(app.indexOf('await invalidateFloorDrawingBeforeReplace(bldg, item.floorCode);'));
+    const loop = app.slice(app.indexOf('await invalidateFloorDrawingBeforeReplace(bldg, item.floorCode, { cloudLater: true });'));
     const pdfBranch = loop.indexOf('if (prepared && prepared.pdfDataUrl) {');
-    const rasterBranch = loop.indexOf('await markFloorPdfRemoved(bldg, item.floorCode);');
+    const rasterBranch = loop.indexOf('await markFloorPdfRemoved(bldg, item.floorCode, { cloudLater: true });');
     assert.ok(pdfBranch > 0 && rasterBranch > pdfBranch && rasterBranch < pdfBranch + 1500, // PDF 분기가 길어져 900→1500 (2026-09-29)
         'JPG로 바꿀 때 옛 PDF를 버리지 않으면 그 층 핀이 옛 PDF 비율로 어긋난다');
     assert.ok(loop.slice(pdfBranch, rasterBranch).includes('clearFloorPdfRemoved(bldg, item.floorCode)'),

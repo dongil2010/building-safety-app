@@ -21,9 +21,8 @@ assert.deepStrictEqual(
 
 assert.ok(app.includes('function stampFloorDrawingUpdated('));
 assert.ok(app.includes('function floorDrawingRefreshDue('));
-const editSave = app.indexOf('await uploadFloorDrawingPdf(bldg.id, item.floorCode, prepared.pdfDataUrl)');
-assert.ok(editSave > 0);
-assert.ok(app.indexOf('if (pdfUploaded) stampFloorDrawingUpdated(bldg, item.floorCode)', editSave) > editSave);
+// 2026-12-17 PDF를 올리지 못했으면(continue) 도장까지 가지 않는다
+assert.ok(/const pdfOk = await uploadFloorDrawingPdf\(b\.id, floorCode, localPdf\);\s*if \(!pdfOk\) continue;[\s\S]{0,900}stampFloorDrawingUpdated\(b, floorCode, pendingAt\)/.test(app));
 
 const resolveAt = app.indexOf('async function resolveBuildingFloorPdf(');
 const resolveBody = app.slice(resolveAt, resolveAt + 2500);

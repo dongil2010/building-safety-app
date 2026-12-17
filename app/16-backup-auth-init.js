@@ -684,6 +684,7 @@
             const hadPending = _dirtyFloorKeys.size > 0
                 || pendingDrawingsCount() > 0
                 || ((window._defectPhotoSaves && window._defectPhotoSaves.size) || 0) > 0;
+            if (!hadPending && hasRootSyncPending()) scheduleSyncToFirebase({ skipMarkCurrent: true }); // 건물 정보·설정만 남음
             if (!statuses.length && !hadPending) return;
             if (typeof syncProgressBegin === 'function') syncProgressBegin();
             // ① 올리기
@@ -2977,7 +2978,8 @@
      *  2) 클라우드에 도면이 아예 없거나 옛 경로라 옮겨야 하는 층.
      * 클라우드 상태를 모르면(조회 실패) 올리지 않는다 — 옛 도면으로 새 도면을 덮는 것보다 낫다.
      */
-    async function uploadFloorDrawingsForSync(buildings) {
+    /** opts.pendingOnly: 이 기기에서 새로 넣은(「올려야 함」) 도면만 */
+    async function uploadFloorDrawingsForSync(buildings, opts) {
         if (!db || !window.state.companyId) return;
         const synced = ensureCloudSyncedDrawingKeys();
         const pending = readPendingDrawingUploads();
@@ -2991,7 +2993,7 @@
                     continue;
                 }
                 const pendingAt = Number(pending[docId]) || 0;
-                if (!pendingAt && synced.has(docId)) continue;
+                if (!pendingAt && (synced.has(docId) || (opts && opts.pendingOnly))) continue;
                 let raster = b.floorDrawings && b.floorDrawings[floorCode];
                 if ((!raster || !isUsableRasterDrawingUrl(raster) || isPdfDrawingUrl(raster)) && typeof idbGet === 'function') {
                     raster = await idbGet('floorDrawings', docId);
@@ -3948,6 +3950,7 @@
         // (reconnect가 이미 dirty만 들고 온 경우 skipMarkCurrent로 현재 층을 억지로 더럽히지 않음)
         if (!options.skipMarkCurrent) {
             markCurrentFloorDirty();
+            noteRootSyncPending(); // 층이 그대로여도 건물 정보·설정은 올린다
         }
         if (!navigator.onLine) {
             markOfflinePendingFlush();
@@ -4005,6 +4008,8 @@
                     return;
                 }
                 // dirty 없음: 전 현장/전 층 pull·업로드 하지 않음
+                // 2026-12-17 건물 정보·설정만 바꾼 저장이 남아 있으면 회사 문서만 올린다
+                if (hasRootSyncPending()) { scheduleSyncToFirebase({ skipMarkCurrent: true }); return; }
                 // 2026-10-19 오프라인에서 바꾼 회사 설정 칸만 남았으면 그것만 올린다(칸별 — 남의 설정은 안 덮음)
                 try {
                     if (typeof window.bsaCompanySettingsPending === 'function' && window.bsaCompanySettingsPending().length) {
@@ -4811,6 +4816,7 @@
             const err = new Error('SERVER_READ_FOR_WRITE: 서버 문서를 읽지 못해 이번에는 쓰지 않습니다(다음에 다시) — ' + (e && e.message ? e.message : e));
             // 2026-12-16 원래 오류 코드를 잃으면 굳은 연결 다시 붙이기(unavailable)와 신호 문제 판단이 작동하지 않는다
             if (e && e.code) err.code = e.code;
+            if (e && e.stall) err.stall = e.stall;
             throw err;
         }
     }
@@ -5131,6 +5137,7 @@
         let cycleSignalError = false;      // 일부 층 실패가 신호 문제인가(그러면 「멈춤」으로 세지 않는다)
         const blockedFloorKeys = new Set(); // 서버 칸을 다른 동이 쓰고 있어 올리지 않은 층
         const dirtyAtStart = _dirtyFloorKeys.size;
+        const rootSeqAtStart = _rootSyncSeq;
         const isSignalError = (e) => !!(syncRetryApi() && syncRetryApi().isNetworkError && syncRetryApi().isNetworkError(e));
         if (typeof syncProgressBegin === 'function') syncProgressBegin();
         ensureSyncMetaState();
@@ -5209,8 +5216,10 @@
             const floorsSkipWrite = new Set();
             const floorReadRev = new Map();
             const floorServerItems = new Map();
+            const floorServerProofs = new Map(); // 합치기 전 서버 층의 기억 — 이 기기와 같으면 쓰지 않는다
             const currentKey = currentInspectionFloorKey();
-            if (currentKey && !floorCandidates.includes(currentKey)) floorCandidates.unshift(currentKey);
+            // 2026-12-17 보고 있는 층도 서버와 다를 때만 — 예전엔 건물 정보만 올릴 때도 매번 층을 통째로 다시 썼다
+            if (currentKey && !floorCandidates.includes(currentKey) && floorNeedsUpload(currentKey)) floorCandidates.unshift(currentKey);
             const floorsToSync = new Set();
             // runPool은 일꾼 오류를 삼킨다 — 권한·한도 오류는 모아 두었다가 다시 던져 회차를 멈춘다
             let fatalError = null;
@@ -5289,6 +5298,7 @@
                     return;
                 }
                 floorReadRev.set(floorKey, readRes.rev);
+                floorServerProofs.set(floorKey, readRes.proof || null);
                 floorServerItems.set(floorKey, ((readRes.bundle && readRes.bundle.markings && readRes.bundle.markings.items) || []).slice());
                 mergeFloorBundleIntoState(floorBldg, code, readRes.bundle);
             }));
@@ -5309,6 +5319,7 @@
                 if (!floorBldg || !code) return;
                 if (floorsSkipWrite.has(floorKey) || !floorReadRev.has(floorKey)) return;   // 못 읽은 층은 쓰지 않음(올릴 것 표시 유지)
                 await yieldToUiGesture();
+                if (finishFloorIfAlreadyOnServer(floorBldg, code, floorServerProofs.get(floorKey))) return; // 서버에 이미 다 있음
                 // 2026-12-02 B-4 펜싱: 잠금을 빼앗긴 층은 쓰지 않는다(올릴 것 표시를 남겨 다음 회차에 합친 뒤 다시)
                 const myFloorLease = floorLeases.get(floorKey);
                 if (lostLeaseFloorKeys.has(floorKey)
@@ -5328,20 +5339,25 @@
                         await new Promise((r) => setTimeout(r, 700));
                         const again = await readFloorBundleForSync(floorBldg, code, null);
                         floorServerItems.set(floorKey, ((again.bundle && again.bundle.markings && again.bundle.markings.items) || []).slice());
+                        floorServerProofs.set(floorKey, again.proof || null);
                         mergeFloorBundleIntoState(floorBldg, code, again.bundle);
                         return again.rev;
                     },
                     3
                 );
                 if (!conf.ok) {
+                    // 2026-12-17 서버를 못 읽은 것을 「다른 기기가 올리는 중」으로 안내하던 것 — 통신 문제는 통신 문제라고 하고, 멈춤으로 세지 않는다
+                    const noServer = conf.reason === 'check-failed' || conf.reason === 'reread-failed';
+                    if (noServer && isSignalError(conf.error)) { cycleSignalError = true; window.bsaKickFirestoreNetworkIfStuck?.(conf.error)?.catch?.(() => {}); }
                     console.warn('[동기화] 서버 층이 계속 바뀌거나 확인되지 않아 이번에는 쓰지 않습니다(다음에 다시):', floorKey, conf.reason);
                     // 2026-11-06 올릴 것이 없는 층(보고 있는 층)은 다른 사람이 쓰는 중이어도 실패가 아니다
                     if (_dirtyFloorKeys.has(floorKey)) {
                         if (!cycleFailReason) cycleFailReason = `층 버전 확인 실패(${floorKey}): ${conf.reason || ''}`;
-                        if (typeof syncProgressFail === 'function') syncProgressFail(floorKey, '다른 기기가 같은 층을 올리는 중 — 합친 뒤 다시');
+                        if (typeof syncProgressFail === 'function') syncProgressFail(floorKey, noServer ? '서버에서 층을 확인하지 못함 — 다음 동기화에서 다시' : '다른 기기가 같은 층을 올리는 중 — 합친 뒤 다시');
                     }
                     return;
                 }
+                if (conf.rev !== floorReadRev.get(floorKey) && finishFloorIfAlreadyOnServer(floorBldg, code, floorServerProofs.get(floorKey))) return; // 다시 합쳐 보니 서버에 다 있음
                 const lost = guard.lostServerIds(
                     floorServerItems.get(floorKey),
                     window.state.defects[floorKey] || [],
@@ -5493,6 +5509,7 @@
                 }
             }
             if (csPerKey) await writeCompanySettingsPerKey(docRef, rootGuardData);
+            clearRootSyncPending(rootSeqAtStart);
             // 회사 잠금은 여기까지 — 사진·도면을 올리는 동안 다른 기기를 기다리게 하지 않는다
             await releaseCompanySyncLease(leaseRef, leaseInfo);
             leaseInfo = null;
@@ -5501,15 +5518,18 @@
             (window.state.buildings || []).forEach((b) => { if (b && b._pendingCloudSync && rootSentIds.has(b.id) && rootSentIds.get(b.id) === Number(b.metaUpdatedAt || 0)) { delete b._pendingCloudSync; clearedPendingCloudSyncEarly = true; } });
 
             // 2026-12-16 사진·도면은 마킹·건물 정보를 다 올린 뒤에. 길어지면 뒤에서 계속(runPhotoPhaseWithinBudget·runDrawingUploadPhase)
-            const photoSigBefore = new Map(Array.from(floorsToSync).map((k) => [k, floorPhotoUrlSig(k)]));
-            const photoFailedFloors = await runPhotoPhaseWithinBudget(Array.from(floorsToSync), async () => {
-                const failed = await uploadInlineDefectPhotosForSync(subsetDefectsMap(window.state.defects, Array.from(floorsToSync)));
+            // 보고 있는 층은 층 자료를 안 올려도 사진은 챙긴다(아직 안 올라간 사진이 있으면 올림)
+            const photoFloors = Array.from(new Set(Array.from(floorsToSync).concat(currentKey || []))).filter((k) => !busyFloorKeys.has(k));
+            const photoSigBefore = new Map(photoFloors.map((k) => [k, floorPhotoUrlSig(k)]));
+            const photoFailedFloors = await runPhotoPhaseWithinBudget(photoFloors, async () => {
+                const failed = await uploadInlineDefectPhotosForSync(subsetDefectsMap(window.state.defects, photoFloors));
                 await uploadPendingJournalPhotos();
                 return failed;
             });
             const fieldRasterOnly = typeof isNativeAndroidApp === 'function' && isNativeAndroidApp() && !layoutIsPcLike();
             await runDrawingUploadPhase(async () => {
                 await purgeDeletedFloorDrawings();
+                await uploadFloorDrawingsForSync(window.state.buildings, { pendingOnly: true }); // 방금 넣은 도면 먼저
                 if (!fieldRasterOnly) {
                     await uploadFloorDrawingPdfsForSync(window.state.buildings);
                     await ensureRasterTiersForSync(window.state.buildings);
@@ -5592,7 +5612,8 @@
             } catch (_e3) { /* ignore */ }
             const syncFailTail = syncFailDetail ? ' (' + syncFailDetail + ')' : '';
             if (typeof syncProgressFail === 'function') syncProgressFail('sync', isFirestorePermissionError(e) ? '서버 접근 권한 없음 — 관리자 확인 필요'
-                : (isFirestoreQuotaError(e) ? '서버 사용 한도 — 잠시 뒤 자동 재시도' : '서버 동기화 실패 — 잠시 뒤 자동 재시도' + syncFailTail));
+                : (isFirestoreQuotaError(e) ? '서버 사용 한도 — 잠시 뒤 자동 재시도'
+                    : (e && e.stall && FS_STALL_TEXT[e.stall] ? FS_STALL_TEXT[e.stall] + ' — 잠시 뒤 자동 재시도(자료는 기기에 그대로)' : '서버 동기화 실패 — 잠시 뒤 자동 재시도' + syncFailTail)));
             _syncPending = false;
             if (isFirestoreQuotaError(e)) pauseFirestoreWrites(SYNC_QUOTA_COOLDOWN_MS);
             const now = Date.now();

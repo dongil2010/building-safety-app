@@ -247,6 +247,20 @@ function bbox(pts) {
     console.log('도곽 밖 부스러기 걸러내기: ok');
 }
 
+// 도곽이 전체를 감싸면 점이 가운데 작은 곳에 몰려 있어도(4배 넘음) 아무것도 버리지 않음 (장성병원 옥탑층)
+{
+    const L = (x1, y1, x2, y2) => ent('LINE', [[8, 'A'], [10, x1], [20, y1], [11, x2], [21, y2]]);
+    const items = ent('LWPOLYLINE', [[8, 'A'], [90, 4], [70, 1], [10, 0], [20, 0], [10, 800], [20, 0], [10, 800], [20, 560], [10, 0], [20, 560]]);
+    for (let i = 0; i < 1000; i++) items.push(...L(300 + i * 0.05, 200, 300 + i * 0.05, 260));
+    items.push(...L(100, 500, 700, 500), ...L(50, 100, 51, 100)); // 치수선·통심
+    const f = flatOf([{ name: 'ENTITIES', items }]);
+    assert(!f.stats.trimmed, '도곽 안은 자르지 않음');
+    assert.strictEqual(f.stats.droppedPolylines, 0);
+    assert.strictEqual(f.polylines.length, 1003);
+    near(f.bounds.minX, 0); near(f.bounds.minY, 0); near(f.bounds.maxX, 800); near(f.bounds.maxY, 560);
+    console.log('도곽이 전체 범위면 자르지 않기: ok');
+}
+
 // SPLINE·ELLIPSE·SOLID·HATCH·POLYLINE·DIMENSION·LEADER
 {
     const blocks = { name: 'BLOCKS', items: []

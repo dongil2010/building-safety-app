@@ -84,7 +84,9 @@ function makeEnv({ cloud, idb, online = true, failCloud = false, markings = {}, 
     assert.deepStrictEqual(await env.api.autoRemoveDrawinglessFloors(env.bldg, { silent: true }), [], '조회 실패 = 모름 = 안 지움');
 
     // 연결: 진입 때 기본 층 고르기 전에, 수정창 열 때도
-    const enter = app.indexOf('try { await autoRemoveDrawinglessFloors(bldg); }');
+    // 2026-12-17 열 층의 도면이 기기에 있으면 기다리지 않고 연다(그 층은 정리 대상이 아니다). 없으면 예전처럼 정리부터
+    const enter = app.indexOf('const cleanFloors = autoRemoveDrawinglessFloors(bldg)');
+    assert.ok(app.indexOf('await cleanFloors;', enter) < app.indexOf('populateFloorSelectDropdown(bldg);\n        warnIfBuildingDataLooksHollow(bldg);'), '기본 층을 고르기 전에 정리');
     assert.ok(enter > 0 && enter < app.indexOf('populateFloorSelectDropdown(bldg);\n        warnIfBuildingDataLooksHollow(bldg);'));
     assert.ok(app.includes('autoRemoveDrawinglessFloors(bldg).then((removed) => {'), '수정창 열 때도 정리');
     // 지운 층이 서버의 옛 문서 때문에 되살아나지 않는다(삭제 시각보다 나중 문서만 되살림)

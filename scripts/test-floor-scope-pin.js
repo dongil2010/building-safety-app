@@ -97,7 +97,7 @@ assert.strictEqual(env4.getFloorScopeRef(P1, '1F').path, 'safety_app/c1/sites/�
 assert.ok(/await window\.pinFloorScopeBeforeDongRename\(bldg\)[\s\S]{0,700}bldg\.dong = dong;/.test(app), '이름 바꾸기 전에 칸 고정');
 assert.ok(/await window\.pinFloorScopeBeforeDongRename\(bldg\)[\s\S]{0,400}pinSiteFloorScopesBeforeDongChange\(bldg\)/.test(app), '같은 현장 건물 칸도 고정');
 assert.ok(/if \(isSiteMultiDong\(site\)\) return 0;/.test(extractFunction(app, 'function pinSiteFloorScopesBeforeDongChange(')), '이미 여러 동이면 고정 안 함');
-assert.ok(/if \(!doc \|\| !doc\.exists\) \{[\s\S]{0,200}recoverMovedFloorScope\(bldg, floorCode\)/.test(app), '빈 층이면 예전 칸 찾기');
+assert.ok(/if \(!doc \|\| !doc\.exists\) \{[\s\S]{0,320}recoverMovedFloorScope\(bldg, floorCode\)/.test(app), '빈 층이면 예전 칸 찾기');
 const pinFn = extractFunction(app, 'async function pinFloorScopeBeforeDongRename(');
 assert.ok(/if \(checked && !found\) return 'empty';/.test(pinFn), '서버 칸이 비면 고정 안 함(되돌리기 복구)');
 

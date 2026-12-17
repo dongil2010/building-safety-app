@@ -66,7 +66,7 @@ vm.runInContext(sliceFn(app, 'async function heartbeatCompanySyncLease(') + slic
     // 층 쓰기 루프: 잠금 확인 → (잃었으면) 올릴 것 표시 남기고 건너뜀 → 그 다음에야 쓰기
     const loopAt = sync.indexOf('if (floorsSkipWrite.has(floorKey) || !floorReadRev.has(floorKey)) return;');
     assert.ok(loopAt > 0);
-    const loop = sync.slice(loopAt, loopAt + 3000);
+    const loop = sync.slice(loopAt, loopAt + 4500);
     const iCheck = loop.indexOf('isSyncLeaseStillMine(myFloorLease.ref, myFloorLease.info)');
     const iLost = loop.indexOf('lostLeaseFloorKeys.has(floorKey)');
     const iDirty = loop.indexOf('markFloorKeyDirty(floorKey);');
