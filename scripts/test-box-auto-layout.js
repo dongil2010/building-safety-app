@@ -71,7 +71,7 @@ assert.ok(L.segCross({ x: 0, y: 0 }, { x: 10, y: 10 }, { x: 0, y: 10 }, { x: 10,
 assert.ok(!L.segCross({ x: 0, y: 0 }, { x: 10, y: 10 }, { x: 10, y: 10 }, { x: 20, y: 0 }), '같은 끝점은 교차 아님');
 assert.ok(L.segHitsRect({ x: 0, y: 5 }, { x: 20, y: 5 }, { x1: 5, y1: 0, x2: 15, y2: 10 }));
 
-// 9) 45°(2026-11-11): 「모든 박스」(fresh)는 지시선이 45° 대각선에 가깝게 놓고(방사형 아님 — 어느 대각선이든), 점 가림·지시선 교차가 없어야 함
+// 9) 「모든 박스」(fresh): 각도는 상관없이(2026-12-17 「45도 강제 빼」) 가까이, 점 가림·지시선 교차가 없어야 함
 {
     const W2 = 2000; const H2 = 1500;
     let sd = 7; const rn = () => (sd = (sd * 16807) % 2147483647) / 2147483647;
@@ -81,14 +81,9 @@ assert.ok(L.segHitsRect({ x: 0, y: 5 }, { x: 20, y: 5 }, { x1: 5, y1: 0, x2: 15,
     assert.strictEqual(rr.after, 0, `충돌 없음 ${rr.before}→${rr.after}`);
     const placedAt = (it) => rr.moves[it.id] || { x: it.cx, y: it.cy };
     const cl = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
-    // 지시선(점 → 박스에서 가장 가까운 점)이 가장 가까운 45° 대각선에서 벗어난 각도
-    let devSum = 0; let exact45 = 0;
     const leads = pts.map((it) => {
         const m = placedAt(it); const T = it.targets[0];
         const ax = cl(T.x, m.x - ext.l, m.x + ext.r); const ay = cl(T.y, m.y - ext.t, m.y + ext.b);
-        const d = Math.abs(Math.atan2(Math.abs(ay - T.y), Math.abs(ax - T.x)) - Math.PI / 4);
-        devSum += d;
-        if (d < 1e-6) exact45 += 1;
         // 박스가 어떤 마킹 점도 가리지 않음
         pts.forEach((o) => {
             const q = o.targets[0];
@@ -96,12 +91,10 @@ assert.ok(L.segHitsRect({ x: 0, y: 5 }, { x: 20, y: 5 }, { x1: 5, y1: 0, x2: 15,
         });
         return { a: { x: ax, y: ay }, b: T };
     });
-    assert.ok(devSum / pts.length < 5 * Math.PI / 180, `45° 대각선 평균 편차 ${(devSum / pts.length * 57.3).toFixed(1)}°`);
-    assert.ok(exact45 >= pts.length * 0.8, `대부분 딱 45° (${exact45}/${pts.length})`);
     for (let i = 0; i < leads.length; i++) {
         for (let j = i + 1; j < leads.length; j++) assert.ok(!L.segCross(leads[i].a, leads[i].b, leads[j].a, leads[j].b), `지시선 교차 ${i}/${j}`);
     }
-    // 한 점: 지금 박스가 있는 쪽(오른쪽 위) 대각선으로, 지시선은 딱 45°
+    // 한 점: 지금 박스가 있는 쪽(오른쪽 위) 대각선으로(비용이 같을 때의 차례)
     const one = L.layoutBoxes([mk('s', 1500, 1100)], { bounds: { w: W2, h: H2 }, fresh: true }).moves.s;
     assert.ok(one && one.x > 1500 && one.y < 1100, '지금 있는 쪽 대각선 ' + JSON.stringify(one));
     assert.ok(Math.abs((one.x - ext.l - 1500) - (1100 - (one.y + ext.b))) < 1e-6, '지시선 45° ' + JSON.stringify(one));
@@ -336,6 +329,34 @@ assert.ok(app.includes('L.inkAtCurrent(items, opts)') && app.includes("!((inkNow
         assert.ok(o.mid < 2 && o.long === 0 && o.max < 6, `${i ? '돌린' : '안 돌린'} 도면: 지시선이 짧다 — 중앙 ${o.mid.toFixed(1)}배, 최대 ${o.max.toFixed(1)}배`);
         assert.ok(o.r.after <= 8 && o.r.before > 250, `겹침도 그대로 없앰 ${o.r.before}→${o.r.after}`);
     });
+}
+
+// 2026-12-17 「새로고침해도 멀리 가는 박스」 — 마킹이 뭉친 곳: 길을 막는 옆 박스까지 같이 옮겨 지시선을 짧게(균열폭 글자 붙은 박스 포함)
+{
+    const u = 11; let far = 0; let max = 0; let conflicts = 0; let total = 0;
+    for (let sd = 1; sd <= 4; sd++) {
+        let s = sd * 77; const R = () => (s = (s * 16807) % 2147483647) / 2147483647;
+        const cs = Array.from({ length: 6 }, () => [60 + R() * 1071, 60 + R() * 726]);
+        const its = [];
+        for (let i = 0; i < 106; i++) {
+            let x = 40 + R() * 1111; let y = 40 + R() * 766;
+            if (R() < 0.6) { const c = cs[Math.floor(R() * 6)]; x = c[0] + (R() - 0.5) * 110; y = c[1] + (R() - 0.5) * 80; }
+            const b = R() < 0.3; const lead = { l: 14, r: 14, t: 5.5, b: 5.5, shape: 'rect' };
+            its.push({ id: 'n' + i, cx: x + 20, cy: y - 14, ext: { l: 14, r: b ? 24 : 14, t: b ? 8.5 : 5.5, b: 5.5 }, lead, targets: [{ x, y }], movable: true });
+        }
+        const opts = { bounds: { w: 1191, h: 846 }, fresh: true };
+        const r = L.layoutBoxes(its, opts);
+        if (sd === 1) assert.deepStrictEqual(L.layoutBoxes(its, opts).moves, r.moves, '같은 입력 = 같은 결과');
+        conflicts += r.after; total += its.length;
+        its.forEach((it) => {
+            const q = r.moves[it.id] || { x: it.cx, y: it.cy }; const t = it.targets[0];
+            const len = Math.min(...[[-14, -5.5], [14, -5.5], [-14, 5.5], [14, 5.5]].map(([dx, dy]) => Math.hypot(q.x + dx - t.x, q.y + dy - t.y))) / u;
+            if (len > 3.5) far += 1;
+            max = Math.max(max, len);
+        });
+    }
+    assert.ok(conflicts <= 2, `뭉친 곳 겹침(예전 20) ${conflicts}`);
+    assert.ok(far <= 8 && max <= 9.01, `멀리 간 박스 ${far}/${total}, 최대 ${max.toFixed(1)}배`);
 }
 
 console.log('test-box-auto-layout: ok');

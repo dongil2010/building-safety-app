@@ -2,15 +2,16 @@
  * NO. 박스(번호칸) 자동 정리 — 순수 계산 모듈 (DOM 없음, 2026-09-30)
  *
  * 마킹 점(화살표 끝)·영역은 절대 안 움직이고 박스 자리만 고른다.
- * - 후보(2026-11-11 45°): 박스마다 기준점(화살표 끝들의 가운데)에서 **대각선 네 방향(45°)**을 기본으로
- *         (지시선이 딱 45°가 되게 박스 모서리를 그 선 위에 둔다. 방사형 아님 — 어느 대각선이든 같고, 지금 박스가 있는 쪽부터 본다),
- *         대각선 ±15° × 거리 7단계 + 지금 자리. 그래도 충돌이 남는 박스만 360° × 더 먼 거리까지 다시 찾는다.
+ * - 후보(2026-12-17 「45도 강제 빼」): 박스마다 기준점(화살표 끝들의 가운데)에서 **360°(15° 간격)** × 가까운 거리 6단계 + 지금 자리.
+ *         각도는 따지지 않고(같은 길이면 지금 박스가 있는 쪽 대각선부터 볼 뿐) 안 겹치는 가장 가까운 자리를 고른다.
+ *         그래도 충돌이 남거나 지시선이 긴 박스만 더 먼 거리까지 다시 찾는다.
  * - 비용(2026-11-24 +): 박스가 도면 선·글자 위에 올라간 정도(opts.ink — 잉크 비율, 약하게: 빈 곳을 고르게).
  * - 비용: 박스끼리 겹침, 박스가 마킹 점을 가림, 박스가 다른 지시선을 가림(또는 내 지시선이 다른 박스를 지남),
  *         지시선끼리 교차, 지시선이 다른 마킹 점을 지남 — 이것들은 「충돌」(강하게).
- *         지시선이 45° 대각선에서 벗어난 각도(중간), 지시선 길이(짧으면 약하게, 박스 높이 2배를 넘으면 제곱으로 강하게), 도면 밖,
+ *         지시선 길이(짧으면 약하게, 박스 높이 2배를 넘으면 제곱으로 강하게), 도면 밖,
  *         지금 자리에서 옮긴 거리(opts.fresh면 0 — 「모든 박스」는 지금 자리에 매이지 않고 새로 놓는다).
  * - 탐욕 배치(붐비는 박스부터) → 개선 몇 번. 같은 입력이면 늘 같은 결과(난수 없음, 동점은 후보 순서).
+ * - 지시선이 길거나 충돌이 남은 박스는 360°로 다시 찾고, 그래도 길면 길을 막는 옆 박스 몇 개까지 함께 옮겨 본다(2026-12-17).
  * - 이웃(닿을 수 있는 범위가 겹치는 박스)만 비교해 수백 개도 빠르게.
  *
  * 입력 item: {
@@ -33,8 +34,8 @@
         leaderBox: 600,   // 지시선이 다른 박스를 지남
         cross: 900,       // 지시선끼리 교차
         leaderPoint: 500, // 지시선이 다른 마킹 점을 지남
-        diag: 60,         // 지시선이 45° 대각선에서 벗어난 각도(라디안당)
-        diagInk: 6,       // 도면(잉크)을 볼 때는 45°에 매이지 않음(2026-11-24 현장) — 같은 조건일 때만 45° 쪽
+        diag: 0,          // 지시선 각도는 따지지 않음(2026-12-17 사용자: 예각·둔각 상관없음. 예전엔 45°에서 벗어난 만큼 60)
+        diagInk: 0,
         length: 0.5,      // 지시선 길이(단위당) — 같은 조건이면 가까운 쪽(길면 아래 far가 강하게)
         outside: 2000,    // 도면 밖
         obstacle: 600,    // 범례 등 가림
@@ -44,9 +45,13 @@
         stay: 3           // 지금 자리 그대로 두면 덜어 줌(충돌 없는 박스가 괜히 안 움직이게)
     };
     // 지시선이 FAR_FREE(박스 높이 배수)보다 길면 (넘은 길이)² 당. 2026-12-17 늘 적용 — 예전엔 도면(잉크)을 볼 때만이라,
-    // 12-16에 「도면 선 피하기」를 끄면서 같이 꺼져 45°를 지키려고 멀리 뺐다. 이제 45°보다 가까운 자리가 먼저
+    // 12-16에 「도면 선 피하기」를 끄면서 같이 꺼져 45°를 지키려고 멀리 뺐다
     W.far = 4;
     const FAR_FREE = 2;
+    const MAX_BLOCKERS = 3; // 같이 비켜 줄 옆 박스 수
+    const MAX_TRIES = 16; // 막힌 박스 하나에 시험해 볼 자리 수
+    const MAX_ROOMS = 100; // 한 번 정리에 자리 만들기 시도 수
+    const LONG = 2.5; // 지시선이 이보다(박스 높이 배수) 길면 「멀리 간 박스」 — 다시 찾는다
     const HARD = 100; // 이보다 큰 비용 항목 = 「충돌」
 
     function num(v, d) {
@@ -245,12 +250,11 @@
         return pts.reduce((a, p) => ({ x: a.x + p.x / pts.length, y: a.y + p.y / pts.length }), { x: 0, y: 0 });
     }
 
-    // 먼저 보는 대각선 기준(도): 대각선 넷(딱 45°) → 대각선 ±15°
+    // 지금 박스 쪽 대각선 기준(도): 대각선 넷 → ±15° → 나머지 360°. 비용이 같을 때만 앞엣것
     const ANGLES = [0, 90, -90, 180, 15, -15, 75, -75, 105, -105, 165, -165];
-    const DISTS = [1.2, 2, 3, 4.5, 6.5, 9, 12];
-    const ANGLES_WIDE = ANGLES.concat([30, -30, 60, -60, 120, -120, 150, -150, 45, -45, 135, -135]); // 2단계: 360°를 15° 간격(축 방향은 맨 끝)
-    const DISTS_INK = [0.8, 1.2, 2, 3, 4.5, 6.5]; // 잉크 볼 때 1단계(먼 자리는 2단계에서만)
-    const DISTS_WIDE = [1.2, 2, 3, 4.5, 6.5, 9, 12, 16, 21];
+    const ANGLES_ALL = ANGLES.concat([30, -30, 60, -60, 120, -120, 150, -150, 45, -45, 135, -135]); // 360°를 15° 간격(축 방향은 맨 끝)
+    const DISTS_NEAR = [0.8, 1.2, 2, 3, 4.5, 6.5]; // 1단계(먼 자리는 2단계에서만)
+    const DISTS_WIDE = [0.8, 1.2, 2, 3, 4.5, 6.5, 9, 12, 16, 21];
 
     /** 가운데에서 (ux,uy) 쪽 테두리까지 거리 — 사각형 반폭 기준 */
     function reachAlong(ux, uy, ex, ey) {
@@ -275,9 +279,8 @@
             hh = Math.max(hh, (t.rect.y2 - t.rect.y1) / 2);
         });
         const bounds = P.bounds;
-        // 도면(잉크)을 볼 때: 처음부터 360°·가까운 거리 위주(마킹 점 바로 옆에서 빈 곳 찾기, 선 길게 안 뺌)
-        const dists = wide ? DISTS_WIDE : (P.ink ? DISTS_INK : DISTS);
-        const angles = (wide || P.ink) ? ANGLES_WIDE : ANGLES;
+        const dists = wide ? DISTS_WIDE : DISTS_NEAR;
+        const angles = ANGLES_ALL;
         dists.forEach((dk) => {
             angles.forEach((deg) => {
                 const th = base + deg * Math.PI / 180;
@@ -312,11 +315,12 @@
     }
 
     function pointsOf(it) {
-        return it.targets.filter((t) => !t.rect);
+        return it.pts || (it.pts = it.targets.filter((t) => !t.rect));
     }
 
-    /** item i를 (x,y)에 둘 때 비용 — 이웃의 지금 자리(pos) 기준. placed(j)=false인 이웃은 박스·지시선 무시(점은 늘 있음) */
-    function costAt(P, i, x, y, pos, placed, detail) {
+    /** item i를 (x,y)에 둘 때 비용 — 이웃의 지금 자리(pos) 기준. placed(j)=false인 이웃은 박스·지시선 무시(점은 늘 있음).
+     *  limit: 비용은 더해지기만 하니 이 값을 넘으면 그만 계산(어차피 안 뽑힘 — 결과는 같고 빠르기만 함) */
+    function costAt(P, i, x, y, pos, placed, detail, limit) {
         const it = P.list[i];
         const u = P.unit;
         const m = 0.15 * u;
@@ -357,7 +361,9 @@
         // √: 숫자를 가로지르는 선 한 줄(넓이로는 몇 %)도 글자를 가리니 작은 비율에 민감하게
         if (P.ink) cost += W.ink * Math.sqrt(inkDensity(P.ink, inkRectOf(P, it, x, y)));
         const nb = P.neighbors[i];
+        const stopAt = limit === undefined ? Infinity : limit;
         for (let k = 0; k < nb.length; k++) {
+            if (cost > stopAt) return cost;
             const j = nb[k];
             const jt = P.list[j];
             pointsOf(jt).forEach((p) => { if (inRect(p, boxP)) { cost += W.point; hard += 1; } });
@@ -465,7 +471,7 @@
         const pick = (i, pl) => {
             let best = -1; let bestC = Infinity;
             cands[i].forEach((c, k) => {
-                const v = costAt(P, i, c.x, c.y, pos, pl) - (k === 0 ? stay : 0);
+                const v = costAt(P, i, c.x, c.y, pos, pl, null, bestC + stay) - (k === 0 ? stay : 0);
                 if (v < bestC - 1e-9) { bestC = v; best = k; }
             });
             return { k: best, cost: bestC };
@@ -507,14 +513,93 @@
                 if (!changed) break;
             }
         };
+        /**
+         * 3단계(2026-12-17 「새로고침해도 멀리 가는 박스」): 한 번에 하나씩만 옮기면, 가까운 자리를 옆 박스가 막고 있을 때
+         * 옆 박스는 제 자리가 좋으니 안 비키고 이 박스만 멀리 밀려난다. 가까운 자리에 먼저 놓아 보고, 막던 박스(최대 3개)를
+         * 다시 놓아 **합친 비용**이 줄 때만 받아들인다.
+         */
+        const untangle = () => {
+            const full = (i) => costAt(P, i, pos[i].x, pos[i].y, pos, allPlaced);
+            let budget = MAX_ROOMS; // 시간이 아니라 횟수로 끊는다(같은 입력 = 같은 결과)
+            for (let round = 0; round < 3; round++) {
+                let changed = 0;
+                const bad = movers.filter(isBad).sort((a, b) => leadLen(b) - leadLen(a) || a - b);
+                for (let q = 0; q < bad.length; q++) {
+                    if (budget-- <= 0) return;
+                    if (isBad(bad[q]) && makeRoom(bad[q], full)) changed += 1;
+                }
+                if (!changed) break;
+                improve();
+            }
+        };
+        const makeRoom = (i, full) => {
+            const nb = P.neighbors[i];
+            const now = full(i);
+            const pl = allPlaced.slice();
+            nb.forEach((j) => { if (P.list[j].movable) pl[j] = false; });
+            // 옮길 수 있는 옆 박스가 없다고 치고 좋은 자리부터
+            const tries = cands[i].map((c) => ({ c, v: costAt(P, i, c.x, c.y, pos, pl, null, now) }))
+                .filter((t) => t.v < now - 1).sort((a, b) => a.v - b.v).slice(0, MAX_TRIES);
+            const home = pos[i];
+            let best = null;
+            for (let t = 0; t < tries.length; t++) {
+                setPos(i, tries[t].c);
+                // 이 자리를 막는 옆 박스
+                const blockers = [];
+                for (let k = 0; k < nb.length && blockers.length <= MAX_BLOCKERS; k++) {
+                    const j = nb[k];
+                    if (!P.list[j].movable) continue;
+                    // 이 이웃 하나만 놓고 비교(모든 이웃을 다시 훑지 않게)
+                    P.neighbors[i] = [j];
+                    const off = costAt(P, i, pos[i].x, pos[i].y, pos, pl);
+                    pl[j] = true;
+                    const self = costAt(P, i, pos[i].x, pos[i].y, pos, pl) - off;
+                    pl[j] = false;
+                    P.neighbors[i] = nb;
+                    if (self > HARD || pointsOf(P.list[i]).some((p) => inRect(p, rectOf(pos[j].x, pos[j].y, P.list[j].ext, 0.5 * P.unit)))) blockers.push(j);
+                }
+                if (blockers.length && blockers.length <= MAX_BLOCKERS) {
+                    const old = blockers.map((j) => pos[j]);
+                    // 옮기기 전 합친 비용
+                    const spot = pos[i];
+                    setPos(i, home);
+                    const was = now + blockers.reduce((s, j) => s + full(j), 0);
+                    setPos(i, spot);
+                    const on = allPlaced.slice();
+                    blockers.forEach((j) => { on[j] = false; });
+                    blockers.forEach((j) => {
+                        const r = pick(j, on);
+                        if (r.k >= 0) setPos(j, cands[j][r.k]);
+                        on[j] = true;
+                    });
+                    const gain = was - full(i) - blockers.reduce((s, j) => s + full(j), 0);
+                    if (gain > 1 && (!best || gain > best.gain + 1e-6)) best = { gain, spot, js: blockers, at: blockers.map((j) => pos[j]) };
+                    blockers.forEach((j, k) => setPos(j, old[k]));
+                }
+                setPos(i, home);
+            }
+            if (!best) return false;
+            const put = (j, p) => {
+                setPos(j, p);
+                tick += 1;
+                movedAt[j] = tick;
+            };
+            put(i, best.spot);
+            best.js.forEach((j, k) => put(j, best.at[k]));
+            return true;
+        };
         improve();
-        // 2단계: 그래도 충돌이 남은 박스만 360°·더 먼 거리까지 넓혀 다시 찾는다
+        // 2단계: 그래도 충돌이 남았거나 지시선이 긴 박스만 360°·더 먼 거리까지 넓혀 다시 찾는다
         const hardOf = (i) => { const d = {}; costAt(P, i, pos[i].x, pos[i].y, pos, allPlaced, d); return d.hard; };
-        const stuck = movers.filter((i) => hardOf(i) > 0);
+        const leadLen = (i) => P.leadCache[i].reduce((m, l) => Math.max(m, Math.hypot(l.b.x - l.a.x, l.b.y - l.a.y) / P.unit), 0);
+        // 새로 놓을 때만 길이를 본다 — 「겹친 박스만」은 충돌 없는 박스를 건드리지 않는다
+        const isBad = (i) => hardOf(i) > 0 || (P.fresh && leadLen(i) > LONG);
+        const stuck = movers.filter(isBad);
         if (stuck.length) {
             stuck.forEach((i) => { cands[i] = candidatesFor(P, i, true); });
             P.neighbors = buildNeighbors(P, cands.map((c, i) => c.concat([pos[i]])));
             improve();
+            untangle();
         }
         let after = countConflicts(P, pos);
         // 나빠지면(드묾) 그대로 둠
@@ -538,7 +623,7 @@
     /**
      * 2026-11-24 「첫 마킹 찍을 때 다른 마킹이랑 안 겹치게」 — 새 박스 하나만 옮긴다.
      * fixedItems(이미 있는 박스들)는 절대 안 움직이고, 마킹 점(화살표 끝)·영역도 그대로.
-     * 지금 자리(item.cx, cy)에 충돌이 없으면 그대로 두고, 있으면 layoutBoxes와 같은 후보(45° 대각선 → 360°)에서
+     * 지금 자리(item.cx, cy)에 충돌이 없으면 그대로 두고, 있으면 layoutBoxes와 같은 후보(360°)에서
      * 가장 가까운 덜 겹치는 자리를 고른다.
      * 결과: { x, y, moved, before(새 박스 충돌 수), after }
      */

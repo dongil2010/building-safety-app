@@ -1561,6 +1561,145 @@
     };
 
     let _ndtDrawRafId = 0;
+    // ---- 2026-12-17 데이터를 다 안 넣은 비파괴 마킹 = 무지개색 ----
+    // 비파괴 도면 화면에서만(paintNdtCanvas) 마킹 밑에 깐다 — 보고서·한글·PDF·출력용 그림은 drawNdtPin만 쓰므로 원래 색 그대로.
+    const NDT_RAINBOW = ['#ff0033', '#ff8a00', '#ffe600', '#00d84a', '#00c8ff', '#2b4dff', '#c800ff'];
+
+    /** 2 = 부재 종류·치수(측정값)가 빔(1순위), 1 = 위치·설계값 등만 빔(2순위), 0 = 다 넣음 */
+    function ndtItemMissingLevel(item) {
+        if (!item) return 0;
+        const blank = (v) => v === undefined || v === null || String(v).trim() === '' || String(v).trim() === '-';
+        const pos = (v) => Number.isFinite(parseFloat(v)) && parseFloat(v) > 0;
+        const num = (v) => !blank(v) && Number.isFinite(parseFloat(String(v).replace(/[^0-9.-]/g, '')));
+        const cat = item.category || '강도';
+        const noMember = blank(item.component);
+        const noLocation = blank(item.location);
+        if (cat === '실측') {
+            if (noMember) return 2;
+            const kind = (item.measureDimMode === 'rc' || !item.measureDimMode) ? getNdtMeasureDimKind(item.component) : item.measureDimMode;
+            let measured; let design;
+            if (kind === 'steel') {
+                const m = resolveNdtSteelMeasuredFromItem(item);
+                measured = [m.web, m.flange, m.webWidth, m.flangeWidth].every(pos);
+                design = [item.designWeb, item.designFlange, item.designWebWidth, item.designFlangeWidth].every(pos);
+            } else {
+                const single = kind === 'thickness' || kind === 'circle';
+                const w = blank(item.measuredWidth) && item.measureOneSide !== 'secondary' ? item.avgValue : item.measuredWidth;
+                // 「이쪽만 측정」이면 안 잰 쪽은 빈 게 맞다
+                measured = (item.measureOneSide === 'secondary' || pos(w)) && (single || item.measureOneSide === 'primary' || pos(item.measuredDepth));
+                design = pos(item.designWidth) && (single || pos(item.designDepth));
+            }
+            if (!measured) return 2;
+            return (!design || noLocation) ? 1 : 0;
+        }
+        if (cat === '강도') {
+            const slots = Array.isArray(item.strengthSlots) && item.strengthSlots.length
+                ? item.strengthSlots : [{ location: item.location, readings: item.strengthReadings }];
+            if (noMember || slots.some((sl) => !((sl && sl.readings) || []).some(num))) return 2;
+            return (!pos(item.designStrength) || slots.some((sl) => blank(sl.location) && noLocation)) ? 1 : 0;
+        }
+        if (cat === '탄산화') {
+            if (noMember || !num(item.carbDepth) || !num(item.carbCover)) return 2; // 깊이 0mm는 정상 값
+            return noLocation ? 1 : 0;
+        }
+        if (cat === '내화피복') {
+            const parts = [item.fpFlange, item.fpWeb];
+            const done = parts.some((p) => p && (p.readings || []).some(num)) || parts.every((p) => p && p.unavailable);
+            if (noMember || !done) return 2;
+            return (blank(item.fireproofDesign) || noLocation) ? 1 : 0;
+        }
+        if (cat === '기울기') {
+            if (!num(item.height) || !num(item.avgValue)) return 2;
+            return noLocation ? 1 : 0;
+        }
+        if (cat === '균열모니터') {
+            return crackMonitorHasMeasurements(item) ? 0 : 2; // 창만 열어도 생기는 빈 줄은 측정이 아님
+        }
+        return 0;
+    }
+
+    /** 부동침하·부재처짐 구역: 레벨이나 길이가 비면 1순위 */
+    function ndtDispGroupMissingLevel(group) {
+        if (!group) return 0;
+        if ((group.points || []).length < 2 || !ndtDispGroupLevelsComplete(group)) return 2;
+        return parseFloat(group.measureLength) > 0 ? 0 : 2;
+    }
+
+    /** 무지개 깔개: box = { x, y, w, h, rot(도), k(핀 크기) }, tips = 측정점들 */
+    function drawNdtRainbowUnderlay(ctx, box, tips, level, withLeader) {
+        if (!level) return;
+        const strong = level >= 2;
+        const k = box.k;
+        const rainbow = (x1, y1, x2, y2) => {
+            const g = ctx.createLinearGradient(x1, y1, x2, y2);
+            NDT_RAINBOW.forEach((c, i) => g.addColorStop(i / (NDT_RAINBOW.length - 1), c));
+            return g;
+        };
+        ctx.save();
+        ctx.setLineDash([]);
+        ctx.lineCap = 'round';
+        if (strong) {
+            (tips || []).forEach((p) => {
+                if (withLeader && Math.hypot(p.x - box.x, p.y - box.y) > 1) {
+                    ctx.strokeStyle = rainbow(box.x, box.y, p.x, p.y);
+                    ctx.lineWidth = 8 * k;
+                    ctx.beginPath();
+                    ctx.moveTo(box.x, box.y);
+                    ctx.lineTo(p.x, p.y);
+                    ctx.stroke();
+                }
+                const r = 11 * k;
+                ctx.fillStyle = rainbow(p.x - r, p.y - r, p.x + r, p.y + r);
+                ctx.beginPath();
+                ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
+                ctx.fill();
+            });
+        }
+        ctx.translate(box.x, box.y);
+        if (box.rot) ctx.rotate((box.rot * Math.PI) / 180);
+        const pad = (strong ? 8 : 4) * k;
+        const hw = box.w / 2;
+        const hh = box.h / 2;
+        ctx.fillStyle = rainbow(-hw - pad, -hh - pad, hw + pad, hh + pad);
+        ctx.fillRect(-hw - pad, -hh - pad, box.w + pad * 2, box.h + pad * 2);
+        // 안쪽은 희게 — 번호 글자가 잘 보이게
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(-hw, -hh, box.w, box.h);
+        ctx.restore();
+    }
+
+    function drawNdtItemRainbow(ctx, item) {
+        const level = ndtItemMissingLevel(item);
+        if (!level) return;
+        const f = getNdtPinBoxFrame(ctx, item);
+        let tip = {
+            x: item.targetX !== undefined ? item.targetX : (item.x !== undefined ? item.x : f.x),
+            y: item.targetY !== undefined ? item.targetY : (item.y !== undefined ? item.y : f.y)
+        };
+        if (item.category === '기울기') {
+            const g = getNdtTiltArrowGeometry(item, item.category);
+            if (g && g.tip) tip = g.tip;
+        }
+        drawNdtRainbowUnderlay(ctx, { x: f.x, y: f.y, w: f.w, h: f.h, rot: f.rot, k: f.pinScale }, [tip], level, true);
+    }
+
+    function drawNdtDispGroupRainbow(ctx, group) {
+        const level = ndtDispGroupMissingLevel(group);
+        if (!level) return;
+        const styleKey = group.category === '부재변위' ? 'ndtMemberDisp' : 'ndtSettlement';
+        const k = getStyleSize(styleKey).pin;
+        const pts = group.points || [];
+        const first = pts[0] || { x: 100, y: 100 };
+        const d = measurePinBoxDimensions(ctx, formatPinNumberLabel(ndtOutputNo(group, group.groupNo || 'NO.01'), styleKey), k, 1);
+        // 레벨이 빈 지점만(길이만 빠졌으면 박스만)
+        const empty = pts.filter((p) => p && !isNdtDispLevelFilled(p.level));
+        drawNdtRainbowUnderlay(ctx, {
+            x: group.boxX !== undefined ? group.boxX : first.x,
+            y: group.boxY !== undefined ? group.boxY : first.y,
+            w: d.w, h: d.h, rot: -(ndtRotationAngle || 0), k
+        }, empty, level, false);
+    }
+
     function drawNdtCanvas() {
         requestDrawingCrosshairUpdate();
         if (_ndtDrawRafId) return;
@@ -1640,6 +1779,7 @@
             // 결함에 연결된 게이지는 그 결함 자리에 게이지 마킹 모양으로(박스 글자 = 게이지 번호 G-01).
             // 2026-12-14 [B72] 결함위치도 핀(drawPin)으로 그리면 결함위치도의 회전각·NO.xx 크기를 써서 비파괴 도면과 어긋났다
             const gaugeProxies = getCurrentFloorDefectGaugeProxies();
+            gaugeProxies.forEach((p) => drawNdtItemRainbow(ctx, p));
             gaugeProxies.forEach((p) => drawNdtPin(ctx, p, gaugeProxies));
             // 새 방식: 도면에 직접 찍은 게이지 마킹
             ndtItems = ndtItems.filter(isCrackGaugeNdtItem);
@@ -1651,6 +1791,7 @@
             // 강도 / 탄산화 탭: 같은 도면에 함께 표시 (부재 실측은 별도 도면)
             ndtItems = ndtItems.filter(item => ['강도', '탄산화'].includes(item.category));
         }
+        ndtItems.forEach((item) => drawNdtItemRainbow(ctx, item)); // 깔개는 모두 먼저 — 옆 마킹을 안 가리게
         ndtItems.forEach(item => {
             drawNdtPin(ctx, item, ndtItems);
             if (item && item.id && selectedNdtIds.has(item.id)) {
@@ -1659,6 +1800,7 @@
         });
         if (currentCat === '변위' || currentCat === '부재변위') {
             drawNdtGuides(ctx);
+            getCurrentFloorDisplacementGroups(currentCat).forEach((g) => drawNdtDispGroupRainbow(ctx, g));
             getCurrentFloorDisplacementGroups(currentCat).forEach(g => {
                 drawNdtDisplacementGroup(ctx, g);
                 if (g && g.id && selectedNdtIds.has(ndtDispSelKey(g.id))) {
@@ -1886,7 +2028,8 @@
         }
     };
 
-    function drawNdtSelectionHalo(ctx, item) {
+    /** 마킹 번호 박스의 자리·크기·화면에서의 회전(도) */
+    function getNdtPinBoxFrame(ctx, item) {
         const bx = item.boxX !== undefined ? item.boxX : (item.x || 0);
         const by = item.boxY !== undefined ? item.boxY : (item.y || 0);
         const cat = item.category || '';
@@ -1914,13 +2057,15 @@
             w = dims.w;
             h = dims.h;
         }
+        return { x: bx, y: by, w, h, rot: itemRot - (ndtRotationAngle || 0), pinScale, cat };
+    }
+
+    function drawNdtSelectionHalo(ctx, item) {
+        const { x: bx, y: by, w, h, rot, pinScale, cat } = getNdtPinBoxFrame(ctx, item);
         const pad = 2 * pinScale;
         ctx.save();
         ctx.translate(bx, by);
-        if (ndtRotationAngle === 90) ctx.rotate((-90 * Math.PI) / 180);
-        else if (ndtRotationAngle === 180) ctx.rotate((-180 * Math.PI) / 180);
-        else if (ndtRotationAngle === 270) ctx.rotate((-270 * Math.PI) / 180);
-        if (itemRot) ctx.rotate((itemRot * Math.PI) / 180);
+        if (rot) ctx.rotate((rot * Math.PI) / 180);
         ctx.strokeStyle = '#6b6b6b';
         ctx.lineWidth = Math.max(2, 2.4 * pinScale);
         ctx.setLineDash([]);
