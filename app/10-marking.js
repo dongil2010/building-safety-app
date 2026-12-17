@@ -4528,11 +4528,13 @@
                     // 상관없고, 게이지는 번호(G-01)·비교사진 ID가 원본과 겹친다(게이지는 원본 층에만)
                     delete c.photoState; delete c.prevPhotoState; delete c.photoOrderAt;
                     delete c.crackGaugeLog; delete c.crackTipLog;
+                    delete c.floorMovedAt; delete c.floorMovedTo;
                     if (typeof cloneDefectPhotosForNewId === 'function') photoJobs.push({ d, c });
                     c.mapMarkedAt = now;
                     unitCopies.push(c);
                 } else {
                     untrackDefectDeletion(dk, c.id);
+                    stampDefectFloorMoved(c, dstFc);
                 }
                 relabelTransferredLocation(c, srcFc, dstFc);
                 if (!keepNumbers) renumberTransferredDefect(c, u.newMain);
@@ -4555,7 +4557,8 @@
         }
         if (mode === 'move') {
             const movedIds = new Set(plan.members.map((d) => d.id));
-            plan.members.forEach((d) => trackDefectDeletion(sk, d.id, d, { wallClock: true }));
+            // 「본 시각」 묘비 — 이 기기가 못 본 수정은 원래 층에 살아남았다가 settleMovedDefectFloors가 옮긴 층에 합친다
+            plan.members.forEach((d) => trackDefectDeletion(sk, d.id, d));
             state.defects[sk] = srcList.filter((d) => !(d && movedIds.has(d.id)));
             if (sel) sel.clear();
             // 두 층 되돌리기 기록을 비운다 — 옛 기록으로 되돌리면 같은 id가 두 층에 생기거나(원래 층),

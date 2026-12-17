@@ -4795,15 +4795,14 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             await Promise.all([
                 idbDelete('floorDrawings', floorKey),
                 idbDelete('floorDrawingPdfs', floorKey),
-                idbDelete('floorDrawingSources', floorKey),
-                deleteFloorDrawingRasterFromCloud(bldg.id, floorCode, floorDeletedAt),
-                deleteFloorDrawingPdfFromCloud(bldg.id, floorCode, floorDeletedAt),
-                deleteFloorDrawingTiersFromCloud(bldg.id, floorCode, floorDeletedAt)
+                idbDelete('floorDrawingSources', floorKey)
             ]);
         } catch (e) {
             console.warn('도면 삭제 정리 실패:', floorKey, e);
         } finally {
-            // 클라우드·IDB 정리 끝 — 이후부터는 증거가 다시 생기면(재업로드) heal 가능
+            // 2026-12-17 서버 도면은 여기서 지우지 않는다 — 이 기기가 모르던 작업이 서버 층에 있으면 층이 되살아나는데, 도면만 먼저
+            // 지워져 마킹만 떠 있는 빈 층이 됐다. 다음 동기화가 서버 층을 합쳐 확인한 뒤 지운다(purgeDeletedFloorDrawings).
+            queueDeletedFloorDrawingPurge(floorKey, floorDeletedAt);
             _sessionDeletingDrawingFloors.delete(floorKey);
             clearPendingDrawingUpload(floorKey);
             if (window._cloudSyncedPdfKeys) window._cloudSyncedPdfKeys.delete(floorKey);
@@ -5143,7 +5142,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             : false;
         if (rasterUploaded && tiersUploaded && pdfUploaded) {
             if (typeof deleteMissingFloorDrawingTiersFromCloud === 'function') {
-                await floorDrawingCloudStep(() => deleteMissingFloorDrawingTiersFromCloud(bldg.id, floorCode, bldg.floorDrawingTiers[floorCode]), 30000);
+                await floorDrawingCloudStep(() => deleteMissingFloorDrawingTiersFromCloud(bldg.id, floorCode, bldg.floorDrawingTiers[floorCode], floorDrawingDrawnAt(`${bldg.id}_${floorCode}`)), 30000);
             }
             stampFloorDrawingUpdated(bldg, floorCode);
         }

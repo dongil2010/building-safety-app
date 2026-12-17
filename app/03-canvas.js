@@ -471,7 +471,8 @@
             const at = Math.max(floorPdfUpdatedAtOf(b, floorCode), Number(serverDrawnAt) || 0);
             if (at) b.floorPdfUpdatedAt = Object.assign({}, b.floorPdfUpdatedAt, { [floorCode]: at });
         });
-        markFloorDrawingApplied(bldgId, floorCode, 1); // PDF·확대 그림은 다음에 열 때 서버 것으로
+        // PDF가 있는 도면이면 다음에 열 때 서버 것으로 마저 받고, 그림만 넣은 도면이면 받을 것이 더 없다(안 적으면 열 때마다 다시 받음)
+        markFloorDrawingApplied(bldgId, floorCode, (await isCloudFloorPdfAbsent(first, floorCode)) ? floorPdfUpdatedAtOf(objsNow()[0] || first, floorCode) : 1);
         if (state.floorImageCache) delete state.floorImageCache[floorKey];
         if (state.floorDrawingTierImageCache) {
             Object.keys(state.floorDrawingTierImageCache).forEach((k) => { if (k.startsWith(`${floorKey}_`)) delete state.floorDrawingTierImageCache[k]; });
@@ -479,6 +480,7 @@
         if (typeof window.invalidatePdfPageCache === 'function') window.invalidatePdfPageCache(floorKey);
         saveStateToLocalStorage();
         if (state.currentBuildingId === bldgId && state.currentFloor === floorCode && typeof loadFloorDrawing === 'function') {
+            _openDrawingTried = `${floorKey}|${floorPdfUpdatedAtOf(objsNow()[0], floorCode)}`; // 방금 받은 도면을 곧바로 또 받지 않게
             state.floorPlanRef = null;
             loadFloorDrawing(floorCode, { forceClear: true });
         }
@@ -614,7 +616,7 @@
             Promise.resolve(idbDelete('floorDrawings', floorKey)).catch(() => {}),
             Promise.resolve(idbDelete('floorDrawingPdfs', floorKey)).catch(() => {}),
             floorDrawingCloudStep(() => (typeof deleteFloorDrawingTiersFromCloud === 'function'
-                ? deleteFloorDrawingTiersFromCloud(bldgId, floorCode)
+                ? deleteFloorDrawingTiersFromCloud(bldgId, floorCode, _drawingReplacedAt.get(floorKey))
                 : null))
         ]);
     }
@@ -672,7 +674,7 @@
         await forgetLocalFloorPdf(bldg, floorCode);
         bldg.floorPdfRemovedAt = Object.assign({}, bldg.floorPdfRemovedAt, { [floorCode]: bsaSyncNow() });
         markBuildingMetaDirty(bldg);
-        await floorDrawingCloudStep(() => deleteFloorDrawingPdfFromCloud(bldg.id, floorCode));
+        await floorDrawingCloudStep(() => deleteFloorDrawingPdfFromCloud(bldg.id, floorCode, bldg.floorPdfRemovedAt[floorCode]));
     }
 
     /** 그 층에 다시 PDF를 넣으면 표시를 푼다.

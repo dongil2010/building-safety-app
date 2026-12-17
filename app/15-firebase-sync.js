@@ -3893,10 +3893,18 @@
     async function deleteCloudAssetDoc(docRef, fallbackStoragePath, onlyBefore) {
         if (!docRef) return;
         let storagePath = fallbackStoragePath || null;
-        const snap = await docRef.get();
+        const isNewer = (data) => (Number(data.drawnAt) || firestoreTimestampMs(data.updatedAt) || 0) > onlyBefore;
+        // 조건부 삭제는 확인과 문서 삭제를 한 번에 — 확인한 직후 다른 기기가 새 도면을 올려도 그것은 안 지워진다(파일 이름은 올릴 때마다 다름)
+        const snap = onlyBefore
+            ? await db.runTransaction(async (tx) => {
+                const cur = await tx.get(docRef);
+                if (cur.exists && !isNewer(cur.data() || {})) tx.delete(docRef);
+                return cur;
+            })
+            : await docRef.get();
         if (snap.exists) {
             const data = snap.data() || {};
-            if (onlyBefore && (Number(data.drawnAt) || firestoreTimestampMs(data.updatedAt) || 0) > onlyBefore) return;
+            if (onlyBefore && isNewer(data)) return;
             if (typeof data.storagePath === 'string' && data.storagePath) {
                 storagePath = data.storagePath;
             } else if (!storagePath && data.downloadURL) {
@@ -3906,7 +3914,7 @@
         if (storagePath) await deleteFirebaseStoragePath(storagePath);
         // 2026-12-02: 예전엔 조각 16개까지만 지워 17번째부터 고아 문서로 쌓였다 — 개수 상관없이 모두
         await deleteAllChunkParts(docRef);
-        if (snap.exists) await docRef.delete();
+        if (snap.exists && !onlyBefore) await docRef.delete();
     }
 
     async function resolvePhotoUrlFromSnapData(data) {
@@ -7466,9 +7474,38 @@
             window.BSA.structMembers.mergePackIntoState(window.state, floorKey, bundle.structMembers, window.BSA.syncMerge.mergeNdtDataMaps);
             if (floorKey === currentMemoFloorKey()) syncStructLayer();
         }
+        settleMovedDefectFloors(bldg, floorCode, (markings.items || []).concat(defectsBefore));
         settleMergedGroups(floorKey);
         reviveDeletedFloorIfWorkRemains(bldg, floorCode);
         resolveOfflineNoConflicts(bldg, floorCode, markings, ndt, defectsBefore);
+    }
+
+    /** 2026-12-17 「다른 층으로 이동」이 다른 기기의 수정·이동과 겹친 마킹을 한 층으로(js/core/sync-merge.js settleMovedDefects) */
+    function settleMovedDefectFloors(bldg, floorCode, incoming) {
+        const sm = window.BSA && window.BSA.syncMerge;
+        if (!sm || typeof sm.settleMovedDefects !== 'function' || !window.state.defects) return;
+        try {
+            const res = sm.settleMovedDefects(window.state.defects, `${bldg.id}_`, floorCode, incoming, {
+                photoCache: window._photoCache,
+                relabel: (d, from, to) => relabelTransferredLocation(d, from, to),
+                remove: (key, rec) => trackDefectDeletion(key, rec.id, rec)
+            });
+            if (!res.changedKeys.length) return;
+            seedDefectContentSnaps(window.state.defects, res.changedKeys);
+            // 옮긴 층에 합쳐졌으니 「삭제한 결함이 복원되었습니다」 안내에서는 뺀다
+            const settledIds = new Set(res.removed.map((r) => r.id));
+            _revivalNotice.pin = _revivalNotice.pin.filter((d) => !settledIds.has(d.id));
+            res.changedKeys.forEach((key) => {
+                markFloorKeyDirty(key);
+                if (key !== `${bldg.id}_${floorCode}`) settleMergedGroups(key);
+            });
+            if (typeof scheduleSyncToFirebase === 'function') scheduleSyncToFirebase({ skipMarkCurrent: true });
+            console.info('[층 이동] 여러 기기의 이동·수정이 겹친 마킹을 한 층으로 정리했습니다:', bldg.id, res);
+            const gone = res.removed.filter((r) => bldg.id === window.state.currentBuildingId && r.from === window.state.currentFloor);
+            if (gone.length && typeof window.showToast === 'function') {
+                window.showToast(`다른 기기에서 다른 층으로 옮긴 마킹 ${gone.length}개를 그 층으로 합쳤습니다.`, 'info', 5000);
+            }
+        } catch (e) { console.warn('[층 이동] 정리 실패(그대로 둠):', e); }
     }
 
     /** 2026-12-17 여러 기기의 「통합·해제」가 섞여 깨진 묶음 정리(js/shared/defect-merge.js reconcileGroups) */
@@ -7480,6 +7517,7 @@
         try {
             const res = api.reconcileGroups(list, {
                 formatNo: formatDefectNoSeq,
+                now: bsaSyncNow(),
                 deletedIds: (window.state.deletedDefectIds || {})[floorKey] || [],
                 removeExtra: (e) => trackDefectDeletion(floorKey, e.id, e)
             });

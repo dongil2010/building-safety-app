@@ -315,6 +315,16 @@
         const byIdAsc = (a, b) => (String(a.id) < String(b.id) ? -1 : 1);
         const bump = (d) => { d.groupUpdatedAt = (Number(d.groupUpdatedAt) || 0) + 1; res.changed = true; };
         const drop = new Set();
+        // 번호를 바꾸면 번호 시각도 1 올린다(sync-merge getDefectNoUpdatedAt과 같은 규칙) — 안 올리면 서버의 옛 번호가 이겨 되돌아간다
+        const noKey = (d) => String(d.no != null ? d.no : '') + (d.noManual ? '*' : '');
+        const setNo = (d, n) => {
+            if (d.no === n) return;
+            const at = d.noAtVal != null && d.noAtVal === noKey(d) ? Number(d.noAt) || 0
+                : Math.max(Number(d.contentUpdatedAt) || 0, Number(d.updatedAt) || 0);
+            d.no = n;
+            d.noAt = at + 1;
+            d.noAtVal = noKey(d);
+        };
 
         // 1) 결함표 행: 원래 마킹이 있는 묶음으로 옮기거나(사진이 있을 때) 뺀다, 같은 마킹의 행은 하나만
         const rowOf = new Map();
@@ -360,13 +370,14 @@
             if (marks.length === 1 && rows.every((e) => !ownPhotos(e)) && members.length === 1 + rows.length) {
                 const mf = head.mergedFrom;
                 rows.forEach((e) => drop.add(e));
-                head.no = fmt(freeNo(mainNoOf({ no: mf.no }), [head.id]));
+                setNo(head, fmt(freeNo(mainNoOf({ no: mf.no }), [head.id])));
                 delete head.groupId;
                 delete head.groupNo;
                 if (mf.surveyNumbered === null || mf.surveyNumbered === undefined) delete head.surveyNumbered;
                 else head.surveyNumbered = mf.surveyNumbered;
                 if (Number.isFinite(mf.x)) head.x = mf.x;
                 if (Number.isFinite(mf.y)) head.y = mf.y;
+                head.positionUpdatedAt = (Number(head.positionUpdatedAt) || 0) + 1; // 안 올리면 같은 시각의 옛 자리가 기기마다 남는다
                 head.mergedFrom = null;
                 bump(head);
                 res.unmerged.push(head.id);
@@ -374,17 +385,26 @@
             }
             const no = fmt(freeNo(mainNoOf({ no: head.mergedFrom.no }), marks.map((m) => m.id)));
             rows.forEach((e) => { if (!ownPhotos(e)) drop.add(e); });
+            // 새 대표의 원래 번호칸 자리로 — 옛 대표 자리에 두면 옛 대표 박스와 겹쳐 그려진다
+            const at = head.mergedFrom;
+            if (at.surveyNumbered === null || at.surveyNumbered === undefined) delete head.surveyNumbered;
+            else head.surveyNumbered = at.surveyNumbered;
+            if (Number.isFinite(at.x) && Number.isFinite(at.y)) {
+                marks.forEach((m) => { m.x = at.x; m.y = at.y; m.positionUpdatedAt = (Number(m.positionUpdatedAt) || 0) + 1; });
+            }
             head.mergedFrom = null;
-            marks.forEach((m) => { m.groupNo = no; m.no = no; bump(m); });
+            marks.forEach((m) => { m.groupNo = no; setNo(m, no); bump(m); });
             members.forEach((m) => { if (m.surveyExtra) m.groupNo = no; });
             res.unmerged.push(head.id);
         });
 
-        // 3) 혼자 남은 묶음은 푼다
+        // 3) 혼자 남은 묶음은 푼다. 이번에 뺀 행이 없어도 통합·해제를 거친 묶음이 10분 넘게 혼자면 푼다
+        //    (바로 풀면 다른 기기가 「화살표 추가」 중인 묶음까지 풀린다)
+        const idle = (d) => Number(d.groupUpdatedAt) > 0 && Number(o.now) - Math.max(Number(d.groupUpdatedAt), Number(d.updatedAt) || 0) > 600000;
         groupsOf().forEach(([, members]) => {
-            if (members.length !== 1 || !drop.size || members[0].surveyExtra) return;
+            if (members.length !== 1 || members[0].surveyExtra || !(drop.size || idle(members[0]))) return;
             const d = members[0];
-            d.no = String(d.groupNo || d.no || '').replace(/-\d+$/, '') || d.no;
+            setNo(d, String(d.groupNo || d.no || '').replace(/-\d+$/, '') || d.no);
             delete d.groupId;
             delete d.groupNo;
             if (d.surveyNumbered === false) delete d.surveyNumbered;
@@ -403,7 +423,7 @@
             const set = (d, n) => {
                 if (d.groupNo === no && d.no === n) return;
                 d.groupNo = no;
-                d.no = n;
+                setNo(d, n);
                 res.changed = true;
             };
             marks.forEach((m) => set(m, no));

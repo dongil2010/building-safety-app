@@ -6223,7 +6223,7 @@
 
     /* ---------------- 결함 몇 개를 같은 건물의 다른 층으로 옮기기 (2026-12-07 대영전자 1층 외부 항목 → 부대시설) ----------------
      * bsaMoveFloorsToBuilding과 같은 방식 — 같은 id·같은 사진 id 그대로 옮기고(사진 재업로드 없음), 원래 층엔 묘비만 남긴다
-     *  (wallClock 묘비 — 삭제 기능을 안 쓰므로 사진 삭제 대기열에 안 들어감).
+     *  (묘비만 — 삭제 기능을 안 쓰므로 사진 삭제 대기열에 안 들어감).
      * 두 층 도면이 다르면 opts.transform {sx, sy, tx, ty}로 위치를 바꾼다: 새 x = sx·x + tx, 새 y = sy·y + ty (도면 기준 좌표).
      * 개발자 도구에서: await bsaMoveDefectsToFloor(건물id, '1F', '부대시설', [결함id…], { dryRun: true, transform }) 로 먼저 확인. */
     window.bsaMoveDefectsToFloor = async function (bldgId, srcFloor, dstFloor, defectIds, opts) {
@@ -6273,7 +6273,9 @@
                 c.positionUpdatedAt = now;
             }
             untrackDefectDeletion(dk, c.id);
-            trackDefectDeletion(sk, d.id, d, { wallClock: true });
+            trackDefectDeletion(sk, d.id, d);
+            stampDefectFloorMoved(c, dstFloor);
+            touchDefectUpdatedAt(c);   // 받는 층에 남은 옛 묘비(되돌려 옮긴 경우)보다 나중
             return c;
         });
         const movedIds = new Set(moved.map((d) => String(d.id)));

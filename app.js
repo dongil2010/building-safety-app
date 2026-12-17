@@ -1,5 +1,5 @@
 // @@app-parts 자동 생성 파일 — 여기를 고치지 말고 app/ 조각을 고친 뒤 `node scripts/app-parts.js join` (CLAUDE.md 「app.js 조각」)
-// @@app-part 01-base.js sha=3dab7ce4870b — 원본은 app/01-base.js (여기 말고 거기서 고칠 것)
+// @@app-part 01-base.js sha=4ab9753bc727 — 원본은 app/01-base.js (여기 말고 거기서 고칠 것)
     /** 2026-12-13 [T26] 오류를 사람이 읽을 한글로(영어 원문이 안내에 그대로 나오지 않게) — js/core/error-ko.js */
     function bsaErrKo(e) {
         if (typeof window.describeErrorKo === 'function') return window.describeErrorKo(e);
@@ -2598,6 +2598,53 @@ document.addEventListener('DOMContentLoaded', () => {
         try { localStorage.setItem(FLOORS_DELETED_HERE_KEY, JSON.stringify(Object.assign(readFloorsDeletedHere(), { [floorKey]: at }))); } catch (_e) { /* ignore */ }
     }
 
+    // ---- 2026-12-17 지운 층의 서버 도면 정리 대기열 { 층키: 지운 시각 } — 앱을 껐다 켜도 남는다 ----
+    const FLOOR_DRAWING_PURGE_KEY = 'bsa_floor_drawing_purge_v1';
+    function readFloorDrawingPurgeQueue() {
+        try { return JSON.parse(localStorage.getItem(FLOOR_DRAWING_PURGE_KEY) || '{}') || {}; } catch (_e) { return {}; }
+    }
+    function writeFloorDrawingPurgeQueue(q) {
+        try { localStorage.setItem(FLOOR_DRAWING_PURGE_KEY, JSON.stringify(q)); } catch (_e) { /* ignore */ }
+    }
+    function queueDeletedFloorDrawingPurge(floorKey, at) {
+        if (!floorKey || !(Number(at) > 0)) return;
+        writeFloorDrawingPurgeQueue(Object.assign(readFloorDrawingPurgeQueue(), { [floorKey]: Number(at) }));
+    }
+    /** 동기화가 서버 층을 합치고 올린 뒤 부른다. 아직 안 합친 층(올릴 것 표시 남음)은 다음으로, 되살아난 층은 도면을 그대로 둔다 */
+    async function purgeDeletedFloorDrawings() {
+        if (!db || !window.state.companyId || navigator.onLine === false) return;
+        for (const [key, at] of Object.entries(readFloorDrawingPurgeQueue())) {
+            const bldg = findBuildingForFloorKey(key);
+            if (!bldg || _dirtyFloorKeys.has(key)) continue;
+            const code = key.slice(String(bldg.id).length + 1);
+            const stillDeleted = () => isDeletedDrawingFloor(bldg, code) && !floorHasLiveWork(key);
+            if (stillDeleted()) {
+                await Promise.all([
+                    deleteFloorDrawingRasterFromCloud(bldg.id, code, at),
+                    deleteFloorDrawingPdfFromCloud(bldg.id, code, at),
+                    deleteFloorDrawingTiersFromCloud(bldg.id, code, at)
+                ]);
+            }
+            const q = readFloorDrawingPurgeQueue();
+            if (q[key] === at) { delete q[key]; writeFloorDrawingPurgeQueue(q); }
+        }
+    }
+    /** 지워졌다 되살아난 층: 「서버에 있음」 기억을 버려, 도면 사본이 있는 기기가 서버를 다시 확인하고 없으면 채우게 한다 */
+    function recheckRevivedFloorDrawings(merged, localMatch) {
+        if (!merged || !localMatch) return;
+        const before = localMatch.drawingFloorRevivedAt || {};
+        Object.keys(merged.drawingFloorRevivedAt || {}).forEach((code) => {
+            if (!(Number(merged.drawingFloorRevivedAt[code]) > (Number(before[code]) || 0)) || isDeletedDrawingFloor(merged, code)) return;
+            const key = `${merged.id}_${code}`;
+            if (window._cloudSyncedDrawingKeys) window._cloudSyncedDrawingKeys.delete(key);
+            if (window._cloudSyncedPdfKeys) window._cloudSyncedPdfKeys.delete(key);
+            (window.FLOOR_DRAWING_TIER_DIMS || [4000, 8000, 16000]).forEach((d) => window._cloudSyncedTierKeys?.delete(`${key}_${d}`));
+            if (!collectDrawingPayloadEvidenceCodes(localMatch).has(code)) return;
+            merged._pendingCloudSync = true;
+            if (typeof scheduleSyncToFirebase === 'function') scheduleSyncToFirebase({ skipMarkCurrent: true });
+        });
+    }
+
     /** 층을 지운 기기가 서버 층을 합쳐 보니 모르던(나중에 추가·수정된) 작업이 남아 있으면 층을 다시 살린다 */
     function reviveDeletedFloorIfWorkRemains(bldg, floorCode) {
         if (!bldg || !bldg.id || !floorCode || floorCode === 'ROUND_SKETCH_MEMO') return false;
@@ -4411,6 +4458,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 merged._pendingCloudSync = true;
             }
             keepRemotelyDeletedFloorsWithWork(merged, localMatch, b);
+            recheckRevivedFloorDrawings(merged, localMatch);
             stripDeletedDrawingFloorsFromBuilding(merged);
             // 원격이 옛 floorsList(1층만)를 갖고 와도, 로컬에서 추가한 층이 사라지지 않게 합친다
             const localFloorOrderWins = preferLocalFloorOrder(localMatch, b);
@@ -5892,7 +5940,7 @@ document.addEventListener('DOMContentLoaded', () => {
      * 묘비 값 — 지울 때 본 기록의 마지막 수정 시각(sync-merge tombstoneStampFor). 다른 사람이 그 뒤에
      * 고친 사본은 병합에서 살아난다(삭제 vs 수정 = 수정 우선, 2026-09-30).
      * rec: 지운 기록. 목록에서 이미 뺀 뒤 부르는 곳은 넘겨야 한다(안 넘기면 층에서 찾는다).
-     * opts.wallClock: 지운 시각을 쓴다(예전 규칙 — 그 뒤 수정만 살림). 층 삭제·다른 층으로 옮김처럼
+     * opts.wallClock: 지운 시각을 쓴다(예전 규칙 — 그 뒤 수정만 살림). 층 삭제·다른 동으로 옮김처럼
      *   "기록이 틀려서"가 아니라 자리를 치우는 삭제에 쓴다. 기록을 못 찾아도 이 규칙으로 떨어진다.
      */
     function tombstoneValue(rec, kind, opts) {
@@ -6024,6 +6072,13 @@ document.addEventListener('DOMContentLoaded', () => {
 
     function extractInlinePhotos(defect, kind) {
         return window.BSA.syncMerge.extractInlinePhotos(defect, kind);
+    }
+
+    /** 2026-12-17 결함을 다른 층으로 옮겼다는 표시 — 다른 기기의 이동·수정과 겹치면 마지막에 옮긴 층만 남긴다 */
+    function stampDefectFloorMoved(defect, floorCode) {
+        if (!defect) return;
+        defect.floorMovedAt = bsaStampAfter(defect.floorMovedAt);
+        defect.floorMovedTo = String(floorCode);
     }
 
     function mergeDefectRecord(serverRec, localRec) {
@@ -6238,6 +6293,7 @@ document.addEventListener('DOMContentLoaded', () => {
         if (!bldg.floorDrawingSources) bldg.floorDrawingSources = {};
         const idbKey = `${bldg.id}_${floorCode}`;
         let hydrated = false;
+        let freshRaster = false;
         // 다른 기기가 이 층 도면을 다시 넣었으면 받아 둔 옛 그림·PDF는 건너뛴다
         const refreshDue = !options.localOnly && floorDrawingRefreshDue(bldg, floorCode);
         if (refreshDue) {
@@ -6281,6 +6337,7 @@ document.addEventListener('DOMContentLoaded', () => {
             if (isUsableRasterDrawingUrl(cloud4000)) {
                 bldg.floorDrawings[floorCode] = cloud4000;
                 hydrated = true;
+                freshRaster = true;
                 if (refreshDue) {
                     idbSet('floorDrawings', idbKey, cloud4000);
                     _idbPersistedDrawingKeys.add(idbKey, cloud4000);
@@ -6295,6 +6352,7 @@ document.addEventListener('DOMContentLoaded', () => {
                     idbSet('floorDrawings', idbKey, cloudRaster);
                     _idbPersistedDrawingKeys.add(idbKey, cloudRaster);
                     hydrated = true;
+                    freshRaster = true;
                 } else if (cloudRaster && isPdfDrawingUrl(cloudRaster)) {
                     // 표시용 아님 — 벡터/재등록용으로만 보관
                     await applyResolvedPdfToBuilding(bldg, floorCode, cloudRaster);
@@ -6314,6 +6372,11 @@ document.addEventListener('DOMContentLoaded', () => {
             if (bldg._pdfRefreshFromCloud && bldg._pdfRefreshFromCloud[floorCode]) {
                 markFloorDrawingApplied(bldg.id, floorCode, floorPdfUpdatedAtOf(bldg, floorCode));
                 delete bldg._pdfRefreshFromCloud[floorCode];
+            } else if (freshRaster && await isCloudFloorPdfAbsent(bldg, floorCode)) {
+                // 2026-12-17 PDF 없는(그림만 넣은) 도면 — 예전엔 PDF를 받아야만 「받음」으로 적어, 열 때마다 도면을 버리고 다시 받았다.
+                // 이 기기에 남은 PDF는 옛 도면 것이므로 같이 버린다(안 버리면 서버에 없다고 다시 올린다)
+                await forgetLocalFloorPdf(bldg, floorCode);
+                markFloorDrawingApplied(bldg.id, floorCode, floorPdfUpdatedAtOf(bldg, floorCode));
             }
         }
         // PDF 원본은 벡터 내보내기 등 needPdf일 때만
@@ -6518,7 +6581,7 @@ document.addEventListener('DOMContentLoaded', () => {
         }
     }
 
-// @@app-part 02-buildings.js sha=105acf5574fd — 원본은 app/02-buildings.js (여기 말고 거기서 고칠 것)
+// @@app-part 02-buildings.js sha=d89b9c74f905 — 원본은 app/02-buildings.js (여기 말고 거기서 고칠 것)
     // --- 5. TAB MANAGER (진입 로직은 js/tabs/*.js) ---
     // ---- 마지막 작업 위치 기억·복원 (js/core/last-location.js, 2026-10-28) ----
     // 로그인 직후 복원 시도가 끝나기 전에는 기록·삭제를 하지 않는다(부팅 중 switchTab('tab-home')이 기록을 지우지 않게).
@@ -11315,15 +11378,14 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             await Promise.all([
                 idbDelete('floorDrawings', floorKey),
                 idbDelete('floorDrawingPdfs', floorKey),
-                idbDelete('floorDrawingSources', floorKey),
-                deleteFloorDrawingRasterFromCloud(bldg.id, floorCode, floorDeletedAt),
-                deleteFloorDrawingPdfFromCloud(bldg.id, floorCode, floorDeletedAt),
-                deleteFloorDrawingTiersFromCloud(bldg.id, floorCode, floorDeletedAt)
+                idbDelete('floorDrawingSources', floorKey)
             ]);
         } catch (e) {
             console.warn('도면 삭제 정리 실패:', floorKey, e);
         } finally {
-            // 클라우드·IDB 정리 끝 — 이후부터는 증거가 다시 생기면(재업로드) heal 가능
+            // 2026-12-17 서버 도면은 여기서 지우지 않는다 — 이 기기가 모르던 작업이 서버 층에 있으면 층이 되살아나는데, 도면만 먼저
+            // 지워져 마킹만 떠 있는 빈 층이 됐다. 다음 동기화가 서버 층을 합쳐 확인한 뒤 지운다(purgeDeletedFloorDrawings).
+            queueDeletedFloorDrawingPurge(floorKey, floorDeletedAt);
             _sessionDeletingDrawingFloors.delete(floorKey);
             clearPendingDrawingUpload(floorKey);
             if (window._cloudSyncedPdfKeys) window._cloudSyncedPdfKeys.delete(floorKey);
@@ -11663,7 +11725,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             : false;
         if (rasterUploaded && tiersUploaded && pdfUploaded) {
             if (typeof deleteMissingFloorDrawingTiersFromCloud === 'function') {
-                await floorDrawingCloudStep(() => deleteMissingFloorDrawingTiersFromCloud(bldg.id, floorCode, bldg.floorDrawingTiers[floorCode]), 30000);
+                await floorDrawingCloudStep(() => deleteMissingFloorDrawingTiersFromCloud(bldg.id, floorCode, bldg.floorDrawingTiers[floorCode], floorDrawingDrawnAt(`${bldg.id}_${floorCode}`)), 30000);
             }
             stampFloorDrawingUpdated(bldg, floorCode);
         }
@@ -12222,7 +12284,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         });
     }
 
-// @@app-part 03-canvas.js sha=8254f324e1a8 — 원본은 app/03-canvas.js (여기 말고 거기서 고칠 것)
+// @@app-part 03-canvas.js sha=1dfb1dff8a4b — 원본은 app/03-canvas.js (여기 말고 거기서 고칠 것)
     // --- 8. DRAWING CANVAS ENGINE (PAN/ZOOM/ROTATE & PINS) ---
 
     function setupCanvas() {
@@ -12695,7 +12757,8 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             const at = Math.max(floorPdfUpdatedAtOf(b, floorCode), Number(serverDrawnAt) || 0);
             if (at) b.floorPdfUpdatedAt = Object.assign({}, b.floorPdfUpdatedAt, { [floorCode]: at });
         });
-        markFloorDrawingApplied(bldgId, floorCode, 1); // PDF·확대 그림은 다음에 열 때 서버 것으로
+        // PDF가 있는 도면이면 다음에 열 때 서버 것으로 마저 받고, 그림만 넣은 도면이면 받을 것이 더 없다(안 적으면 열 때마다 다시 받음)
+        markFloorDrawingApplied(bldgId, floorCode, (await isCloudFloorPdfAbsent(first, floorCode)) ? floorPdfUpdatedAtOf(objsNow()[0] || first, floorCode) : 1);
         if (state.floorImageCache) delete state.floorImageCache[floorKey];
         if (state.floorDrawingTierImageCache) {
             Object.keys(state.floorDrawingTierImageCache).forEach((k) => { if (k.startsWith(`${floorKey}_`)) delete state.floorDrawingTierImageCache[k]; });
@@ -12703,6 +12766,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         if (typeof window.invalidatePdfPageCache === 'function') window.invalidatePdfPageCache(floorKey);
         saveStateToLocalStorage();
         if (state.currentBuildingId === bldgId && state.currentFloor === floorCode && typeof loadFloorDrawing === 'function') {
+            _openDrawingTried = `${floorKey}|${floorPdfUpdatedAtOf(objsNow()[0], floorCode)}`; // 방금 받은 도면을 곧바로 또 받지 않게
             state.floorPlanRef = null;
             loadFloorDrawing(floorCode, { forceClear: true });
         }
@@ -12838,7 +12902,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             Promise.resolve(idbDelete('floorDrawings', floorKey)).catch(() => {}),
             Promise.resolve(idbDelete('floorDrawingPdfs', floorKey)).catch(() => {}),
             floorDrawingCloudStep(() => (typeof deleteFloorDrawingTiersFromCloud === 'function'
-                ? deleteFloorDrawingTiersFromCloud(bldgId, floorCode)
+                ? deleteFloorDrawingTiersFromCloud(bldgId, floorCode, _drawingReplacedAt.get(floorKey))
                 : null))
         ]);
     }
@@ -12896,7 +12960,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         await forgetLocalFloorPdf(bldg, floorCode);
         bldg.floorPdfRemovedAt = Object.assign({}, bldg.floorPdfRemovedAt, { [floorCode]: bsaSyncNow() });
         markBuildingMetaDirty(bldg);
-        await floorDrawingCloudStep(() => deleteFloorDrawingPdfFromCloud(bldg.id, floorCode));
+        await floorDrawingCloudStep(() => deleteFloorDrawingPdfFromCloud(bldg.id, floorCode, bldg.floorPdfRemovedAt[floorCode]));
     }
 
     /** 그 층에 다시 PDF를 넣으면 표시를 푼다.
@@ -20979,7 +21043,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         if (btn) btn.focus();
     };
     window.closeNdtFloorSurveyModal = closeNdtFloorSurveyModal;
-// @@app-part 05-ndt-strength.js sha=bfaef155157c — 원본은 app/05-ndt-strength.js (여기 말고 거기서 고칠 것)
+// @@app-part 05-ndt-strength.js sha=a08f26591b6d — 원본은 app/05-ndt-strength.js (여기 말고 거기서 고칠 것)
     // --- 콘크리트 강도(반발경도) 추정 엔진 ---
     // 회사에서 쓰던 엑셀(반발경도-고강도포함) 자료를 그대로 옮겼다.
     // 각 행: [R, 0도 보정값, +90도 보정값, +45도 보정값, -45도 보정값, -90도 보정값]
@@ -27204,7 +27268,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
 
     /* ---------------- 결함 몇 개를 같은 건물의 다른 층으로 옮기기 (2026-12-07 대영전자 1층 외부 항목 → 부대시설) ----------------
      * bsaMoveFloorsToBuilding과 같은 방식 — 같은 id·같은 사진 id 그대로 옮기고(사진 재업로드 없음), 원래 층엔 묘비만 남긴다
-     *  (wallClock 묘비 — 삭제 기능을 안 쓰므로 사진 삭제 대기열에 안 들어감).
+     *  (묘비만 — 삭제 기능을 안 쓰므로 사진 삭제 대기열에 안 들어감).
      * 두 층 도면이 다르면 opts.transform {sx, sy, tx, ty}로 위치를 바꾼다: 새 x = sx·x + tx, 새 y = sy·y + ty (도면 기준 좌표).
      * 개발자 도구에서: await bsaMoveDefectsToFloor(건물id, '1F', '부대시설', [결함id…], { dryRun: true, transform }) 로 먼저 확인. */
     window.bsaMoveDefectsToFloor = async function (bldgId, srcFloor, dstFloor, defectIds, opts) {
@@ -27254,7 +27318,9 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                 c.positionUpdatedAt = now;
             }
             untrackDefectDeletion(dk, c.id);
-            trackDefectDeletion(sk, d.id, d, { wallClock: true });
+            trackDefectDeletion(sk, d.id, d);
+            stampDefectFloorMoved(c, dstFloor);
+            touchDefectUpdatedAt(c);   // 받는 층에 남은 옛 묘비(되돌려 옮긴 경우)보다 나중
             return c;
         });
         const movedIds = new Set(moved.map((d) => String(d.id)));
@@ -27634,7 +27700,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         return bestKey;
     }
 
-// @@app-part 06-defect-edit.js sha=2120ae52d2c2 — 원본은 app/06-defect-edit.js (여기 말고 거기서 고칠 것)
+// @@app-part 06-defect-edit.js sha=96bb044a5628 — 원본은 app/06-defect-edit.js (여기 말고 거기서 고칠 것)
     // --- 결함 회차 일괄 재지정 모달 ---
     // 건물 전체(또는 현재 층)가 잘못된 회차로 통째로 등록됐을 때, 결함들의 surveyRound를
     // 한번에 올바른 값으로 옮기는 관리자용 복구 기능. 결함 내용은 건드리지 않고 회차 값만 바꾼다.
@@ -29800,8 +29866,9 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             // 두 층에 동시에 존재하고, 외부(EXT)는 도면이 여러 개라도 조사표를
             // 하나로 합치므로 같은 결함이 표에 두 번 나온다.
             // (2026-09-20: 외부 조사표가 다시 생기던 원인)
-            // 옮김은 자리 치우기 — 원래 층 옛 사본을 고친 게 있어도 되살리면 두 층에 겹친다(지운 시각 규칙)
-            trackDefectDeletion(srcKey, defect.id, defect, { wallClock: true });
+            // 못 본 수정은 원래 층에 살아남았다가 settleMovedDefectFloors가 옮긴 층에 합친다(두 층에 안 겹침)
+            trackDefectDeletion(srcKey, defect.id, defect);
+            stampDefectFloorMoved(defect, destKey.slice(String(state.currentBuildingId).length + 1));
             // 반대로 도착 층에 옛 묘비가 남아 있으면 되돌려 찍을 때 사라진다.
             // 사용자가 방금 여기에 찍었으므로 묘비를 풀고, 서버가 들고 있는
             // 묘비보다 나중임을 알 수 있게 내용 시각도 올린다.
@@ -48290,7 +48357,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         });
     }
 
-// @@app-part 10-marking.js sha=aab2a50b0b9c — 원본은 app/10-marking.js (여기 말고 거기서 고칠 것)
+// @@app-part 10-marking.js sha=5cd169ffc21f — 원본은 app/10-marking.js (여기 말고 거기서 고칠 것)
     // --- 9. BUTTON CONTROLS & LISTENERS ---
 
     // Main Navigation Tabs Click Listener
@@ -52820,11 +52887,13 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                     // 상관없고, 게이지는 번호(G-01)·비교사진 ID가 원본과 겹친다(게이지는 원본 층에만)
                     delete c.photoState; delete c.prevPhotoState; delete c.photoOrderAt;
                     delete c.crackGaugeLog; delete c.crackTipLog;
+                    delete c.floorMovedAt; delete c.floorMovedTo;
                     if (typeof cloneDefectPhotosForNewId === 'function') photoJobs.push({ d, c });
                     c.mapMarkedAt = now;
                     unitCopies.push(c);
                 } else {
                     untrackDefectDeletion(dk, c.id);
+                    stampDefectFloorMoved(c, dstFc);
                 }
                 relabelTransferredLocation(c, srcFc, dstFc);
                 if (!keepNumbers) renumberTransferredDefect(c, u.newMain);
@@ -52847,7 +52916,8 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         }
         if (mode === 'move') {
             const movedIds = new Set(plan.members.map((d) => d.id));
-            plan.members.forEach((d) => trackDefectDeletion(sk, d.id, d, { wallClock: true }));
+            // 「본 시각」 묘비 — 이 기기가 못 본 수정은 원래 층에 살아남았다가 settleMovedDefectFloors가 옮긴 층에 합친다
+            plan.members.forEach((d) => trackDefectDeletion(sk, d.id, d));
             state.defects[sk] = srcList.filter((d) => !(d && movedIds.has(d.id)));
             if (sel) sel.clear();
             // 두 층 되돌리기 기록을 비운다 — 옛 기록으로 되돌리면 같은 id가 두 층에 생기거나(원래 층),
@@ -74048,7 +74118,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         e.preventDefault();
         toggleShortcutHelp();
     });
-// @@app-part 15-firebase-sync.js sha=54315853571b — 원본은 app/15-firebase-sync.js (여기 말고 거기서 고칠 것)
+// @@app-part 15-firebase-sync.js sha=b5a6d2b00447 — 원본은 app/15-firebase-sync.js (여기 말고 거기서 고칠 것)
     // ==========================================================================
     // 🌐 FIREBASE REALTIME SYNC ENGINE (구글 파이어베이스 실시간 1초 동기화)
     // ==========================================================================
@@ -77943,10 +78013,18 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
     async function deleteCloudAssetDoc(docRef, fallbackStoragePath, onlyBefore) {
         if (!docRef) return;
         let storagePath = fallbackStoragePath || null;
-        const snap = await docRef.get();
+        const isNewer = (data) => (Number(data.drawnAt) || firestoreTimestampMs(data.updatedAt) || 0) > onlyBefore;
+        // 조건부 삭제는 확인과 문서 삭제를 한 번에 — 확인한 직후 다른 기기가 새 도면을 올려도 그것은 안 지워진다(파일 이름은 올릴 때마다 다름)
+        const snap = onlyBefore
+            ? await db.runTransaction(async (tx) => {
+                const cur = await tx.get(docRef);
+                if (cur.exists && !isNewer(cur.data() || {})) tx.delete(docRef);
+                return cur;
+            })
+            : await docRef.get();
         if (snap.exists) {
             const data = snap.data() || {};
-            if (onlyBefore && (Number(data.drawnAt) || firestoreTimestampMs(data.updatedAt) || 0) > onlyBefore) return;
+            if (onlyBefore && isNewer(data)) return;
             if (typeof data.storagePath === 'string' && data.storagePath) {
                 storagePath = data.storagePath;
             } else if (!storagePath && data.downloadURL) {
@@ -77956,7 +78034,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         if (storagePath) await deleteFirebaseStoragePath(storagePath);
         // 2026-12-02: 예전엔 조각 16개까지만 지워 17번째부터 고아 문서로 쌓였다 — 개수 상관없이 모두
         await deleteAllChunkParts(docRef);
-        if (snap.exists) await docRef.delete();
+        if (snap.exists && !onlyBefore) await docRef.delete();
     }
 
     async function resolvePhotoUrlFromSnapData(data) {
@@ -81516,9 +81594,38 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             window.BSA.structMembers.mergePackIntoState(window.state, floorKey, bundle.structMembers, window.BSA.syncMerge.mergeNdtDataMaps);
             if (floorKey === currentMemoFloorKey()) syncStructLayer();
         }
+        settleMovedDefectFloors(bldg, floorCode, (markings.items || []).concat(defectsBefore));
         settleMergedGroups(floorKey);
         reviveDeletedFloorIfWorkRemains(bldg, floorCode);
         resolveOfflineNoConflicts(bldg, floorCode, markings, ndt, defectsBefore);
+    }
+
+    /** 2026-12-17 「다른 층으로 이동」이 다른 기기의 수정·이동과 겹친 마킹을 한 층으로(js/core/sync-merge.js settleMovedDefects) */
+    function settleMovedDefectFloors(bldg, floorCode, incoming) {
+        const sm = window.BSA && window.BSA.syncMerge;
+        if (!sm || typeof sm.settleMovedDefects !== 'function' || !window.state.defects) return;
+        try {
+            const res = sm.settleMovedDefects(window.state.defects, `${bldg.id}_`, floorCode, incoming, {
+                photoCache: window._photoCache,
+                relabel: (d, from, to) => relabelTransferredLocation(d, from, to),
+                remove: (key, rec) => trackDefectDeletion(key, rec.id, rec)
+            });
+            if (!res.changedKeys.length) return;
+            seedDefectContentSnaps(window.state.defects, res.changedKeys);
+            // 옮긴 층에 합쳐졌으니 「삭제한 결함이 복원되었습니다」 안내에서는 뺀다
+            const settledIds = new Set(res.removed.map((r) => r.id));
+            _revivalNotice.pin = _revivalNotice.pin.filter((d) => !settledIds.has(d.id));
+            res.changedKeys.forEach((key) => {
+                markFloorKeyDirty(key);
+                if (key !== `${bldg.id}_${floorCode}`) settleMergedGroups(key);
+            });
+            if (typeof scheduleSyncToFirebase === 'function') scheduleSyncToFirebase({ skipMarkCurrent: true });
+            console.info('[층 이동] 여러 기기의 이동·수정이 겹친 마킹을 한 층으로 정리했습니다:', bldg.id, res);
+            const gone = res.removed.filter((r) => bldg.id === window.state.currentBuildingId && r.from === window.state.currentFloor);
+            if (gone.length && typeof window.showToast === 'function') {
+                window.showToast(`다른 기기에서 다른 층으로 옮긴 마킹 ${gone.length}개를 그 층으로 합쳤습니다.`, 'info', 5000);
+            }
+        } catch (e) { console.warn('[층 이동] 정리 실패(그대로 둠):', e); }
     }
 
     /** 2026-12-17 여러 기기의 「통합·해제」가 섞여 깨진 묶음 정리(js/shared/defect-merge.js reconcileGroups) */
@@ -81530,6 +81637,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         try {
             const res = api.reconcileGroups(list, {
                 formatNo: formatDefectNoSeq,
+                now: bsaSyncNow(),
                 deletedIds: (window.state.deletedDefectIds || {})[floorKey] || [],
                 removeExtra: (e) => trackDefectDeletion(floorKey, e.id, e)
             });
@@ -82441,7 +82549,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         }
     };
 
-// @@app-part 16-backup-auth-init.js sha=877387ddb95b — 원본은 app/16-backup-auth-init.js (여기 말고 거기서 고칠 것)
+// @@app-part 16-backup-auth-init.js sha=7e0003b37edd — 원본은 app/16-backup-auth-init.js (여기 말고 거기서 고칠 것)
     // ==========================================================================
     // 건물 백업(체크포인트) — 2026-09-27
     // safety_app/{회사}/buildingCheckpoints/{id}          요약 + 이 백업이 쓰는 사진 id(photoIds)
@@ -85333,6 +85441,17 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         }
     }
 
+    /** 서버에 이 층 PDF가 「없다」고 확인됐나. 읽기 실패·기기 캐시 답은 확인이 아니다(false) */
+    async function isCloudFloorPdfAbsent(bldg, floorCode) {
+        if (isFloorPdfRemovedHere(bldg, floorCode)) return true;
+        if (!db || !window.state.companyId || navigator.onLine === false) return false;
+        try {
+            const snap = await db.collection('safety_app').doc(getCompanyDocId())
+                .collection('floorDrawingPdfs').doc(`${bldg.id}_${floorCode}`).get({ source: 'server' });
+            return !snap.exists;
+        } catch (_e) { return false; }
+    }
+
     async function cloudFloorDrawingPdfExists(buildingId, floorCode) {
         if (!db || !window.state.companyId || !buildingId || !floorCode) return false;
         const docId = `${buildingId}_${floorCode}`;
@@ -85454,7 +85573,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                     if (typeof dropRemovedFloorPdf === 'function' && dropRemovedFloorPdf(b, floorCode)) {
                         if (typeof deleteFloorDrawingPdfFromCloud === 'function'
                             && (typeof cloudFloorDrawingPdfExists !== 'function' || await cloudFloorDrawingPdfExists(b.id, floorCode))) {
-                            await deleteFloorDrawingPdfFromCloud(b.id, floorCode);
+                            await deleteFloorDrawingPdfFromCloud(b.id, floorCode, pendingAt);
                         }
                     } else if (typeof uploadFloorDrawingPdf === 'function') {
                         let localPdf = b.floorDrawingPdfs && b.floorDrawingPdfs[floorCode];
@@ -85467,7 +85586,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                     const rasterOk = !!(await uploadFloorDrawing(b.id, floorCode, raster, { fromSync: true, pendingAt }));
                     if (rasterOk) {
                         if (localTiers && typeof deleteMissingFloorDrawingTiersFromCloud === 'function') {
-                            await deleteMissingFloorDrawingTiersFromCloud(b.id, floorCode, localTiers);
+                            await deleteMissingFloorDrawingTiersFromCloud(b.id, floorCode, localTiers, pendingAt);
                         }
                         if (typeof stampFloorDrawingUpdated === 'function') stampFloorDrawingUpdated(b, floorCode, pendingAt);
                         if (typeof invalidateCloudDrawingFloorCodesCache === 'function') invalidateCloudDrawingFloorCodesCache(b);
@@ -85594,7 +85713,8 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                     // 뺄 때 클라우드 삭제가 실패했으면(오프라인 등) 여기서 다시 지운다 — 절대 다시 올리지 않는다.
                     // 지워진 걸 한 번 확인하면 이 세션에선 다시 묻지 않는다(동기화마다 읽기 1회를 아끼려고).
                     if (!_confirmedGoneCloudPdfKeys.has(docId)) {
-                        if (await cloudFloorDrawingPdfExists(b.id, floorCode)) await deleteFloorDrawingPdfFromCloud(b.id, floorCode);
+                        // 뺀 시각보다 나중에 넣은 PDF(다른 기기의 새 도면)는 지우지 않는다
+                        if (await cloudFloorDrawingPdfExists(b.id, floorCode)) await deleteFloorDrawingPdfFromCloud(b.id, floorCode, Number(b.floorPdfRemovedAt && b.floorPdfRemovedAt[floorCode]) || 0);
                         else _confirmedGoneCloudPdfKeys.add(docId);
                     }
                     continue;
@@ -87926,6 +88046,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             });
             const fieldRasterOnly = typeof isNativeAndroidApp === 'function' && isNativeAndroidApp() && !layoutIsPcLike();
             await runDrawingUploadPhase(async () => {
+                await purgeDeletedFloorDrawings();
                 if (!fieldRasterOnly) {
                     await uploadFloorDrawingPdfsForSync(window.state.buildings);
                     await ensureRasterTiersForSync(window.state.buildings);

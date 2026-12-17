@@ -139,5 +139,70 @@ const run = (list, deletedIds) => {
     doc.v = null;
     await ctx.writeFirestoreStorageMeta(ref, { storagePath: 'fill' }, { drawnAt: 0 });
     assert.deepStrictEqual([doc.v.storagePath, 'drawnAt' in doc.v], ['fill', false], '정말 없으면 채운다');
-    console.log('test-concurrent-floor-group-drawing: ok');
+    // ---- 4) 묶음 정리 보강 ----
+{
+    // 대표가 다른 묶음으로 간 뒤 화살표 둘이 남음 → 새 대표는 자기 원래 자리로, 번호·위치 시각도 올라간다
+    const l = [arrow('p2', 2, 'p1', 'NO.01'), arrow('p3', 3, 'p1', 'NO.01'), base('p1', 1)].map((d) => Object.assign(d, { noAt: 500, noAtVal: 'NO.01', positionUpdatedAt: 70 }));
+    Object.assign(l[2], { groupId: 'zz', groupNo: 'NO.09' });
+    M.reconcileGroups(l, {});
+    const [p2, p3] = l;
+    assert.deepStrictEqual([p2.no, p2.x, p2.y, p3.x, p3.y, p2.positionUpdatedAt], ['NO.02', 200, 50, 200, 50, 71]);
+    assert.ok(!('surveyNumbered' in p2) && p3.surveyNumbered === true);
+    assert.deepStrictEqual([p2.noAt, p2.noAtVal], [501, 'NO.02'], '번호 시각');
+}
+{
+    // 뺄 행 없이 혼자 남은 묶음: 10분 지난 것만 푼다(다른 기기가 화살표 추가 중일 수 있음)
+    const solo = () => [Object.assign(base('p1', 1), { groupUpdatedAt: 1000, updatedAt: 1000 })];
+    const a = solo(); const b = solo();
+    assert.strictEqual(M.reconcileGroups(a, { now: 1000 + 60000 }).changed, false);
+    assert.strictEqual(M.reconcileGroups(b, { now: 1000 + 600001 }).changed, true);
+    assert.ok(!b[0].groupId && b[0].no === 'NO.01');
+}
+{
+    // 혼자 남아 풀린 화살표: 자리와 함께 위치 시각도 올라가야 모든 기기가 같은 자리로 맞춰진다
+    const l = [Object.assign(arrow('p2', 2, 'p1', 'NO.01'), { positionUpdatedAt: 70 })];
+    M.reconcileGroups(l, {});
+    assert.deepStrictEqual([l[0].x, l[0].y, l[0].positionUpdatedAt, l[0].groupId], [200, 50, 71, undefined]);
+}
+{
+    // A는 안 묶인 채 옮기고 C는 그 마킹을 묶음 → 묶음이 풀리면 A가 옮긴 자리로(합치는 방향 무관)
+    const S = require('../js/core/sync-merge.js');
+    const free = Object.assign(pin('p6', 4), { x: 1012, y: 1012, positionUpdatedAt: 300, updatedAt: 300, contentUpdatedAt: 10 });
+    const tied = Object.assign(arrow('p6', 4, 'p1', 'NO.01'), { groupUpdatedAt: 200, positionUpdatedAt: 10, updatedAt: 200, contentUpdatedAt: 10 });
+    [[free, tied], [tied, free]].forEach(([s, l]) => {
+        const m = S.mergeDefectRecord(clone(s), clone(l));
+        assert.deepStrictEqual([m.groupId, m.x], ['p1', 1], '묶인 동안은 묶음 자리');
+        M.reconcileGroups([m], {});
+        assert.deepStrictEqual([m.groupId, m.x, m.y, m.no], [undefined, 1012, 1012, 'NO.04']);
+    });
+}
+// ---- 5) 층 삭제: 서버 도면은 서버 층을 합친 뒤에만 지운다 · 조건부 삭제 · PDF 없는 도면 ----
+{
+    const del = app.slice(app.indexOf('rememberDeletedDrawingFloor(bldg, floorCode);\n        // 클라우드'), app.indexOf('도면·마킹을 삭제했습니다'));
+    assert.ok(/queueDeletedFloorDrawingPurge\(floorKey, floorDeletedAt\)/.test(del) && !/deleteFloorDrawing\w+FromCloud/.test(del));
+    const runPurge = async (over) => {
+        const calls = []; const store = { b_2F: 200 };
+        const ctx = Object.assign({ window: { state: { companyId: 'c' } }, navigator: { onLine: true }, db: {}, _dirtyFloorKeys: new Set(),
+            readFloorDrawingPurgeQueue: () => Object.assign({}, store), writeFloorDrawingPurgeQueue: (q) => { Object.keys(store).forEach((k) => delete store[k]); Object.assign(store, q); },
+            findBuildingForFloorKey: () => ({ id: 'b' }), isDeletedDrawingFloor: () => true, floorHasLiveWork: () => false }, over);
+        ['Raster', 'Pdf', 'Tiers'].forEach((n) => { ctx[`deleteFloorDrawing${n}FromCloud`] = async (b, f, at) => { calls.push(`${n}:${b}_${f}:${at}`); }; });
+        vm.createContext(ctx);
+        vm.runInContext(extractFunction(app, 'async function purgeDeletedFloorDrawings('), ctx);
+        await ctx.purgeDeletedFloorDrawings();
+        return { n: calls.length, left: Object.keys(store).length, calls };
+    };
+    (async () => {
+        const ok = await runPurge({});
+        assert.deepStrictEqual([ok.n, ok.left, ok.calls[0]], [3, 0, 'Raster:b_2F:200']);
+        const unmerged = await runPurge({ _dirtyFloorKeys: new Set(['b_2F']) });
+        assert.deepStrictEqual([unmerged.n, unmerged.left], [0, 1], '아직 서버 층과 안 합쳤으면 기다린다');
+        const revived = await runPurge({ isDeletedDrawingFloor: () => false });
+        assert.deepStrictEqual([revived.n, revived.left], [0, 0], '되살아난 층의 도면은 안 지운다');
+        const off = await runPurge({ navigator: { onLine: false } });
+        assert.deepStrictEqual([off.n, off.left], [0, 1]);
+    })().catch((e) => { console.error(e); process.exit(1); });
+    assert.ok(/localTiers, pendingAt\)/.test(app) && /FromCloud\(b\.id, floorCode, pendingAt\)/.test(app), '교체 때 정리는 바꾼 시각 이전 것만');
+    assert.ok(/freshRaster && await isCloudFloorPdfAbsent/.test(app));
+}
+console.log('test-concurrent-floor-group-drawing: ok');
 })().catch((e) => { console.error(e); process.exit(1); });

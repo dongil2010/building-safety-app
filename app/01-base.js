@@ -2597,6 +2597,53 @@ document.addEventListener('DOMContentLoaded', () => {
         try { localStorage.setItem(FLOORS_DELETED_HERE_KEY, JSON.stringify(Object.assign(readFloorsDeletedHere(), { [floorKey]: at }))); } catch (_e) { /* ignore */ }
     }
 
+    // ---- 2026-12-17 지운 층의 서버 도면 정리 대기열 { 층키: 지운 시각 } — 앱을 껐다 켜도 남는다 ----
+    const FLOOR_DRAWING_PURGE_KEY = 'bsa_floor_drawing_purge_v1';
+    function readFloorDrawingPurgeQueue() {
+        try { return JSON.parse(localStorage.getItem(FLOOR_DRAWING_PURGE_KEY) || '{}') || {}; } catch (_e) { return {}; }
+    }
+    function writeFloorDrawingPurgeQueue(q) {
+        try { localStorage.setItem(FLOOR_DRAWING_PURGE_KEY, JSON.stringify(q)); } catch (_e) { /* ignore */ }
+    }
+    function queueDeletedFloorDrawingPurge(floorKey, at) {
+        if (!floorKey || !(Number(at) > 0)) return;
+        writeFloorDrawingPurgeQueue(Object.assign(readFloorDrawingPurgeQueue(), { [floorKey]: Number(at) }));
+    }
+    /** 동기화가 서버 층을 합치고 올린 뒤 부른다. 아직 안 합친 층(올릴 것 표시 남음)은 다음으로, 되살아난 층은 도면을 그대로 둔다 */
+    async function purgeDeletedFloorDrawings() {
+        if (!db || !window.state.companyId || navigator.onLine === false) return;
+        for (const [key, at] of Object.entries(readFloorDrawingPurgeQueue())) {
+            const bldg = findBuildingForFloorKey(key);
+            if (!bldg || _dirtyFloorKeys.has(key)) continue;
+            const code = key.slice(String(bldg.id).length + 1);
+            const stillDeleted = () => isDeletedDrawingFloor(bldg, code) && !floorHasLiveWork(key);
+            if (stillDeleted()) {
+                await Promise.all([
+                    deleteFloorDrawingRasterFromCloud(bldg.id, code, at),
+                    deleteFloorDrawingPdfFromCloud(bldg.id, code, at),
+                    deleteFloorDrawingTiersFromCloud(bldg.id, code, at)
+                ]);
+            }
+            const q = readFloorDrawingPurgeQueue();
+            if (q[key] === at) { delete q[key]; writeFloorDrawingPurgeQueue(q); }
+        }
+    }
+    /** 지워졌다 되살아난 층: 「서버에 있음」 기억을 버려, 도면 사본이 있는 기기가 서버를 다시 확인하고 없으면 채우게 한다 */
+    function recheckRevivedFloorDrawings(merged, localMatch) {
+        if (!merged || !localMatch) return;
+        const before = localMatch.drawingFloorRevivedAt || {};
+        Object.keys(merged.drawingFloorRevivedAt || {}).forEach((code) => {
+            if (!(Number(merged.drawingFloorRevivedAt[code]) > (Number(before[code]) || 0)) || isDeletedDrawingFloor(merged, code)) return;
+            const key = `${merged.id}_${code}`;
+            if (window._cloudSyncedDrawingKeys) window._cloudSyncedDrawingKeys.delete(key);
+            if (window._cloudSyncedPdfKeys) window._cloudSyncedPdfKeys.delete(key);
+            (window.FLOOR_DRAWING_TIER_DIMS || [4000, 8000, 16000]).forEach((d) => window._cloudSyncedTierKeys?.delete(`${key}_${d}`));
+            if (!collectDrawingPayloadEvidenceCodes(localMatch).has(code)) return;
+            merged._pendingCloudSync = true;
+            if (typeof scheduleSyncToFirebase === 'function') scheduleSyncToFirebase({ skipMarkCurrent: true });
+        });
+    }
+
     /** 층을 지운 기기가 서버 층을 합쳐 보니 모르던(나중에 추가·수정된) 작업이 남아 있으면 층을 다시 살린다 */
     function reviveDeletedFloorIfWorkRemains(bldg, floorCode) {
         if (!bldg || !bldg.id || !floorCode || floorCode === 'ROUND_SKETCH_MEMO') return false;
@@ -4410,6 +4457,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 merged._pendingCloudSync = true;
             }
             keepRemotelyDeletedFloorsWithWork(merged, localMatch, b);
+            recheckRevivedFloorDrawings(merged, localMatch);
             stripDeletedDrawingFloorsFromBuilding(merged);
             // 원격이 옛 floorsList(1층만)를 갖고 와도, 로컬에서 추가한 층이 사라지지 않게 합친다
             const localFloorOrderWins = preferLocalFloorOrder(localMatch, b);
@@ -5891,7 +5939,7 @@ document.addEventListener('DOMContentLoaded', () => {
      * 묘비 값 — 지울 때 본 기록의 마지막 수정 시각(sync-merge tombstoneStampFor). 다른 사람이 그 뒤에
      * 고친 사본은 병합에서 살아난다(삭제 vs 수정 = 수정 우선, 2026-09-30).
      * rec: 지운 기록. 목록에서 이미 뺀 뒤 부르는 곳은 넘겨야 한다(안 넘기면 층에서 찾는다).
-     * opts.wallClock: 지운 시각을 쓴다(예전 규칙 — 그 뒤 수정만 살림). 층 삭제·다른 층으로 옮김처럼
+     * opts.wallClock: 지운 시각을 쓴다(예전 규칙 — 그 뒤 수정만 살림). 층 삭제·다른 동으로 옮김처럼
      *   "기록이 틀려서"가 아니라 자리를 치우는 삭제에 쓴다. 기록을 못 찾아도 이 규칙으로 떨어진다.
      */
     function tombstoneValue(rec, kind, opts) {
@@ -6023,6 +6071,13 @@ document.addEventListener('DOMContentLoaded', () => {
 
     function extractInlinePhotos(defect, kind) {
         return window.BSA.syncMerge.extractInlinePhotos(defect, kind);
+    }
+
+    /** 2026-12-17 결함을 다른 층으로 옮겼다는 표시 — 다른 기기의 이동·수정과 겹치면 마지막에 옮긴 층만 남긴다 */
+    function stampDefectFloorMoved(defect, floorCode) {
+        if (!defect) return;
+        defect.floorMovedAt = bsaStampAfter(defect.floorMovedAt);
+        defect.floorMovedTo = String(floorCode);
     }
 
     function mergeDefectRecord(serverRec, localRec) {
@@ -6237,6 +6292,7 @@ document.addEventListener('DOMContentLoaded', () => {
         if (!bldg.floorDrawingSources) bldg.floorDrawingSources = {};
         const idbKey = `${bldg.id}_${floorCode}`;
         let hydrated = false;
+        let freshRaster = false;
         // 다른 기기가 이 층 도면을 다시 넣었으면 받아 둔 옛 그림·PDF는 건너뛴다
         const refreshDue = !options.localOnly && floorDrawingRefreshDue(bldg, floorCode);
         if (refreshDue) {
@@ -6280,6 +6336,7 @@ document.addEventListener('DOMContentLoaded', () => {
             if (isUsableRasterDrawingUrl(cloud4000)) {
                 bldg.floorDrawings[floorCode] = cloud4000;
                 hydrated = true;
+                freshRaster = true;
                 if (refreshDue) {
                     idbSet('floorDrawings', idbKey, cloud4000);
                     _idbPersistedDrawingKeys.add(idbKey, cloud4000);
@@ -6294,6 +6351,7 @@ document.addEventListener('DOMContentLoaded', () => {
                     idbSet('floorDrawings', idbKey, cloudRaster);
                     _idbPersistedDrawingKeys.add(idbKey, cloudRaster);
                     hydrated = true;
+                    freshRaster = true;
                 } else if (cloudRaster && isPdfDrawingUrl(cloudRaster)) {
                     // 표시용 아님 — 벡터/재등록용으로만 보관
                     await applyResolvedPdfToBuilding(bldg, floorCode, cloudRaster);
@@ -6313,6 +6371,11 @@ document.addEventListener('DOMContentLoaded', () => {
             if (bldg._pdfRefreshFromCloud && bldg._pdfRefreshFromCloud[floorCode]) {
                 markFloorDrawingApplied(bldg.id, floorCode, floorPdfUpdatedAtOf(bldg, floorCode));
                 delete bldg._pdfRefreshFromCloud[floorCode];
+            } else if (freshRaster && await isCloudFloorPdfAbsent(bldg, floorCode)) {
+                // 2026-12-17 PDF 없는(그림만 넣은) 도면 — 예전엔 PDF를 받아야만 「받음」으로 적어, 열 때마다 도면을 버리고 다시 받았다.
+                // 이 기기에 남은 PDF는 옛 도면 것이므로 같이 버린다(안 버리면 서버에 없다고 다시 올린다)
+                await forgetLocalFloorPdf(bldg, floorCode);
+                markFloorDrawingApplied(bldg.id, floorCode, floorPdfUpdatedAtOf(bldg, floorCode));
             }
         }
         // PDF 원본은 벡터 내보내기 등 needPdf일 때만

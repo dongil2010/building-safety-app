@@ -18,7 +18,7 @@ const LIBS = ['js/core/edit-history.js', 'js/core/sync-merge.js', 'js/core/no-co
 const FNS = ['defectContentSnap', 'seedDefectContentSnaps', 'bsaSyncNow', 'bsaStampAfter', 'touchDefectUpdatedAt', 'touchDefectPositionUpdatedAt',
     'nextRecordStamp', 'touchNdtUpdatedAt', 'stampDefectNumberChanged', 'keepDefectContentStamp', 'stampDefectNoNow', 'tombstoneValue', 'settleNdtBranchBaselines',
     'mergeDefectsMaps', 'mergeNdtDataMaps', 'emptyFloorBundle', 'bundleFromPackObject', 'reconcileFloorAlign', 'mergeFloorBundleIntoState',
-    'resolveOfflineNoConflicts', 'settleMergedGroups', 'moveFloorExtrasByTransform', 'defectHistoryBranchDiff', 'reconcileDefectHistoryJump', 'writeBulkFloorSlice']
+    'resolveOfflineNoConflicts', 'settleMergedGroups', 'settleMovedDefectFloors', 'moveFloorExtrasByTransform', 'defectHistoryBranchDiff', 'reconcileDefectHistoryJump', 'writeBulkFloorSlice']
     .map((n) => extractFunction(app, 'function ' + n + '(')).join('\n')
     + '\n' + extractFunction(app, 'async function confirmDrawingAlignNow(');
 const K = 'B_1F';

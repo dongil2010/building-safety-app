@@ -103,7 +103,7 @@ function testNdtSameRule() {
 function testAppWiring() {
     assert.match(APP, /window\.state\.deletedDefectAt\[floorKey\]\[defectId\] = tombstoneValue\(rec, 'pin', opts\)/);
     assert.match(APP, /window\.state\.deletedNdtAt\[floorKey\]\[itemId\] = tombstoneValue\(rec, 'ndt', opts\)/);
-    assert.match(APP, /trackDefectDeletion\(srcKey, defect\.id, defect, \{ wallClock: true \}\)/, '옮김은 지운 시각 규칙');
+    assert.match(APP, /trackDefectDeletion\(srcKey, defect\.id, defect\);\s*stampDefectFloorMoved\(/, '옮김은 본 시각 묘비 + 이동 표시');
     assert.match(APP, /trackDefectDeletion\(key, id, target\);\s*deleteAllPhotosForDefect\(target, \{ deferCloudFloorKey: key \}\)/,
         '결함 삭제는 본 시각 묘비 + 사진 미룬 삭제');
     assert.match(APP, /defect\.contentUpdatedAt = Math\.max\(now, \(Number\(defect\.contentUpdatedAt\) \|\| 0\) \+ 1\)/,

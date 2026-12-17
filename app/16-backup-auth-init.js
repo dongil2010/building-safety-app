@@ -2890,6 +2890,17 @@
         }
     }
 
+    /** 서버에 이 층 PDF가 「없다」고 확인됐나. 읽기 실패·기기 캐시 답은 확인이 아니다(false) */
+    async function isCloudFloorPdfAbsent(bldg, floorCode) {
+        if (isFloorPdfRemovedHere(bldg, floorCode)) return true;
+        if (!db || !window.state.companyId || navigator.onLine === false) return false;
+        try {
+            const snap = await db.collection('safety_app').doc(getCompanyDocId())
+                .collection('floorDrawingPdfs').doc(`${bldg.id}_${floorCode}`).get({ source: 'server' });
+            return !snap.exists;
+        } catch (_e) { return false; }
+    }
+
     async function cloudFloorDrawingPdfExists(buildingId, floorCode) {
         if (!db || !window.state.companyId || !buildingId || !floorCode) return false;
         const docId = `${buildingId}_${floorCode}`;
@@ -3011,7 +3022,7 @@
                     if (typeof dropRemovedFloorPdf === 'function' && dropRemovedFloorPdf(b, floorCode)) {
                         if (typeof deleteFloorDrawingPdfFromCloud === 'function'
                             && (typeof cloudFloorDrawingPdfExists !== 'function' || await cloudFloorDrawingPdfExists(b.id, floorCode))) {
-                            await deleteFloorDrawingPdfFromCloud(b.id, floorCode);
+                            await deleteFloorDrawingPdfFromCloud(b.id, floorCode, pendingAt);
                         }
                     } else if (typeof uploadFloorDrawingPdf === 'function') {
                         let localPdf = b.floorDrawingPdfs && b.floorDrawingPdfs[floorCode];
@@ -3024,7 +3035,7 @@
                     const rasterOk = !!(await uploadFloorDrawing(b.id, floorCode, raster, { fromSync: true, pendingAt }));
                     if (rasterOk) {
                         if (localTiers && typeof deleteMissingFloorDrawingTiersFromCloud === 'function') {
-                            await deleteMissingFloorDrawingTiersFromCloud(b.id, floorCode, localTiers);
+                            await deleteMissingFloorDrawingTiersFromCloud(b.id, floorCode, localTiers, pendingAt);
                         }
                         if (typeof stampFloorDrawingUpdated === 'function') stampFloorDrawingUpdated(b, floorCode, pendingAt);
                         if (typeof invalidateCloudDrawingFloorCodesCache === 'function') invalidateCloudDrawingFloorCodesCache(b);
@@ -3151,7 +3162,8 @@
                     // 뺄 때 클라우드 삭제가 실패했으면(오프라인 등) 여기서 다시 지운다 — 절대 다시 올리지 않는다.
                     // 지워진 걸 한 번 확인하면 이 세션에선 다시 묻지 않는다(동기화마다 읽기 1회를 아끼려고).
                     if (!_confirmedGoneCloudPdfKeys.has(docId)) {
-                        if (await cloudFloorDrawingPdfExists(b.id, floorCode)) await deleteFloorDrawingPdfFromCloud(b.id, floorCode);
+                        // 뺀 시각보다 나중에 넣은 PDF(다른 기기의 새 도면)는 지우지 않는다
+                        if (await cloudFloorDrawingPdfExists(b.id, floorCode)) await deleteFloorDrawingPdfFromCloud(b.id, floorCode, Number(b.floorPdfRemovedAt && b.floorPdfRemovedAt[floorCode]) || 0);
                         else _confirmedGoneCloudPdfKeys.add(docId);
                     }
                     continue;
@@ -5483,6 +5495,7 @@
             });
             const fieldRasterOnly = typeof isNativeAndroidApp === 'function' && isNativeAndroidApp() && !layoutIsPcLike();
             await runDrawingUploadPhase(async () => {
+                await purgeDeletedFloorDrawings();
                 if (!fieldRasterOnly) {
                     await uploadFloorDrawingPdfsForSync(window.state.buildings);
                     await ensureRasterTiersForSync(window.state.buildings);

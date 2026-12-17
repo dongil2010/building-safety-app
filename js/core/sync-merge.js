@@ -454,7 +454,7 @@
     var NON_CONTENT_FIELDS = new Set([
         'id', 'no', 'noManual', 'noAt', 'noAtVal', 'groupNo', 'cadNo', 'isCadImported', 'groupId', 'surveyExtra', 'surveyNumbered', 'mergedFrom',
         'updatedAt', 'contentUpdatedAt', 'positionUpdatedAt', 'groupUpdatedAt', 'photosUpdatedAt', 'photoOrderAt',
-        'fieldAt', 'contentBaseAt', 'fieldAtThrough', 'photoState', 'prevPhotoState', 'revivedAt', 'offlineEditAt',
+        'fieldAt', 'contentBaseAt', 'fieldAtThrough', 'photoState', 'prevPhotoState', 'revivedAt', 'offlineEditAt', 'floorMovedAt', 'floorMovedTo',
         'photos', 'photoIds', 'photoUrls', 'prevRoundPhotos', 'prevRoundPhotoIds', 'prevRoundPhotoUrls'
     ].concat(DEFECT_POSITION_FIELDS, DEFECT_GROUP_FIELDS));
 
@@ -718,6 +718,12 @@
             // 겹쳐 남거나, 묶인 마킹이 혼자 옛 자리에 남지 않게. 화살표 끝·영역은 위치 시각 규칙 그대로.
             if (String(serverRec.groupId || '') !== String(localRec.groupId || '')) {
                 ['x', 'y'].forEach(function (f) { if (groupSide[f] !== undefined) merged[f] = groupSide[f]; });
+                // 2026-12-17 묶인 줄 모르고 다른 기기가 나중에 옮긴 자리는 「풀면 돌아갈 자리」로 — 묶음이 풀릴 때 옛 자리로 되돌아가지 않게
+                var freeSide = groupSide === localRec ? serverRec : localRec;
+                if (!freeSide.groupId && merged.mergedFrom && getDefectPositionUpdatedAt(freeSide) > getDefectPositionUpdatedAt(groupSide)
+                    && isFinite(freeSide.x) && isFinite(freeSide.y)) {
+                    merged.mergedFrom = Object.assign({}, merged.mergedFrom, { x: freeSide.x, y: freeSide.y });
+                }
             }
         }
 
@@ -871,6 +877,12 @@
         if (rv > 0) merged.revivedAt = rv; else delete merged.revivedAt;
         // 오프라인 수정 표시는 이 기기 것만(서버 사본에는 안 실린다)
         if (Number(localRec.offlineEditAt) > 0) merged.offlineEditAt = Number(localRec.offlineEditAt); else delete merged.offlineEditAt;
+        // 층 이동 표시는 나중에 옮긴 쪽(settleMovedDefects가 어느 층 것이 맞는지 가릴 때 쓴다)
+        var moveSide = (Number(localRec.floorMovedAt) || 0) > (Number(serverRec.floorMovedAt) || 0) ? localRec : serverRec;
+        if (Number(moveSide.floorMovedAt) > 0) {
+            merged.floorMovedAt = Number(moveSide.floorMovedAt);
+            merged.floorMovedTo = moveSide.floorMovedTo;
+        }
         merged.positionUpdatedAt = Math.max(serverPosTs, localPosTs, Number(merged.positionUpdatedAt) || 0);
         merged.updatedAt = Math.max(
             getRecordUpdatedAt(serverRec, 'pin'),
@@ -1294,6 +1306,92 @@
         return { defects: defects, deletedDefectIds: mergedDeleted, deletedDefectAt: mergedDeletedAt, revived: revived };
     }
 
+    // ---- 2026-12-17 층 이동이 다른 기기의 수정·이동과 겹친 경우 ----
+    // 병합은 층마다 따로 해서, 같은 마킹을 A는 2층·B는 3층으로 옮기면 두 층에 다 남고, 옮긴 뒤 원래 층 사본에 들어온
+    // 수정은 묘비에 걸려 버려졌다. 옮길 때 찍은 floorMovedAt·floorMovedTo로 한 층만 남기고 내용은 합친다.
+
+    /** 옮긴 층의 기록이 정하는 칸(번호·묶음 소속·원본 번호) — 원래 층 사본의 것을 따르지 않는다 */
+    var FLOOR_OWNED_FIELDS = ['no', 'noManual', 'noAt', 'noAtVal', 'groupNo', 'groupId', 'mergedFrom', 'surveyNumbered', 'groupUpdatedAt',
+        'surveyExtra', 'mergeSourceId', 'cadNo', 'isCadImported', 'floorMovedAt', 'floorMovedTo'];
+
+    /** keep(옮긴 층)에 stray(다른 층 사본)의 나중 수정을 합친 새 기록. relabel(rec): 상세위치의 층 이름을 keep 층으로 */
+    function absorbMovedCopy(keep, stray, photoCache, relabel) {
+        var merged = mergeDefectRecord(keep, stray, photoCache);
+        function take(fields) {
+            fields.forEach(function (f) { if (keep[f] === undefined) delete merged[f]; else merged[f] = keep[f]; });
+        }
+        take(FLOOR_OWNED_FIELDS);
+        // 옮긴 뒤 새 층 도면에 맞춰 자리를 잡았으면 그 자리. 아니면 나중에 옮긴 자리
+        var keepPos = getDefectPositionUpdatedAt(keep);
+        if (keepPos > (Number(keep.floorMovedAt) || 0) + 1000 || keepPos >= getDefectPositionUpdatedAt(stray)) take(DEFECT_POSITION_FIELDS.concat(['positionUpdatedAt']));
+        var off = Math.max(Number(keep.offlineEditAt) || 0, Number(stray.offlineEditAt) || 0);
+        if (off > 0) merged.offlineEditAt = off; else delete merged.offlineEditAt;
+        if (relabel && merged.location && merged.location !== keep.location) relabel(merged);
+        return merged;
+    }
+
+    function movedHere(rec, code) {
+        return rec && String(rec.floorMovedTo || '') === code ? (Number(rec.floorMovedAt) || 0) : 0;
+    }
+
+    /**
+     * 한 건물 안에서 같은 마킹이 여러 층에 있으면 마지막에 옮긴 층 하나만 남긴다(옮긴 표시가 없는 옛 중복은 손대지 않음).
+     * incoming: 방금 합친 층(floorCode)의 원본들(서버 사본·합치기 전 이 기기 사본) — 묘비에 걸려 빠진 수정도 옮긴 층에 합친다.
+     * opts.remove(key, rec): 빠진 층에 묘비를 남긴다. opts.relabel(rec, fromCode, toCode).
+     * defects의 층 배열을 새 배열로 바꾼다. 반환 { changedKeys, removed: [{ id, from, to }] }
+     */
+    function settleMovedDefects(defects, prefix, floorCode, incoming, opts) {
+        opts = opts || {};
+        var holders = new Map();
+        Object.keys(defects || {}).forEach(function (key) {
+            if (key.indexOf(prefix) !== 0) return;
+            var code = key.slice(prefix.length);
+            (defects[key] || []).forEach(function (rec) {
+                if (!rec || !rec.id) return;
+                if (!holders.has(rec.id)) holders.set(rec.id, []);
+                holders.get(rec.id).push({ key: key, code: code, rec: rec });
+            });
+        });
+        var strays = new Map();
+        (incoming || []).forEach(function (rec) {
+            if (!rec || !rec.id) return;
+            if (!strays.has(rec.id)) strays.set(rec.id, []);
+            strays.get(rec.id).push({ code: floorCode, rec: rec });
+        });
+        var changed = new Set();
+        var removed = [];
+        holders.forEach(function (list, id) {
+            if (list.length < 2 && !strays.has(id)) return;
+            var win = null;
+            list.forEach(function (h) {
+                var at = movedHere(h.rec, h.code);
+                if (!at) return;
+                var best = win ? movedHere(win.rec, win.code) : 0;
+                if (at > best || (at === best && h.code > win.code)) win = h;
+            });
+            if (!win) return;
+            var others = list.filter(function (h) { return h !== win; });
+            if (win.code !== floorCode) others = others.concat(strays.get(id) || []);
+            if (!others.length) return;
+            var merged = win.rec;
+            others.forEach(function (o) {
+                merged = absorbMovedCopy(merged, o.rec, opts.photoCache, opts.relabel && function (r) { opts.relabel(r, o.code, win.code); });
+            });
+            if (hashValue(ndtCanon(merged, 0)) !== hashValue(ndtCanon(win.rec, 0))) {
+                defects[win.key] = defects[win.key].map(function (r) { return r === win.rec ? merged : r; });
+                changed.add(win.key);
+            }
+            others.forEach(function (o) {
+                if (!o.key) return;
+                defects[o.key] = defects[o.key].filter(function (r) { return r !== o.rec; });
+                changed.add(o.key);
+                removed.push({ id: id, from: o.code, to: win.code });
+                if (opts.remove) opts.remove(o.key, o.rec);
+            });
+        });
+        return { changedKeys: Array.from(changed), removed: removed };
+    }
+
     function mergeNdtDataMaps(serverMap, localMap, serverDeleted, localDeleted, serverDeletedAt, localDeletedAt) {
         var mergedDeleted = mergeDeletedIdsMaps(serverDeleted, localDeleted);
         var mergedDeletedAt = mergeDeletedAtMaps(serverDeletedAt, localDeletedAt);
@@ -1382,6 +1480,7 @@
         transformNdtKeepingStamps: transformNdtKeepingStamps,
         mergeIdRecordArrays: mergeIdRecordArrays,
         mergeDefectsMaps: mergeDefectsMaps,
+        settleMovedDefects: settleMovedDefects,
         mergeNdtDataMaps: mergeNdtDataMaps
     };
 
