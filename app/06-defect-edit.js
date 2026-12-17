@@ -2166,7 +2166,7 @@
             // (2026-09-20: 외부 조사표가 다시 생기던 원인)
             // 못 본 수정은 원래 층에 살아남았다가 settleMovedDefectFloors가 옮긴 층에 합친다(두 층에 안 겹침)
             trackDefectDeletion(srcKey, defect.id, defect);
-            stampDefectFloorMoved(defect, destKey.slice(String(state.currentBuildingId).length + 1));
+            stampDefectFloorMoved(defect, destKey.slice(String(state.currentBuildingId).length + 1), srcKey);
             // 반대로 도착 층에 옛 묘비가 남아 있으면 되돌려 찍을 때 사라진다.
             // 사용자가 방금 여기에 찍었으므로 묘비를 풀고, 서버가 들고 있는
             // 묘비보다 나중임을 알 수 있게 내용 시각도 올린다.
@@ -2182,6 +2182,7 @@
         defect.mapUnregistered = false;
         defect.mapMarkedAt = Date.now();
         touchDefectPositionUpdatedAt(defect);
+        if (srcKey !== destKey) stampPlacedOnNewFloor(defect);
         window._pendingMapRegisterDefectId = null;
         saveStateToLocalStorage();
         renderSurveyTable();

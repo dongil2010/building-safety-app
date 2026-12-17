@@ -1576,6 +1576,7 @@ document.addEventListener('DOMContentLoaded', () => {
         window.state.deletedSketchAt = {};
         window.state.guideShapes = {};
         window.state.floorAlignLog = {};
+        window.state.defectMovedOut = {};
         window.state.deletedGuideShapeIds = {};
         window.state.deletedGuideShapeAt = {};
         window.state.structMembers = {};
@@ -3693,6 +3694,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 guideShapes: window.state.guideShapes || {},
                 // 층마다 적용된 「마킹 맞추기」 변환 — 마킹 좌표와 늘 같이 저장해야 한다
                 floorAlignLog: window.state.floorAlignLog || {},
+                defectMovedOut: window.state.defectMovedOut || {},
                 deletedGuideShapeIds: window.state.deletedGuideShapeIds || {},
                 deletedGuideShapeAt: window.state.deletedGuideShapeAt || {},
                 structMembers: window.state.structMembers || {},
@@ -3914,6 +3916,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 if (parsed.deletedSketchIds && typeof parsed.deletedSketchIds === 'object') window.state.deletedSketchIds = parsed.deletedSketchIds;
                 if (parsed.deletedSketchAt && typeof parsed.deletedSketchAt === 'object') window.state.deletedSketchAt = parsed.deletedSketchAt;
                 if (parsed.floorAlignLog && typeof parsed.floorAlignLog === 'object') window.state.floorAlignLog = parsed.floorAlignLog;
+                if (parsed.defectMovedOut && typeof parsed.defectMovedOut === 'object') window.state.defectMovedOut = parsed.defectMovedOut;
                 if (parsed.guideShapes && typeof parsed.guideShapes === 'object') window.state.guideShapes = parsed.guideShapes;
                 if (parsed.deletedGuideShapeIds && typeof parsed.deletedGuideShapeIds === 'object') window.state.deletedGuideShapeIds = parsed.deletedGuideShapeIds;
                 if (parsed.deletedGuideShapeAt && typeof parsed.deletedGuideShapeAt === 'object') window.state.deletedGuideShapeAt = parsed.deletedGuideShapeAt;
@@ -4582,6 +4585,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 }
                 if (localMatch && localMatch._pendingCloudSync) merged._pendingCloudSync = true;
             }
+            if (typeof showFloorsWithNewDrawing === 'function') showFloorsWithNewDrawing(localMatch, b);
             if (_buildingMetaMerge && typeof _buildingMetaMerge.mergeFloorStampMaps === 'function') {
                 // 도면을 다시 넣은 시각만 층마다 더 나중 것을 남긴다.
                 // (PDF를 뺀 시각은 0으로 푸는 값이 있어서 최대값으로 합치면 안 된다)
@@ -5014,6 +5018,9 @@ document.addEventListener('DOMContentLoaded', () => {
         });
         Object.keys(window.state.deletedDefectIds || {}).forEach(k => {
             if (k.startsWith(`${buildingId}_`)) delete window.state.deletedDefectIds[k];
+        });
+        Object.keys(window.state.defectMovedOut || {}).forEach(k => {
+            if (k.startsWith(`${buildingId}_`)) delete window.state.defectMovedOut[k];
         });
         Object.keys(window.state.deletedDefectAt || {}).forEach(k => {
             if (k.startsWith(`${buildingId}_`)) delete window.state.deletedDefectAt[k];
@@ -6106,10 +6113,24 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     /** 2026-12-17 결함을 다른 층으로 옮겼다는 표시 — 다른 기기의 이동·수정과 겹치면 마지막에 옮긴 층만 남긴다 */
-    function stampDefectFloorMoved(defect, floorCode) {
+    function stampDefectFloorMoved(defect, floorCode, srcKey) {
         if (!defect) return;
         defect.floorMovedAt = bsaStampAfter(defect.floorMovedAt);
         defect.floorMovedTo = String(floorCode);
+        noteDefectMovedOut(srcKey, defect.id, defect.floorMovedTo, defect.floorMovedAt);
+    }
+
+    /** 떠난 층에 「어느 층으로 옮겼다」를 남긴다 — 옮긴 층을 안 받은 기기도 이 층만 읽으면 알 수 있게(층 묶음 markings.movedOut) */
+    function noteDefectMovedOut(srcKey, defectId, to, at) {
+        if (!srcKey || !defectId || !to || !(Number(at) > 0)) return;
+        if (!window.state.defectMovedOut) window.state.defectMovedOut = {};
+        window.state.defectMovedOut[srcKey] = window.BSA.syncMerge.mergeMovedOut(window.state.defectMovedOut[srcKey], { [defectId]: { to, at } });
+    }
+
+    /** 옮기면서 새 층 도면에 자리를 직접 잡았을 때: 옮긴 시각보다 1초 넘게 뒤로 찍어, 남이 옛 도면에서 옮긴 자리가 덮지 않게(sync-merge absorbMovedCopy) */
+    function stampPlacedOnNewFloor(defect) {
+        if (!defect) return;
+        defect.positionUpdatedAt = Math.max(Number(defect.positionUpdatedAt) || 0, (Number(defect.floorMovedAt) || 0) + 1001);
     }
 
     function mergeDefectRecord(serverRec, localRec) {

@@ -74,6 +74,23 @@ function makeEnv({ cloud, idb, online = true, failCloud = false, markings = {}, 
     assert.strictEqual(env.api.isHidden('goheung', '본관 지하 1층'), false, '도면 생기면 다시 보임');
     assert.ok(app.includes('isDrawinglessFloorHiddenOnThisDevice(bldg.id, f.floorCode)'), '층 목록에서 숨긴 층을 거른다');
 
+    // 2026-12-17 도면이 늦게 올라온 층: 서버 도면 시각이 커지면 건물을 나가지 않아도 바로 다시 보인다
+    {
+        const hidden = new Set(['b_3F', 'b_4F']); const redraw = []; const live = { id: 'b' };
+        const show = new Function('window', 'isDrawinglessFloorHiddenOnThisDevice', 'setDrawinglessFloorsHiddenOnThisDevice', 'populateFloorSelectDropdown', 'setTimeout',
+            sliceFn('showFloorsWithNewDrawing') + '; return showFloorsWithNewDrawing;')(
+            { state: { buildings: [live], currentBuildingId: 'b' } }, (b, f) => hidden.has(`${b}_${f}`),
+            (b, fs2) => fs2.forEach((f) => hidden.delete(`${b}_${f}`)), (b) => redraw.push(b.id), (fn) => fn());
+        show({ id: 'b', floorPdfUpdatedAt: { '4F': 5 } }, { id: 'b', floorPdfUpdatedAt: { '3F': 9, '4F': 5 } });
+        assert.deepStrictEqual([Array.from(hidden), redraw], [['b_4F'], ['b']]);
+        show(null, { id: 'b' });
+        // 확인하는 사이 도면 시각이 커진 층은 숨기지 않는다
+        const e2 = makeEnv({ cloud, idb });
+        const p = e2.api.autoRemoveDrawinglessFloors(e2.bldg, { silent: true });
+        e2.bldg.floorPdfUpdatedAt = { '본관 지하 1층': 99 };
+        assert.deepStrictEqual(await p, []);
+    }
+
     // 마킹이 있으면 안 지운다
     env = makeEnv({ cloud, idb, markings: { '본관 지하 1층': 2 } });
     assert.deepStrictEqual(await env.api.autoRemoveDrawinglessFloors(env.bldg, { silent: true }), []);

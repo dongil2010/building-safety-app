@@ -33,7 +33,7 @@ function device(name, pack) {
             applyFloorDrawingPayload = noop, mergeNdtDrawingRef = noop, saveStateToLocalStorage = noop, markFloorKeyDirty = noop, emptyFloorDrawingPayload = () => ({}),
             carryLocalCrackMonitorPhotos = (a, b) => b, renumberFloorDefects = (d) => d, journalCurrentFloorKey = () => 'B_1F', stripFloorCodeSuffix = (x) => x,
             getFloorLabelFromCode = (x) => x, drawingAlignFloorKey = () => 'B_1F', endDrawingAlign = noop, drawingAlignInfoText = () => '', drawingAlignDbOp = async () => null,
-            untrackDefectDeletion = noop, trackDefectDeletion = noop, reviveDeletedFloorIfWorkRemains = noop, noteMovedAwayCandidates = noop, formatDefectNoSeq = (n) => 'NO.' + String(n).padStart(2, '0'), restoreDefectPhotosAfterUndo = () => 0, deleteAllPhotosForDefect = async () => {};
+            untrackDefectDeletion = noop, trackDefectDeletion = noop, reviveDeletedFloorIfWorkRemains = noop, noteMovedAwayCandidates = noop, mergeMovedOutIntoState = noop, formatDefectNoSeq = (n) => 'NO.' + String(n).padStart(2, '0'), restoreDefectPhotosAfterUndo = () => 0, deleteAllPhotosForDefect = async () => {};
         var _drawingAlignPendingKeys = new Set(); window.showToast = noop; window.state = state;`, ctx);
     LIBS.forEach((l) => vm.runInContext(l, ctx));
     vm.runInContext(FNS, ctx);

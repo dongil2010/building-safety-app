@@ -97,7 +97,7 @@ for (const at of [150, 400]) {
 assert.strictEqual(api.mergeDefectRecord(moved('2F', 200, 'a'), moved('2F', 300, 'b')).floorMovedAt, 300);
 assert.strictEqual(api.isDefectContentField('floorMovedAt'), false);
 // 8) 앱 연결: 묶음 정리보다 먼저, 세 가지 옮기기 모두 표시를 찍고 복사본은 표시를 뺀다
-assert.ok(/restoreBuriedDefectEdits\(bldg, floorCode, defectsBefore\);\s*settleMovedDefectFloors\(bldg, floorCode, \(markings\.items \|\| \[\]\)\.concat\(defectsBefore\)\);\s*settleMergedGroups\(floorKey\);\s*noteMovedAwayCandidates\(/.test(app));
+assert.ok(/mergeMovedOutIntoState\(floorKey, markings\.movedOut\);\s*restoreBuriedDefectEdits\(bldg, floorCode, defectsBefore\);\s*settleMovedDefectFloors\(bldg, floorCode, \(markings\.items \|\| \[\]\)\.concat\(defectsBefore\)\);\s*settleMergedGroups\(floorKey\);\s*noteMovedAwayCandidates\(/.test(app));
 assert.strictEqual((app.match(/[^n] stampDefectFloorMoved\(/g) || []).length, 3);
 assert.ok(/delete c\.floorMovedAt; delete c\.floorMovedTo;/.test(app));
 assert.ok(/if \(mode === 'copy'\) touchDefectPositionUpdatedAt\(c\);/.test(app), '층 이동은 위치 시각을 새로 찍지 않는다');
@@ -105,28 +105,56 @@ assert.ok(/if \(mode === 'copy'\) touchDefectPositionUpdatedAt\(c\);/.test(app),
 {
     const vm = require('vm');
     const { extractFunction } = require('./lib-extract-fn.js');
-    const run = async (floors, failCode) => {
-        const store = {}; const merged = []; const timers = [];
+    const run = async (floors, failCode, o = {}) => {
+        const store = {}; const merged = []; const timers = []; const reads = [];
         const ctx = vm.createContext({
             console: { warn() {} }, db: {}, navigator: { onLine: true }, _syncInFlight: false, isRemoteSyncing: false, FLOOR_READ_CONCURRENCY: 4,
             localStorage: { getItem: (k) => store[k] || null, setItem: (k, v) => { store[k] = v; } },
             setTimeout: (fn, ms) => { timers.push(ms); return 1; }, saveStateToLocalStorage() {},
-            window: { state: { companyId: 'c', buildings: [{ id: 'b' }], defects: { b_1F: [{ id: 'd1' }] } } },
+            window: { state: { companyId: 'c', buildings: [{ id: 'b' }], defects: o.defects || { b_1F: [{ id: 'd1' }] } }, BSA: { syncMerge: api } },
             runPool: async (l, n, f) => { for (const x of l) await f(x); }, buildingFloorCodesForBackup: () => ['1F', '2F', '3F'],
-            readFloorBundleStrict: async (b, c) => { if (c === failCode) throw new Error('x'); return { markings: { items: floors[c] || [] } }; },
+            readFloorBundleStrict: async (b, c) => { reads.push(c); if (c === failCode) throw new Error('x'); return { markings: Object.assign({ items: floors[c] || [] }, (o.extra || {})[c]) }; },
             mergeFloorBundleIntoState: (b, c) => merged.push(c)
         });
         vm.runInContext("const MOVED_AWAY_KEY='k'; let _movedAwayTimer=null, _movedAwayRunning=false;"
-            + ['readMovedAwayQueue', 'writeMovedAwayQueue', 'noteMovedAwayCandidates', 'scheduleMovedAwayRecheck'].map((n) => extractFunction(app, `function ${n}(`)).join('\n')
+            + ['readMovedAwayQueue', 'writeMovedAwayQueue', 'noteMovedAwayCandidates', 'scheduleMovedAwayRecheck', 'mergeMovedOutIntoState', 'floorsHoldingDefect'].map((n) => extractFunction(app, `function ${n}(`)).join('\n')
             + extractFunction(app, 'async function recheckMovedAwayDefects('), ctx);
-        ctx.noteMovedAwayCandidates({ id: 'b' }, '1F', [{ id: 'd1', keptLocal: true }, { id: 'd9', keptLocal: true }]);
+        if (o.movedOut) {
+            ctx.noteMovedAwayCandidates({ id: 'b' }, '1F', [], ctx.mergeMovedOutIntoState('b_1F', o.movedOut));
+            assert.deepStrictEqual(Object.keys(ctx.mergeMovedOutIntoState('b_1F', o.movedOut)), [], '아는 기록은 다시 확인하지 않는다');
+        } else ctx.noteMovedAwayCandidates({ id: 'b' }, '1F', [{ id: 'd1', keptLocal: true }, { id: 'd9', keptLocal: true }]);
         await ctx.recheckMovedAwayDefects();
-        return { merged, left: Object.keys(JSON.parse(store.k)) };
+        const q = JSON.parse(store.k || '{}');
+        return o.movedOut ? { merged, reads, left: q } : { merged, left: Object.keys(q) };
     };
     (async () => {
         assert.deepStrictEqual(await run({ '2F': [{ id: 'd1', floorMovedTo: '2F' }], '3F': [{ id: 'zz' }] }), { merged: ['2F'], left: [] });
         assert.deepStrictEqual(await run({}), { merged: [], left: [] }, '그냥 지운 것이 되살아난 경우는 그대로');
         assert.deepStrictEqual(await run({}, '3F'), { merged: [], left: ['d1'] });
+        // 10) 떠난 층의 「옮겨 나감」 기록: 그 층 하나만 읽는다. 둘이 다른 층으로 옮긴 경우도(이 기기 3F, 남 2F) 찾는다
+        const mo = { movedOut: { d1: { to: '2F', at: 200 } } };
+        const on3F = Object.assign({ defects: { b_1F: [], b_3F: [{ id: 'd1', floorMovedTo: '3F', floorMovedAt: 300 }] } }, mo);
+        assert.deepStrictEqual(await run({ '2F': [{ id: 'd1', floorMovedTo: '2F' }] }, null, on3F), { merged: ['2F'], reads: ['2F'], left: {} });
+        // 옮긴 층이 아직 안 올라왔으면 남겨 두고 나중에 다시
+        const late = await run({}, null, mo);
+        assert.ok(late.merged.length === 0 && late.left.d1.to === '2F' && late.left.d1.nx > Date.now());
+        // 옮긴 층에서 지웠으면 끝, 또 옮겨 갔으면 따라간다
+        assert.deepStrictEqual((await run({}, null, Object.assign({ extra: { '2F': { deletedIds: ['d1'] } } }, mo))).left, {});
+        assert.strictEqual((await run({}, null, Object.assign({ extra: { '2F': { deletedIds: ['d1'], movedOut: { d1: { to: '3F', at: 400 } } } } }, mo))).left.d1.to, '3F');
+        // 이미 그 층 사본이 이 기기에 있으면 읽지 않는다
+        assert.deepStrictEqual((await run({}, null, Object.assign({ defects: { b_2F: [{ id: 'd1' }] } }, mo))).reads, []);
+        const m1 = { a: { to: '2F', at: 200 } }; const m2 = { a: { to: '3F', at: 300 }, b: { to: '1F', at: 1 } };
+        assert.deepStrictEqual(api.mergeMovedOut(m1, m2), api.mergeMovedOut(m2, m1));
+        assert.strictEqual(api.mergeMovedOut(m1, m2).a.to, '3F');
+        // 11) 다른 도면에 직접 배치한 자리는, 남이 옛 도면에서 나중에 옮긴 자리가 덮지 않는다
+        const place = vm.createContext({});
+        vm.runInContext(extractFunction(app, 'function stampPlacedOnNewFloor('), place);
+        const placed = Object.assign(moved('2F', 5000, 'NO.11'), { x: 50, positionUpdatedAt: 5000 });
+        place.stampPlacedOnNewFloor(placed);
+        const pm = { b_1F: [], b_2F: [placed] };
+        settle(pm, '1F', [Object.assign(clone(base), { x: 77, positionUpdatedAt: 99000 })]);
+        assert.strictEqual(pm.b_2F[0].x, 50);
+        assert.ok(/if \(srcKey !== destKey\) stampPlacedOnNewFloor\(defect\);/.test(app));
         console.log('test-floor-move-conflict: ok');
     })().catch((e) => { console.error(e); process.exit(1); });
 }

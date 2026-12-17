@@ -1364,6 +1364,24 @@
         return c;
     }
 
+    /** 층마다 남기는 「다른 층으로 옮겨 나감」 기록 { 마킹 id: { to, at } } 합치기 — 나중에 옮긴 것이 남고, 최근 500개까지 */
+    function mergeMovedOut(a, b) {
+        var out = {};
+        [a, b].forEach(function (m) {
+            Object.keys(m || {}).forEach(function (id) {
+                var e = m[id];
+                if (!e || !e.to || !(Number(e.at) > 0)) return;
+                var cur = out[id];
+                if (!cur || Number(e.at) > cur.at || (Number(e.at) === cur.at && String(e.to) > cur.to)) out[id] = { to: String(e.to), at: Number(e.at) };
+            });
+        });
+        var ids = Object.keys(out);
+        if (ids.length > 500) {
+            ids.sort(function (x, y) { return out[y].at - out[x].at || (x < y ? -1 : 1); }).slice(500).forEach(function (id) { delete out[id]; });
+        }
+        return out;
+    }
+
     function movedHere(rec, code) {
         return rec && String(rec.floorMovedTo || '') === code ? (Number(rec.floorMovedAt) || 0) : 0;
     }
@@ -1420,7 +1438,7 @@
                 defects[o.key] = defects[o.key].filter(function (r) { return r !== o.rec; });
                 changed.add(o.key);
                 removed.push({ id: id, from: o.code, to: win.code });
-                if (opts.remove) opts.remove(o.key, o.rec);
+                if (opts.remove) opts.remove(o.key, o.rec, win.code, movedHere(win.rec, win.code));
             });
         });
         return { changedKeys: Array.from(changed), removed: removed };
@@ -1517,6 +1535,7 @@
         settleMovedDefects: settleMovedDefects,
         restoreBuriedEdits: restoreBuriedEdits,
         buriedCopyOf: buriedCopyOf,
+        mergeMovedOut: mergeMovedOut,
         mergeNdtDataMaps: mergeNdtDataMaps
     };
 

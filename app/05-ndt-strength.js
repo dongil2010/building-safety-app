@@ -6044,7 +6044,7 @@
      * 도면은 옮길 동 id로 새 파일을 올린다(cloneFloorDrawingsFromSource, 고른 층만) — 원래 동을 지울 때 그 동 파일만 지워지게.
      * 그 밖의 층 단위 기록(메모·평가단위·부재 수·가이드·구조 부재·도면 스타일·출력 범위·회전 등, state의 「건물id_층」 칸)은 복사.
      * 개발자 도구에서 부른다: await bsaMoveFloorsToBuilding(원래id, 옮길id, ['층코드', …], { dryRun: true }) 로 먼저 확인. */
-    const FLOOR_MOVE_KEEP_KEYS = new Set(['deletedDefectIds', 'deletedDefectAt', 'deletedNdtIds', 'deletedNdtAt']);
+    const FLOOR_MOVE_KEEP_KEYS = new Set(['deletedDefectIds', 'deletedDefectAt', 'defectMovedOut', 'deletedNdtIds', 'deletedNdtAt']);
     const FLOOR_MOVE_RECORD_KEYS = ['defects', 'ndtData', 'ndtDisplacementGroups'];
 
     function floorMoveOtherMapKeys(sk) {
@@ -6274,7 +6274,8 @@
             }
             untrackDefectDeletion(dk, c.id);
             trackDefectDeletion(sk, d.id, d);
-            stampDefectFloorMoved(c, dstFloor);
+            stampDefectFloorMoved(c, dstFloor, sk);
+            if (tf) stampPlacedOnNewFloor(c);
             touchDefectUpdatedAt(c);   // 받는 층에 남은 옛 묘비(되돌려 옮긴 경우)보다 나중
             return c;
         });

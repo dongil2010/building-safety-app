@@ -2874,6 +2874,7 @@
         } catch (e) {
             if (e && e.code === 'newer-drawing' && !floorDrawingDrawnAt(docId)) { window._cloudSyncedPdfKeys?.add(docId); return true; }
             console.warn('PDF 원본 서버 업로드 실패:', e);
+            _drawingUploadFails++;
             return false;
         }
     }

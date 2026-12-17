@@ -27,7 +27,7 @@
 
     /** 층 키(「건물id_층」)로 묶인 state 맵 — 서버 층 묶음(writeFloorSyncBundle pack)에 실리는 것만 */
     var FLOOR_MAP_FIELDS = [
-        'defects', 'deletedDefectIds', 'deletedDefectAt',
+        'defects', 'deletedDefectIds', 'deletedDefectAt', 'defectMovedOut',
         'ndtData', 'ndtDisplacementGroups', 'ndtDrawingRefs', 'deletedNdtIds', 'deletedNdtAt',
         'drawingMemos', 'deletedMemoIds', 'deletedMemoAt',
         'sketchMemos', 'deletedSketchIds', 'deletedSketchAt',

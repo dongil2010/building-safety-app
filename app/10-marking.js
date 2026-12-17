@@ -4537,7 +4537,7 @@
                     unitCopies.push(c);
                 } else {
                     untrackDefectDeletion(dk, c.id);
-                    stampDefectFloorMoved(c, dstFc);
+                    stampDefectFloorMoved(c, dstFc, sk);
                 }
                 relabelTransferredLocation(c, srcFc, dstFc);
                 if (!keepNumbers) renumberTransferredDefect(c, u.newMain);

@@ -55,7 +55,7 @@ const app = fs.readFileSync(path.join(__dirname, '..', 'app.js'), 'utf8');
     const phaseSrc = extractFunction(app, '    async function runDrawingUploadPhase(');
     const phase = async (upload, pendingMap) => {
         const st = { map: pendingMap, sched: 0, toasts: [] };
-        const run = new Function('st', 'window', 'PHOTO_SYNC_WAIT_MS', 'let _drawingDrain = null; const readPendingDrawingUploads = () => Object.assign({}, st.map); const scheduleSyncToFirebase = () => { st.sched++; }; const sleepMs = (ms) => new Promise((r) => setTimeout(r, ms)); const console = { warn() {} };\n' + phaseSrc + '\nreturn runDrawingUploadPhase;')(
+        const run = new Function('st', 'window', 'PHOTO_SYNC_WAIT_MS', 'let _drawingDrain = null, _drawingUploadFails = 0, _drawingRetryN = 0; const scheduleDrawingRetry = () => {}; const readPendingDrawingUploads = () => Object.assign({}, st.map); const scheduleSyncToFirebase = () => { st.sched++; }; const sleepMs = (ms) => new Promise((r) => setTimeout(r, ms)); const console = { warn() {} };\n' + phaseSrc + '\nreturn runDrawingUploadPhase;')(
             st, { state: { companyId: 'c', buildings: [] }, showToast: (m) => st.toasts.push(m) }, 50);
         await run(() => upload(st));
         await new Promise((r) => setTimeout(r, 5));

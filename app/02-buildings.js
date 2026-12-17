@@ -4577,6 +4577,9 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         // 이미 숨긴 층도 다시 본다 — 그사이 다른 기기가 도면을 올렸으면 숨김을 푼다
         const floors = window.getBuildingAvailableFloors(bldg, { includeHiddenDrawingless: true }) || [];
         if (!floors.length) return [];
+        const stampOf = (fc) => Math.max(0, ...(window.state.buildings || []).concat(bldg).filter((b) => b && b.id === bldg.id)
+            .map((b) => Number(b.floorPdfUpdatedAt && b.floorPdfUpdatedAt[fc]) || 0));
+        const stampAtStart = new Map(floors.map((f) => [f.floorCode, stampOf(f.floorCode)]));
         let empty = null;
         try {
             empty = await Promise.race([
@@ -4585,7 +4588,8 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             ]);
         } catch (_e) { empty = null; }
         if (!Array.isArray(empty)) return [];
-        const removable = empty.filter((e) => !e.defects && !e.ndt);
+        // 확인하는 사이 다른 기기의 새 도면이 올라온 층은 빼지 않는다
+        const removable = empty.filter((e) => !e.defects && !e.ndt && stampOf(e.floorCode) === stampAtStart.get(e.floorCode));
         const removableSet = new Set(removable.map((e) => e.floorCode));
         const nowHasDrawing = floors.map((f) => f.floorCode)
             .filter((fc) => isDrawinglessFloorHiddenOnThisDevice(bldg.id, fc) && !removableSet.has(fc));
@@ -4606,6 +4610,23 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         return removable.map((e) => e.floorCode);
     }
     window.autoRemoveDrawinglessFloors = autoRemoveDrawinglessFloors;
+
+    /**
+     * 2026-12-17 「도면 없는 층」으로 이 기기에서 숨긴 층에 다른 기기의 도면이 올라왔다(서버 도면 시각이 커짐) — 바로 다시 보인다.
+     * 도면은 건물 정보보다 늦게 올라가서, 그사이 건물에 들어간 기기는 새 층을 숨긴 채 나갔다 들어와야 보였다.
+     */
+    function showFloorsWithNewDrawing(localBldg, serverBldg) {
+        const at = (b, fc) => Number(b && b.floorPdfUpdatedAt && b.floorPdfUpdatedAt[fc]) || 0;
+        const id = serverBldg && serverBldg.id;
+        const back = Object.keys((serverBldg && serverBldg.floorPdfUpdatedAt) || {})
+            .filter((fc) => isDrawinglessFloorHiddenOnThisDevice(id, fc) && at(serverBldg, fc) > at(localBldg, fc));
+        if (!back.length) return;
+        setDrawinglessFloorsHiddenOnThisDevice(id, back, false);
+        setTimeout(() => { // 합치기가 끝난 뒤 층 목록을 다시 그린다
+            const live = (window.state.buildings || []).find((b) => b && b.id === id);
+            if (live && window.state.currentBuildingId === id) populateFloorSelectDropdown(live);
+        }, 0);
+    }
 
     let _drawinglessCheckToken = 0;
     async function markDrawinglessFloorsInEditPreview(bldg, floors) {

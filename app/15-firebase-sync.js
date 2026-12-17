@@ -4666,12 +4666,28 @@
      * 한 번에 하나만 돈다. 끝났을 때 올린 도면이 있으면(도면 시각이 바뀜) 건물 정보를 한 번 더 올려 다른 기기가 새 도면을 받게 한다.
      */
     let _drawingDrain = null;
+    let _drawingUploadFails = 0; // 이번 도면 올리기에서 실패한 PDF·확대용 그림 수(기본 그림은 「올려야 함」 표시가 남는다)
+    let _drawingRetryTimer = null;
+    let _drawingRetryN = 0;
+    /** 못 올린 도면 다시 — 1분 뒤부터 간격을 늘려 최대 10분. 예전엔 PDF·확대용 그림만 실패하면 다음에 무언가 고칠 때까지 안 올라갔다 */
+    function scheduleDrawingRetry() {
+        if (_drawingRetryTimer) return;
+        const wait = Math.min(10 * 60000, 60000 * Math.pow(2, Math.min(4, _drawingRetryN++)));
+        _drawingRetryTimer = setTimeout(() => {
+            _drawingRetryTimer = null;
+            if (!window.state.companyId || navigator.onLine === false || isSyncParked()) return; // 인터넷 복귀·「지금 다시 올리기」가 이어서 올린다
+            scheduleSyncToFirebase({ skipMarkCurrent: true });
+        }, wait);
+    }
     async function runDrawingUploadPhase(upload) {
         if (!_drawingDrain) {
+            _drawingUploadFails = 0;
+            let phaseFailed = false;
             const before = readPendingDrawingUploads();
             const cid = window.state.companyId;
             _drawingDrain = (async () => {
                 try { await upload(); } catch (e) {
+                    phaseFailed = true;
                     console.warn('[도면] 올리기 실패(다음 동기화에서 다시):', e);
                     if (typeof window.bsaKickFirestoreNetworkIfStuck === 'function') window.bsaKickFirestoreNetworkIfStuck(e).catch(() => {});
                 }
@@ -4684,6 +4700,8 @@
                 const addedWhile = Object.keys(after).some((k) => after[k] !== before[k]);
                 if (doneKeys.length && typeof window.showToast === 'function') window.showToast(`도면 ${doneKeys.length}개 층을 서버에 올렸습니다.`, 'success', 3000);
                 if (doneKeys.length || addedWhile || metaLeft) scheduleSyncToFirebase({ skipMarkCurrent: true });
+                if (phaseFailed || _drawingUploadFails || Object.keys(after).some((k) => after[k] === before[k])) scheduleDrawingRetry();
+                else _drawingRetryN = 0;
             })();
         }
         await Promise.race([_drawingDrain, sleepMs(PHOTO_SYNC_WAIT_MS)]);
@@ -5289,6 +5307,7 @@
                 if (window._cloudSyncedTierKeys) window._cloudSyncedTierKeys.delete(docId);
                 ok = false;
                 if (e && e.code === 'newer-drawing') break;
+                _drawingUploadFails++;
             }
         }
         return ok;
@@ -7381,7 +7400,9 @@
             markings: {
                 items,
                 deletedIds: (window.state.deletedDefectIds || {})[floorKey] || [],
-                deletedAt: (window.state.deletedDefectAt || {})[floorKey] || {}
+                deletedAt: (window.state.deletedDefectAt || {})[floorKey] || {},
+                // 이 층에서 다른 층으로 옮겨 나간 마킹 { id: { to, at } }
+                movedOut: (window.state.defectMovedOut || {})[floorKey] || {}
             },
             photos: { urlsById: collectFloorPhotoUrlMap(window.state.defects[floorKey] || []) },
             ndt: {
@@ -7640,10 +7661,11 @@
             window.BSA.structMembers.mergePackIntoState(window.state, floorKey, bundle.structMembers, window.BSA.syncMerge.mergeNdtDataMaps);
             if (floorKey === currentMemoFloorKey()) syncStructLayer();
         }
+        const movedOutNews = mergeMovedOutIntoState(floorKey, markings.movedOut);
         restoreBuriedDefectEdits(bldg, floorCode, defectsBefore);
         settleMovedDefectFloors(bldg, floorCode, (markings.items || []).concat(defectsBefore));
         settleMergedGroups(floorKey);
-        noteMovedAwayCandidates(bldg, floorCode, (defectMerge.revived || {})[floorKey]);
+        noteMovedAwayCandidates(bldg, floorCode, (defectMerge.revived || {})[floorKey], movedOutNews);
         reviveDeletedFloorIfWorkRemains(bldg, floorCode);
         resolveOfflineNoConflicts(bldg, floorCode, markings, ndt, defectsBefore);
     }
@@ -7676,7 +7698,7 @@
             let restored = 0;
             (list || []).forEach((d, i) => {
                 const old = d && d.id && store[d.id];
-                if (!old || old.b !== bldg.id) return;
+                if (!old || old.b !== bldg.id || (old.c && old.c !== window.state.companyId)) return;
                 const next = sm.restoreBuriedEdits(d, old.rec, old.f === floorCode ? null : (r) => relabelTransferredLocation(r, old.f, floorCode));
                 delete store[d.id];
                 touched = true;
@@ -7684,7 +7706,7 @@
             });
             (defectsBefore || []).forEach((d) => {
                 if (!d || !d.id || d.surveyExtra || alive.has(d.id)) return;
-                store[d.id] = { b: bldg.id, f: floorCode, at: Date.now(), rec: sm.buriedCopyOf(d) };
+                store[d.id] = { c: window.state.companyId || '', b: bldg.id, f: floorCode, at: Date.now(), rec: sm.buriedCopyOf(d) };
                 touched = true;
             });
             if (touched) saveBuriedDefects();
@@ -7699,7 +7721,9 @@
 
     // ---- 2026-12-17 이 기기의 수정으로 되살아난 마킹이, 사실은 이 기기가 안 받은 층으로 옮겨진 것인지 확인 ----
     // 동기화는 보는 층·고친 층만 서버에서 읽어, 옮긴 층을 모르는 기기는 원래 층에 마킹을 되살려 두 층에 겹쳤다.
-    // 되살아난 마킹이 있을 때만(드묾) 같은 건물의 다른 층을 서버에서 찾아본다. { 마킹 id: { b, f, at } } — 앱을 껐다 켜도 남는다
+    // 떠난 층에 남은 「옮겨 나감」 기록(markings.movedOut)이 있으면 그 층 하나만 읽는다 — 아직 안 올라왔으면 기다렸다 다시(nx·n, 14일까지).
+    // 기록이 없으면(옛 버전이 옮겼거나 그냥 삭제) 되살아난 마킹만 같은 건물의 다른 층을 한 번 찾아본다.
+    // { 마킹 id: { c: 회사, b, f, to?, at, n?, nx? } } — 앱을 껐다 켜도 남는다
     const MOVED_AWAY_KEY = 'bsa_moved_away_check_v1';
     let _movedAwayTimer = null;
     let _movedAwayRunning = false;
@@ -7709,12 +7733,41 @@
     function writeMovedAwayQueue(q) {
         try { localStorage.setItem(MOVED_AWAY_KEY, JSON.stringify(q)); } catch (_e) { /* ignore */ }
     }
-    function noteMovedAwayCandidates(bldg, floorCode, revived) {
-        const alive = new Set(((window.state.defects || {})[`${bldg.id}_${floorCode}`] || []).map((d) => d && d.id));
-        const ids = (revived || []).filter((r) => r.keptLocal && alive.has(r.id)).map((r) => r.id);
+    /** 서버 층의 「옮겨 나감」 기록을 합친다. 반환: 이 기기가 몰랐던 서버 기록 { id: { to, at } } */
+    function mergeMovedOutIntoState(floorKey, remote) {
+        const mine = (window.state.defectMovedOut || {})[floorKey] || {};
+        const news = {};
+        Object.keys(remote || {}).forEach((id) => {
+            const e = remote[id];
+            if (e && e.to && !(mine[id] && mine[id].to === e.to && mine[id].at === e.at)) news[id] = e;
+        });
+        if (Object.keys(news).length) {
+            if (!window.state.defectMovedOut) window.state.defectMovedOut = {};
+            window.state.defectMovedOut[floorKey] = window.BSA.syncMerge.mergeMovedOut(mine, remote);
+        }
+        return news;
+    }
+    /** 이 기기에서 그 마킹이 들어 있는 층 코드들 */
+    function floorsHoldingDefect(bldgId, id) {
+        const pre = `${bldgId}_`;
+        return Object.keys(window.state.defects || {}).filter((k) => k.startsWith(pre)
+            && (window.state.defects[k] || []).some((d) => d && d.id === id)).map((k) => k.slice(pre.length));
+    }
+    function noteMovedAwayCandidates(bldg, floorCode, revived, movedOutNews) {
+        const known = (window.state.defectMovedOut || {})[`${bldg.id}_${floorCode}`] || {};
+        const found = {};
+        (revived || []).forEach((r) => { if (r.keptLocal) found[r.id] = known[r.id] ? known[r.id].to : ''; });
+        Object.keys(movedOutNews || {}).forEach((id) => { found[id] = movedOutNews[id].to; });
+        const ids = Object.keys(found).filter((id) => {
+            const held = floorsHoldingDefect(bldg.id, id);
+            return found[id] ? held.length && !held.includes(found[id]) : held.includes(floorCode);
+        });
         if (!ids.length) return;
         const q = readMovedAwayQueue();
-        ids.forEach((id) => { q[id] = { b: bldg.id, f: floorCode, at: Date.now() }; });
+        ids.forEach((id) => {
+            q[id] = { c: window.state.companyId || '', b: bldg.id, f: floorCode, at: Date.now() };
+            if (found[id]) q[id].to = found[id];
+        });
         writeMovedAwayQueue(q);
         scheduleMovedAwayRecheck(3000);
     }
@@ -7736,15 +7789,39 @@
                 byBldg.get(v.b).push([id, v]);
             });
             const done = [];
+            const later = []; // 옮긴 층이 아직 안 올라왔거나 또 옮겨 간 것 — [id, 예전 값, 새 값]
             let failed = false;
+            const now = Date.now();
             for (const [bid, rows] of byBldg) {
                 const live = () => (window.state.buildings || []).find((b) => b && b.id === bid);
-                if (!live()) { // 다른 회사로 들어와 있거나 지운 건물 — 한 달 뒤 버린다
+                if (!live() || rows.some((r) => r[1].c && r[1].c !== window.state.companyId)) { // 다른 회사로 들어와 있거나 지운 건물 — 한 달 뒤 버린다
                     rows.forEach((r) => { if (Date.now() - r[1].at > 30 * 24 * 3600 * 1000) done.push(r); });
                     continue;
                 }
-                const here = (id, f) => ((window.state.defects || {})[`${bid}_${f}`] || []).some((d) => d && d.id === id);
-                const want = rows.filter(([id, v]) => here(id, v.f));
+                const marked = rows.filter((r) => r[1].to);
+                for (const row of marked) {
+                    const [id, v] = row;
+                    if (v.nx > now) continue;
+                    const held = floorsHoldingDefect(bid, id);
+                    if (!held.length || held.includes(v.to) || now - v.at > 14 * 24 * 3600 * 1000) { done.push(row); continue; }
+                    let bundle = null;
+                    try { bundle = await readFloorBundleStrict(live(), v.to); } catch (e) { failed = true; console.warn('[층 이동] 층 확인 실패:', v.to, e); continue; }
+                    const mk = (bundle && bundle.markings) || {};
+                    const next = mk.movedOut && mk.movedOut[id];
+                    if ((mk.items || []).some((d) => d && d.id === id)) {
+                        if (live()) mergeFloorBundleIntoState(live(), v.to, bundle); // 합치면서 settleMovedDefectFloors가 한 층으로 정리
+                        done.push(row);
+                    } else if (next && next.to !== v.to && !held.includes(next.to)) {
+                        later.push([id, v, Object.assign({}, v, { to: next.to, n: 0, nx: 0 })]); // 거기서 또 옮겨 감
+                    } else if ((mk.deletedIds || []).includes(id)) {
+                        done.push(row); // 옮긴 층에서 지웠거나 되돌려 옮김
+                    } else {
+                        const n = (v.n || 0) + 1;
+                        later.push([id, v, Object.assign({}, v, { n, nx: now + Math.min(60, Math.pow(2, n - 1)) * 60000 })]);
+                    }
+                }
+                const scan = rows.filter((r) => !r[1].to);
+                const want = scan.filter(([id, v]) => floorsHoldingDefect(bid, id).includes(v.f));
                 let ok = true;
                 if (want.length) {
                     await runPool(buildingFloorCodesForBackup(live()), FLOOR_READ_CONCURRENCY, async (code) => {
@@ -7757,13 +7834,14 @@
                         } catch (e) { ok = false; console.warn('[층 이동] 층 확인 실패:', code, e); }
                     });
                 }
-                if (ok) done.push(...rows); else failed = true;
+                if (ok) done.push(...scan); else failed = true;
             }
             const q = readMovedAwayQueue();
             done.forEach(([id, v]) => { if (q[id] && q[id].at === v.at) delete q[id]; });
+            later.forEach(([id, v, nv]) => { if (q[id] && q[id].at === v.at) q[id] = nv; });
             writeMovedAwayQueue(q);
             if (done.length) saveStateToLocalStorage();
-            if (failed) scheduleMovedAwayRecheck(60000);
+            if (failed || later.length) scheduleMovedAwayRecheck(60000);
         } finally { _movedAwayRunning = false; }
     }
 
@@ -7775,7 +7853,7 @@
             const res = sm.settleMovedDefects(window.state.defects, `${bldg.id}_`, floorCode, incoming, {
                 photoCache: window._photoCache,
                 relabel: (d, from, to) => relabelTransferredLocation(d, from, to),
-                remove: (key, rec) => trackDefectDeletion(key, rec.id, rec)
+                remove: (key, rec, to, at) => { trackDefectDeletion(key, rec.id, rec); noteDefectMovedOut(key, rec.id, to, at); }
             });
             if (!res.changedKeys.length) return;
             seedDefectContentSnaps(window.state.defects, res.changedKeys);

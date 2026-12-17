@@ -214,7 +214,30 @@ function testWiring() {
     assert.ok(extractFunction(app, 'async function runOfflineReturnSync(').includes('runPhotoPhaseWithinBudget('), '오프라인 복귀도 층 올리기를 막지 않음');
 }
 
+// 도면 올리기 실패 → 몇 분 안에 다시. 다 올라갔으면 예약하지 않는다
+async function testDrawingRetry() {
+    const run = async (fail) => {
+        let pend = { k: 1000 }; const timers = []; let syncs = 0;
+        const env = {
+            window: { state: { companyId: 'c', buildings: [] } }, navigator: { onLine: true }, console: { warn() {} }, isSyncParked: () => false,
+            readPendingDrawingUploads: () => Object.assign({}, pend), scheduleSyncToFirebase: () => { syncs++; }, sleepMs: () => new Promise(() => {}),
+            setTimeout: (fn, ms) => { timers.push({ fn, ms }); return 1; }, PHOTO_SYNC_WAIT_MS: 1
+        };
+        const mod = new Function(...Object.keys(env), 'let _drawingDrain=null,_drawingUploadFails=0,_drawingRetryTimer=null,_drawingRetryN=0;'
+            + extractFunction(app, 'function scheduleDrawingRetry(') + extractFunction(app, 'async function runDrawingUploadPhase(')
+            + ';return { go: runDrawingUploadPhase, bump: () => { _drawingUploadFails++; } };')(...Object.values(env));
+        await mod.go(async () => { if (fail === 'pdf') mod.bump(); if (fail !== 'raster') pend = {}; if (fail === 'throw') throw new Error('x'); });
+        const before = syncs; timers.forEach((t) => t.fn());
+        return [timers.map((t) => t.ms), syncs - before];
+    };
+    assert.deepStrictEqual(await run('raster'), [[60000], 1]);
+    assert.deepStrictEqual(await run('pdf'), [[60000], 1], 'PDF만 실패해도');
+    assert.deepStrictEqual(await run('throw'), [[60000], 1]);
+    assert.deepStrictEqual(await run(''), [[], 0]);
+}
+
 (async () => {
+    await testDrawingRetry();
     await testPool();
     await testBudget();
     await testStallGuard();
