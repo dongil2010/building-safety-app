@@ -122,13 +122,21 @@ assert.ok(/j\.confirmPhoto\(photoId\)/.test(fnBody('function markPhotoOnStorage(
 const w = fnBody('async function writeFloorSyncBundle(');
 const markAt = w.indexOf('syncJournal().mark()');
 const writeAt = w.indexOf('await writeChunkedPdfToDocRef(');
-const confAt = w.indexOf('j.confirmFloor(floorKey, journalSeq, ids)');
+// 2026-12-17 마무리를 finishFloorUploaded로 뺐다 — 쓰기가 끝난 뒤, 또는 서버에 이미 다 있는 것을 확인한 뒤에만 부른다
+const confAt = w.indexOf('finishFloorUploaded(floorKey, {');
+const fin = fnBody('function finishFloorUploaded(');
+assert.ok(fin.includes('j.confirmFloor(floorKey, journalSeq, ids)'), '마무리에서 올라감 처리');
+assert.strictEqual(app.split('finishFloorUploaded(').length - 1, 3, '부르는 곳은 쓰기 뒤·서버와 같음 확인 뒤 두 곳뿐');
+const same = fnBody('function finishFloorIfAlreadyOnServer(');
+assert.ok(same.indexOf('if (!guard.packOnServer(pack, proof)) return false;') > 0 && same.indexOf('if (!guard.packOnServer(pack, proof)) return false;') < same.indexOf('finishFloorUploaded('), '서버와 같을 때만 쓰지 않고 끝냄');
+assert.ok(same.indexOf('syncJournal().mark()') < same.indexOf('buildFloorPack('), '여기도 묶음 만들기 전에 순번');
 assert.ok(markAt > 0 && markAt < w.indexOf('buildFloorPack('), '묶음 만들기 전에 순번');
 assert.ok(writeAt > 0 && confAt > writeAt, '서버 쓰기가 끝난 뒤에만 올라감');
-assert.ok(/res\.remaining && !changedDuringWrite\) redirtyFloorChangedDuringWrite\(/.test(w) && /if \(changedDuringWrite\) redirtyFloorChangedDuringWrite\(/.test(w) && /if \(n <= 2\) \{ markFloorKeyDirty\(floorKey\); return; \}/.test(fnBody('function redirtyFloorChangedDuringWrite(')), '업로드 중 고친 것은 다시 올림(1분에 2번까지 — 끝없는 다시 올리기 방지)');
+assert.ok(/res\.remaining && !changedDuringWrite\) redirtyFloorChangedDuringWrite\(/.test(fin) && /if \(changedDuringWrite\) redirtyFloorChangedDuringWrite\(/.test(fin) && /if \(n <= 2\) \{ markFloorKeyDirty\(floorKey\); return; \}/.test(fnBody('function redirtyFloorChangedDuringWrite(')), '업로드 중 고친 것은 다시 올림(1분에 2번까지 — 끝없는 다시 올리기 방지)');
 const sync = fnBody('async function syncStateToFirebase(');
 assert.ok(sync.includes("syncProgressFail(floorKey, '서버에서 층을 읽지 못함"), '읽기 실패 표시');
-assert.ok(sync.includes("syncProgressFail(floorKey, '다른 기기가 같은 층을"), 'rev 충돌 표시');
+assert.ok(sync.includes("'다른 기기가 같은 층을 올리는 중 — 합친 뒤 다시'"), 'rev 충돌 표시');
+assert.ok(sync.includes("noServer ? '서버에서 층을 확인하지 못함"), '서버를 못 읽은 것은 다른 기기 탓으로 안내하지 않음');
 assert.ok(sync.includes("syncProgressFail(k, '사진 업로드 실패"), '사진 실패 표시');
 assert.ok(sync.includes("syncProgressFail('sync'"), '동기화 오류 표시');
 assert.ok(sync.indexOf('syncProgressBegin()') > sync.indexOf('_syncInFlight = true;'));

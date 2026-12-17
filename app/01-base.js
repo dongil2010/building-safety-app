@@ -3317,10 +3317,31 @@ document.addEventListener('DOMContentLoaded', () => {
             void flushLocalPhotoPersistBeforeUnload();
         }
     });
+    /**
+     * 앱을 닫거나 새로고침할 때의 저장 — 마지막 저장 뒤 바뀐 것이 있을 때만 올리기를 예약한다.
+     * 2026-12-17 예전엔 닫을 때마다 보고 있던 층이 「올릴 것」으로 기기에 적혀, 아무것도 안 고쳤어도 다음 접속 때
+     * 「도면·메모 변경 0/1」로 다시 올라갔다(서버 응답이 늦으면 실패 안내까지 떴다).
+     */
+    function saveStateOnLeave() {
+        const key = getLocalStorageStateKey(_activeLocalStateCompanyId);
+        const SAVED_AT = /^."__savedAt":(\d+)/;
+        const read = () => { try { return localStorage.getItem(key) || ''; } catch (_e) { return ''; } };
+        const before = read();
+        const startedAt = Date.now();
+        const prevSuppress = _suppressSyncOnSave;
+        _suppressSyncOnSave = true;
+        try { saveStateToLocalStorage(); } finally { _suppressSyncOnSave = prevSuppress; }
+        if (prevSuppress) return;
+        const after = read();
+        const saved = Number((after.match(SAVED_AT) || [])[1]) >= startedAt; // 저장 공간이 차서 못 썼으면 바뀐 것으로 본다
+        if (saved && after.replace(SAVED_AT, '') === before.replace(SAVED_AT, '')) return;
+        if (typeof scheduleSyncToFirebase === 'function') scheduleSyncToFirebase();
+        if (window.state.uid && typeof scheduleSyncUserDefectPinPresets === 'function') scheduleSyncUserDefectPinPresets();
+    }
     window.addEventListener('pagehide', () => {
         try {
             if (typeof flushDefectAutoApply === 'function') flushDefectAutoApply();
-            if (typeof saveStateToLocalStorage === 'function') saveStateToLocalStorage();
+            saveStateOnLeave();
         } catch (_e) { /* ignore */ }
     });
 

@@ -221,7 +221,7 @@
         _kickPendingAt = now;
         const g = syncGate();
         if (g && !g.autoAllowed()) return;
-        if ((_dirtyFloorKeys.size || pendingDrawingUploadKeys().length > 0) && !_syncRetryTimer && !_syncInFlight && typeof scheduleSyncToFirebase === 'function') {
+        if ((_dirtyFloorKeys.size || pendingDrawingUploadKeys().length > 0 || hasRootSyncPending()) && !_syncRetryTimer && !_syncInFlight && typeof scheduleSyncToFirebase === 'function') {
             scheduleSyncToFirebase({ skipMarkCurrent: true });
         }
         const j = typeof syncJournal === 'function' ? syncJournal() : null;
@@ -292,7 +292,7 @@
         const delay = R ? R.backoffMs(2, { baseMs: 5000, capMs: 60000 }) : 20000;
         _otherTabRetryTimer = setTimeout(() => {
             _otherTabRetryTimer = null;
-            if (_dirtyFloorKeys.size && navigator.onLine !== false && !isSyncParked()) syncStateToFirebase();
+            if ((_dirtyFloorKeys.size || hasRootSyncPending()) && navigator.onLine !== false && !isSyncParked()) syncStateToFirebase();
         }, delay);
     }
     let _photoFetchQuotaPausedUntil = 0;
@@ -795,25 +795,63 @@
      * 넘으면 unavailable로 실패시켜 연결을 다시 붙이고 재시도한다. 느린 통신에서 큰 층을 받다 끊기지 않게, 이어서 넘을 때마다 두 배로(최대 2분).
      */
     const FS_READ_TIMEOUT_MS = 20000;
+    const FS_STORAGE_WAIT_MAX_MS = 180000;
+    const FS_PROBE_MS = 5000;
     let _fsReadTimeouts = 0;
+    /**
+     * 2026-12-17 「서버 응답 없음」이 정말 서버·연결 탓인지 가린다. 같이 부르면 한 번만 확인한다.
+     *  'storage' 이 기기 저장소가 바쁨 — Firestore는 읽기·잠금·연결 끊기까지 모두 기기 저장소를 거치는 한 줄로 처리해서,
+     *            저장소가 막히면(앱을 여러 탭으로 열어 둠·큰 자료 저장 중) 서버가 멀쩡해도 전부 같이 멈춘다. 기다리면 이어진다.
+     *  'network' 서버까지 직접 물어봐도 답이 없음 — 인터넷이 느리거나 막힘. 연결을 끊었다 붙이면 받던 것까지 끊겨 더 나빠진다.
+     *  'stuck'   둘 다 멀쩡한데 앱의 서버 연결만 굳음 — 이때만 다시 붙인다.
+     */
+    let _fsDiagnosis = null;
+    function diagnoseFirestoreStall() {
+        if (_fsDiagnosis) return _fsDiagnosis;
+        const within = (p) => Promise.race([p, new Promise((r) => setTimeout(() => r(false), FS_PROBE_MS))]);
+        const probe = db.collection('safety_app').doc('_probe');
+        // 기기에만 묻는 읽기 — 없는 문서라 곧바로 「없음」 오류가 오면 정상
+        const storageOk = within((probe.__bsaGet || probe.get).call(probe, { source: 'cache' }).then(() => true, () => true));
+        // 권한이 없어 거절되는 답이라도 오면 서버까지 닿는 것이다
+        const serverOk = within(fetch('https://firestore.googleapis.com/v1/projects/' + firebaseConfig.projectId
+            + '/databases/(default)/documents/safety_app/_probe', { mode: 'no-cors', cache: 'no-store' }).then(() => true, () => false));
+        _fsDiagnosis = Promise.all([storageOk, serverOk]).then(([s, n]) => (!s ? 'storage' : (!n ? 'network' : 'stuck')));
+        _fsDiagnosis.then((why) => console.info('[Firestore] 응답이 늦은 이유:', why));
+        setTimeout(() => { _fsDiagnosis = null; }, FS_PROBE_MS + 3000);
+        return _fsDiagnosis;
+    }
+    const FS_STALL_TEXT = {
+        storage: '이 기기 저장소가 바빠 기다리는 중 — 앱이 여러 탭·창에 열려 있으면 하나만 남겨 주세요',
+        network: '인터넷이 느리거나 막혀 서버 응답이 늦음',
+        stuck: '서버 연결이 굳어 다시 연결함'
+    };
     function installFirestoreTimeouts() {
         if (!db || db.__bsaTimeouts) return;
         db.__bsaTimeouts = true;
         const guard = (run, label) => {
             const ms = Math.min(120000, FS_READ_TIMEOUT_MS * Math.pow(2, Math.min(3, _fsReadTimeouts)));
             let timer = null;
+            let settled = false;
             const started = Date.now();
             const timeout = new Promise((_, reject) => {
-                timer = setTimeout(() => {
-                    // 화면이 꺼져 타이머가 늦게 온 것은 굳은 것으로 세지 않는다
-                    if (Date.now() - started < ms * 2) _fsReadTimeouts++;
-                    const e = new Error('서버 응답 없음(' + label + ') — Failed to get document from server');
+                const arm = (wait) => { const due = Date.now() + wait; timer = setTimeout(() => onTimer(due), wait); };
+                const onTimer = async (due) => {
+                    // 화면이 꺼졌다 켜지거나 앱이 잠깐 멈추면 답이 와 있어도 타이머가 먼저 울린다 — 답을 처리할 틈을 준다
+                    if (Date.now() - due > 3000) { arm(10000); return; }
+                    let why = 'stuck';
+                    try { why = await diagnoseFirestoreStall(); } catch (_e) { /* 모르면 예전처럼 */ }
+                    if (settled) return;
+                    if (why === 'storage' && Date.now() - started < FS_STORAGE_WAIT_MAX_MS) { arm(10000); return; }
+                    if (why !== 'storage') _fsReadTimeouts++;
+                    const e = new Error('서버 응답 없음(' + label + ') — ' + (FS_STALL_TEXT[why] || 'Failed to get document from server'));
                     e.code = 'unavailable';
-                    kickFirestoreNetworkIfStuck(e).catch(() => {});
+                    e.stall = why;
+                    if (why === 'stuck') kickFirestoreNetworkIfStuck(e).catch(() => {});
                     reject(e);
-                }, ms);
+                };
+                arm(ms);
             });
-            return Promise.race([run.then((v) => { _fsReadTimeouts = 0; return v; }), timeout]).finally(() => clearTimeout(timer));
+            return Promise.race([run.then((v) => { _fsReadTimeouts = 0; return v; }), timeout]).finally(() => { settled = true; clearTimeout(timer); });
         };
         const wrapGet = (proto, label) => {
             if (!proto || proto.__bsaGet || typeof proto.get !== 'function') return;
@@ -836,9 +874,12 @@
         if (!db || !e || String(e.code || '') !== 'unavailable') return false;
         if (typeof navigator !== 'undefined' && navigator.onLine === false) return false;
         if (typeof db.disableNetwork !== 'function' || typeof db.enableNetwork !== 'function') return false;
-        const now = Date.now();
-        if (now - _fsKickAt < 30000) return false;
-        _fsKickAt = now;
+        if (Date.now() - _fsKickAt < 30000) return false;
+        // 2026-12-17 연결만 굳었을 때만 — 다시 붙이면 진행 중이던 다른 읽기가 모두 끊긴다. 인터넷이 느리거나 기기 저장소가 바쁜 때 하면 더 나빠진다
+        let why = 'stuck';
+        try { why = await diagnoseFirestoreStall(); } catch (_e) { /* 모르면 예전처럼 */ }
+        if (why !== 'stuck' || Date.now() - _fsKickAt < 30000) return false;
+        _fsKickAt = Date.now();
         try {
             console.info('[Firestore] 서버 연결이 굳음 — 다시 연결합니다');
             await db.disableNetwork();
@@ -6637,7 +6678,7 @@
             if (typeof flushLocalPhotoPersistBeforeUnload === 'function') {
                 try { await flushLocalPhotoPersistBeforeUnload(); } catch (_e) { /* ignore */ }
             }
-            try { if (typeof saveStateToLocalStorage === 'function') saveStateToLocalStorage(); } catch (_e) { /* ignore */ }
+            try { if (typeof saveStateOnLeave === 'function') saveStateOnLeave(); } catch (_e) { /* ignore */ }
             try { persistDirtyFloorKeys(); } catch (_e) { /* ignore */ }
         }
     };
@@ -6696,7 +6737,7 @@
         const keep = new Set();
         const curB = window.state && window.state.currentBuildingId;
         const curF = window.state && window.state.currentFloor;
-        if (curB && curF) keep.add(`${curB}_${curF}`);
+        if (curB && curF && _dirtyFloorKeys.has(`${curB}_${curF}`)) keep.add(`${curB}_${curF}`); // 보고 있는 층 먼저
         if (curB) {
             Array.from(_dirtyFloorKeys).forEach((k) => {
                 if (String(k).startsWith(curB + '_') && keep.size < MAX) keep.add(k);
@@ -6899,8 +6940,93 @@
         return db.collection('safety_app').doc(getCompanyDocId()).collection('bulkData').doc('defectsAndNdt');
     }
 
+    /**
+     * 지금 층을 「올릴 것」으로 — 마지막으로 서버와 같았던 내용과 다를 때만. 반환: 올릴 것이면 true.
+     * 2026-12-17 예전엔 무엇을 저장하든(도면 회전값·화면 설정·건물 정보) 보고 있던 층을 무조건 찍었다 — 안 고친 층이 접속할 때마다
+     * 「도면·메모 변경」으로 올라가고, 그동안 남의 수정을 안 받고, 기기끼리 같은 층을 두고 서로 기다렸다.
+     */
     function markCurrentFloorDirty() {
-        markFloorKeyDirty(currentInspectionFloorKey());
+        const key = currentInspectionFloorKey();
+        if (!key) return false;
+        if (!floorNeedsUpload(key)) return false;
+        markFloorKeyDirty(key);
+        return true;
+    }
+
+    /** 층 → 마지막으로 서버와 같았던 내용의 지문(js/core/floor-sync-guard.js createSyncedSigs) */
+    let _floorSyncedSigs = null;
+    function floorSyncedSigs() {
+        const g = window.BSA && window.BSA.floorSyncGuard;
+        if (!_floorSyncedSigs && g && typeof g.createSyncedSigs === 'function') {
+            _floorSyncedSigs = g.createSyncedSigs({
+                storage: localStorage,
+                storageKey: () => 'bsa_floor_synced_sig_v1_' + (_activeLocalStateCompanyId || '')
+            });
+        }
+        return _floorSyncedSigs;
+    }
+    /** 올릴 것이 있는 층인가. 확실히 서버와 같을 때만 false — 모르면 true(빠뜨리는 것보다 한 번 더 올리는 쪽이 안전) */
+    function floorNeedsUpload(floorKey) {
+        if (!floorKey) return false;
+        if (_dirtyFloorKeys.has(floorKey) || floorHasJournalPending(floorKey)) return true;
+        try {
+            const bldg = findBuildingForFloorKey(floorKey);
+            const code = floorCodeFromFloorKey(floorKey, bldg);
+            const store = floorSyncedSigs();
+            if (!bldg || !code || !store) return true;
+            const known = store.get(floorKey);
+            const { pack } = buildFloorPack(bldg, code);
+            if (!known) return floorBundleHasContent(pack);   // 빈 층은 올릴 것이 없다
+            return floorSyncedMark(bldg, code, floorPackSigSafe(pack)) !== known;
+        } catch (e) {
+            console.warn('[동기화] 층 변경 여부 확인 실패 — 올릴 것으로 봄:', floorKey, e);
+            return true;
+        }
+    }
+    function floorPackSigSafe(pack) {
+        const g = window.BSA && window.BSA.floorSyncGuard;
+        return g && typeof g.floorPackSig === 'function' ? g.floorPackSig(pack) : '';
+    }
+    /** 기억할 값 = 내용 지문 + 서버 층 칸. 현장명·회차·동을 바꿔 칸이 달라지면 새 칸엔 아직 없으니 올려야 한다 */
+    function floorSyncedMark(bldg, floorCode, sig) {
+        const ref = getFloorScopeRef(bldg, floorCode);
+        return (sig && ref) ? sig + '@' + window.BSA.floorSyncGuard.hashText(ref.path) : '';
+    }
+    function rememberFloorSynced(bldg, floorCode, sig) {
+        try {
+            const s = floorSyncedSigs();
+            if (s) s.set(`${bldg.id}_${floorCode}`, floorSyncedMark(bldg, floorCode, sig));
+        } catch (_e) { /* 기억 실패 — 한 번 더 올릴 뿐 */ }
+    }
+    function forgetFloorSynced(bldg, floorCode) {
+        try { const s = floorSyncedSigs(); if (s) s.drop(`${bldg.id}_${floorCode}`); } catch (_e) { /* ignore */ }
+    }
+    /** 서버 층 묶음을 합친 뒤: 이 기기와 같으면 「서버와 같음」으로 기억하고, 다르면(서버에서 무언가 빠짐 등) 잊어서 다음 저장 때 올린다 */
+    function rememberIfSameAsServer(bldg, floorCode, proof) {
+        try {
+            if (!proof) return;
+            if (floorPackSigSafe(buildFloorPack(bldg, floorCode).pack) === proof.sig) rememberFloorSynced(bldg, floorCode, proof.sig);
+            else forgetFloorSynced(bldg, floorCode);
+        } catch (_e) { /* ignore */ }
+    }
+
+    /**
+     * 층은 그대로인데 건물 정보·설정만 바뀐 저장 — 예전엔 층을 같이 「올릴 것」으로 찍은 덕에 오프라인·앱 종료 뒤에도 이어서 올라갔다.
+     * 이제 층을 찍지 않으니 「회사 문서 올릴 것 있음」을 따로 적어 둔다. 회사 문서 쓰기가 성공하면 지운다.
+     */
+    let _rootSyncSeq = 0;
+    function rootSyncPendingKey() { return 'bsa_root_sync_pending_v1_' + (_activeLocalStateCompanyId || ''); }
+    function noteRootSyncPending() {
+        _rootSyncSeq++;
+        try { localStorage.setItem(rootSyncPendingKey(), '1'); } catch (_e) { /* ignore */ }
+    }
+    function hasRootSyncPending() {
+        try { return localStorage.getItem(rootSyncPendingKey()) === '1'; } catch (_e) { return false; }
+    }
+    /** seq: 올리기를 시작할 때의 번호 — 올리는 동안 또 저장했으면 남긴다 */
+    function clearRootSyncPending(seq) {
+        if (seq !== _rootSyncSeq) return;
+        try { localStorage.removeItem(rootSyncPendingKey()); } catch (_e) { /* ignore */ }
     }
 
     function collectFloorPhotoUrlMap(defectsArr) {
@@ -7209,7 +7335,7 @@
             const b = await readFloorSyncBundle(bldg, floorCode, { knownMissing: {} });
             return { bundle: b, rev: guard.revOf(data), exists: true };
         }
-        return { bundle: Object.assign({ fromLegacy: false }, bundleFromPackObject(obj)), rev: guard.revOf(data), exists: true };
+        return { bundle: Object.assign({ fromLegacy: false }, bundleFromPackObject(obj)), rev: guard.revOf(data), exists: true, proof: typeof guard.floorServerProof === 'function' ? guard.floorServerProof(obj) : null };
     }
 
     /** 쓰기 직전 서버 층 버전만 확인(서버에서만) */
@@ -7307,11 +7433,38 @@
             return;
         }
         const sentJson = JSON.stringify(pack);
+        const sentSig = floorPackSigSafe(pack); // 쓰는 동안 화면에서 바뀔 수 있어 지금 만든다
         await writeChunkedPdfToDocRef(floorRef, sentJson, {
             syncLease: firebase.firestore.FieldValue.delete(),
             // 2026-10-16 층 버전 — 쓸 때마다 서버가 1 올림(읽은 뒤 바뀌었는지 비교용). updatedAt은 서버 시각으로 이미 기록됨
             syncRev: firebase.firestore.FieldValue.increment(1)
         });
+        rememberFloorSynced(bldg, floorCode, sentSig);
+        // 2026-12-16 쓰는 동안 화면에서 바뀐 것이 있으면(메모·도형처럼 일지에 안 적히는 것도) 다시 올린다
+        let changedDuringWrite = false;
+        try { changedDuringWrite = JSON.stringify(buildFloorPack(bldg, floorCode).pack) !== sentJson; } catch (_e) { changedDuringWrite = true; }
+        finishFloorUploaded(floorKey, { pack, items, offlineSent, journalSeq, changedDuringWrite });
+    }
+
+    /**
+     * 2026-12-17 이 기기 층에 서버에 없는 것이 하나도 없으면 쓰지 않고 「올라감」으로 끝낸다. 반환: 그렇게 끝냈으면 true.
+     * proof: 합치기 전에 만든 서버 층의 기억(readFloorBundleForSync). 옛 방식 문서·빈 문서는 기억이 없어 예전처럼 쓴다.
+     */
+    function finishFloorIfAlreadyOnServer(bldg, floorCode, proof) {
+        const guard = window.BSA && window.BSA.floorSyncGuard;
+        if (!proof || !guard || typeof guard.packOnServer !== 'function') return false;
+        const floorKey = `${bldg.id}_${floorCode}`;
+        const journalSeq = (typeof syncJournal === 'function' && syncJournal()) ? syncJournal().mark() : 0;
+        const { pack, items, offlineSent } = buildFloorPack(bldg, floorCode);
+        if (!guard.packOnServer(pack, proof)) return false;
+        rememberFloorSynced(bldg, floorCode, proof.sig);
+        finishFloorUploaded(floorKey, { pack, items, offlineSent, journalSeq, changedDuringWrite: false });
+        return true;
+    }
+
+    /** 층이 서버에 있는 것이 확인된 뒤 마무리 — 「올릴 것」 표시·오프라인 수정 표시·일지 정리 */
+    function finishFloorUploaded(floorKey, done) {
+        const { pack, items, offlineSent, journalSeq, changedDuringWrite } = done;
         // 올라갔다 — 이번에 실은 오프라인 수정 표시만 지운다(쓰는 동안 또 고친 것은 남김)
         if (offlineSent.size) {
             (window.state.defects[floorKey] || []).forEach((d) => {
@@ -7320,9 +7473,6 @@
         }
         _dirtyFloorKeys.delete(floorKey);
         persistDirtyFloorKeys();
-        // 2026-12-16 쓰는 동안 화면에서 바뀐 것이 있으면(메모·도형처럼 일지에 안 적히는 것도) 다시 올린다
-        let changedDuringWrite = false;
-        try { changedDuringWrite = JSON.stringify(buildFloorPack(bldg, floorCode).pack) !== sentJson; } catch (_e) { changedDuringWrite = true; }
         if (changedDuringWrite) redirtyFloorChangedDuringWrite(floorKey);
         // 2026-10-19 서버가 층 묶음 저장을 확인했다 → 실린 변경만 「올라감」. 묶음을 만든 뒤 또 고친 것은 남겨 다시 올린다
         if (typeof noteServerDefectIds === 'function') noteServerDefectIds(floorKey, items);
@@ -7588,7 +7738,8 @@
         return changes;
     }
 
-    async function applyFloorBundleToState(bldg, floorCode, bundle) {
+    /** proof(선택): 합치기 전에 만든 서버 층의 기억 — 합친 뒤 이 기기와 같으면 「올릴 것 없음」으로 기억한다 */
+    async function applyFloorBundleToState(bldg, floorCode, bundle, proof) {
         if (!bldg || !bldg.id || !floorCode || !bundle) return;
         const floorKeyForGuard = `${bldg.id}_${floorCode}`;
         // 오프라인 편집이 아직 서버에 안 올라간 층: 원격 스냅샷이 더 신선한 로컬을 덮지 않게 스킵
@@ -7602,6 +7753,7 @@
             return;
         }
         mergeFloorBundleIntoState(bldg, floorCode, bundle);
+        rememberIfSameAsServer(bldg, floorCode, proof);
         await hydrateCurrentBuildingDefectPhotosIntoState();
         if (_syncInFlight) return;
         _suppressSyncOnSave = true;
@@ -7689,6 +7841,7 @@
             if (!isStillCurrent()) return;
             if (doc && doc.metadata && doc.metadata.hasPendingWrites) return;
             if (!doc || !doc.exists) {
+                forgetFloorSynced(bldg, floorCode); // 서버에 층이 없다 — 이 기기에 있으면 다음 저장 때 올린다
                 // 2026-12-11 동 이름 변경으로 칸이 옮겨진 건물 — 예전 칸에 자료가 있으면 고정하고 다시 구독
                 try {
                     if (await recoverMovedFloorScope(bldg, floorCode)) {
@@ -7737,7 +7890,9 @@
             _lastFloorSnapPath = path;
                 const bundle = Object.assign({ fromLegacy: false }, bundleFromPackObject(parsed));
                 _lastFloorBundle = bundle;
-                await applyFloorBundleToState(bldg, floorCode, bundle);
+                const guardApi = window.BSA && window.BSA.floorSyncGuard;
+                const proof = guardApi && typeof guardApi.floorServerProof === 'function' ? guardApi.floorServerProof(parsed) : null;
+                await applyFloorBundleToState(bldg, floorCode, bundle, proof);
                 return;
             }
             if (_floorPackFallbackTried) {

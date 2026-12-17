@@ -260,9 +260,9 @@
             else if (!gaugeView && curCat === '균열모니터') window.setNdtCategory('실측');
         }
         if (typeof subscribeCurrentFloorSync === 'function') {
-            if (targetTabId === 'tab-home') {
-                markCurrentFloorDirty();
-                if (typeof scheduleSyncToFirebase === 'function') scheduleSyncToFirebase();
+            // 2026-12-17 예전엔 안 고쳐도 무조건 「올릴 것」으로 찍어, 층을 보고 나오기만 해도 통째로 다시 올렸다 — 서버와 다를 때만
+            if (targetTabId === 'tab-home' && markCurrentFloorDirty() && typeof scheduleSyncToFirebase === 'function') {
+                scheduleSyncToFirebase({ skipMarkCurrent: true });
             }
             subscribeCurrentFloorSync();
         }

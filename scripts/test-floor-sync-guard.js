@@ -63,10 +63,11 @@ const SM = require(path.join(__dirname, '..', 'js', 'core', 'sync-merge.js'));
     assert.deepStrictEqual(r, { ok: true, rev: 6 });
     // 다시 읽기 실패(서버 못 읽음) → 안 씀
     r = await G.confirmRevBeforeWrite(1, async () => ({ rev: 2 }), async () => { throw new Error('offline'); }, 3);
-    assert.deepStrictEqual(r, { ok: false, reason: 'reread-failed' });
+    assert.strictEqual(r.ok, false); assert.strictEqual(r.reason, 'reread-failed');
+    assert.strictEqual(r.error.message, 'offline', '통신 문제인지 가릴 수 있게 원래 오류를 남긴다');
     // 확인 자체 실패 → 안 씀
     r = await G.confirmRevBeforeWrite(1, async () => { throw new Error('net'); }, async () => 1, 3);
-    assert.deepStrictEqual(r, { ok: false, reason: 'check-failed' });
+    assert.strictEqual(r.ok, false); assert.strictEqual(r.reason, 'check-failed'); assert.strictEqual(r.error.message, 'net');
 
     // 2026-10-16 사고: 빈(기본) 상태 기기가 회사 문서를 덮어써 건물 21개 → 예시 1개. 쓰기 직전 서버와 견줘 막는다.
     const srvB = [{ id: 'b1', name: '장성문화예술회관' }, { id: 'b2', name: '영광종합병원' }, { id: 'b3', name: '지운 건물' }];
