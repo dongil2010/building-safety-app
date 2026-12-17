@@ -5408,8 +5408,9 @@
     /** keptTiers에 없는 해상도 티어(또는 keptTiers가 null이면 전체)만 서버에서 삭제 */
     async function deleteMissingFloorDrawingTiersFromCloud(buildingId, floorCode, keptTiers, onlyBefore) {
         const col = getFloorDrawingTiersCollection();
-        if (!col || !buildingId || !floorCode) return;
+        if (!col || !buildingId || !floorCode) return false;
         const dims = window.FLOOR_DRAWING_TIER_DIMS || [4000, 8000, 16000];
+        let ok = true;
         for (const dim of dims) {
             if (keptTiers) {
                 const keptUrl = keptTiers[String(dim)] || keptTiers[dim];
@@ -5428,12 +5429,14 @@
                 }
             } catch (e) {
                 console.warn('도면 티어 서버 삭제 실패:', docId, e);
+                ok = false;
             }
         }
+        return ok;
     }
 
     async function deleteFloorDrawingRasterFromCloud(buildingId, floorCode, onlyBefore) {
-        if (!db || !window.state.companyId || !buildingId || !floorCode) return;
+        if (!db || !window.state.companyId || !buildingId || !floorCode) return false;
         const docId = `${buildingId}_${floorCode}`;
         try {
             const docRef = db.collection('safety_app').doc(getCompanyDocId())
@@ -5447,8 +5450,10 @@
                 window._cloudSyncedDrawingKeys.delete(docId);
                 scheduleSaveCloudSyncedKeys();
             }
+            return true;
         } catch (e) {
             console.warn('도면 원본 서버 삭제 실패:', docId, e);
+            return false;
         }
     }
 
@@ -7474,10 +7479,131 @@
             window.BSA.structMembers.mergePackIntoState(window.state, floorKey, bundle.structMembers, window.BSA.syncMerge.mergeNdtDataMaps);
             if (floorKey === currentMemoFloorKey()) syncStructLayer();
         }
+        restoreBuriedDefectEdits(bldg, floorCode, defectsBefore);
         settleMovedDefectFloors(bldg, floorCode, (markings.items || []).concat(defectsBefore));
         settleMergedGroups(floorKey);
+        noteMovedAwayCandidates(bldg, floorCode, (defectMerge.revived || {})[floorKey]);
         reviveDeletedFloorIfWorkRemains(bldg, floorCode);
         resolveOfflineNoConflicts(bldg, floorCode, markings, ndt, defectsBefore);
+    }
+
+    // ---- 2026-12-17 남의 삭제에 걸려 이 기기에서 빠진 마킹 사본 보관 { id: { b, f, at, rec } } — 최근 300개·30일 ----
+    const BURIED_DEFECTS_KEY = 'bsa_buried_defects_v1';
+    let _buriedDefects = null;
+    function buriedDefects() {
+        if (!_buriedDefects) {
+            try { _buriedDefects = JSON.parse(localStorage.getItem(BURIED_DEFECTS_KEY) || '{}') || {}; } catch (_e) { _buriedDefects = {}; }
+        }
+        return _buriedDefects;
+    }
+    function saveBuriedDefects() {
+        const rows = Object.entries(_buriedDefects || {}).filter(([, v]) => v && Date.now() - v.at < 30 * 24 * 3600 * 1000)
+            .sort((a, b) => b[1].at - a[1].at).slice(0, 300);
+        _buriedDefects = Object.fromEntries(rows);
+        try { localStorage.setItem(BURIED_DEFECTS_KEY, JSON.stringify(_buriedDefects)); } catch (_e) { /* 자리가 없으면 이번 실행 동안만 */ }
+    }
+    /** 빠진 사본을 보관하고, 되살아난 마킹이 있으면 보관해 둔 나중 수정(주로 옮긴 자리)을 다시 합친다 */
+    function restoreBuriedDefectEdits(bldg, floorCode, defectsBefore) {
+        const sm = window.BSA && window.BSA.syncMerge;
+        const key = `${bldg.id}_${floorCode}`;
+        const list = (window.state.defects || {})[key];
+        if (!sm || typeof sm.restoreBuriedEdits !== 'function') return;
+        try {
+            const store = buriedDefects();
+            const alive = new Set((list || []).map((d) => d && d.id));
+            let touched = false;
+            let restored = 0;
+            (list || []).forEach((d, i) => {
+                const old = d && d.id && store[d.id];
+                if (!old || old.b !== bldg.id) return;
+                const next = sm.restoreBuriedEdits(d, old.rec, old.f === floorCode ? null : (r) => relabelTransferredLocation(r, old.f, floorCode));
+                delete store[d.id];
+                touched = true;
+                if (next) { list[i] = next; restored++; }
+            });
+            (defectsBefore || []).forEach((d) => {
+                if (!d || !d.id || d.surveyExtra || alive.has(d.id)) return;
+                store[d.id] = { b: bldg.id, f: floorCode, at: Date.now(), rec: sm.buriedCopyOf(d) };
+                touched = true;
+            });
+            if (touched) saveBuriedDefects();
+            if (restored) {
+                seedDefectContentSnaps(window.state.defects, [key]);
+                markFloorKeyDirty(key);
+                if (typeof scheduleSyncToFirebase === 'function') scheduleSyncToFirebase({ skipMarkCurrent: true });
+                console.info('[동기화] 되살아난 마킹에 이 기기의 나중 수정을 다시 합쳤습니다:', key, restored);
+            }
+        } catch (e) { console.warn('[동기화] 되살아난 마킹 수정 합치기 실패(그대로 둠):', e); }
+    }
+
+    // ---- 2026-12-17 이 기기의 수정으로 되살아난 마킹이, 사실은 이 기기가 안 받은 층으로 옮겨진 것인지 확인 ----
+    // 동기화는 보는 층·고친 층만 서버에서 읽어, 옮긴 층을 모르는 기기는 원래 층에 마킹을 되살려 두 층에 겹쳤다.
+    // 되살아난 마킹이 있을 때만(드묾) 같은 건물의 다른 층을 서버에서 찾아본다. { 마킹 id: { b, f, at } } — 앱을 껐다 켜도 남는다
+    const MOVED_AWAY_KEY = 'bsa_moved_away_check_v1';
+    let _movedAwayTimer = null;
+    let _movedAwayRunning = false;
+    function readMovedAwayQueue() {
+        try { return JSON.parse(localStorage.getItem(MOVED_AWAY_KEY) || '{}') || {}; } catch (_e) { return {}; }
+    }
+    function writeMovedAwayQueue(q) {
+        try { localStorage.setItem(MOVED_AWAY_KEY, JSON.stringify(q)); } catch (_e) { /* ignore */ }
+    }
+    function noteMovedAwayCandidates(bldg, floorCode, revived) {
+        const alive = new Set(((window.state.defects || {})[`${bldg.id}_${floorCode}`] || []).map((d) => d && d.id));
+        const ids = (revived || []).filter((r) => r.keptLocal && alive.has(r.id)).map((r) => r.id);
+        if (!ids.length) return;
+        const q = readMovedAwayQueue();
+        ids.forEach((id) => { q[id] = { b: bldg.id, f: floorCode, at: Date.now() }; });
+        writeMovedAwayQueue(q);
+        scheduleMovedAwayRecheck(3000);
+    }
+    function scheduleMovedAwayRecheck(ms) {
+        if (_movedAwayTimer || !Object.keys(readMovedAwayQueue()).length) return;
+        _movedAwayTimer = setTimeout(() => {
+            _movedAwayTimer = null;
+            recheckMovedAwayDefects().catch((e) => console.warn('[층 이동] 옮긴 층 확인 실패(다음에 다시):', e));
+        }, ms);
+    }
+    async function recheckMovedAwayDefects() {
+        if (_movedAwayRunning || !db || !window.state.companyId || navigator.onLine === false) return; // 다음 동기화가 다시 부른다
+        if (_syncInFlight || isRemoteSyncing) { scheduleMovedAwayRecheck(3000); return; }
+        _movedAwayRunning = true;
+        try {
+            const byBldg = new Map();
+            Object.entries(readMovedAwayQueue()).forEach(([id, v]) => {
+                if (!byBldg.has(v.b)) byBldg.set(v.b, []);
+                byBldg.get(v.b).push([id, v]);
+            });
+            const done = [];
+            let failed = false;
+            for (const [bid, rows] of byBldg) {
+                const live = () => (window.state.buildings || []).find((b) => b && b.id === bid);
+                if (!live()) { // 다른 회사로 들어와 있거나 지운 건물 — 한 달 뒤 버린다
+                    rows.forEach((r) => { if (Date.now() - r[1].at > 30 * 24 * 3600 * 1000) done.push(r); });
+                    continue;
+                }
+                const here = (id, f) => ((window.state.defects || {})[`${bid}_${f}`] || []).some((d) => d && d.id === id);
+                const want = rows.filter(([id, v]) => here(id, v.f));
+                let ok = true;
+                if (want.length) {
+                    await runPool(buildingFloorCodesForBackup(live()), FLOOR_READ_CONCURRENCY, async (code) => {
+                        if (!want.some(([, v]) => v.f !== code)) return;
+                        try {
+                            const bundle = await readFloorBundleStrict(live(), code);
+                            const items = new Map(((bundle && bundle.markings && bundle.markings.items) || []).map((d) => [d && d.id, d]));
+                            const hit = want.some(([id, v]) => v.f !== code && items.has(id) && String(items.get(id).floorMovedTo || '') === code);
+                            if (hit && live()) mergeFloorBundleIntoState(live(), code, bundle); // 합치면서 settleMovedDefectFloors가 한 층으로 정리
+                        } catch (e) { ok = false; console.warn('[층 이동] 층 확인 실패:', code, e); }
+                    });
+                }
+                if (ok) done.push(...rows); else failed = true;
+            }
+            const q = readMovedAwayQueue();
+            done.forEach(([id, v]) => { if (q[id] && q[id].at === v.at) delete q[id]; });
+            writeMovedAwayQueue(q);
+            if (done.length) saveStateToLocalStorage();
+            if (failed) scheduleMovedAwayRecheck(60000);
+        } finally { _movedAwayRunning = false; }
     }
 
     /** 2026-12-17 「다른 층으로 이동」이 다른 기기의 수정·이동과 겹친 마킹을 한 층으로(js/core/sync-merge.js settleMovedDefects) */

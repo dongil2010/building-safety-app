@@ -185,7 +185,7 @@ const run = (list, deletedIds) => {
         const ctx = Object.assign({ window: { state: { companyId: 'c' } }, navigator: { onLine: true }, db: {}, _dirtyFloorKeys: new Set(),
             readFloorDrawingPurgeQueue: () => Object.assign({}, store), writeFloorDrawingPurgeQueue: (q) => { Object.keys(store).forEach((k) => delete store[k]); Object.assign(store, q); },
             findBuildingForFloorKey: () => ({ id: 'b' }), isDeletedDrawingFloor: () => true, floorHasLiveWork: () => false }, over);
-        ['Raster', 'Pdf', 'Tiers'].forEach((n) => { ctx[`deleteFloorDrawing${n}FromCloud`] = async (b, f, at) => { calls.push(`${n}:${b}_${f}:${at}`); }; });
+        ['Raster', 'Pdf', 'Tiers'].forEach((n) => { ctx[`deleteFloorDrawing${n}FromCloud`] = async (b, f, at) => { calls.push(`${n}:${b}_${f}:${at}`); return n !== (over || {}).failOn; }; });
         vm.createContext(ctx);
         vm.runInContext(extractFunction(app, 'async function purgeDeletedFloorDrawings('), ctx);
         await ctx.purgeDeletedFloorDrawings();
@@ -198,11 +198,19 @@ const run = (list, deletedIds) => {
         assert.deepStrictEqual([unmerged.n, unmerged.left], [0, 1], '아직 서버 층과 안 합쳤으면 기다린다');
         const revived = await runPurge({ isDeletedDrawingFloor: () => false });
         assert.deepStrictEqual([revived.n, revived.left], [0, 0], '되살아난 층의 도면은 안 지운다');
+        const failed = await runPurge({ failOn: 'Pdf' });
+        assert.deepStrictEqual([failed.n, failed.left], [3, 1], '통신 오류로 못 지웠으면 대기열에 남긴다');
         const off = await runPurge({ navigator: { onLine: false } });
         assert.deepStrictEqual([off.n, off.left], [0, 1]);
     })().catch((e) => { console.error(e); process.exit(1); });
     assert.ok(/localTiers, pendingAt\)/.test(app) && /FromCloud\(b\.id, floorCode, pendingAt\)/.test(app), '교체 때 정리는 바꾼 시각 이전 것만');
     assert.ok(/freshRaster && await isCloudFloorPdfAbsent/.test(app));
+    // 새 PDF를 넣으면 이 기기가 「뺌」을 몰라도 「다시 넣음」을 찍어, 먼저 뺀 다른 기기의 표시를 이긴다
+    const ctx = vm.createContext({ bsaSyncNow: () => 200, _droppedRemovedPdfKeys: new Set(), markBuildingMetaDirty() {} });
+    vm.runInContext(extractFunction(app, 'function clearFloorPdfRemoved(') + extractFunction(app, 'function mergeFloorPdfRemovedMaps('), ctx);
+    const b = { id: 'b' }; ctx.clearFloorPdfRemoved(b, '2F');
+    assert.strictEqual(ctx.mergeFloorPdfRemovedMaps({ '2F': 100 }, b.floorPdfRemovedAt)['2F'], -200);
+    assert.strictEqual(ctx.mergeFloorPdfRemovedMaps({ '2F': 300 }, b.floorPdfRemovedAt)['2F'], 300, '나중에 뺀 것은 그대로');
 }
 console.log('test-concurrent-floor-group-drawing: ok');
 })().catch((e) => { console.error(e); process.exit(1); });

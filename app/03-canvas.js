@@ -681,7 +681,8 @@
      *  2026-12-02 B-5: 0 대신 **음수 시각(-푼 시각)** — 층마다 「뺌(+시각)」과 「다시 넣음(-시각)」 중 더 나중 것을 고를 수
      *  있게(mergeFloorPdfRemovedMaps). 옛 버전 앱은 「> 0이면 뺀 것」만 보므로 음수도 「안 뺌」으로 읽는다. */
     function clearFloorPdfRemoved(bldg, floorCode) {
-        if (!isFloorPdfRemovedHere(bldg, floorCode)) return;
+        // 2026-12-17 이 기기에 「뺌」 표시가 없어도 찍는다 — 다른 기기가 오프라인에서 먼저 그림으로 바꿔 둔 「뺌」이
+        // 나중에 올라와, 더 나중에 넣은 이 PDF를 모든 기기에서 버리게 했다
         bldg.floorPdfRemovedAt = Object.assign({}, bldg.floorPdfRemovedAt, { [floorCode]: -bsaSyncNow() });
         _droppedRemovedPdfKeys.delete(`${bldg.id}_${floorCode}`);
         markBuildingMetaDirty(bldg);

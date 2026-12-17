@@ -18,7 +18,7 @@ const LIBS = ['js/core/edit-history.js', 'js/core/sync-merge.js', 'js/core/no-co
 const FNS = ['defectContentSnap', 'seedDefectContentSnaps', 'bsaSyncNow', 'bsaStampAfter', 'touchDefectUpdatedAt', 'touchDefectPositionUpdatedAt',
     'nextRecordStamp', 'touchNdtUpdatedAt', 'stampDefectNumberChanged', 'keepDefectContentStamp', 'stampDefectNoNow', 'tombstoneValue', 'settleNdtBranchBaselines',
     'mergeDefectsMaps', 'mergeNdtDataMaps', 'emptyFloorBundle', 'bundleFromPackObject', 'reconcileFloorAlign', 'mergeFloorBundleIntoState',
-    'resolveOfflineNoConflicts', 'settleMergedGroups', 'settleMovedDefectFloors', 'moveFloorExtrasByTransform', 'defectHistoryBranchDiff', 'reconcileDefectHistoryJump', 'writeBulkFloorSlice']
+    'resolveOfflineNoConflicts', 'settleMergedGroups', 'settleMovedDefectFloors', 'restoreBuriedDefectEdits', 'moveFloorExtrasByTransform', 'defectHistoryBranchDiff', 'reconcileDefectHistoryJump', 'writeBulkFloorSlice']
     .map((n) => extractFunction(app, 'function ' + n + '(')).join('\n')
     + '\n' + extractFunction(app, 'async function confirmDrawingAlignNow(');
 const K = 'B_1F';
@@ -33,7 +33,7 @@ function device(name, pack) {
             applyFloorDrawingPayload = noop, mergeNdtDrawingRef = noop, saveStateToLocalStorage = noop, markFloorKeyDirty = noop, emptyFloorDrawingPayload = () => ({}),
             carryLocalCrackMonitorPhotos = (a, b) => b, renumberFloorDefects = (d) => d, journalCurrentFloorKey = () => 'B_1F', stripFloorCodeSuffix = (x) => x,
             getFloorLabelFromCode = (x) => x, drawingAlignFloorKey = () => 'B_1F', endDrawingAlign = noop, drawingAlignInfoText = () => '', drawingAlignDbOp = async () => null,
-            untrackDefectDeletion = noop, trackDefectDeletion = noop, reviveDeletedFloorIfWorkRemains = noop, formatDefectNoSeq = (n) => 'NO.' + String(n).padStart(2, '0'), restoreDefectPhotosAfterUndo = () => 0, deleteAllPhotosForDefect = async () => {};
+            untrackDefectDeletion = noop, trackDefectDeletion = noop, reviveDeletedFloorIfWorkRemains = noop, noteMovedAwayCandidates = noop, formatDefectNoSeq = (n) => 'NO.' + String(n).padStart(2, '0'), restoreDefectPhotosAfterUndo = () => 0, deleteAllPhotosForDefect = async () => {};
         var _drawingAlignPendingKeys = new Set(); window.showToast = noop; window.state = state;`, ctx);
     LIBS.forEach((l) => vm.runInContext(l, ctx));
     vm.runInContext(FNS, ctx);

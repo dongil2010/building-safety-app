@@ -946,24 +946,29 @@
     ]);
 
     /** 빈 값(없음·null·''·false·빈 목록)은 같은 것으로 — 저장만 다시 눌러도 생기는 빈 칸을 수정으로 세지 않게. 키 순서도 무시 */
-    function ndtCanon(v, depth) {
+    function ndtCanon(v, depth, keepAll) {
         if (v === undefined || v === null || v === '' || v === false) return undefined;
         if (typeof v === 'number') return isFinite(v) ? v : undefined;
         if (Array.isArray(v)) {
             if (!v.length) return undefined;
-            return v.map(function (x) { var c = ndtCanon(x, depth + 1); return c === undefined ? null : c; });
+            return v.map(function (x) { var c = ndtCanon(x, depth + 1, keepAll); return c === undefined ? null : c; });
         }
         if (typeof v === 'object') {
             var out = {};
             var any = false;
             Object.keys(v).sort().forEach(function (k) {
-                if (NDT_HASH_SKIP.has(k)) return;
-                var c = ndtCanon(v[k], depth + 1);
+                if (!keepAll && NDT_HASH_SKIP.has(k)) return;
+                var c = ndtCanon(v[k], depth + 1, keepAll);
                 if (c !== undefined) { out[k] = c; any = true; }
             });
             return any ? out : undefined;
         }
         return v;
+    }
+
+    /** 결함 기록 두 개가 같은가 — 비파괴용 「건너뛸 칸」(조사자·비율 등) 없이 전부 견준다 */
+    function sameDefectRecord(a, b) {
+        return hashValue(ndtCanon(a, 0, true)) === hashValue(ndtCanon(b, 0, true));
     }
 
     /** 하나씩 합칠 수 있는 목록인가 — id 없는 측점이 섞인 옛 기록은 예전처럼 통째(d 갈래)로 */
@@ -1323,11 +1328,40 @@
         take(FLOOR_OWNED_FIELDS);
         // 옮긴 뒤 새 층 도면에 맞춰 자리를 잡았으면 그 자리. 아니면 나중에 옮긴 자리
         var keepPos = getDefectPositionUpdatedAt(keep);
-        if (keepPos > (Number(keep.floorMovedAt) || 0) + 1000 || keepPos >= getDefectPositionUpdatedAt(stray)) take(DEFECT_POSITION_FIELDS.concat(['positionUpdatedAt']));
+        var movedAt = Number(keep.floorMovedAt) || 0;
+        if ((movedAt > 0 && keepPos > movedAt + 1000) || keepPos >= getDefectPositionUpdatedAt(stray)) take(DEFECT_POSITION_FIELDS.concat(['positionUpdatedAt']));
+        else if (keep.groupId) {
+            // 묶인 마킹의 번호칸은 묶음이 같이 쓴다 — 혼자 떨어져 나가지 않게 두고, 옮긴 자리는 풀 때 쓴다
+            take(['x', 'y']);
+            if (merged.mergedFrom && !stray.groupId && isFinite(stray.x) && isFinite(stray.y)) {
+                merged.mergedFrom = Object.assign({}, merged.mergedFrom, { x: stray.x, y: stray.y });
+            }
+        }
         var off = Math.max(Number(keep.offlineEditAt) || 0, Number(stray.offlineEditAt) || 0);
         if (off > 0) merged.offlineEditAt = off; else delete merged.offlineEditAt;
         if (relabel && merged.location && merged.location !== keep.location) relabel(merged);
         return merged;
+    }
+
+    /**
+     * 삭제에 걸려 이 기기에서 빠졌던 사본(buried)이 남의 수정으로 되살아난 마킹(live)보다 나중에 고친 것이 있으면 합친 새 기록, 없으면 null.
+     * 예: C가 옮김 → E가 지움(C에서도 빠짐) → D의 수정으로 되살아남 → C가 옮긴 자리가 사라지고 옛 자리로 나타났다.
+     */
+    function restoreBuriedEdits(live, buried, relabel) {
+        if (!live || !buried || live.id !== buried.id) return null;
+        var merged = absorbMovedCopy(live, buried, null, relabel);
+        BURIED_PHOTO_FIELDS.forEach(function (f) { if (live[f] === undefined) delete merged[f]; else merged[f] = live[f]; });
+        if (live.offlineEditAt === undefined) delete merged.offlineEditAt;
+        return sameDefectRecord(merged, live) ? null : merged;
+    }
+    var BURIED_PHOTO_FIELDS = ['photos', 'photoIds', 'photoUrls', 'prevRoundPhotos', 'prevRoundPhotoIds', 'prevRoundPhotoUrls',
+        'photoState', 'prevPhotoState', 'photosUpdatedAt', 'photoOrderAt'];
+    /** 보관용 사본 — 사진은 뺀다(사진은 되살아난 쪽 것을 쓴다) */
+    function buriedCopyOf(rec) {
+        var c = Object.assign({}, rec);
+        BURIED_PHOTO_FIELDS.concat(['offlineEditAt']).forEach(function (f) { delete c[f]; });
+        Object.keys(c).forEach(function (k) { if (k.charAt(0) === '_') delete c[k]; });
+        return c;
     }
 
     function movedHere(rec, code) {
@@ -1377,7 +1411,7 @@
             others.forEach(function (o) {
                 merged = absorbMovedCopy(merged, o.rec, opts.photoCache, opts.relabel && function (r) { opts.relabel(r, o.code, win.code); });
             });
-            if (hashValue(ndtCanon(merged, 0)) !== hashValue(ndtCanon(win.rec, 0))) {
+            if (!sameDefectRecord(merged, win.rec)) {
                 defects[win.key] = defects[win.key].map(function (r) { return r === win.rec ? merged : r; });
                 changed.add(win.key);
             }
@@ -1481,6 +1515,8 @@
         mergeIdRecordArrays: mergeIdRecordArrays,
         mergeDefectsMaps: mergeDefectsMaps,
         settleMovedDefects: settleMovedDefects,
+        restoreBuriedEdits: restoreBuriedEdits,
+        buriedCopyOf: buriedCopyOf,
         mergeNdtDataMaps: mergeNdtDataMaps
     };
 

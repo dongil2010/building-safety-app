@@ -72,11 +72,61 @@ for (const at of [150, 400]) {
     assert.deepStrictEqual(settle(m, '1F').changedKeys, []);
     assert.deepStrictEqual(m, before);
 }
+// 6-2) 삭제에 걸려 빠졌던 사본의 나중 이동이, 남의 수정으로 되살아난 마킹에 다시 합쳐진다
+{
+    const live = Object.assign(edited(400, { crackWidth: '0.7' }), { photoIds: ['a'] });
+    const buried = api.buriedCopyOf(Object.assign(clone(base), { x: 1005, y: 1005, positionUpdatedAt: 300, photoIds: ['a', 'b'], offlineEditAt: 5, _tmp: 1 }));
+    assert.ok(!('photoIds' in buried) && !('offlineEditAt' in buried) && !('_tmp' in buried));
+    const d = api.restoreBuriedEdits(live, buried);
+    assert.deepStrictEqual([d.x, d.crackWidth, d.no, d.photoIds], [1005, '0.7', 'NO.05', ['a']]);
+    assert.strictEqual(api.restoreBuriedEdits(d, buried), null, '한 번 합치면 그대로');
+    assert.strictEqual(api.restoreBuriedEdits(Object.assign(clone(live), { positionUpdatedAt: 900, updatedAt: 900, fieldAtThrough: 400 }), buried), null, '더 나중에 옮긴 자리는 그대로');
+    // 그 사이 묶였으면 묶음 번호칸은 그대로, 풀 때 돌아갈 자리만 바뀐다
+    const tied = Object.assign(clone(live), { groupId: 'g', groupNo: 'NO.01', mergedFrom: { no: 'NO.05', x: 1, y: 1 } });
+    const t = api.restoreBuriedEdits(tied, buried);
+    assert.deepStrictEqual([t.x, t.mergedFrom.x, t.groupId], [1, 1005, 'g']);
+}
+// 6-3) 비파괴용 「건너뛸 칸」과 이름이 같은 칸만 달라도 바뀐 것으로 센다(안 올리면 다른 기기에 안 간다)
+{
+    const m = { b_1F: [], b_2F: [moved('2F', 200, 'NO.11')] };
+    const res = settle(m, '1F', [edited(400, { inspectorName: '홍길동' })]);
+    assert.strictEqual(m.b_2F[0].inspectorName, '홍길동');
+    assert.ok(res.changedKeys.includes('b_2F'));
+}
 // 7) 같은 층 안 병합에서도 이동 표시는 나중 것, 내용 칸으로 치지 않는다
 assert.strictEqual(api.mergeDefectRecord(moved('2F', 200, 'a'), moved('2F', 300, 'b')).floorMovedAt, 300);
 assert.strictEqual(api.isDefectContentField('floorMovedAt'), false);
 // 8) 앱 연결: 묶음 정리보다 먼저, 세 가지 옮기기 모두 표시를 찍고 복사본은 표시를 뺀다
-assert.ok(/settleMovedDefectFloors\(bldg, floorCode, \(markings\.items \|\| \[\]\)\.concat\(defectsBefore\)\);\s*settleMergedGroups\(floorKey\);/.test(app));
+assert.ok(/restoreBuriedDefectEdits\(bldg, floorCode, defectsBefore\);\s*settleMovedDefectFloors\(bldg, floorCode, \(markings\.items \|\| \[\]\)\.concat\(defectsBefore\)\);\s*settleMergedGroups\(floorKey\);\s*noteMovedAwayCandidates\(/.test(app));
 assert.strictEqual((app.match(/[^n] stampDefectFloorMoved\(/g) || []).length, 3);
 assert.ok(/delete c\.floorMovedAt; delete c\.floorMovedTo;/.test(app));
-console.log('test-floor-move-conflict: ok');
+assert.ok(/if \(mode === 'copy'\) touchDefectPositionUpdatedAt\(c\);/.test(app), '층 이동은 위치 시각을 새로 찍지 않는다');
+// 9) 옮긴 층을 모르는 기기가 원래 층에 되살린 마킹: 다른 층을 서버에서 찾아 합친다. 못 읽으면 다음에 다시
+{
+    const vm = require('vm');
+    const { extractFunction } = require('./lib-extract-fn.js');
+    const run = async (floors, failCode) => {
+        const store = {}; const merged = []; const timers = [];
+        const ctx = vm.createContext({
+            console: { warn() {} }, db: {}, navigator: { onLine: true }, _syncInFlight: false, isRemoteSyncing: false, FLOOR_READ_CONCURRENCY: 4,
+            localStorage: { getItem: (k) => store[k] || null, setItem: (k, v) => { store[k] = v; } },
+            setTimeout: (fn, ms) => { timers.push(ms); return 1; }, saveStateToLocalStorage() {},
+            window: { state: { companyId: 'c', buildings: [{ id: 'b' }], defects: { b_1F: [{ id: 'd1' }] } } },
+            runPool: async (l, n, f) => { for (const x of l) await f(x); }, buildingFloorCodesForBackup: () => ['1F', '2F', '3F'],
+            readFloorBundleStrict: async (b, c) => { if (c === failCode) throw new Error('x'); return { markings: { items: floors[c] || [] } }; },
+            mergeFloorBundleIntoState: (b, c) => merged.push(c)
+        });
+        vm.runInContext("const MOVED_AWAY_KEY='k'; let _movedAwayTimer=null, _movedAwayRunning=false;"
+            + ['readMovedAwayQueue', 'writeMovedAwayQueue', 'noteMovedAwayCandidates', 'scheduleMovedAwayRecheck'].map((n) => extractFunction(app, `function ${n}(`)).join('\n')
+            + extractFunction(app, 'async function recheckMovedAwayDefects('), ctx);
+        ctx.noteMovedAwayCandidates({ id: 'b' }, '1F', [{ id: 'd1', keptLocal: true }, { id: 'd9', keptLocal: true }]);
+        await ctx.recheckMovedAwayDefects();
+        return { merged, left: Object.keys(JSON.parse(store.k)) };
+    };
+    (async () => {
+        assert.deepStrictEqual(await run({ '2F': [{ id: 'd1', floorMovedTo: '2F' }], '3F': [{ id: 'zz' }] }), { merged: ['2F'], left: [] });
+        assert.deepStrictEqual(await run({}), { merged: [], left: [] }, '그냥 지운 것이 되살아난 경우는 그대로');
+        assert.deepStrictEqual(await run({}, '3F'), { merged: [], left: ['d1'] });
+        console.log('test-floor-move-conflict: ok');
+    })().catch((e) => { console.error(e); process.exit(1); });
+}

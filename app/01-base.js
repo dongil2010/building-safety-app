@@ -2618,11 +2618,12 @@ document.addEventListener('DOMContentLoaded', () => {
             const code = key.slice(String(bldg.id).length + 1);
             const stillDeleted = () => isDeletedDrawingFloor(bldg, code) && !floorHasLiveWork(key);
             if (stillDeleted()) {
-                await Promise.all([
+                const done = await Promise.all([
                     deleteFloorDrawingRasterFromCloud(bldg.id, code, at),
                     deleteFloorDrawingPdfFromCloud(bldg.id, code, at),
                     deleteFloorDrawingTiersFromCloud(bldg.id, code, at)
                 ]);
+                if (done.includes(false)) continue; // 통신 오류로 못 지움 — 대기열에 남겨 다음 동기화에서 다시
             }
             const q = readFloorDrawingPurgeQueue();
             if (q[key] === at) { delete q[key]; writeFloorDrawingPurgeQueue(q); }
@@ -2635,12 +2636,22 @@ document.addEventListener('DOMContentLoaded', () => {
         Object.keys(merged.drawingFloorRevivedAt || {}).forEach((code) => {
             if (!(Number(merged.drawingFloorRevivedAt[code]) > (Number(before[code]) || 0)) || isDeletedDrawingFloor(merged, code)) return;
             const key = `${merged.id}_${code}`;
-            if (window._cloudSyncedDrawingKeys) window._cloudSyncedDrawingKeys.delete(key);
-            if (window._cloudSyncedPdfKeys) window._cloudSyncedPdfKeys.delete(key);
-            (window.FLOOR_DRAWING_TIER_DIMS || [4000, 8000, 16000]).forEach((d) => window._cloudSyncedTierKeys?.delete(`${key}_${d}`));
-            if (!collectDrawingPayloadEvidenceCodes(localMatch).has(code)) return;
-            merged._pendingCloudSync = true;
-            if (typeof scheduleSyncToFirebase === 'function') scheduleSyncToFirebase({ skipMarkCurrent: true });
+            // 앱을 막 켜서 아직 안 읽은 기억도 먼저 읽고 지운다(나중에 읽으면 「서버에 있음」이 되살아난다)
+            ensureCloudSyncedDrawingKeys().delete(key);
+            if (!window._cloudSyncedPdfKeys) window._cloudSyncedPdfKeys = initCloudSyncedKeySet('pdfs');
+            if (!window._cloudSyncedTierKeys) window._cloudSyncedTierKeys = initCloudSyncedKeySet('tiers');
+            window._cloudSyncedPdfKeys.delete(key);
+            (window.FLOOR_DRAWING_TIER_DIMS || [4000, 8000, 16000]).forEach((d) => window._cloudSyncedTierKeys.delete(`${key}_${d}`));
+            scheduleSaveCloudSyncedKeys();
+            if (collectDrawingPayloadEvidenceCodes(localMatch).has(code)) {
+                merged._pendingCloudSync = true;
+                scheduleSyncToFirebase({ skipMarkCurrent: true });
+                return;
+            }
+            // 이번 실행에서 안 열어 본 층은 도면이 기기 저장소에만 있다
+            Promise.all([idbHas('floorDrawings', key), idbHas('floorDrawingPdfs', key)])
+                .then((has) => { if (has.some(Boolean)) scheduleSyncToFirebase({ skipMarkCurrent: true }); })
+                .catch(() => {});
         });
     }
 

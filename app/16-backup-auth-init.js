@@ -2892,13 +2892,24 @@
 
     /** 서버에 이 층 PDF가 「없다」고 확인됐나. 읽기 실패·기기 캐시 답은 확인이 아니다(false) */
     async function isCloudFloorPdfAbsent(bldg, floorCode) {
-        if (isFloorPdfRemovedHere(bldg, floorCode)) return true;
-        if (!db || !window.state.companyId || navigator.onLine === false) return false;
+        if (!db || !window.state.companyId || navigator.onLine === false) return isFloorPdfRemovedHere(bldg, floorCode);
         try {
             const snap = await db.collection('safety_app').doc(getCompanyDocId())
                 .collection('floorDrawingPdfs').doc(`${bldg.id}_${floorCode}`).get({ source: 'server' });
-            return !snap.exists;
-        } catch (_e) { return false; }
+            if (!snap.exists) return true;
+            if (!isFloorPdfRemovedHere(bldg, floorCode)) return false;
+            // 「PDF 뺌」 표시가 있어도, 그 뒤에 다른 기기가 넣은 PDF면 있는 것이다 — 이 기기의 옛 표시를 푼다
+            const data = snap.data() || {};
+            const pdfAt = Number(data.drawnAt) || firestoreTimestampMs(data.updatedAt) || 0;
+            if (!(pdfAt > Number(bldg.floorPdfRemovedAt[floorCode]))) return true;
+            (window.state.buildings || []).concat(bldg, state.currentBuilding || []).forEach((b) => {
+                if (!b || b.id !== bldg.id || !(Number(b.floorPdfRemovedAt && b.floorPdfRemovedAt[floorCode]) < pdfAt)) return;
+                b.floorPdfRemovedAt = Object.assign({}, b.floorPdfRemovedAt, { [floorCode]: -pdfAt });
+                markBuildingMetaDirty(b);
+            });
+            _droppedRemovedPdfKeys.delete(`${bldg.id}_${floorCode}`);
+            return false;
+        } catch (_e) { return isFloorPdfRemovedHere(bldg, floorCode); }
     }
 
     async function cloudFloorDrawingPdfExists(buildingId, floorCode) {
@@ -2938,7 +2949,7 @@
     }
 
     async function deleteFloorDrawingPdfFromCloud(buildingId, floorCode, onlyBefore) {
-        if (!db || !window.state.companyId) return;
+        if (!db || !window.state.companyId) return false;
         const docId = `${buildingId}_${floorCode}`;
         try {
             const docRef = db.collection('safety_app').doc(getCompanyDocId())
@@ -2951,8 +2962,10 @@
                 window._cloudSyncedPdfKeys.delete(docId);
                 scheduleSaveCloudSyncedKeys();
             }
+            return true;
         } catch (e) {
             console.warn(`PDF 원본 서버 삭제 실패 (${docId}):`, e);
+            return false;
         }
     }
 
@@ -5483,6 +5496,7 @@
             // 회사 잠금은 여기까지 — 사진·도면을 올리는 동안 다른 기기를 기다리게 하지 않는다
             await releaseCompanySyncLease(leaseRef, leaseInfo);
             leaseInfo = null;
+            scheduleMovedAwayRecheck(1500);
             let clearedPendingCloudSyncEarly = false;
             (window.state.buildings || []).forEach((b) => { if (b && b._pendingCloudSync && rootSentIds.has(b.id) && rootSentIds.get(b.id) === Number(b.metaUpdatedAt || 0)) { delete b._pendingCloudSync; clearedPendingCloudSyncEarly = true; } });
 

@@ -4539,7 +4539,8 @@
                 relabelTransferredLocation(c, srcFc, dstFc);
                 if (!keepNumbers) renumberTransferredDefect(c, u.newMain);
                 touchDefectUpdatedAt(c);
-                touchDefectPositionUpdatedAt(c);
+                // 이동은 도면 위 자리를 그대로 가져간다 — 위치 시각을 새로 찍으면, 다른 기기가 실제로 옮긴 자리를 이 기기의 옛 자리가 이긴다
+                if (mode === 'copy') touchDefectPositionUpdatedAt(c);
                 if (c.groupId) c.groupUpdatedAt = bsaStampAfter(c.groupUpdatedAt);
                 outDefects.push(c);
             }
