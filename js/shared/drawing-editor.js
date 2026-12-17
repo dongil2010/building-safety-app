@@ -1326,8 +1326,8 @@
             var bx = Math.min(bs.x, bc.x), by = Math.min(bs.y, bc.y);
             var bw = Math.abs(bc.x - bs.x), bh = Math.abs(bc.y - bs.y);
             c.save();
-            c.strokeStyle = cross ? '#16a34a' : '#2563eb';
-            c.fillStyle = cross ? 'rgba(22, 163, 74, 0.12)' : 'rgba(37, 99, 235, 0.12)';
+            c.strokeStyle = S.drag.shift ? '#dc2626' : (cross ? '#16a34a' : '#2563eb'); // 빼기 = 빨강
+            c.fillStyle = S.drag.shift ? 'rgba(220, 38, 38, 0.12)' : cross ? 'rgba(22, 163, 74, 0.12)' : 'rgba(37, 99, 235, 0.12)';
             c.lineWidth = 1.5 * px;
             if (cross) c.setLineDash([6 * px, 4 * px]);
             c.fillRect(bx, by, bw, bh);
@@ -1483,6 +1483,24 @@
         S.cadSel.texts.clear();
         S.sel = -1;
         S.gsel = -1;
+        S.picked = false;
+    }
+    /**
+     * 2026-12-17 캐드식 고르기: 클릭·드래그로 고른 것은 계속 쌓이고, Shift면 빠진다. 다 풀기 = Esc.
+     * 그리기·붙여넣기 뒤 저절로 선택된 것(S.picked=false)에는 쌓지 않고 새로 고른다 — 방금 그린 것이 딸려 지워지지 않게.
+     */
+    function beginPick() {
+        if (!S.picked) clearSelection();
+        S.gsel = -1;
+        S.picked = true;
+    }
+    function applyPick(objIdx, lineIdx, textIdx, remove) {
+        if (!remove) beginPick();
+        var op = remove ? 'delete' : 'add';
+        (objIdx || []).forEach(function (i) { S.selSet[op](i); });
+        (lineIdx || []).forEach(function (i) { S.cadSel.lines[op](i); });
+        (textIdx || []).forEach(function (i) { S.cadSel.texts[op](i); });
+        syncSingleSel();
     }
     function hasSelection() {
         return !!(S && (S.selSet.size > 0 || S.cadSel.lines.size > 0 || S.cadSel.texts.size > 0));
@@ -1620,6 +1638,9 @@
         if (mode === 'window') return b.x0 >= box.x0 && b.x1 <= box.x1 && b.y0 >= box.y0 && b.y1 <= box.y1;
         if (b.x1 < box.x0 || b.x0 > box.x1 || b.y1 < box.y0 || b.y0 > box.y1) return false;
         if (b.x0 >= box.x0 && b.x1 <= box.x1 && b.y0 >= box.y0 && b.y1 <= box.y1) return true;
+        // 선 굵기·벽 두께까지 — 눈에 보이는 부분이 조금이라도 닿으면 걸침
+        var hw = o.t === 'wall' ? (o.th || 0) / 2 : ((o.t === 'line' || o.t === 'rect' || o.t === 'poly') ? (o.lw || S.lw || 0) / 2 : 0);
+        if (hw > 0) box = { x0: box.x0 - hw, y0: box.y0 - hw, x1: box.x1 + hw, y1: box.y1 + hw };
         if (o.t === 'line' || o.t === 'wall') return segBoxHit(o.x1, o.y1, o.x2, o.y2, box.x0, box.y0, box.x1, box.y1);
         if (o.t === 'rect') {
             var rc = rectCorners(o);
@@ -2548,7 +2569,7 @@
         root.querySelectorAll('.bde-tool').forEach(function (b) { b.classList.toggle('on', b.getAttribute('data-tool') === t); });
         canvas.style.cursor = t === 'select' ? 'default' : (t === 'erase' ? 'none' : 'crosshair');
         var tips = {
-            select: '클릭·박스 선택(좌→우 포함 / 우→좌 걸침, Shift 추가) · 잡은 점(□)으로 이동 스냅 · F3 스냅 켜기/끄기 · C 기준점 복사 · M 기준점 이동 · S 스트레치 · TR 트림 · EX 연장 · Del 삭제 · R 회전 · Ctrl+C/V 복사/붙여넣기',
+            select: '클릭·드래그로 계속 더해 고르기(좌→우 포함 / 우→좌 걸침) · Shift+클릭·드래그 빼기 · Esc 모두 풀기 · 잡은 점(□)으로 이동 스냅 · F3 스냅 켜기/끄기 · C 기준점 복사 · M 기준점 이동 · S 스트레치 · TR 트림 · EX 연장 · Del 삭제 · R 회전 · Ctrl+C/V 복사/붙여넣기',
             line: '시작점~끝점 끌어서 선 그리기 (끝점·중간점·교차점·가이드선 스냅, Alt 스냅 끔)',
             rect: '모서리 두 점을 끌어 사각형 그리기 (Shift 정사각형, 스냅 지원)',
             poly: '점을 차례로 클릭해 폴리선 그리기 — 더블클릭/Enter 완료, C 닫기, Backspace 마지막 점 취소, Esc 종료',
@@ -2779,20 +2800,20 @@
         if (t === 'select' || t.indexOf('sym:') === 0) {
             var idx = hitTest(p);
             if (t.indexOf('sym:') === 0 && idx !== S.sel) idx = -1;
+            if (t === 'select' && e.shiftKey && e.pointerType !== 'touch') {
+                // Shift = 빼기. 개체 위에서 눌러도 네모를 끌 수 있고, 끌지 않고 떼면 누른 것 하나만 뺀다
+                var Vs = vecApi();
+                var sHit = (idx < 0 && S.dxfModel && Vs && Vs.hitTestDxfModel)
+                    ? Vs.hitTestDxfModel(S.dxfModel, S.info.refW, S.info.refH, p, 7 / S.view.scale, S.hiddenLines, S.hiddenTexts)
+                    : null;
+                S.drag = { kind: 'boxsel', start: p, cur: p, shift: true, hitObj: idx, hitCad: sHit };
+                requestDraw();
+                return;
+            }
             if (idx >= 0) {
-                if (t === 'select' && e.shiftKey) {
-                    if (S.selSet.has(idx)) S.selSet.delete(idx); else S.selSet.add(idx);
-                    S.gsel = -1;
-                    syncSingleSel();
-                    renderProps();
-                    requestDraw();
-                    return;
-                }
                 if (!S.selSet.has(idx)) {
                     // 선택 안 된 개체는 첫 클릭에선 고르기만 — 끌어도 움직이지 않는다(실수로 옮기는 것 방지)
-                    clearSelection();
-                    S.selSet.add(idx);
-                    syncSingleSel();
+                    applyPick([idx]);
                     renderProps();
                     requestDraw();
                     return;
@@ -2809,19 +2830,9 @@
                     : null;
                 if (dxfHit) {
                     var cadSet = dxfHit.kind === 'text' ? S.cadSel.texts : S.cadSel.lines;
-                    if (e.shiftKey) {
-                        if (cadSet.has(dxfHit.index)) cadSet.delete(dxfHit.index); else cadSet.add(dxfHit.index);
-                        S.gsel = -1;
-                        syncSingleSel();
-                        renderProps();
-                        requestDraw();
-                        return;
-                    }
                     if (!cadSet.has(dxfHit.index)) {
                         // 첫 클릭은 고르기만(끌어도 이동 안 함)
-                        clearSelection();
-                        cadSet.add(dxfHit.index);
-                        syncSingleSel();
+                        applyPick(null, dxfHit.kind === 'text' ? null : [dxfHit.index], dxfHit.kind === 'text' ? [dxfHit.index] : null);
                         renderProps();
                         requestDraw();
                         return;
@@ -2846,12 +2857,13 @@
                     requestDraw();
                     return;
                 }
-                if (!e.shiftKey) clearSelection();
+                // 마우스는 빈 곳을 눌러도 고른 것이 그대로(캐드처럼 Esc로 푼다). 손가락·펜은 Esc가 없어 빈 곳을 누르면 풀린다
+                if (e.pointerType === 'touch') clearSelection();
                 renderProps();
                 if (e.pointerType === 'touch') {
                     S.drag = { kind: 'pan', sx: e.clientX, sy: e.clientY, ox: S.view.ox, oy: S.view.oy };
                 } else {
-                    S.drag = { kind: 'boxsel', start: p, cur: p, shift: !!e.shiftKey };
+                    S.drag = { kind: 'boxsel', start: p, cur: p, shift: false, tapClears: e.pointerType === 'pen' };
                 }
                 requestDraw();
                 return;
@@ -3018,7 +3030,7 @@
         } else if (g.kind === 'boxsel') {
             g.cur = p;
             var cross = g.cur.x < g.start.x;
-            statusEl.textContent = cross ? '초록 점선(우→좌): 걸치는 개체 모두 선택 (Shift 추가)' : '파란 실선(좌→우): 완전히 들어온 개체만 선택 (Shift 추가)';
+            statusEl.textContent = cross ? '점선(우→좌): 조금이라도 걸치면 ' + (g.shift ? '선택에서 뺌' : '선택에 더함') : '실선(좌→우): 완전히 들어온 것만 ' + (g.shift ? '선택에서 뺌' : '선택에 더함');
         } else if (g.kind === 'move') {
             var rawDx = p.x - g.start.x, rawDy = p.y - g.start.y;
             var origObjs = g.items.map(function (it) { return it.orig; });
@@ -3178,16 +3190,23 @@
                     x1: Math.max(g.start.x, g.cur.x),
                     y1: Math.max(g.start.y, g.cur.y)
                 };
-                if (!g.shift) clearSelection();
-                S.objs.forEach(function (o, i) { if (objInBox(o, box, mode)) S.selSet.add(i); });
+                var inObjs = [];
+                S.objs.forEach(function (o, i) { if (objInBox(o, box, mode)) inObjs.push(i); });
                 var V = vecApi();
-                if (S.dxfModel && V && V.boxSelectDxfModel) {
-                    var res = V.boxSelectDxfModel(S.dxfModel, S.info.refW, S.info.refH, box, mode, S.hiddenLines, S.hiddenTexts);
-                    res.lines.forEach(function (li) { S.cadSel.lines.add(li); });
-                    res.texts.forEach(function (ti) { S.cadSel.texts.add(ti); });
-                }
-                syncSingleSel();
-                if (hasSelection()) toast(totalSelectedCount() + '개 선택됨 (' + (mode === 'window' ? '포함' : '걸침') + ')');
+                var res = (S.dxfModel && V && V.boxSelectDxfModel)
+                    ? V.boxSelectDxfModel(S.dxfModel, S.info.refW, S.info.refH, box, mode, S.hiddenLines, S.hiddenTexts)
+                    : { lines: [], texts: [] };
+                var hadN = totalSelectedCount();
+                applyPick(inObjs, res.lines, res.texts, g.shift);
+                var nowN = totalSelectedCount();
+                var how = mode === 'window' ? '포함' : '걸침';
+                if (g.shift) { if (hadN !== nowN) toast((hadN - nowN) + '개 뺌 · 모두 ' + nowN + '개 선택됨'); }
+                else if (nowN) toast(nowN + '개 선택됨 (' + how + ')');
+            } else if (g.shift) {
+                if (g.hitObj >= 0) applyPick([g.hitObj], null, null, true);
+                else if (g.hitCad) applyPick(null, g.hitCad.kind === 'text' ? null : [g.hitCad.index], g.hitCad.kind === 'text' ? [g.hitCad.index] : null, true);
+            } else if (g.tapClears) {
+                clearSelection();
             }
             setTool('select');
             renderProps();
@@ -3808,6 +3827,7 @@
         else if (mod && !e.shiftKey && !e.altKey && (e.code === 'KeyA' || k === 'a' || k === 'A')) {
             clearSelection();
             S.objs.forEach(function (_o, idx) { S.selSet.add(idx); });
+            S.picked = true;
             syncSingleSel();
             renderProps();
             requestDraw();
