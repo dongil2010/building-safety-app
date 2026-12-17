@@ -743,13 +743,16 @@
                 db = firebase.firestore();
                 // 2026-12-14 현장 폰: 와이파이는 되는데 Firestore만 「unavailable — Failed to get document from server」로
                 // 굳어 사진(Storage)만 올라가고 마킹·건물 정보는 안 올라갔다. 일부 망·WebView는 실시간 스트림(WebChannel)을
-                // 막거나 버퍼링한다 — 앱(Capacitor)은 롱 폴링 고정, 브라우저는 자동 감지로 그런 망에서도 붙게 한다.
+                // 막거나 버퍼링한다 — 롱 폴링이면 그런 망에서도 붙는다.
+                // 2026-12-17 PC 설치판·브라우저도 롱 폴링 고정(예전엔 자동 감지 = 대개 스트림). 스트림은 한 연결로 받은 글자를 끝까지 쌓아 두고
+                // 소식이 올 때마다 처음부터 통째로 다시 복사한다 — 회사 자료 몇십 MB를 받은 뒤에는 작은 알림 하나에도 화면이 수십 ms씩 멈춰
+                // 몇 분씩 먹통이 되고, 그사이 서버 읽기가 시간 초과로 실패해 올리기·받기가 다 막혔다. 롱 폴링은 소식마다 새로 받아 쌓이지 않는다.
+                // (같은 29MB를 받을 때 60초 중 바쁜 시간: 스트림 49초 → 롱 폴링 12초)
                 // settings는 다른 Firestore 호출(enablePersistence 포함)보다 먼저여야 한다.
                 try {
-                    const isNativeApp = !!(window.Capacitor && typeof window.Capacitor.isNativePlatform === 'function' && window.Capacitor.isNativePlatform());
                     // 2026-12-17 ignoreUndefinedProperties: 건물 정보에 빈 값(undefined) 하나만 있어도 쓰기가 거절되고 「잘못된 값」 영구 오류로
                     // 그 기기의 올리기가 전부 멈췄다(다음 회차 만들기 뒤 locationMapLegendBox)
-                    db.settings(Object.assign({ ignoreUndefinedProperties: true }, isNativeApp ? { experimentalForceLongPolling: true } : { experimentalAutoDetectLongPolling: true }));
+                    db.settings({ ignoreUndefinedProperties: true, experimentalForceLongPolling: true });
                 } catch (err) {
                     console.warn('Firestore 연결 방식 설정 실패:', err);
                 }
