@@ -128,6 +128,37 @@
         return withInfo({ a: a, b: b, c: c, d: d, e: e, f: f, mode: T.mode || 2 });
     }
 
+    /**
+     * 2026-12-17 도면 그림(w×h)을 시계 방향 deg(90·180·270)로 돌릴 때의 마킹 변환 — 화면에서 그 각도로 돌려 보던 것과 같은 자리.
+     * 새 그림 크기는 90·270이면 h×w.
+     */
+    function quarterTurnTransform(deg, w, h) {
+        var q = ((Math.round((Number(deg) || 0) / 90) % 4) + 4) % 4;
+        if (q === 1) return { a: 0, b: 1, c: -1, d: 0, e: h, f: 0 };
+        if (q === 2) return { a: -1, b: 0, c: 0, d: -1, e: w, f: h };
+        if (q === 3) return { a: 0, b: -1, c: 1, d: 0, e: 0, f: w };
+        return { a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 };
+    }
+
+    var DIR_GLYPHS = ['→', '↘', '↓', '↙', '←', '↖', '↑', '↗'];
+    /** 8방향 화살표 글자를 deg만큼(시계 방향) 돌린다. 화살표가 아니면 그대로 */
+    function rotateDirGlyph(g, deg) {
+        var i = DIR_GLYPHS.indexOf(g);
+        if (i < 0) return g;
+        return DIR_GLYPHS[((i + Math.round((Number(deg) || 0) / 45)) % 8 + 8) % 8];
+    }
+
+    /** 저장된 출력 범위(비율 { nx, ny, nw, nh })를 도면과 같이 돌린다 */
+    function rotateStoredCrop(c, deg) {
+        if (!c || typeof c !== 'object') return c;
+        var q = ((Math.round((Number(deg) || 0) / 90) % 4) + 4) % 4;
+        var x = Number(c.nx), y = Number(c.ny), w = Number(c.nw), h = Number(c.nh);
+        if (!q || [x, y, w, h].some(function (v) { return !isFinite(v); })) return c;
+        var r = function (v) { return Math.round(v * 1e5) / 1e5; };
+        var p = q === 1 ? [1 - y - h, x, h, w] : (q === 2 ? [1 - x - w, 1 - y - h, w, h] : [y, 1 - x - w, h, w]);
+        return Object.assign({}, c, { nx: r(p[0]), ny: r(p[1]), nw: r(p[2]), nh: r(p[3]) });
+    }
+
     function applyPoint(T, x, y) {
         return { x: T.a * x + mC(T) * y + T.e, y: T.b * x + mD(T) * y + T.f };
     }
@@ -200,6 +231,10 @@
         mapXY(T, it, 'x', 'y');
         mapXY(T, it, 'boxX', 'boxY');
         mapXY(T, it, 'targetX', 'targetY');
+        // 기울기 변위방향: 왼쪽·오른쪽으로 고른 것은 글자가 도면 기준 방향이라 같이 돈다(2026-12-17)
+        if ((it.dispSide === 'left' || it.dispSide === 'right') && it.dispDirection) {
+            it.dispDirection = rotateDirGlyph(it.dispDirection, Math.atan2(T.b, T.a) * 180 / Math.PI);
+        }
     }
 
     /** 부동침하·부재변위 구역(박스 + 측점들) */
@@ -1284,6 +1319,9 @@
         solveTransform: solveTransform,
         adjustTransform: adjustTransform,
         applyPoint: applyPoint,
+        quarterTurnTransform: quarterTurnTransform,
+        rotateDirGlyph: rotateDirGlyph,
+        rotateStoredCrop: rotateStoredCrop,
         transformDefect: transformDefect,
         transformNdtItem: transformNdtItem,
         transformDispGroup: transformDispGroup,

@@ -232,6 +232,8 @@
         var toWorldFn = typeof opts.toWorld === 'function' ? opts.toWorld : function (x, y) { return { x: x, y: -y }; };
         var upp = Number(opts.unitPerPx);
         if (!(upp > 0) || !isFinite(upp)) upp = 1;
+        // 2026-12-17 도면을 돌려 저장한 층(meta.rot): toWorld가 원래 캐드 좌표로 되돌리므로 글자도 그만큼 돌린다(반시계 +)
+        var textRot = Number(opts.textRot) || 0;
 
         var ents = sink.ents; // 엔티티 줄(문자열 배열)
         var ext = sink.ext;
@@ -460,6 +462,7 @@
             g(40, num(h));
             g(1, s);
             if (wf < 0.999) g(41, num(wf));
+            if (textRot) g(50, num(textRot));
             g(7, TEXT_STYLE);
             g(72, 1);
             pt(11, c);
@@ -518,7 +521,8 @@
                 pt(10, tp);
                 g(40, num(th));
                 g(1, ts);
-                if (t[3]) g(50, num(t[3]));
+                var tang = (((Number(t[3]) || 0) + textRot) % 360 + 360) % 360;
+                if (tang) g(50, num(tang));
                 g(7, TEXT_STYLE);
                 if (ha) g(72, ha);
                 if (ha || va) pt(11, tp);

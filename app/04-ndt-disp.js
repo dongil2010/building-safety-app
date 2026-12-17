@@ -1334,6 +1334,22 @@
     // 도면 회전은 층(도면 키)마다 따로 — 세로 도면에서 자동으로 돌린 90°가 다른 층·건물로 따라가지 않게
     const _ndtRotationByKey = new Map();
     let _ndtRotationKey = '';
+    /** 「지금 방향을 0도로」로 세로를 기본으로 정한 층 — 비파괴에서도 저절로 눕히지 않는다(전용 도면은 따로) */
+    function isNdtFloorUprightFixed(key) {
+        if (!key || currentNdtCustomDrawingSrc(key)) return false;
+        const log = (state.floorAlignLog || {})[key] || [];
+        return log.some((e) => e && e.rot0);
+    }
+    /** 이 층 비파괴 화면이 지금 몇 도로 돌아가 있나(안 열어 봤으면 열 때 저절로 정해질 각도) */
+    function ndtRotationForFloor(key, w, h) {
+        const rotKey = `${key}|${h > w * 1.15 ? 'P' : 'L'}`;
+        if (_ndtRotationByKey.has(rotKey)) return _ndtRotationByKey.get(rotKey) || 0;
+        return h > w * 1.15 && !isNdtFloorUprightFixed(key) ? 90 : 0;
+    }
+    function resetNdtRotationForFloor(key) {
+        ['P', 'L'].forEach((k) => _ndtRotationByKey.set(`${key}|${k}`, 0));
+        if (_ndtRotationKey.indexOf(`${key}|`) === 0) { _ndtRotationKey = ''; _ndtFitDrawingSig = ''; }
+    }
     function applyNdtBackgroundImage(img, key) {
         ndtBgImage = img;
         let autoRotated = false;
@@ -1346,6 +1362,7 @@
         }
         // 이 층에서 아직 회전을 정한 적이 없을 때만 세로 도면을 자동으로 눕힌다(사용자가 0°로 되돌린 층은 그대로)
         if (!(rotKey && _ndtRotationByKey.has(rotKey))
+            && !isNdtFloorUprightFixed(key)
             && isPortrait && (ndtRotationAngle === undefined || ndtRotationAngle === 0)) {
             ndtRotationAngle = 90;
             autoRotated = true;

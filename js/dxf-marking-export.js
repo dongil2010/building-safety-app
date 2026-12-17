@@ -50,6 +50,13 @@
     }
   }
 
+  /** 도면을 돌려 저장한 층(meta.rot, 2026-12-17)이면 원래 캐드 좌표로 되돌리는 함수 */
+  function cadPointFn(meta) {
+    const api = window.BSA && window.BSA.dxfToPdf;
+    if (!(Number(meta.rot) > 0) || !api || typeof api.unrotateWorld !== 'function') return (x, y) => ({ x, y });
+    return (x, y) => { const p = api.unrotateWorld(meta, x, y); return { x: p[0], y: p[1] }; };
+  }
+
   /** PDF 첫 쪽의 화면 크기(점). 실패하면 null */
   async function readPdfPageSize(pdfDataUrl) {
     try {
@@ -146,6 +153,7 @@
     let system = 'pixel';
     let toWorld = (ix, iy) => ({ x: ix, y: imgH - iy });
     let unitPerPx = 1;
+    let textRot = 0;
     let refSegments = null;
     let drawing = null;
 
@@ -159,13 +167,15 @@
         const ox = Number(meta.ox);
         const oy = Number(meta.oy);
         system = 'cad';
-        toWorld = (ix, iy) => ({ x: (ix * sxPt) / s + ox, y: (size.h - iy * syPt) / s + oy });
+        const toCad = cadPointFn(meta);
+        textRot = Number(meta.rot) || 0;
+        toWorld = (ix, iy) => toCad((ix * sxPt) / s + ox, (size.h - iy * syPt) / s + oy);
         unitPerPx = ((sxPt + syPt) / 2) / s;
         // DXF로 올린 층: 원본 도면 선·글자도 같이 넣는다(BSA_DRAWING 레이어) — 파일 하나로 열어도 도면이 보이게
         try {
           const view = window.BSA && window.BSA.dxfView;
           const model = (view && typeof view.ensureModel === 'function') ? await view.ensureModel(key, pdfDataUrl) : null;
-          if (model) drawing = { model, toWorld: (px, py) => ({ x: px / s + ox, y: py / s + oy }), unitPerPt: 1 / s };
+          if (model) drawing = { model, toWorld: (px, py) => toCad(px / s + ox, py / s + oy), unitPerPt: 1 / s };
         } catch (e) {
           console.warn('[BSA_DXF] 원본 도면 넣기 건너뜀(마킹만 내보냄)', e);
         }
@@ -179,7 +189,7 @@
       }
     }
 
-    const sheet = { plans, legendPlan, refSegments: refSegments || [], toWorld, unitPerPx, drawing, frameW: imgW, frameH: imgH };
+    const sheet = { plans, legendPlan, refSegments: refSegments || [], toWorld, unitPerPx, textRot, drawing, frameW: imgW, frameH: imgH };
     const text = api.buildMarkingDxf(sheet);
     return { text, sheet, system, count: plans.length, floorCode: String(floorCode), withDrawing: !!drawing };
   };
@@ -746,6 +756,7 @@
     let system = 'pixel';
     let toWorld = (ix, iy) => ({ x: ix, y: imgH - iy });
     let unitPerPx = 1;
+    let textRot = 0;
     let drawing = null;
     // 비파괴 전용 도면: 그림으로 올린 것은 그림 픽셀 그대로, DXF·PDF로 올린 것(2026-11-26)은 그 원본 좌표
     let pdfDataUrl = null;
@@ -764,9 +775,11 @@
         const ox = Number(meta.ox);
         const oy = Number(meta.oy);
         system = 'cad';
-        toWorld = (ix, iy) => ({ x: (ix * sxPt) / s + ox, y: (size.h - iy * syPt) / s + oy });
+        const toCad = cadPointFn(meta);
+        textRot = Number(meta.rot) || 0;
+        toWorld = (ix, iy) => toCad((ix * sxPt) / s + ox, (size.h - iy * syPt) / s + oy);
         unitPerPx = ((sxPt + syPt) / 2) / s;
-        if (rec.model) drawing = { model: rec.model, toWorld: (px, py) => ({ x: px / s + ox, y: py / s + oy }), unitPerPt: 1 / s };
+        if (rec.model) drawing = { model: rec.model, toWorld: (px, py) => toCad(px / s + ox, py / s + oy), unitPerPt: 1 / s };
       } else {
         const mm = 25.4 / 72;
         system = 'paper';
@@ -774,7 +787,7 @@
         unitPerPx = ((sxPt + syPt) / 2) * mm;
       }
     }
-    const sheet = { plans: [], legendPlan: null, vectorOps: rec.ops, toWorld, unitPerPx, drawing, frameW: imgW, frameH: imgH };
+    const sheet = { plans: [], legendPlan: null, vectorOps: rec.ops, toWorld, unitPerPx, textRot, drawing, frameW: imgW, frameH: imgH };
     const text = api.buildMarkingDxf(sheet);
     return { text, sheet, count: rec.count, system, floorCode: String(floorCode), withDrawing: !!drawing };
   };

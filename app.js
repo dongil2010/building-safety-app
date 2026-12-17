@@ -6613,7 +6613,7 @@ document.addEventListener('DOMContentLoaded', () => {
         }
     }
 
-// @@app-part 02-buildings.js sha=8879bcf71dd3 — 원본은 app/02-buildings.js (여기 말고 거기서 고칠 것)
+// @@app-part 02-buildings.js sha=0509e600b4b5 — 원본은 app/02-buildings.js (여기 말고 거기서 고칠 것)
     // --- 5. TAB MANAGER (진입 로직은 js/tabs/*.js) ---
     // ---- 마지막 작업 위치 기억·복원 (js/core/last-location.js, 2026-10-28) ----
     // 로그인 직후 복원 시도가 끝나기 전에는 기록·삭제를 하지 않는다(부팅 중 switchTab('tab-home')이 기록을 지우지 않게).
@@ -11694,7 +11694,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
      * 편집기 결과로 그 층 도면을 바꾼다 — 「파일로 교체」 저장과 같은 단계.
      * payload: 그림 dataURL(일반 층) | { pdfFile }(DXF 층: 옛 좌표계 그대로 다시 만든 벡터 PDF)
      */
-    async function replaceFloorDrawingFromEditor(buildingId, floorCode, payload) {
+    async function replaceFloorDrawingFromEditor(buildingId, floorCode, payload, opts) {
         const bldg = (window.state.buildings || []).find((b) => b && b.id === buildingId)
             || (window.state.currentBuilding && window.state.currentBuilding.id === buildingId ? window.state.currentBuilding : null);
         if (!bldg || !floorCode || !payload) throw new Error('저장할 건물·층을 찾지 못했습니다.');
@@ -11744,6 +11744,8 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         // 2026-12-08 서버에 올리기 전에 먼저 이 기기에 저장하고 화면에 띄운다 — 오프라인·느린 통신에서 올리기가
         // 끝나지 않아도 새 도면이 남는다(예전엔 옛 도면을 지운 채 올리기에서 멈춰 도면이 사라졌다)
         await keepNewFloorDrawing(bldg, floorCode);
+        // 2026-12-17 도면을 돌려 저장할 때: 새 도면을 띄우고 동기화하기 직전에 마킹 좌표를 같이 바꾼다
+        if (opts && typeof opts.beforeShow === 'function') opts.beforeShow(bldg);
         if (window.state.currentBuildingId === bldg.id && window.state.currentFloor === floorCode
             && typeof loadFloorDrawing === 'function') {
             loadFloorDrawing(floorCode, { forceClear: true });
@@ -16104,7 +16106,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         return 'ndtStrength';
     }
 
-// @@app-part 04-ndt-disp.js sha=e079e83bb43c — 원본은 app/04-ndt-disp.js (여기 말고 거기서 고칠 것)
+// @@app-part 04-ndt-disp.js sha=d940e8cf9d1c — 원본은 app/04-ndt-disp.js (여기 말고 거기서 고칠 것)
     // --- 바닥 수직변위: 그룹(NO.박스) + 다중 레벨 포인트 데이터 ---
     const NDT_DISPLACEMENT_COLORS = ['#ef4444', '#525252', '#f97316', '#22c55e', '#a855f7', '#eab308', '#06b6d4', '#ec4899'];
     // 등급 배지 — 색은 styles.css의 .ndt-grade-badge.g-a~e(라이트·다크 테마별)로 칠한다.
@@ -17440,6 +17442,22 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
     // 도면 회전은 층(도면 키)마다 따로 — 세로 도면에서 자동으로 돌린 90°가 다른 층·건물로 따라가지 않게
     const _ndtRotationByKey = new Map();
     let _ndtRotationKey = '';
+    /** 「지금 방향을 0도로」로 세로를 기본으로 정한 층 — 비파괴에서도 저절로 눕히지 않는다(전용 도면은 따로) */
+    function isNdtFloorUprightFixed(key) {
+        if (!key || currentNdtCustomDrawingSrc(key)) return false;
+        const log = (state.floorAlignLog || {})[key] || [];
+        return log.some((e) => e && e.rot0);
+    }
+    /** 이 층 비파괴 화면이 지금 몇 도로 돌아가 있나(안 열어 봤으면 열 때 저절로 정해질 각도) */
+    function ndtRotationForFloor(key, w, h) {
+        const rotKey = `${key}|${h > w * 1.15 ? 'P' : 'L'}`;
+        if (_ndtRotationByKey.has(rotKey)) return _ndtRotationByKey.get(rotKey) || 0;
+        return h > w * 1.15 && !isNdtFloorUprightFixed(key) ? 90 : 0;
+    }
+    function resetNdtRotationForFloor(key) {
+        ['P', 'L'].forEach((k) => _ndtRotationByKey.set(`${key}|${k}`, 0));
+        if (_ndtRotationKey.indexOf(`${key}|`) === 0) { _ndtRotationKey = ''; _ndtFitDrawingSig = ''; }
+    }
     function applyNdtBackgroundImage(img, key) {
         ndtBgImage = img;
         let autoRotated = false;
@@ -17452,6 +17470,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         }
         // 이 층에서 아직 회전을 정한 적이 없을 때만 세로 도면을 자동으로 눕힌다(사용자가 0°로 되돌린 층은 그대로)
         if (!(rotKey && _ndtRotationByKey.has(rotKey))
+            && !isNdtFloorUprightFixed(key)
             && isPortrait && (ndtRotationAngle === undefined || ndtRotationAngle === 0)) {
             ndtRotationAngle = 90;
             autoRotated = true;
@@ -48529,7 +48548,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         });
     }
 
-// @@app-part 10-marking.js sha=ee417cc0b1f5 — 원본은 app/10-marking.js (여기 말고 거기서 고칠 것)
+// @@app-part 10-marking.js sha=3876b7593ffb — 원본은 app/10-marking.js (여기 말고 거기서 고칠 것)
     // --- 9. BUTTON CONTROLS & LISTENERS ---
 
     // Main Navigation Tabs Click Listener
@@ -48568,7 +48587,10 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             const prevFloor = window.state.currentFloor;
             if (prevFloor && state.currentBuildingId) {
                 saveFloorMapStyleSettings(prevFloor, state.currentBuildingId);
-                saveFloorDrawingRotation(state.currentBuildingId, prevFloor, state.rotationAngle || 0);
+                // 저장된 각도가 있으면 다시 쓰지 않는다 — 그 사이 다른 기기가 「지금 방향을 0도로」 한 것을 옛 각도로 되돌렸다(2026-12-17)
+                if (getSavedFloorDrawingRotation(state.currentBuildingId, prevFloor) === null) {
+                    saveFloorDrawingRotation(state.currentBuildingId, prevFloor, state.rotationAngle || 0);
+                }
                 persistCurrentBuildingLocationMapLegend();
             }
             window.state.currentFloor = e.target.value;
@@ -53998,6 +54020,9 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         drawCanvas();
     });
 
+    const btnFixDrawingRotation = document.getElementById('btnFixDrawingRotation');
+    if (btnFixDrawingRotation) btnFixDrawingRotation.addEventListener('click', () => { fixFloorDrawingRotationAsZero(); });
+
     // Drawing Rotate Button
     const btnRotateDrawing = document.getElementById('btnRotateDrawing');
     if (btnRotateDrawing) {
@@ -54013,7 +54038,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         });
     }
 
-// @@app-part 11-cad-import.js sha=4e4e5a4670e4 — 원본은 app/11-cad-import.js (여기 말고 거기서 고칠 것)
+// @@app-part 11-cad-import.js sha=4bb91f5a2f1c — 원본은 app/11-cad-import.js (여기 말고 거기서 고칠 것)
     // --- 9-1. CAD Defect Pins 2-Point Calibration Engine (v2.0) ---
     window.cadCalibrationState = null;
 
@@ -56665,6 +56690,211 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         if (T.scale < 0.6 || T.scale > 1.6) msg += ' 핀이 도면에 비해 크거나 작아 보이면 「크기」에서 조절하세요.';
         window.showToast?.(msg, 'success', 8000);
     }
+
+    // ───────────────────────── 지금 방향을 0도로 (2026-12-17) ─────────────────────────
+    // 「90° 회전」은 보기만 돌린다. 이 기능은 도면 자체를 그 방향으로 다시 저장하고, 그 층 좌표(결함·비파괴·행열 선·구조 부재·
+    // 가이드·출력 범위)를 같은 변환으로 옮긴다. 다른 기기가 옛 도면에서 한 작업은 floorAlignLog로 맞춘다(「마킹 맞추기」와 같은 길).
+    function loadImageForTurn(url) {
+        return new Promise((resolve, reject) => {
+            const im = new Image();
+            if (/^https?:/i.test(url)) im.crossOrigin = 'anonymous';
+            im.onload = () => resolve(im);
+            im.onerror = () => reject(new Error('그림을 읽지 못했습니다'));
+            im.src = url;
+        });
+    }
+
+    /** 도면 그림(refW×refH 좌표계)을 시계 방향 deg로 돌린 JPEG. 새 좌표계는 90·270이면 refH×refW */
+    async function turnedFloorImageDataUrl(info, deg) {
+        for (const url of info.candidates) {
+            try {
+                const img = await loadImageForTurn(url);
+                const W = info.refW, H = info.refH, long = Math.max(W, H);
+                // 배율 규칙은 도면 편집기 저장(exportDataUrl)과 같다 — 좌표 기준 크기가 1픽셀도 달라지지 않게
+                const k = (long === 4000 && Math.max(img.naturalWidth, img.naturalHeight) >= long * 1.6 && W * H * 4 <= 40000000) ? 2 : 1;
+                const side = deg % 180 !== 0;
+                const cv = document.createElement('canvas');
+                cv.width = (side ? H : W) * k;
+                cv.height = (side ? W : H) * k;
+                const c = cv.getContext('2d');
+                c.fillStyle = '#ffffff';
+                c.fillRect(0, 0, cv.width, cv.height);
+                c.imageSmoothingQuality = 'high';
+                const T = window.BSA.markingAlign.quarterTurnTransform(deg, W * k, H * k);
+                c.setTransform(T.a, T.b, T.c, T.d, T.e, T.f);
+                c.drawImage(img, 0, 0, W * k, H * k);
+                const out = cv.toDataURL('image/jpeg', 0.95);
+                cv.width = cv.height = 1;
+                return out;
+            } catch (_e) { /* 다음 후보 */ }
+        }
+        throw new Error('도면 그림을 불러오지 못했습니다.');
+    }
+
+    /** 돌린 도면 → replaceFloorDrawingFromEditor에 넘길 값: DXF 층 = 캐드 선 그대로 돌린 PDF, PDF 층 = 쪽 회전, 그 밖 = 그림 */
+    async function buildTurnedFloorDrawing(bldg, info, deg) {
+        const P = window.BSA && window.BSA.dxfToPdf, V = window.BSA && window.BSA.drawingEditVector;
+        // 파일 이름이 쪽 그림 캐시의 열쇠라 매번 다르게
+        const asFile = (bytes) => new File([bytes], `turn_${Date.now()}.pdf`, { type: 'application/pdf', lastModified: Date.now() });
+        if (info.dxf) {
+            const meta = info.dxf.meta, model = info.dxf.model;
+            const same = V.buildEditedFlat(model, meta, [], {});
+            const r = P.rotateFlat(same.flat, meta, deg);
+            const out = await P.convertFlatToPdf(r.flat, { fit: r.fit, lineWidth: model.lw, src: meta.src, unit: meta.unit });
+            return { pdfFile: asFile(out.bytes) };
+        }
+        const pdf = await window.resolveFloorPdfDataUrlAsync(bldg, info.floorCode);
+        if (pdf) {
+            if (typeof PDFLib === 'undefined') throw new Error('PDF 모듈을 불러오지 못했습니다(인터넷 연결 확인).');
+            const doc = await PDFLib.PDFDocument.load(window.dataUrlToUint8Array(pdf));
+            const page = doc.getPages()[0];
+            page.setRotation(PDFLib.degrees((((Number(page.getRotation().angle) || 0) + deg) % 360 + 360) % 360));
+            return { pdfFile: asFile(await doc.save({ useObjectStreams: false })) };
+        }
+        return turnedFloorImageDataUrl(info, deg);
+    }
+
+    /** 그 층 좌표를 모두 T로 옮긴다(동기 — 중간에 동기화가 끼지 않게). 옮긴 개수 */
+    function turnFloorCoordinates(floorKey, T, deg, refW, refH) {
+        const MA = window.BSA.markingAlign;
+        const moveNdt = !floorNdtUsesOwnDrawing(floorKey);
+        const n = { defects: 0, ndt: 0, struct: 0, grid: false };
+        ((state.defects && state.defects[floorKey]) || []).forEach((d) => {
+            if (!d || !MA.hasPosition(d)) return;
+            const posAt = Number(d.positionUpdatedAt) || 0;
+            MA.transformDefect(d, T);
+            if (typeof touchDefectPositionUpdatedAt === 'function') touchDefectPositionUpdatedAt(d);
+            d.positionUpdatedAt = posAt + 1; // 「마킹 맞추기」와 같은 이유 — 다른 기기가 그 전에 옮긴 자리를 이기지 않게
+            n.defects++;
+        });
+        if (moveNdt) {
+            // 왼쪽·오른쪽이 아니라 8방향 글자로만 적힌 옛 기울기 — 비파괴 화면이 이미 돌아가 있던 만큼은 빼고 돌린다
+            const rest = deg - ndtRotationForFloor(floorKey, refW, refH);
+            ((state.ndtData && state.ndtData[floorKey]) || []).forEach((it) => {
+                if (!it || it.category !== '기울기' || it.dispSide === 'left' || it.dispSide === 'right' || !it.dispDirection) return;
+                window.BSA.syncMerge.transformNdtKeepingStamps(it, (r) => { r.dispDirection = MA.rotateDirGlyph(r.dispDirection, rest); }, 1);
+            });
+        }
+        const extra = moveFloorExtrasByTransform(floorKey, T, { ndt: moveNdt, struct: true });
+        n.ndt = extra.ndt;
+        n.struct = extra.struct;
+        const GS = window.BSA.guideShapes;
+        if (GS) {
+            GS.listFor(state, floorKey).slice().forEach((g) => {
+                const p1 = MA.applyPoint(T, Number(g.x1), Number(g.y1)), p2 = MA.applyPoint(T, Number(g.x2), Number(g.y2));
+                GS.update(state, floorKey, g.id, { x1: p1.x, y1: p1.y, x2: p2.x, y2: p2.y }, Date.now());
+            });
+        }
+        const side = deg % 180 !== 0;
+        const GL = gridLib();
+        const rawGrid = state.floorGridLines && state.floorGridLines[floorKey];
+        if (GL && rawGrid) {
+            const grid = GL.normalizeGrid(JSON.parse(JSON.stringify(rawGrid)));
+            if (!grid.pendingScale && GL.transformGridInPlace(grid, T)) {
+                grid.refW = side ? refH : refW;
+                grid.refH = side ? refW : refH;
+                state.floorGridLines[floorKey] = grid;
+                n.grid = true;
+            }
+        }
+        const crops = state.floorPrintCrops;
+        if (crops && typeof crops === 'object') {
+            if (crops[floorKey]) crops[floorKey] = MA.rotateStoredCrop(crops[floorKey], deg);
+            if (moveNdt && crops[floorKey + '#ndt']) crops[floorKey + '#ndt'] = MA.rotateStoredCrop(crops[floorKey + '#ndt'], deg);
+        }
+        if (!state.floorAlignLog) state.floorAlignLog = {};
+        const entry = MA.makeAlignEntry(T, { d: true, n: moveNdt }, bsaSyncNow());
+        entry.rot0 = 1; // 이 변환은 도면 방향을 새 0도로 정한 것 — 받은 기기는 보기 각도를 0으로
+        state.floorAlignLog[floorKey] = (state.floorAlignLog[floorKey] || []).concat([entry]);
+        if (moveNdt) resetNdtRotationForFloor(floorKey);
+        return n;
+    }
+
+    /** 도면 편집기 가이드선(이 기기에만 저장)도 같이 */
+    function turnEditorGuides(buildingId, floorCode, T) {
+        try {
+            const k = `bsaDrawingEditorGuides:${buildingId}|${floorCode}`;
+            const a = JSON.parse(localStorage.getItem(k) || '[]');
+            if (!Array.isArray(a) || !a.length) return;
+            const MA = window.BSA.markingAlign;
+            localStorage.setItem(k, JSON.stringify(a.map((g) => {
+                const p = MA.applyPoint(T, g.x1, g.y1), q = MA.applyPoint(T, g.x2, g.y2);
+                return { x1: p.x, y1: p.y, x2: q.x, y2: q.y };
+            })));
+        } catch (_e) { /* 가이드선만 옛 자리 */ }
+    }
+
+    /** 다른 기기가 이 층 방향을 새 0도로 정했을 때(reconcileFloorAlign) */
+    function applyRemoteRotationFix(floorKey) {
+        if (!state.floorDrawingRotations) state.floorDrawingRotations = {};
+        state.floorDrawingRotations[floorKey] = 0;
+        resetNdtRotationForFloor(floorKey);
+        if (floorKey !== `${state.currentBuildingId}_${state.currentFloor}` || !state.rotationAngle) return;
+        state.rotationAngle = 0;
+        if (typeof fitToScreen === 'function') fitToScreen();
+        if (typeof drawCanvas === 'function') drawCanvas();
+    }
+
+    let _floorTurnBusy = false;
+    async function fixFloorDrawingRotationAsZero() {
+        const toast = (m, t, ms) => window.showToast?.(m, t || 'info', ms || 3500);
+        if (_floorTurnBusy) return;
+        const bId = state.currentBuildingId, fc = state.currentFloor;
+        const deg = normalizeDrawingRotation(state.rotationAngle);
+        if (!bId || !fc || !state.bgImage) { toast('도면이 있는 층에서 쓸 수 있습니다.'); return; }
+        if (!deg) { toast('이미 0도입니다. 「90° 회전」으로 원하는 방향을 만든 뒤 눌러 주세요.'); return; }
+        const floorKey = `${bId}_${fc}`;
+        if (window.drawingAlignState || (window.hasPendingDrawingAlign && window.hasPendingDrawingAlign(floorKey))) {
+            toast('이 층은 「마킹 맞추기」가 남아 있습니다. 먼저 끝낸 뒤 다시 눌러 주세요.', 'warning', 5000);
+            return;
+        }
+        const cnt = countFloorAlignableMarkings(floorKey);
+        const ownNdt = floorNdtUsesOwnDrawing(floorKey);
+        const label = (typeof window.getFloorLabelFromCode === 'function' && window.getFloorLabelFromCode(fc)) || fc;
+        const ok = await window.appConfirm(`「${label}」 도면을 지금 보이는 방향(${deg}° 돌린 상태)으로 다시 저장하고, 이 방향을 0도로 정할까요?\n\n`
+            + `· 결함 ${cnt.defects}개${cnt.ndt && !ownNdt ? ` · 비파괴 ${cnt.ndt}개` : ''}${cnt.struct ? ` · 구조 부재 ${cnt.struct}개` : ''}와 행·열 선도 같이 돌아 제자리에 남습니다.\n`
+            + (ownNdt ? '· 비파괴는 전용 도면을 쓰고 있어 그대로 둡니다.\n' : '')
+            + '· 도면 편집·비파괴·보고서도 이 방향을 씁니다. 같이 쓰는 직원 화면도 바뀝니다.\n'
+            + '· 되돌리기(Ctrl+Z)로는 안 돌아갑니다. 되돌리려면 반대로 돌린 뒤 이 단추를 다시 누르세요.',
+        { title: '지금 방향을 0도로', okText: '저장' });
+        if (!ok || state.currentBuildingId !== bId || state.currentFloor !== fc || normalizeDrawingRotation(state.rotationAngle) !== deg) return;
+        _floorTurnBusy = true;
+        window.showLoading?.('도면을 돌려 저장하는 중…');
+        let turned = null;
+        try {
+            const info = await window.BSA.drawingEditorBridge.load();
+            if (info.buildingId !== bId || info.floorCode !== fc) throw new Error('층이 바뀌어 멈췄습니다.');
+            const bldg = (state.buildings || []).find((b) => b && b.id === bId) || state.currentBuilding;
+            const payload = await buildTurnedFloorDrawing(bldg, info, deg);
+            const T = window.BSA.markingAlign.quarterTurnTransform(deg, info.refW, info.refH);
+            const snaps = typeof snapshotBeforeBulkOp === 'function' ? await snapshotBeforeBulkOp('도면 방향을 0도로', [floorKey]) : [];
+            await window.BSA.drawingEditorBridge.save(bId, fc, payload, {
+                beforeShow: () => {
+                    turned = turnFloorCoordinates(floorKey, T, deg, info.refW, info.refH);
+                    turnEditorGuides(bId, fc, T);
+                    delete defectHistory[floorKey]; // 옛 좌표로 돌아가는 되돌리기는 새 도면과 어긋난다
+                    if (typeof updateUndoRedoButtons === 'function') updateUndoRedoButtons();
+                    state.floorPlanRef = null; // 가로·세로가 바뀐 새 도면 크기로 다시 잡게
+                    saveFloorDrawingRotation(bId, fc, 0, { persist: false });
+                    if (typeof markFloorKeyDirty === 'function') markFloorKeyDirty(floorKey);
+                    if (typeof discardStalePendingRemoteAfterLocalPinEdit === 'function') discardStalePendingRemoteAfterLocalPinEdit();
+                    saveStateToLocalStorage();
+                    if (typeof recordAfterBulkOp === 'function') recordAfterBulkOp(snaps);
+                }
+            });
+            if (window.BSA.dxfView && typeof window.BSA.dxfView.resetCache === 'function') window.BSA.dxfView.resetCache();
+            if (typeof renderDefectListPanel === 'function') renderDefectListPanel();
+            toast(`지금 방향을 0도로 저장했습니다 — 결함 ${turned.defects}개${turned.ndt ? ` · 비파괴 ${turned.ndt}개` : ''}${turned.struct ? ` · 구조 부재 ${turned.struct}개` : ''}${turned.grid ? ' · 행·열 선' : ''}도 같이 돌렸습니다.`, 'success', 6000);
+        } catch (err) {
+            console.error('[지금 방향을 0도로] 실패', err);
+            toast((turned ? '도면은 돌려 저장했지만 마무리 중 문제가 있었습니다. 새로고침해 주세요.' : '도면을 돌리지 못했습니다.')
+                + (typeof bsaErrKo === 'function' ? ` (${bsaErrKo(err)})` : ''), 'error', 7000);
+        } finally {
+            _floorTurnBusy = false;
+            window.hideLoading?.();
+        }
+    }
+    window.fixFloorDrawingRotationAsZero = fixFloorDrawingRotationAsZero;
 
     window.startDrawingAlign = startDrawingAlign;
     window.endDrawingAlign = endDrawingAlign;   // 2026-12-14 [B68] 탭을 옮기면 닫는다(switchTab)
@@ -74291,7 +74521,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         e.preventDefault();
         toggleShortcutHelp();
     });
-// @@app-part 15-firebase-sync.js sha=4146387d1508 — 원본은 app/15-firebase-sync.js (여기 말고 거기서 고칠 것)
+// @@app-part 15-firebase-sync.js sha=bc41261a0799 — 원본은 app/15-firebase-sync.js (여기 말고 거기서 고칠 것)
     // ==========================================================================
     // 🌐 FIREBASE REALTIME SYNC ENGINE (구글 파이어베이스 실시간 1초 동기화)
     // ==========================================================================
@@ -81862,6 +82092,9 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         }
         if (!st.floorAlignLog) st.floorAlignLog = {};
         st.floorAlignLog[floorKey] = plan.log;
+        // 2026-12-17 다른 기기가 이 층을 「지금 방향을 0도로」 했다 — 새 도면은 이미 돌아가 있으니 이 기기 보기 각도를 0으로(안 그러면 두 번 돈다)
+        const known = new Set((localLog || []).map((e) => e && e.id));
+        if ((plan.log || []).some((e) => e && e.rot0 && !known.has(e.id)) && typeof applyRemoteRotationFix === 'function') applyRemoteRotationFix(floorKey);
         return out;
     }
 

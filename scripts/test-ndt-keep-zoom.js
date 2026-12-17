@@ -13,11 +13,23 @@ const src = app.slice(app.indexOf('let _ndtFitDrawingSig'), app.indexOf('functio
 const make = () => new Function('env', `
     let ndtBgImage = null, ndtRotationAngle = 0;
     const getNdtDrawingDims = () => env.dims;
+    const currentNdtCustomDrawingSrc = () => null, state = { floorAlignLog: env.log || {} };
     const fitNdtCanvas = () => { env.fits++; };
     const drawNdtCanvas = () => { env.draws++; };
     ${src}
     return applyNdtBackgroundImage;
 `);
+// 2026-12-17 「지금 방향을 0도로」로 세로를 기본으로 정한 층은 저절로 눕히지 않는다(맞춤 1번뿐 — 눕히면 아래 일반 세로와 같음)
+{
+    const tall = { naturalWidth: 2800, naturalHeight: 4000 };
+    const src2 = (log) => new Function('env', `
+        let ndtBgImage = null, ndtRotationAngle = 0;
+        const getNdtDrawingDims = () => env.dims, fitNdtCanvas = () => {}, drawNdtCanvas = () => {}, currentNdtCustomDrawingSrc = () => null, state = { floorAlignLog: env.log };
+        ${src}
+        return (i, k) => { applyNdtBackgroundImage(i, k); return ndtRotationAngle; };`)({ dims: { w: 2800, h: 4000 }, log });
+    assert.strictEqual(src2({})(tall, 'b_1F'), 90, '보통 세로 도면은 눕힘');
+    assert.strictEqual(src2({ b_1F: [{ rot0: 1 }] })(tall, 'b_1F'), 0, '세로를 0도로 정한 층은 그대로');
+}
 const env = { dims: { w: 4000, h: 2800 }, fits: 0, draws: 0 };
 const apply = make()(env);
 const wide = { naturalWidth: 4000, naturalHeight: 2800 };

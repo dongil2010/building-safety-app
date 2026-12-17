@@ -7569,6 +7569,9 @@
         }
         if (!st.floorAlignLog) st.floorAlignLog = {};
         st.floorAlignLog[floorKey] = plan.log;
+        // 2026-12-17 다른 기기가 이 층을 「지금 방향을 0도로」 했다 — 새 도면은 이미 돌아가 있으니 이 기기 보기 각도를 0으로(안 그러면 두 번 돈다)
+        const known = new Set((localLog || []).map((e) => e && e.id));
+        if ((plan.log || []).some((e) => e && e.rot0 && !known.has(e.id)) && typeof applyRemoteRotationFix === 'function') applyRemoteRotationFix(floorKey);
         return out;
     }
 

@@ -106,8 +106,45 @@
     function worldToPdf(fit, x, y) { return [(x - fit.ox) * fit.s, (y - fit.oy) * fit.s]; }
     function pdfToWorld(meta, px, py) { return [px / meta.s + meta.ox, py / meta.s + meta.oy]; }
 
+    // ---- 2026-12-17 「지금 방향을 0도로」 — 도면을 90° 단위로 돌려 다시 저장 ----
+    // 쪽·선·글자는 「돌린 캐드 좌표」(원래 좌표를 원점 기준 시계 방향 rot°)로 들고, meta.rot에 각도를 남긴다.
+    // 마킹을 DXF로 내보낼 때 unrotateWorld로 원래 캐드 좌표에 되돌린다.
+    function quarterOf(deg) { return ((Math.round((Number(deg) || 0) / 90) % 4) + 4) % 4; }
+    /** y가 위인 좌표를 시계 방향으로 q×90° */
+    function turnCw(x, y, q) {
+        return q === 1 ? [y, -x] : (q === 2 ? [-x, -y] : (q === 3 ? [-y, x] : [x, y]));
+    }
+    /** (돌린) 캐드 좌표 → 원래 캐드 좌표 */
+    function unrotateWorld(meta, x, y) { return turnCw(x, y, (4 - quarterOf(meta && meta.rot)) % 4); }
+    /** { flat, fit }을 시계 방향 deg(90·180·270)로 돌린 새 { flat, fit }. fit = meta 모양(s·ox·oy·pageW·pageH·rot) */
+    function rotateFlat(flat, fit, deg) {
+        var q = quarterOf(deg);
+        var ww = fit.pageW / fit.s, hh = fit.pageH / fit.s;
+        var c1 = turnCw(fit.ox, fit.oy, q), c2 = turnCw(fit.ox + ww, fit.oy + hh, q);
+        var out = { s: fit.s, ox: Math.min(c1[0], c2[0]), oy: Math.min(c1[1], c2[1]),
+            pageW: q % 2 ? fit.pageH : fit.pageW, pageH: q % 2 ? fit.pageW : fit.pageH, rot: quarterOf((fit.rot || 0) + q * 90) * 90 };
+        var polylines = (flat.polylines || []).map(function (p) {
+            var pts = new Array(p.pts.length);
+            for (var i = 0; i < p.pts.length; i += 2) {
+                var v = turnCw(p.pts[i], p.pts[i + 1], q);
+                pts[i] = v[0]; pts[i + 1] = v[1];
+            }
+            return Object.assign({}, p, { pts: pts });
+        });
+        var texts = (flat.texts || []).map(function (t) {
+            var v = turnCw(t.x, t.y, q);
+            var r = (((Number(t.rot) || 0) - q * 90) % 360 + 360) % 360;
+            return Object.assign({}, t, { x: v[0], y: v[1], rot: r });
+        });
+        var bounds = { minX: out.ox, minY: out.oy, maxX: out.ox + out.pageW / out.s, maxY: out.oy + out.pageH / out.s };
+        return { flat: Object.assign({}, flat, { polylines: polylines, texts: texts, bounds: bounds }), fit: out };
+    }
+
     function buildMeta(fit, unit, src) {
-        return { v: 1, s: fit.s, ox: fit.ox, oy: fit.oy, pageW: fit.pageW, pageH: fit.pageH, unit: unit | 0, src: String(src || '') };
+        var rot = quarterOf(fit.rot) * 90;
+        var m = { v: 1, s: fit.s, ox: fit.ox, oy: fit.oy, pageW: fit.pageW, pageH: fit.pageH, unit: unit | 0, src: String(src || '') };
+        if (rot) m.rot = rot;
+        return m;
     }
 
     function encodeMeta(meta) { return META_PREFIX + JSON.stringify(meta); }
@@ -471,7 +508,7 @@
         if (!PL || !PL.PDFDocument) throw userError('PDF 모듈(pdf-lib)이 로드되지 않았습니다. 화면을 새로고침한 뒤 다시 시도해 주세요.');
         // 2026-11-24 drawing editor: keep the old page fit (opts.fit) so marking and CAD coordinates stay put
         var fit = (opts.fit && opts.fit.s > 0 && opts.fit.pageW > 0 && opts.fit.pageH > 0)
-            ? { s: opts.fit.s, ox: opts.fit.ox, oy: opts.fit.oy, pageW: opts.fit.pageW, pageH: opts.fit.pageH }
+            ? { s: opts.fit.s, ox: opts.fit.ox, oy: opts.fit.oy, pageW: opts.fit.pageW, pageH: opts.fit.pageH, rot: opts.fit.rot || 0 }
             : computeFit(flat && flat.bounds, { marginMm: hasFrame(flat) ? FRAME_MARGIN_MM : PAGE_MARGIN_MM });
         if (!fit) throw userError('DXF 안에 그릴 선이 없습니다(모형 공간이 비었거나 모든 레이어가 꺼짐). 캐드에서 도면을 확인해 주세요.');
         var unit = opts.unit != null ? opts.unit : (flat.unit | 0);
@@ -612,6 +649,8 @@
         hasFrame: hasFrame,
         worldToPdf: worldToPdf,
         pdfToWorld: pdfToWorld,
+        unrotateWorld: unrotateWorld,
+        rotateFlat: rotateFlat,
         buildMeta: buildMeta,
         encodeMeta: encodeMeta,
         parseMetaFromKeywords: parseMetaFromKeywords,

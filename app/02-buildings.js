@@ -5079,7 +5079,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
      * 편집기 결과로 그 층 도면을 바꾼다 — 「파일로 교체」 저장과 같은 단계.
      * payload: 그림 dataURL(일반 층) | { pdfFile }(DXF 층: 옛 좌표계 그대로 다시 만든 벡터 PDF)
      */
-    async function replaceFloorDrawingFromEditor(buildingId, floorCode, payload) {
+    async function replaceFloorDrawingFromEditor(buildingId, floorCode, payload, opts) {
         const bldg = (window.state.buildings || []).find((b) => b && b.id === buildingId)
             || (window.state.currentBuilding && window.state.currentBuilding.id === buildingId ? window.state.currentBuilding : null);
         if (!bldg || !floorCode || !payload) throw new Error('저장할 건물·층을 찾지 못했습니다.');
@@ -5129,6 +5129,8 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         // 2026-12-08 서버에 올리기 전에 먼저 이 기기에 저장하고 화면에 띄운다 — 오프라인·느린 통신에서 올리기가
         // 끝나지 않아도 새 도면이 남는다(예전엔 옛 도면을 지운 채 올리기에서 멈춰 도면이 사라졌다)
         await keepNewFloorDrawing(bldg, floorCode);
+        // 2026-12-17 도면을 돌려 저장할 때: 새 도면을 띄우고 동기화하기 직전에 마킹 좌표를 같이 바꾼다
+        if (opts && typeof opts.beforeShow === 'function') opts.beforeShow(bldg);
         if (window.state.currentBuildingId === bldg.id && window.state.currentFloor === floorCode
             && typeof loadFloorDrawing === 'function') {
             loadFloorDrawing(floorCode, { forceClear: true });

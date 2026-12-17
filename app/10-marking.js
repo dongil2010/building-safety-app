@@ -37,7 +37,10 @@
             const prevFloor = window.state.currentFloor;
             if (prevFloor && state.currentBuildingId) {
                 saveFloorMapStyleSettings(prevFloor, state.currentBuildingId);
-                saveFloorDrawingRotation(state.currentBuildingId, prevFloor, state.rotationAngle || 0);
+                // 저장된 각도가 있으면 다시 쓰지 않는다 — 그 사이 다른 기기가 「지금 방향을 0도로」 한 것을 옛 각도로 되돌렸다(2026-12-17)
+                if (getSavedFloorDrawingRotation(state.currentBuildingId, prevFloor) === null) {
+                    saveFloorDrawingRotation(state.currentBuildingId, prevFloor, state.rotationAngle || 0);
+                }
                 persistCurrentBuildingLocationMapLegend();
             }
             window.state.currentFloor = e.target.value;
@@ -5466,6 +5469,9 @@
         fitToScreen();
         drawCanvas();
     });
+
+    const btnFixDrawingRotation = document.getElementById('btnFixDrawingRotation');
+    if (btnFixDrawingRotation) btnFixDrawingRotation.addEventListener('click', () => { fixFloorDrawingRotationAsZero(); });
 
     // Drawing Rotate Button
     const btnRotateDrawing = document.getElementById('btnRotateDrawing');
