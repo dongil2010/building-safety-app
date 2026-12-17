@@ -615,7 +615,8 @@
         await Promise.all([
             Promise.resolve(idbDelete('floorDrawings', floorKey)).catch(() => {}),
             Promise.resolve(idbDelete('floorDrawingPdfs', floorKey)).catch(() => {}),
-            floorDrawingCloudStep(() => (typeof deleteFloorDrawingTiersFromCloud === 'function'
+            // cloudLater: 서버의 옛 도면은 새 도면을 올릴 때 동기화가 바꾸고 남는 것을 지운다 — 저장 창이 기다리지 않게
+            !(opts && opts.cloudLater) && floorDrawingCloudStep(() => (typeof deleteFloorDrawingTiersFromCloud === 'function'
                 ? deleteFloorDrawingTiersFromCloud(bldgId, floorCode, _drawingReplacedAt.get(floorKey))
                 : null))
         ]);
@@ -640,6 +641,25 @@
     }
     window.floorDrawingCloudStep = floorDrawingCloudStep;
     window.invalidateFloorDrawingBeforeReplace = invalidateFloorDrawingBeforeReplace;
+
+    /**
+     * 2026-12-17 새로 넣은 층 도면을 이 기기에 저장하고 「올려야 함」으로 표시한다 — 서버에는 동기화가 뒤에서 올린다(uploadFloorDrawingsForSync).
+     * 예전엔 기본 그림·확대용 3장·PDF를 서버에 하나씩 다 올릴 때까지 저장 창이 기다렸다(4MB 한 장에 변환 0.4초 + 올리기 7초, 서버가
+     * 늦으면 몇 분). 그 사이 자동 동기화가 같은 그림을 또 올리기도 했다.
+     */
+    async function keepNewFloorDrawing(bldg, floorCode) {
+        const key = `${bldg.id}_${floorCode}`;
+        await persistFloorDrawingAssetsForFloor(bldg, floorCode);
+        const pdf = bldg.floorDrawingPdfs && bldg.floorDrawingPdfs[floorCode];
+        if (pdf && typeof idbSet === 'function') {
+            try { if (await idbSet('floorDrawingPdfs', key, pdf)) _idbPersistedPdfKeys.add(key, pdf); } catch (_e) { /* 저장할 때 다시 시도 */ }
+        }
+        mirrorFloorDrawingToLiveBuildings(bldg, floorCode);
+        syncBuildingDrawingFloorCodes(bldg);
+        // 기기에 남은 뒤에 표시한다 — 저장 전에 앱이 꺼지면 서버의 옛 도면이라도 보이게
+        markPendingDrawingUpload(key, floorDrawingDrawnAt(key) || bsaSyncNow());
+        saveStateToLocalStorage();
+    }
 
     /**
      * 층 도면을 PDF 없는 그림(JPG 등)으로 바꾸면 옛 PDF를 모든 곳에서 버린다 (감사 O-05, 2026-09-28).
@@ -670,10 +690,11 @@
         return true;
     }
 
-    async function markFloorPdfRemoved(bldg, floorCode) {
+    async function markFloorPdfRemoved(bldg, floorCode, opts) {
         await forgetLocalFloorPdf(bldg, floorCode);
         bldg.floorPdfRemovedAt = Object.assign({}, bldg.floorPdfRemovedAt, { [floorCode]: bsaSyncNow() });
         markBuildingMetaDirty(bldg);
+        if (opts && opts.cloudLater) return; // 서버 PDF는 새 도면을 올릴 때 동기화가 지운다
         await floorDrawingCloudStep(() => deleteFloorDrawingPdfFromCloud(bldg.id, floorCode, bldg.floorPdfRemovedAt[floorCode]));
     }
 

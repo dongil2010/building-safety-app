@@ -2965,7 +2965,8 @@
      *  2) 클라우드에 도면이 아예 없거나 옛 경로라 옮겨야 하는 층.
      * 클라우드 상태를 모르면(조회 실패) 올리지 않는다 — 옛 도면으로 새 도면을 덮는 것보다 낫다.
      */
-    async function uploadFloorDrawingsForSync(buildings) {
+    /** opts.pendingOnly: 이 기기에서 새로 넣은(「올려야 함」) 도면만 */
+    async function uploadFloorDrawingsForSync(buildings, opts) {
         if (!db || !window.state.companyId) return;
         const synced = ensureCloudSyncedDrawingKeys();
         const pending = readPendingDrawingUploads();
@@ -2979,7 +2980,7 @@
                     continue;
                 }
                 const pendingAt = Number(pending[docId]) || 0;
-                if (!pendingAt && synced.has(docId)) continue;
+                if (!pendingAt && (synced.has(docId) || (opts && opts.pendingOnly))) continue;
                 let raster = b.floorDrawings && b.floorDrawings[floorCode];
                 if ((!raster || !isUsableRasterDrawingUrl(raster) || isPdfDrawingUrl(raster)) && typeof idbGet === 'function') {
                     raster = await idbGet('floorDrawings', docId);
@@ -5514,6 +5515,7 @@
             const fieldRasterOnly = typeof isNativeAndroidApp === 'function' && isNativeAndroidApp() && !layoutIsPcLike();
             await runDrawingUploadPhase(async () => {
                 await purgeDeletedFloorDrawings();
+                await uploadFloorDrawingsForSync(window.state.buildings, { pendingOnly: true }); // 방금 넣은 도면 먼저
                 if (!fieldRasterOnly) {
                     await uploadFloorDrawingPdfsForSync(window.state.buildings);
                     await ensureRasterTiersForSync(window.state.buildings);

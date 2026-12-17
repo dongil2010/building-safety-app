@@ -3944,7 +3944,9 @@
             S.savedStateJson = currentSaveSignature();
             window.showToast && window.showToast(res && res.uploaded
                 ? '편집한 도면을 저장했습니다. 점검 도면에 반영됐습니다.'
-                : '편집한 도면을 이 기기에 저장했습니다. (서버 올리기는 연결되면 다시 시도)', res && res.uploaded ? 'success' : 'warning', 5000);
+                : (res && res.queued
+                    ? '편집한 도면을 저장했습니다. 점검 도면에 반영됐고, 서버에는 뒤에서 올리는 중입니다.'
+                    : '편집한 도면을 이 기기에 저장했습니다. (서버 올리기는 연결되면 다시 시도)'), res && (res.uploaded || res.queued) ? 'success' : 'warning', 5000);
             hide();
         } catch (err) {
             console.error('[도면 편집] 저장 실패', err);

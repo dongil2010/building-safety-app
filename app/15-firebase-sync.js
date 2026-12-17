@@ -4665,7 +4665,7 @@
     let _drawingDrain = null;
     async function runDrawingUploadPhase(upload) {
         if (!_drawingDrain) {
-            const before = pendingDrawingUploadKeys().length;
+            const before = readPendingDrawingUploads();
             const cid = window.state.companyId;
             _drawingDrain = (async () => {
                 try { await upload(); } catch (e) {
@@ -4675,7 +4675,12 @@
                 _drawingDrain = null;
                 if (window.state.companyId !== cid) return;
                 const metaLeft = (window.state.buildings || []).some((b) => b && b._pendingCloudSync);
-                if (pendingDrawingUploadKeys().length < before || metaLeft) scheduleSyncToFirebase({ skipMarkCurrent: true });
+                const after = readPendingDrawingUploads();
+                const doneKeys = Object.keys(before).filter((k) => !(k in after));
+                // 2026-12-17 올리는 사이 새로 넣은 도면(또 바꾼 도면)은 이번에 안 실렸다 — 바로 이어서 올린다
+                const addedWhile = Object.keys(after).some((k) => after[k] !== before[k]);
+                if (doneKeys.length && typeof window.showToast === 'function') window.showToast(`도면 ${doneKeys.length}개 층을 서버에 올렸습니다.`, 'success', 3000);
+                if (doneKeys.length || addedWhile || metaLeft) scheduleSyncToFirebase({ skipMarkCurrent: true });
             })();
         }
         await Promise.race([_drawingDrain, sleepMs(PHOTO_SYNC_WAIT_MS)]);

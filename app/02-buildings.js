@@ -1625,7 +1625,16 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         }
 
         // 도면 없는 층(다른 건물에서 새어 들어온 층 포함)은 기본 층으로 고르기 전에 뺀다
-        try { await autoRemoveDrawinglessFloors(bldg); } catch (e) { console.warn('도면 없는 층 정리 실패:', e); }
+        // 2026-12-17 열 층의 도면이 이 기기에 있으면 서버 확인(최대 8초)을 기다리지 않고 바로 띄운다 — 정리는 뒤에서
+        const openCode = window.state.currentFloor;
+        const cleanFloors = autoRemoveDrawinglessFloors(bldg).catch((e) => { console.warn('도면 없는 층 정리 실패:', e); return []; });
+        if (openCode && floorHasDrawingData(bldg, openCode) && !isDeletedDrawingFloor(bldg, openCode)) {
+            cleanFloors.then((gone) => {
+                if (gone && gone.length && window.state.currentBuildingId === bldg.id) populateFloorSelectDropdown(bldg);
+            });
+        } else {
+            await cleanFloors;
+        }
 
         populateFloorSelectDropdown(bldg);
         warnIfBuildingDataLooksHollow(bldg);
@@ -3777,18 +3786,15 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                                 const prepared = await withTimeout(preparePromise, 120000, 'prepare-drawing');
                                 if (prepared && prepared.rasterDataUrl) {
                                     floorDrawingsMap[item.floorCode] = prepared.rasterDataUrl;
-                                    await uploadFloorDrawing(newBuildingId, item.floorCode, prepared.rasterDataUrl);
                                 }
                                 if (prepared && prepared.tiers) {
                                     floorDrawingTiersMap[item.floorCode] = prepared.tiers;
-                                    await uploadFloorDrawingTiers(newBuildingId, item.floorCode, prepared.tiers);
                                 }
                                 if (prepared && prepared.sourceDataUrl) {
                                     floorDrawingSourcesMap[item.floorCode] = prepared.sourceDataUrl;
                                 }
                                 if (prepared && prepared.pdfDataUrl) {
                                     floorDrawingPdfsMap[item.floorCode] = prepared.pdfDataUrl;
-                                    await uploadFloorDrawingPdf(newBuildingId, item.floorCode, prepared.pdfDataUrl);
                                 }
                             } catch (err) {
                                 console.error('Drawing compression error:', err);
@@ -3898,6 +3904,8 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                 // 신규 등록에서는 현장 보관함 PDF를 붙이지 않는다.
                 // (같은 현장명의 다른 점검 1F 등이 새 건물에 섞이던 문제)
                 // 다른 점검 가져오기·다음 회차 복제 경로에서만 hydrateBuildingPdfsFromSiteVault 사용.
+                // 2026-12-17 기기에 저장했으면 끝 — 서버에는 동기화가 뒤에서 올린다(keepNewFloorDrawing과 같은 방식)
+                Object.keys(floorDrawingsMap).forEach((fc) => markPendingDrawingUpload(`${newBuildingId}_${fc}`, bsaSyncNow()));
             } finally {
                 window.resetLoadingOverlay();
             }
@@ -3921,8 +3929,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                 : '';
             const extraNote = extraDongBldgs.length ? ` · 동 ${extraDongBldgs.length + 1}개 등록` : '';
             const notOnServer = floorsNotYetOnServer(newBldg, safeUploadedDrawings);
-            if (notOnServer.length) showDrawingsNotOnServerWarning(name, notOnServer);
-            else window.showToast(`'${name}' 건축물이 등록되었습니다${importNote}${extraNote}.`, 'success');
+            showDrawingsSavedToast(name, notOnServer, `'${name}' 건축물이 등록되었습니다${importNote}${extraNote}.`);
         };
     }
 
@@ -4504,6 +4511,12 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         return out;
     }
 
+    /** 도면 저장이 끝났다는 안내. floors: 아직 서버에 안 올라간 층 — 온라인이면 뒤에서 올리는 중이라 기다릴 필요가 없다 */
+    function showDrawingsSavedToast(name, floors, okText) {
+        if (!floors.length) { window.showToast(okText, 'success'); return; }
+        if (navigator.onLine === false) { showDrawingsNotOnServerWarning(name, floors); return; }
+        window.showToast(`${okText}\n도면 ${floors.length}개 층은 뒤에서 서버에 올리는 중입니다 — 바로 작업하셔도 됩니다.`, 'success', 5000);
+    }
     function showDrawingsNotOnServerWarning(name, floors) {
         window.showToast(`'${name}' 도면 ${floors.length}개 층이 서버에 아직 안 올라갔습니다: ${floors.join(', ')}\n이 기기에 보관 중이며 인터넷이 되면 자동으로 다시 올립니다.`, 'warning', 9000);
     }
@@ -5086,7 +5099,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                 isPdf: false
             };
         }
-        await invalidateFloorDrawingBeforeReplace(bldg, floorCode, { skipAlignCapture: true });
+        await invalidateFloorDrawingBeforeReplace(bldg, floorCode, { skipAlignCapture: true, cloudLater: true });
         if (typeof window.unretireNewFloorDrawingContent === 'function') {
             window.unretireNewFloorDrawingContent(bldg.id, floorCode, prepared);
         }
@@ -5108,48 +5121,22 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             }
         } else {
             // 그림 도면이 됐다 — 옛 PDF가 남으면 그 층 핀이 옛 PDF 기준으로 어긋난다
-            await markFloorPdfRemoved(bldg, floorCode);
+            await markFloorPdfRemoved(bldg, floorCode, { cloudLater: true });
         }
         bumpDrawingEpoch(bldg, floorCode);
         bldg._drawingReplaceGuard = bldg._drawingReplaceGuard || {};
         bldg._drawingReplaceGuard[floorCode] = Date.now() + 120000;
         // 2026-12-08 서버에 올리기 전에 먼저 이 기기에 저장하고 화면에 띄운다 — 오프라인·느린 통신에서 올리기가
         // 끝나지 않아도 새 도면이 남는다(예전엔 옛 도면을 지운 채 올리기에서 멈춰 도면이 사라졌다)
-        await persistFloorDrawingAssetsForFloor(bldg, floorCode);
-        if (prepared.pdfDataUrl && typeof idbSet === 'function') {
-            try {
-                if (await idbSet('floorDrawingPdfs', `${bldg.id}_${floorCode}`, prepared.pdfDataUrl)) {
-                    _idbPersistedPdfKeys.add(`${bldg.id}_${floorCode}`, prepared.pdfDataUrl);
-                }
-            } catch (_e) { /* 아래 saveStateToLocalStorage가 다시 시도 */ }
-        }
-        mirrorFloorDrawingToLiveBuildings(bldg, floorCode);
-        syncBuildingDrawingFloorCodes(bldg);
-        if (typeof markPendingDrawingUpload === 'function') markPendingDrawingUpload(`${bldg.id}_${floorCode}`, floorDrawingDrawnAt(`${bldg.id}_${floorCode}`) || bsaSyncNow());
-        saveStateToLocalStorage();
+        await keepNewFloorDrawing(bldg, floorCode);
         if (window.state.currentBuildingId === bldg.id && window.state.currentFloor === floorCode
             && typeof loadFloorDrawing === 'function') {
             loadFloorDrawing(floorCode, { forceClear: true });
         }
-        // 서버 올리기 — 오프라인이면 건너뛰고 「올려야 함」 표시로 연결되면 동기화가 올린다.
-        // 티어·PDF를 먼저 올리고 기본 도면을 마지막에 올려야 중간 실패 시에도 「올려야 함」 표시가 남는다.
-        const tiersUploaded = !!(await floorDrawingCloudStep(() => uploadFloorDrawingTiers(bldg.id, floorCode, bldg.floorDrawingTiers[floorCode]), 240000));
-        const pdfUploaded = prepared.pdfDataUrl
-            ? !!(await floorDrawingCloudStep(() => uploadFloorDrawingPdf(bldg.id, floorCode, prepared.pdfDataUrl), 90000))
-            : true;
-        const rasterUploaded = (tiersUploaded && pdfUploaded)
-            ? !!(await floorDrawingCloudStep(() => uploadFloorDrawing(bldg.id, floorCode, prepared.rasterDataUrl), 90000))
-            : false;
-        if (rasterUploaded && tiersUploaded && pdfUploaded) {
-            if (typeof deleteMissingFloorDrawingTiersFromCloud === 'function') {
-                await floorDrawingCloudStep(() => deleteMissingFloorDrawingTiersFromCloud(bldg.id, floorCode, bldg.floorDrawingTiers[floorCode], floorDrawingDrawnAt(`${bldg.id}_${floorCode}`)), 30000);
-            }
-            stampFloorDrawingUpdated(bldg, floorCode);
-        }
+        // 서버 올리기는 기다리지 않는다 — 「올려야 함」 표시를 보고 동기화가 올린다(오프라인이면 연결된 뒤)
         if (typeof invalidateCloudDrawingFloorCodesCache === 'function') invalidateCloudDrawingFloorCodesCache(bldg);
-        saveStateToLocalStorage();
         if (typeof syncStateToFirebase === 'function') syncStateToFirebase();
-        return { uploaded: !!(rasterUploaded && tiersUploaded && pdfUploaded) };
+        return { uploaded: false, queued: navigator.onLine !== false };
     }
     window.BSA = window.BSA || {};
     window.BSA.drawingEditorBridge = {
@@ -5312,7 +5299,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                                     ? window.prepareFloorDrawingUpload(item.file)
                                     : window.compressDrawingImage(item.file).then((rasterDataUrl) => ({ rasterDataUrl, pdfDataUrl: null }));
                                 const prepared = await withTimeout(preparePromise, 120000, 'prepare-drawing');
-                                await invalidateFloorDrawingBeforeReplace(bldg, item.floorCode);
+                                await invalidateFloorDrawingBeforeReplace(bldg, item.floorCode, { cloudLater: true });
                                 // 같은 파일을 다시 넣었어도 새 도면은 막지 않는다(옛 도면 지문에서 뺌)
                                 if (typeof window.unretireNewFloorDrawingContent === 'function') {
                                     window.unretireNewFloorDrawingContent(bldg.id, item.floorCode, prepared);
@@ -5321,22 +5308,16 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                                 if (prepared && prepared.pdfDataUrl && bldg.floorDrawingPdfs) {
                                     delete bldg.floorDrawingPdfs[item.floorCode];
                                 }
-                                let rasterUploaded = false;
-                                if (prepared && prepared.rasterDataUrl) {
-                                    bldg.floorDrawings[item.floorCode] = prepared.rasterDataUrl;
-                                    rasterUploaded = await uploadFloorDrawing(bldg.id, item.floorCode, prepared.rasterDataUrl);
-                                }
+                                if (prepared && prepared.rasterDataUrl) bldg.floorDrawings[item.floorCode] = prepared.rasterDataUrl;
                                 if (prepared && prepared.tiers) {
                                     if (!bldg.floorDrawingTiers) bldg.floorDrawingTiers = {};
                                     bldg.floorDrawingTiers[item.floorCode] = prepared.tiers;
                                     clearFloorTierPersistedFlags(bldg.id, item.floorCode);
-                                    await uploadFloorDrawingTiers(bldg.id, item.floorCode, prepared.tiers);
                                 } else if (prepared && prepared.rasterDataUrl) {
                                     // 티어 없이 압축만 된 경우에도 옛 티어가 남지 않게 4000만 심는다
                                     if (!bldg.floorDrawingTiers) bldg.floorDrawingTiers = {};
                                     bldg.floorDrawingTiers[item.floorCode] = { '4000': prepared.rasterDataUrl };
                                     clearFloorTierPersistedFlags(bldg.id, item.floorCode);
-                                    await uploadFloorDrawingTiers(bldg.id, item.floorCode, bldg.floorDrawingTiers[item.floorCode]);
                                 }
                                 if (prepared && prepared.sourceDataUrl) {
                                     cacheFloorDrawingSourceToDevice(bldg, item.floorCode, prepared.sourceDataUrl);
@@ -5347,23 +5328,16 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                                     bldg.floorDrawingPdfs[item.floorCode] = prepared.pdfDataUrl;
                                     _idbPersistedPdfKeys.delete(`${bldg.id}_${item.floorCode}`);
                                     if (window._cloudSyncedPdfKeys) window._cloudSyncedPdfKeys.delete(`${bldg.id}_${item.floorCode}`);
-                                    const pdfUploaded = await uploadFloorDrawingPdf(bldg.id, item.floorCode, prepared.pdfDataUrl);
-                                    if (pdfUploaded) stampFloorDrawingUpdated(bldg, item.floorCode);
                                 } else if (prepared && prepared.rasterDataUrl) {
                                     // PDF 없는 그림으로 바꿈 — 옛 PDF가 남으면 그 층 핀이 옛 PDF 비율로 어긋난다
-                                    await markFloorPdfRemoved(bldg, item.floorCode);
-                                    // 2026-10-20 그림(PNG·JPG) 도면으로 바꿔도 「다시 넣은 시각」을 찍는다 — 예전엔 PDF일 때만 찍어서
-                                    // 다른 기기가 기기에 받아 둔 옛 그림(IndexedDB)을 계속 보여 줬다(지우고 새 도면 넣어도 옛 도면이 보임)
-                                    if (rasterUploaded) stampFloorDrawingUpdated(bldg, item.floorCode);
+                                    await markFloorPdfRemoved(bldg, item.floorCode, { cloudLater: true });
                                 }
                                 
                                 bumpDrawingEpoch(bldg, item.floorCode);
                                 bldg._drawingReplaceGuard = bldg._drawingReplaceGuard || {};
                                 bldg._drawingReplaceGuard[item.floorCode] = Date.now() + 120000;
-                                await persistFloorDrawingAssetsForFloor(bldg, item.floorCode);
-                                mirrorFloorDrawingToLiveBuildings(bldg, item.floorCode);
-                                syncBuildingDrawingFloorCodes(bldg);
-                                saveStateToLocalStorage();
+                                // 기기에 저장하고 다음 도면으로 — 서버 올리기와 「다시 넣은 시각」 찍기는 동기화가 뒤에서 한다
+                                if (prepared && prepared.rasterDataUrl) await keepNewFloorDrawing(bldg, item.floorCode);
                             } catch (err) {
                                 console.error('Edit drawing compression error:', err);
                                 // 2026-10-14 도면 없는 층을 남기지 않는다: 이번에 새로 만든 층이고 도면·마킹이 없으면 뺀다
@@ -5633,8 +5607,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                 || (bldg.drawingFloorCodes && bldg.drawingFloorCodes.length)
                 || 0;
             const notOnServer = floorsNotYetOnServer(bldg, newFiles);
-            if (notOnServer.length) showDrawingsNotOnServerWarning(bldg.name, notOnServer);
-            else window.showToast(`'${bldg.name}' 명칭 및 도면 저장이 완료되었습니다. (총 ${floorCount}개 층)`, 'success');
+            showDrawingsSavedToast(bldg.name, notOnServer, `'${bldg.name}' 명칭 및 도면 저장이 완료되었습니다. (총 ${floorCount}개 층)`);
         });
     }
 

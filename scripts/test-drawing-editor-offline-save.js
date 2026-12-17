@@ -30,18 +30,47 @@ const app = fs.readFileSync(path.join(__dirname, '..', 'app.js'), 'utf8');
     const pdfRm = extractFunction(app, '    async function markFloorPdfRemoved(');
     assert.ok(/floorDrawingCloudStep\(\(\) => deleteFloorDrawingPdfFromCloud/.test(pdfRm), '서버 PDF 지우기 = 시간 제한');
 
-    // 3) 편집기 저장: 기기 저장·화면 표시가 서버 올리기보다 먼저, 올리기는 모두 시간 제한 단계로
+    // 3) 2026-12-17 새 도면은 기기에 저장하고 「올려야 함」만 표시 — 서버 올리기는 동기화가 뒤에서 한다(저장 창이 기다리지 않게)
+    const keep = extractFunction(app, '    async function keepNewFloorDrawing(');
+    const order = ['await persistFloorDrawingAssetsForFloor(bldg, floorCode);', "idbSet('floorDrawingPdfs', key, pdf)", 'mirrorFloorDrawingToLiveBuildings(bldg, floorCode);', 'markPendingDrawingUpload(key', 'saveStateToLocalStorage();'].map((x) => keep.indexOf(x));
+    assert.ok(order.every((at, k) => at > 0 && (!k || at > order[k - 1])), '기기 저장(그림·PDF) → 목록의 건물에 반영 → 표시 → 상태 저장');
     const rep = extractFunction(app, '    async function replaceFloorDrawingFromEditor(');
-    const iPersist = rep.indexOf('await persistFloorDrawingAssetsForFloor(bldg, floorCode);');
-    const iLocal = rep.indexOf('saveStateToLocalStorage();');
+    const iKeep = rep.indexOf('await keepNewFloorDrawing(bldg, floorCode);');
     const iLoad = rep.indexOf('loadFloorDrawing(floorCode, { forceClear: true });');
-    const iUp = rep.indexOf('uploadFloorDrawing(bldg.id');
-    assert.ok(iPersist > 0 && iLocal > 0 && iLoad > 0 && iUp > 0);
-    assert.ok(iPersist < iUp && iLocal < iUp && iLoad < iUp, '기기 저장·표시 먼저, 서버 올리기는 나중');
-    assert.ok(/markPendingDrawingUpload\(`\$\{bldg\.id\}_\$\{floorCode\}`/.test(rep.slice(0, iUp)), '연결되면 동기화가 올리게 표시');
-    assert.ok(!/await upload\w+\(/.test(rep), '서버 올리기를 바로 기다리지 않음(끝나지 않을 수 있음)');
-    ['uploadFloorDrawing(', 'uploadFloorDrawingTiers(', 'uploadFloorDrawingPdf('].forEach((n) => {
-        assert.ok(rep.includes(`floorDrawingCloudStep(() => ${n}`), `${n} = 시간 제한 단계`);
+    const iSync = rep.indexOf('syncStateToFirebase()');
+    assert.ok(iKeep > 0 && iLoad > iKeep && iSync > iLoad, '편집기: 기기 저장 → 화면 표시 → 동기화에 맡김');
+    const edit = app.slice(app.indexOf('// Process newly added drawings and merge into existing bldg'), app.indexOf('// 사용자가 지정한 층 이름·순서를 유지한 채 도면 층 목록을 고정'));
+    assert.ok(edit.includes('await keepNewFloorDrawing(bldg, item.floorCode);'), '건물 수정창');
+    const add = app.slice(app.indexOf('const floorDrawingsMap = {};'), app.indexOf('showDrawingsSavedToast(name, notOnServer'));
+    assert.ok(add.indexOf('markPendingDrawingUpload(`${newBuildingId}_${fc}`') > add.indexOf('await persistBuildingDrawingAssetsNow(newBldg);'), '새 건물: 기기 저장 뒤 표시');
+    [rep, edit, add].forEach((src) => {
+        assert.ok(!/uploadFloorDrawing(Tiers|Pdf)?\(/.test(src), '저장 창에서 서버 올리기를 하지 않음(기다리지도, 두 번 올리지도 않게)');
+        assert.ok(!/invalidateFloorDrawingBeforeReplace\((?![^;]*cloudLater: true)/.test(src) && !/markFloorPdfRemoved\((?![^;]*cloudLater: true)/.test(src), '서버의 옛 도면 지우기도 기다리지 않음');
     });
+    assert.ok(/if \(opts && opts\.cloudLater\) return;/.test(pdfRm) && pdfRm.indexOf('floorPdfRemovedAt') < pdfRm.indexOf('opts.cloudLater'), 'PDF를 뺀 시각은 남긴다');
+
+    // 4) 뒤에서 올리기: 새로 넣은 도면 먼저, 올리는 사이 또 넣은 도면도 이어서
+    const sync = extractFunction(app, '    async function syncStateToFirebase(');
+    assert.ok(sync.indexOf('{ pendingOnly: true }') > 0 && sync.indexOf('{ pendingOnly: true }') < sync.indexOf('await uploadFloorDrawingPdfsForSync('), '방금 넣은 도면 먼저');
+    const phaseSrc = extractFunction(app, '    async function runDrawingUploadPhase(');
+    const phase = async (upload, pendingMap) => {
+        const st = { map: pendingMap, sched: 0, toasts: [] };
+        const run = new Function('st', 'window', 'PHOTO_SYNC_WAIT_MS', 'let _drawingDrain = null; const readPendingDrawingUploads = () => Object.assign({}, st.map); const scheduleSyncToFirebase = () => { st.sched++; }; const sleepMs = (ms) => new Promise((r) => setTimeout(r, ms)); const console = { warn() {} };\n' + phaseSrc + '\nreturn runDrawingUploadPhase;')(
+            st, { state: { companyId: 'c', buildings: [] }, showToast: (m) => st.toasts.push(m) }, 50);
+        await run(() => upload(st));
+        await new Promise((r) => setTimeout(r, 5));
+        return st;
+    };
+    let st = await phase(async (x) => { delete x.map.a; }, { a: 1, b: 2 });
+    assert.strictEqual(st.sched, 1); assert.deepStrictEqual(st.toasts, ['도면 1개 층을 서버에 올렸습니다.']);
+    st = await phase(async (x) => { x.map.c = 9; }, { a: 1 });
+    assert.strictEqual(st.sched, 1, '올리는 사이 새로 넣은 도면은 이어서 올린다'); assert.deepStrictEqual(st.toasts, []);
+    st = await phase(async (x) => { x.map.a = 5; }, { a: 1 });
+    assert.strictEqual(st.sched, 1, '올리는 사이 같은 층을 또 바꿔도 이어서');
+    st = await phase(async () => { throw new Error('서버 무응답'); }, { a: 1 });
+    assert.strictEqual(st.sched, 0, '실패만 했으면 곧바로 다시 돌지 않는다(몇 분마다 깨우기가 다시 올림)');
+
+    // 5) 건물 열기: 열 층의 도면이 기기에 있으면 서버 확인을 기다리지 않는다
+    assert.ok(/if \(openCode && floorHasDrawingData\(bldg, openCode\) && !isDeletedDrawingFloor\(bldg, openCode\)\) \{[^]*?\} else \{\s*await cleanFloors;/.test(app));
     console.log('test-drawing-editor-offline-save: ok');
 })().catch((e) => { console.error(e); process.exit(1); });
