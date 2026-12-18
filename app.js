@@ -16148,7 +16148,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         return 'ndtStrength';
     }
 
-// @@app-part 04-ndt-disp.js sha=d940e8cf9d1c — 원본은 app/04-ndt-disp.js (여기 말고 거기서 고칠 것)
+// @@app-part 04-ndt-disp.js sha=1fed500aec9b — 원본은 app/04-ndt-disp.js (여기 말고 거기서 고칠 것)
     // --- 바닥 수직변위: 그룹(NO.박스) + 다중 레벨 포인트 데이터 ---
     const NDT_DISPLACEMENT_COLORS = ['#ef4444', '#525252', '#f97316', '#22c55e', '#a855f7', '#eab308', '#06b6d4', '#ec4899'];
     // 등급 배지 — 색은 styles.css의 .ndt-grade-badge.g-a~e(라이트·다크 테마별)로 칠한다.
@@ -17807,15 +17807,16 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         ctx.lineCap = 'round';
         if (strong) {
             (tips || []).forEach((p) => {
-                if (withLeader && Math.hypot(p.x - box.x, p.y - box.y) > 1) {
-                    ctx.strokeStyle = rainbow(box.x, box.y, p.x, p.y);
-                    ctx.lineWidth = 8 * k;
+                const from = p.from || box; // 실제 지시선이 시작하는 자리
+                if (withLeader && Math.hypot(p.x - from.x, p.y - from.y) > 1) {
+                    ctx.strokeStyle = rainbow(from.x, from.y, p.x, p.y);
+                    ctx.lineWidth = 4 * k;
                     ctx.beginPath();
-                    ctx.moveTo(box.x, box.y);
+                    ctx.moveTo(from.x, from.y);
                     ctx.lineTo(p.x, p.y);
                     ctx.stroke();
                 }
-                const r = 11 * k;
+                const r = p.r || 7.5 * k;
                 ctx.fillStyle = rainbow(p.x - r, p.y - r, p.x + r, p.y + r);
                 ctx.beginPath();
                 ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
@@ -17824,7 +17825,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         }
         ctx.translate(box.x, box.y);
         if (box.rot) ctx.rotate((box.rot * Math.PI) / 180);
-        const pad = (strong ? 8 : 4) * k;
+        const pad = (strong ? 4 : 2) * k;
         const hw = box.w / 2;
         const hh = box.h / 2;
         ctx.fillStyle = rainbow(-hw - pad, -hh - pad, hw + pad, hh + pad);
@@ -17845,8 +17846,15 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         };
         if (item.category === '기울기') {
             const g = getNdtTiltArrowGeometry(item, item.category);
-            if (g && g.tip) tip = g.tip;
+            if (g && g.tip) tip = { x: g.tip.x, y: g.tip.y, from: g.anchor };
+        } else {
+            // 무지개 선이 마킹의 지시선과 겹치게 — drawNdtPin과 같은 시작점
+            const shapeOpts = (item.category === '강도' || item.category === '탄산화')
+                ? undefined : { shape: getStyleShape(getNdtStyleKey(item.category || '강도')).shape, scale: f.pinScale };
+            tip.from = getPinLeaderBoxAnchor(f.x, f.y, tip.x, tip.y, f.w, f.h, ndtRotationAngle || 0, shapeOpts);
         }
+        // 측정점(점·화살촉)보다 살짝만 크게
+        tip.r = 5 * getStyleSize(getNdtStyleKey(item.category || '강도')).arrow + 2.5 * f.pinScale;
         drawNdtRainbowUnderlay(ctx, { x: f.x, y: f.y, w: f.w, h: f.h, rot: f.rot, k: f.pinScale }, [tip], level, true);
     }
 
