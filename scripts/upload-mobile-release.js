@@ -180,6 +180,8 @@ async function main() {
     console.log('올렸습니다. 폰 앱을 다시 열면 번호 ' + build.versionCode + ' (' + build.versionName + ') 를 받습니다.');
 }
 
+module.exports = { accessToken, uploadObject, assertReleaseSigned };
+
 if (require.main === module) {
     main().catch((err) => fail(err && err.message ? err.message : String(err)));
 }
