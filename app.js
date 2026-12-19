@@ -12333,7 +12333,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         });
     }
 
-// @@app-part 03-canvas.js sha=cc710ff58d19 — 원본은 app/03-canvas.js (여기 말고 거기서 고칠 것)
+// @@app-part 03-canvas.js sha=7d83d357800c — 원본은 app/03-canvas.js (여기 말고 거기서 고칠 것)
     // --- 8. DRAWING CANVAS ENGINE (PAN/ZOOM/ROTATE & PINS) ---
 
     function setupCanvas() {
@@ -13359,8 +13359,10 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             if (prevFloor && prevBuildingId && floorHasJournalPending(`${prevBuildingId}_${prevFloor}`)) {
                 markFloorKeyDirty(`${prevBuildingId}_${prevFloor}`);
             }
-            subscribeCurrentFloorSync();
         }
+        // 2026-12-19 층 자료 받기는 늘 확인한다(같은 층을 이미 받고 있으면 바로 돌아옴). 층 목록처럼 currentFloor를 먼저 바꾸고 부르면
+        // 위에서 「층이 안 바뀜」으로 보여 새 층을 안 받았다 — 다른 기기가 넣은 비파괴·마킹이 안 보이던 문제
+        if (typeof subscribeCurrentFloorSync === 'function') subscribeCurrentFloorSync();
         if (state.floorPlanRef && state.floorPlanRef.floorCode !== floorCode) {
             state.floorPlanRef = null;
         }
@@ -48600,7 +48602,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         });
     }
 
-// @@app-part 10-marking.js sha=4c9538c56fb3 — 원본은 app/10-marking.js (여기 말고 거기서 고칠 것)
+// @@app-part 10-marking.js sha=233d2d16fdba — 원본은 app/10-marking.js (여기 말고 거기서 고칠 것)
     // --- 9. BUTTON CONTROLS & LISTENERS ---
 
     // Main Navigation Tabs Click Listener
@@ -48644,6 +48646,10 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                     saveFloorDrawingRotation(state.currentBuildingId, prevFloor, state.rotationAngle || 0);
                 }
                 persistCurrentBuildingLocationMapLegend();
+                // 2026-12-19 loadFloorDrawing은 여기서 바꾼 층을 이미 「지금 층」으로 보므로, 안 올라간 수정이 남은 이전 층은 여기서 표시한다
+                if (prevFloor !== e.target.value && floorHasJournalPending(`${state.currentBuildingId}_${prevFloor}`)) {
+                    markFloorKeyDirty(`${state.currentBuildingId}_${prevFloor}`);
+                }
             }
             window.state.currentFloor = e.target.value;
             applyFloorMapStyleSettings(e.target.value, state.currentBuildingId);

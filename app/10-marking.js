@@ -42,6 +42,10 @@
                     saveFloorDrawingRotation(state.currentBuildingId, prevFloor, state.rotationAngle || 0);
                 }
                 persistCurrentBuildingLocationMapLegend();
+                // 2026-12-19 loadFloorDrawing은 여기서 바꾼 층을 이미 「지금 층」으로 보므로, 안 올라간 수정이 남은 이전 층은 여기서 표시한다
+                if (prevFloor !== e.target.value && floorHasJournalPending(`${state.currentBuildingId}_${prevFloor}`)) {
+                    markFloorKeyDirty(`${state.currentBuildingId}_${prevFloor}`);
+                }
             }
             window.state.currentFloor = e.target.value;
             applyFloorMapStyleSettings(e.target.value, state.currentBuildingId);

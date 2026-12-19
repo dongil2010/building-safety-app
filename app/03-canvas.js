@@ -1024,8 +1024,10 @@
             if (prevFloor && prevBuildingId && floorHasJournalPending(`${prevBuildingId}_${prevFloor}`)) {
                 markFloorKeyDirty(`${prevBuildingId}_${prevFloor}`);
             }
-            subscribeCurrentFloorSync();
         }
+        // 2026-12-19 층 자료 받기는 늘 확인한다(같은 층을 이미 받고 있으면 바로 돌아옴). 층 목록처럼 currentFloor를 먼저 바꾸고 부르면
+        // 위에서 「층이 안 바뀜」으로 보여 새 층을 안 받았다 — 다른 기기가 넣은 비파괴·마킹이 안 보이던 문제
+        if (typeof subscribeCurrentFloorSync === 'function') subscribeCurrentFloorSync();
         if (state.floorPlanRef && state.floorPlanRef.floorCode !== floorCode) {
             state.floorPlanRef = null;
         }
