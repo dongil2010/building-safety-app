@@ -451,15 +451,16 @@
 
     function arcSegCount(r, sweep, tol) {
         var a = Math.abs(sweep);
+        var minN = Math.max(2, Math.ceil(a / (2 * Math.PI) * 16));
+        var maxN = Math.max(minN, Math.ceil(a / (2 * Math.PI) * 720));
         var n;
-        if (tol > 0 && r > tol) {
+        if (tol > 0) {
+            if (!(r > tol)) return minN;
             var step = 2 * Math.acos(Math.max(-1, 1 - tol / r));
             n = Math.ceil(a / Math.max(step, 1e-6));
         } else {
-            n = Math.ceil(a / (2 * Math.PI) * 72);
+            n = Math.ceil(a / (2 * Math.PI) * 96);
         }
-        var minN = Math.max(2, Math.ceil(a / (2 * Math.PI) * 16));
-        var maxN = Math.max(minN, Math.ceil(a / (2 * Math.PI) * 360));
         return Math.max(minN, Math.min(maxN, n || minN));
     }
 
@@ -510,6 +511,31 @@
         return out;
     }
 
+    function evalBSplineAt(degree, ctrl, knots, w, u) {
+        var nCtrl = ctrl.length / 2;
+        var p = degree;
+        var k = p;
+        while (k < nCtrl - 1 && !(u >= knots[k] && u < knots[k + 1])) k++;
+        var dx = [], dy = [], dw = [];
+        for (var j = 0; j <= p; j++) {
+            var idx = k - p + j;
+            var ww = w ? w[idx] : 1;
+            dx[j] = ctrl[idx * 2] * ww; dy[j] = ctrl[idx * 2 + 1] * ww; dw[j] = ww;
+        }
+        for (var r = 1; r <= p; r++) {
+            for (var jj = p; jj >= r; jj--) {
+                var i2 = k - p + jj;
+                var den = knots[i2 + p - r + 1] - knots[i2];
+                var alpha = den === 0 ? 0 : (u - knots[i2]) / den;
+                dx[jj] = (1 - alpha) * dx[jj - 1] + alpha * dx[jj];
+                dy[jj] = (1 - alpha) * dy[jj - 1] + alpha * dy[jj];
+                dw[jj] = (1 - alpha) * dw[jj - 1] + alpha * dw[jj];
+            }
+        }
+        var W = dw[p] || 1;
+        return [dx[p] / W, dy[p] / W];
+    }
+
     /** de Boor로 B-스플라인(유리 포함) 점 계산 */
     function evalBSpline(degree, ctrl, knots, weights, samples) {
         var nCtrl = ctrl.length / 2;
@@ -522,32 +548,74 @@
         for (var si = 0; si <= samples; si++) {
             var u = lo + (hi - lo) * si / samples;
             if (si === samples) u = hi - 1e-12 * (hi - lo);
-            var k = p;
-            while (k < nCtrl - 1 && !(u >= knots[k] && u < knots[k + 1])) k++;
-            var dx = [], dy = [], dw = [];
-            for (var j = 0; j <= p; j++) {
-                var idx = k - p + j;
-                var ww = w ? w[idx] : 1;
-                dx[j] = ctrl[idx * 2] * ww; dy[j] = ctrl[idx * 2 + 1] * ww; dw[j] = ww;
-            }
-            for (var r = 1; r <= p; r++) {
-                for (var jj = p; jj >= r; jj--) {
-                    var i2 = k - p + jj;
-                    var den = knots[i2 + p - r + 1] - knots[i2];
-                    var alpha = den === 0 ? 0 : (u - knots[i2]) / den;
-                    dx[jj] = (1 - alpha) * dx[jj - 1] + alpha * dx[jj];
-                    dy[jj] = (1 - alpha) * dy[jj - 1] + alpha * dy[jj];
-                    dw[jj] = (1 - alpha) * dw[jj - 1] + alpha * dw[jj];
-                }
-            }
-            var W = dw[p] || 1;
-            out.push(dx[p] / W, dy[p] / W);
+            var pt = evalBSplineAt(p, ctrl, knots, w, u);
+            out.push(pt[0], pt[1]);
         }
         return out;
     }
 
-    /** 맞춤점 사이를 캣멀-롬으로 이어 그리기 */
-    function catmullRom(fit, closed, perSeg) {
+    function pointToSegDist(px, py, ax, ay, bx, by) {
+        var dx = bx - ax, dy = by - ay;
+        var len2 = dx * dx + dy * dy;
+        if (!(len2 > 1e-24)) return Math.hypot(px - ax, py - ay);
+        var t = ((px - ax) * dx + (py - ay) * dy) / len2;
+        if (t < 0) t = 0; else if (t > 1) t = 1;
+        return Math.hypot(px - (ax + dx * t), py - (ay + dy * t));
+    }
+
+    /** 허용 오차(tol) 기준으로 곡률이 큰 구간만 촘촘히 나누는 적응형 B-스플라인 계산 */
+    function evalBSplineAdaptive(degree, ctrl, knots, weights, tol, maxPts) {
+        var nCtrl = ctrl.length / 2;
+        var p = degree;
+        if (nCtrl < p + 1 || knots.length !== nCtrl + p + 1) return null;
+        var lo = knots[p], hi = knots[nCtrl];
+        if (!(hi > lo)) return null;
+        var limit = Math.max(16, maxPts || 2000);
+        var initSegs = Math.min(limit - 1, Math.max(16, (nCtrl - p) * 6));
+        var w = weights && weights.length === nCtrl ? weights : null;
+        var hiEval = hi - 1e-12 * (hi - lo);
+        function sample(u) {
+            return evalBSplineAt(p, ctrl, knots, w, u >= hi ? hiEval : u);
+        }
+        var us = new Array(initSegs + 1);
+        var ps = new Array(initSegs + 1);
+        for (var si = 0; si <= initSegs; si++) {
+            var u = lo + (hi - lo) * si / initSegs;
+            us[si] = u;
+            ps[si] = sample(u);
+        }
+        var out = [ps[0][0], ps[0][1]];
+        var ptsCount = 1;
+        var useTol = tol > 0;
+        for (var i = 0; i < initSegs; i++) {
+            if (!useTol || ptsCount >= limit) {
+                out.push(ps[i + 1][0], ps[i + 1][1]);
+                ptsCount++;
+                continue;
+            }
+            // 반복 스택으로 [u0, u1] 구간을 필요할 때만 이등분(최대 깊이 10)
+            var stack = [[us[i], ps[i], us[i + 1], ps[i + 1], 0]];
+            while (stack.length) {
+                var seg = stack.pop();
+                var u0 = seg[0], p0 = seg[1], u1 = seg[2], p1 = seg[3], depth = seg[4];
+                if (depth < 10 && ptsCount + stack.length < limit) {
+                    var um = (u0 + u1) * 0.5;
+                    var pm = sample(um);
+                    if (pointToSegDist(pm[0], pm[1], p0[0], p0[1], p1[0], p1[1]) > tol) {
+                        stack.push([um, pm, u1, p1, depth + 1]);
+                        stack.push([u0, p0, um, pm, depth + 1]);
+                        continue;
+                    }
+                }
+                out.push(p1[0], p1[1]);
+                ptsCount++;
+            }
+        }
+        return out;
+    }
+
+    /** 맞춤점 사이를 캣멀-롬으로 이어 그리기 (tol이 있으면 큰 곡선만 적응형 분할) */
+    function catmullRom(fit, closed, perSeg, tol, maxPts) {
         var n = fit.length / 2;
         if (n < 2) return fit.slice();
         var out = [];
@@ -555,15 +623,42 @@
             if (closed) i = (i + n) % n; else i = Math.max(0, Math.min(n - 1, i));
             return [fit[i * 2], fit[i * 2 + 1]];
         }
+        function evalSpan(p0, p1, p2, p3, u) {
+            var u2 = u * u, u3 = u2 * u;
+            return [
+                0.5 * (2 * p1[0] + (-p0[0] + p2[0]) * u + (2 * p0[0] - 5 * p1[0] + 4 * p2[0] - p3[0]) * u2 + (-p0[0] + 3 * p1[0] - 3 * p2[0] + p3[0]) * u3),
+                0.5 * (2 * p1[1] + (-p0[1] + p2[1]) * u + (2 * p0[1] - 5 * p1[1] + 4 * p2[1] - p3[1]) * u2 + (-p0[1] + 3 * p1[1] - 3 * p2[1] + p3[1]) * u3)
+            ];
+        }
         var segs = closed ? n : n - 1;
+        var limit = Math.max(16, maxPts || 2000);
+        var useTol = tol > 0;
+        var ptsCount = 0;
         for (var i = 0; i < segs; i++) {
             var p0 = P(i - 1), p1 = P(i), p2 = P(i + 1), p3 = P(i + 2);
-            for (var t = (i === 0 ? 0 : 1); t <= perSeg; t++) {
-                var u = t / perSeg, u2 = u * u, u3 = u2 * u;
-                out.push(
-                    0.5 * (2 * p1[0] + (-p0[0] + p2[0]) * u + (2 * p0[0] - 5 * p1[0] + 4 * p2[0] - p3[0]) * u2 + (-p0[0] + 3 * p1[0] - 3 * p2[0] + p3[0]) * u3),
-                    0.5 * (2 * p1[1] + (-p0[1] + p2[1]) * u + (2 * p0[1] - 5 * p1[1] + 4 * p2[1] - p3[1]) * u2 + (-p0[1] + 3 * p1[1] - 3 * p2[1] + p3[1]) * u3)
-                );
+            if (!useTol) {
+                for (var t = (i === 0 ? 0 : 1); t <= perSeg; t++) {
+                    var pt = evalSpan(p0, p1, p2, p3, t / perSeg);
+                    out.push(pt[0], pt[1]);
+                }
+                continue;
+            }
+            if (i === 0) { out.push(p1[0], p1[1]); ptsCount++; }
+            var stack = [[0, p1, 1, p2, 0]];
+            while (stack.length) {
+                var s = stack.pop();
+                var u0 = s[0], q0 = s[1], u1 = s[2], q1 = s[3], depth = s[4];
+                if (depth < 8 && ptsCount + stack.length < limit) {
+                    var um = (u0 + u1) * 0.5;
+                    var qm = evalSpan(p0, p1, p2, p3, um);
+                    if (pointToSegDist(qm[0], qm[1], q0[0], q0[1], q1[0], q1[1]) > tol) {
+                        stack.push([um, qm, u1, q1, depth + 1]);
+                        stack.push([u0, q0, um, qm, depth + 1]);
+                        continue;
+                    }
+                }
+                out.push(q1[0], q1[1]);
+                ptsCount++;
             }
         }
         return out;
@@ -578,12 +673,17 @@
         return isFinite(f) ? f : def;
     }
 
-    function defaultTolerance(header) {
+    function headerSpan(header) {
         var x0 = headerNum(header, '$EXTMIN', NaN), x1 = headerNum(header, '$EXTMAX', NaN);
         var ymin = header && Array.isArray(header.$EXTMIN) ? parseFloat(header.$EXTMIN[1]) : NaN;
         var ymax = header && Array.isArray(header.$EXTMAX) ? parseFloat(header.$EXTMAX[1]) : NaN;
         var span = Math.max(Math.abs(x1 - x0) || 0, Math.abs(ymax - ymin) || 0);
-        if (isFinite(span) && span > 0 && span < 1e12) return span / 20000;
+        return (isFinite(span) && span > 0 && span < 1e12) ? span : 0;
+    }
+
+    function defaultTolerance(header) {
+        var span = headerSpan(header);
+        if (span > 0) return span / 100000;
         return 0;
     }
 
@@ -620,7 +720,15 @@
         var maxVertices = opts.maxVertices || 4000000;
         var maxDepth = opts.maxDepth || 16;
         var maxVisits = opts.maxEntityVisits || 4000000;
-        var tol = opts.tol > 0 ? opts.tol : defaultTolerance(doc.header);
+        var rSpan = roughSpan(doc);
+        var extSpan = headerSpan(doc.header);
+        var refSpan = (rSpan > 0 && extSpan > 0) ? Math.min(rSpan, extSpan) : (rSpan || extSpan || 0);
+        var tol = opts.tol > 0 ? opts.tol : (refSpan > 0 ? refSpan / 100000 : 0);
+        function localTol(m) {
+            if (!(tol > 0)) return 0;
+            var sc = Math.max(Math.hypot(m[0], m[1]), Math.hypot(m[2], m[3]));
+            return (isFinite(sc) && sc > 1e-12) ? tol / sc : tol;
+        }
         var header = doc.header || {};
         var layerTable = doc.layers || {};
         var blocks = doc.blocks || {};
@@ -655,7 +763,7 @@
         var genVerts = 0;
         // 너무 촘촘한 무늬 기준 길이: 도면 크기 / 4000(A1에 펼치면 0.2mm 남짓 — 보이지 않음).
         // 머리말 $EXTMIN·$EXTMAX는 낡은 값인 경우가 많아(1천만 등) 실제 객체 좌표로 어림한다.
-        var denseLen = roughSpan(doc) / 4000;
+        var denseLen = rSpan / 4000;
         stats.dashedLines = 0;
         stats.patternHatches = 0;
         stats.solidHatches = 0;
@@ -967,7 +1075,7 @@
                 // 바깥쪽(선이 이어지지 않는 쪽)으로 볼록하게
                 var mx = Math.cos(a0 + Math.PI / 2), my = Math.sin(a0 + Math.PI / 2);
                 var sweep = (mx * sx + my * sy) >= 0 ? Math.PI : -Math.PI;
-                addPoly(arcPoints(cx, cy, r, a0, sweep, tol, []), m, false, layer);
+                addPoly(arcPoints(cx, cy, r, a0, sweep, localTol(m), []), m, false, layer);
             }
             var n2 = verts.length;
             var sdx = verts[0].x - verts[1].x, sdy = verts[0].y - verts[1].y;
@@ -989,21 +1097,23 @@
             return verts;
         }
 
-        function bulgePath(verts, closed) {
+        function bulgePath(verts, closed, segTol) {
+            var useTol = segTol != null ? segTol : tol;
             var out = [];
             if (!verts.length) return out;
             out.push(verts[0].x, verts[0].y);
             for (var i = 0; i < verts.length - 1; i++) {
-                bulgePoints(verts[i].x, verts[i].y, verts[i + 1].x, verts[i + 1].y, verts[i].b, tol, out);
+                bulgePoints(verts[i].x, verts[i].y, verts[i + 1].x, verts[i + 1].y, verts[i].b, useTol, out);
             }
             if (closed && verts.length > 1) {
                 var last = verts[verts.length - 1];
-                if (Math.abs(last.b) > 1e-9) bulgePoints(last.x, last.y, verts[0].x, verts[0].y, last.b, tol, out);
+                if (Math.abs(last.b) > 1e-9) bulgePoints(last.x, last.y, verts[0].x, verts[0].y, last.b, useTol, out);
             }
             return out;
         }
 
-        function hatchLoops(e) {
+        function hatchLoops(e, segTol) {
+            var useTol = segTol != null ? segTol : tol;
             // 경계 경로 → 점 고리 배열
             var ps = e.pairs;
             var i = 0;
@@ -1040,7 +1150,7 @@
                         if (hasBulge && ps[i] && ps[i][0] === 42) b = num();
                         verts.push({ x: vx, y: vy, b: b });
                     }
-                    pts = bulgePath(verts, true);
+                    pts = bulgePath(verts, true, useTol);
                 } else {
                     if (!next(93)) break;
                     var nEdges = parseInt(ps[i][1], 10) || 0; i++;
@@ -1058,16 +1168,16 @@
                             if (ccw) { a0 = sa; sw = ea - sa; while (sw <= 0) sw += 360; }
                             else { a0 = -sa; sw = -(ea - sa); while (sw >= 0) sw -= 360; }
                             if (Math.abs(sw) > 360) sw = sw > 0 ? 360 : -360;
-                            arcPoints(cx, cy, r, a0 * Math.PI / 180, sw * Math.PI / 180, tol, seg);
+                            arcPoints(cx, cy, r, a0 * Math.PI / 180, sw * Math.PI / 180, useTol, seg);
                         } else if (et === 3) {
                             var ecx = gnAt(ps, i, 10), ecy = gnAt(ps, i, 20), emx = gnAt(ps, i, 11), emy = gnAt(ps, i, 21);
                             var ratio = gnAt(ps, i, 40) || 1;
                             var es = gnAt(ps, i, 50) * Math.PI / 180, ee = gnAt(ps, i, 51) * Math.PI / 180;
                             var eccw = gnAt(ps, i, 73);
-                            ellipsePoints(ecx, ecy, emx, emy, ratio, eccw ? es : -ee, eccw ? ee : -es, false, tol, seg);
+                            ellipsePoints(ecx, ecy, emx, emy, ratio, eccw ? es : -ee, eccw ? ee : -es, false, useTol, seg);
                             if (!eccw) seg = reversePts(seg);
                         } else if (et === 4) {
-                            var sp = hatchSplineEdge(ps, i);
+                            var sp = hatchSplineEdge(ps, i, useTol);
                             if (sp) seg = sp;
                         }
                         // 다음 72(경계 끝)까지 이동은 next가 한다
@@ -1212,7 +1322,7 @@
             return 0;
         }
 
-        function hatchSplineEdge(ps, from) {
+        function hatchSplineEdge(ps, from, segTol) {
             var deg = 3, knots = [], ctrl = [], w = [];
             for (var k = from; k < ps.length; k++) {
                 var c = ps[k][0];
@@ -1224,7 +1334,7 @@
                 else if (c === 42) w.push(parseFloat(ps[k][1]));
             }
             // 2026-12-03 보안 진단 C-2: 조절점이 아주 많은 해치 곡선도 점 2000개까지(splinePoints 와 같은 상한)
-            return evalBSpline(deg, ctrl, knots, w.length ? w : null, Math.max(8, Math.min(2000, ctrl.length * 8)));
+            return evalBSplineAdaptive(deg, ctrl, knots, w.length ? w : null, segTol != null ? segTol : tol, 2000);
         }
 
         // 경계 조각(선·호·곡선)을 현재 고리에 잇는다.
@@ -1250,7 +1360,7 @@
             return out;
         }
 
-        function splinePoints(e) {
+        function splinePoints(e, segTol) {
             var deg = gi(e, 71, 3);
             var flags = gi(e, 70, 0);
             var knots = allN(e, 40);
@@ -1264,12 +1374,13 @@
                 else if (c === 11) fit.push(parseFloat(ps[k][1]), 0);
                 else if (c === 21 && fit.length) fit[fit.length - 1] = parseFloat(ps[k][1]);
             }
+            var useTol = segTol != null ? segTol : tol;
             var nCtrl = ctrl.length / 2;
             if (nCtrl >= 2 && knots.length) {
-                var res = evalBSpline(deg, ctrl, knots, (flags & 4) && w.length ? w : null, Math.max(16, Math.min(2000, nCtrl * 10)));
+                var res = evalBSplineAdaptive(deg, ctrl, knots, (flags & 4) && w.length ? w : null, useTol, 2000);
                 if (res) return res;
             }
-            if (fit.length >= 4) return catmullRom(fit, !!(flags & 1), 8);
+            if (fit.length >= 4) return catmullRom(fit, !!(flags & 1), 8, useTol, 2000);
             return ctrl.length >= 4 ? ctrl : null;
         }
 
@@ -1289,7 +1400,7 @@
             var closed = !!(flags & 1);
             var w0 = gn(e, 40, 0), w1 = gn(e, 41, 0);
             var mm = is3d ? m : ocsMatrix(e, m);
-            addPoly(bulgePath(verts, closed), mm, closed, layer, { width: Math.min(w0, w1) > 0 ? (w0 + w1) / 2 : 0 });
+            addPoly(bulgePath(verts, closed, localTol(mm)), mm, closed, layer, { width: Math.min(w0, w1) > 0 ? (w0 + w1) / 2 : 0 });
         }
 
         function emit(e, m, parentLayer, depth) {
@@ -1326,15 +1437,17 @@
                         var ws = allN(e, 40).concat(allN(e, 41));
                         if (ws.length && ws.every(function (v) { return Math.abs(v - ws[0]) < 1e-9; })) cw = ws[0];
                     }
-                    addPoly(bulgePath(lwPolylinePoints(e), closed), ocsMatrix(e, m), closed, layer, { width: cw > 0 ? cw : 0 });
+                    mm = ocsMatrix(e, m);
+                    addPoly(bulgePath(lwPolylinePoints(e), closed, localTol(mm)), mm, closed, layer, { width: cw > 0 ? cw : 0 });
                     break;
                 }
                 case 'POLYLINE':
                     polylineEntity(e, m, layer);
                     break;
                 case 'CIRCLE':
-                    pts = arcPoints(gn(e, 10, 0), gn(e, 20, 0), gn(e, 40, 0), 0, Math.PI * 2, tol, []);
-                    addPoly(pts, ocsMatrix(e, m), true, layer);
+                    mm = ocsMatrix(e, m);
+                    pts = arcPoints(gn(e, 10, 0), gn(e, 20, 0), gn(e, 40, 0), 0, Math.PI * 2, localTol(mm), []);
+                    addPoly(pts, mm, true, layer);
                     break;
                 case 'ARC': {
                     var sa = gn(e, 50, 0), ea = gn(e, 51, 360);
@@ -1346,20 +1459,21 @@
                         break;
                     }
                     while (sw <= 0) sw += 360;
-                    pts = arcPoints(gn(e, 10, 0), gn(e, 20, 0), gn(e, 40, 0), sa * Math.PI / 180, sw * Math.PI / 180, tol, []);
-                    addPoly(pts, ocsMatrix(e, m), false, layer);
+                    mm = ocsMatrix(e, m);
+                    pts = arcPoints(gn(e, 10, 0), gn(e, 20, 0), gn(e, 40, 0), sa * Math.PI / 180, sw * Math.PI / 180, localTol(mm), []);
+                    addPoly(pts, mm, false, layer);
                     break;
                 }
                 case 'ELLIPSE': {
                     var t0 = gn(e, 41, 0), t1 = gn(e, 42, Math.PI * 2);
-                    pts = ellipsePoints(gn(e, 10, 0), gn(e, 20, 0), gn(e, 11, 1), gn(e, 21, 0), gn(e, 40, 1), t0, t1, isMirroredExtrusion(e), tol, []);
+                    pts = ellipsePoints(gn(e, 10, 0), gn(e, 20, 0), gn(e, 11, 1), gn(e, 21, 0), gn(e, 40, 1), t0, t1, isMirroredExtrusion(e), localTol(m), []);
                     var full = Math.abs((t1 - t0) - Math.PI * 2) < 1e-6;
                     addPoly(pts, m, full, layer);
                     break;
                 }
                 case 'SPLINE':
-                    pts = splinePoints(e);
-                    if (pts) addPoly(pts, m, false, layer);
+                    pts = splinePoints(e, localTol(m));
+                    if (pts) addPoly(pts, m, !!(gi(e, 70, 0) & 1), layer);
                     break;
                 case 'LEADER': {
                     var xs = allN(e, 10), ys = allN(e, 20);
@@ -1391,8 +1505,8 @@
                 case 'HATCH': {
                     // 2026-12-02 솔리드 해치 = 연한 회색 채움, 무늬(선) 해치 = 무늬 선을 경계 안에 잘라 그대로 선으로
                     var solid = gi(e, 70, 0) === 1 || String(gs(e, 2, '')).toUpperCase() === 'SOLID';
-                    var loops = hatchLoops(e);
                     mm = ocsMatrix(e, m);
+                    var loops = hatchLoops(e, localTol(mm));
                     if (solid) {
                         var id = ++fillSeq;
                         stats.solidHatches++;

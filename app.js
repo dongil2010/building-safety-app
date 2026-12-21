@@ -1931,7 +1931,8 @@ document.addEventListener('DOMContentLoaded', () => {
             if (!(window.BSA && window.BSA.dxfView && typeof window.BSA.dxfView.ensureModel === 'function')) return Promise.resolve();
             return window.BSA.dxfView.ensureModel(`${bldg.id}_${floorCode}`, pdfUrl).then((model) => {
                 const changed = noteFloorDxfView(bldg.id, floorCode, !!model);
-                if (model) markFloorDxf(bldg, floorCode); // 현장에 기억(서버로 올라가 다른 기기도 바로 안다)
+                // 예전에 PDF로 올린 도면을 벡터로 읽은 경우(_legacyPdf)는 「DXF로 올린 층」 표시를 현장에 남기지 않는다(서버로 올라가 다른 기기·옛 버전에 영향이 없게)
+                if (model && !model._legacyPdf) markFloorDxf(bldg, floorCode); // 현장에 기억(서버로 올라가 다른 기기도 바로 안다)
                 if (model && stillHere() && typeof drawCanvas === 'function') drawCanvas();
                 // DXF인 줄 알고 확대용 그림을 건너뛰었는데 아니었다(일반 PDF로 바뀜) → 다시 고른다
                 if (!model && changed && stillHere() && typeof scheduleFloorDrawingTierSync === 'function') scheduleFloorDrawingTierSync();
@@ -10398,6 +10399,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
 
             const floorDrawingsMap = {};
             const floorDrawingPdfsMap = {};
+            const floorDrawingDxfsMap = {};
             const floorDrawingTiersMap = {};
             const floorDrawingSourcesMap = {};
             const floorsList = [];
@@ -10431,6 +10433,9 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                                 }
                                 if (prepared && prepared.pdfDataUrl) {
                                     floorDrawingPdfsMap[item.floorCode] = prepared.pdfDataUrl;
+                                }
+                                if (prepared && prepared.dxfFile) {
+                                    floorDrawingDxfsMap[item.floorCode] = prepared.dxfFile;
                                 }
                             } catch (err) {
                                 console.error('Drawing compression error:', err);
@@ -10491,6 +10496,9 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                 try { window.pinSiteFloorScopesBeforeDongChange({ id: '', siteName }); } catch (e) { console.warn('[층 칸] 현장 고정 실패:', e); }
             }
             window.state.buildings.unshift(newBldg);
+            Object.keys(floorDrawingDxfsMap).forEach((fc) => {
+                uploadFloorDrawingDxf(newBuildingId, fc, floorDrawingDxfsMap[fc]);
+            });
             // 여러 동 동시 등록: 나머지 동은 홈 「동 추가」와 같은 구조(같은 회차·도면 없음)로 생성
             const extraDongBldgs = [];
             if (multiDong && extraDongNames.length) {
@@ -11997,6 +12005,9 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                                 bldg._drawingReplaceGuard[item.floorCode] = Date.now() + 120000;
                                 // 기기에 저장하고 다음 도면으로 — 서버 올리기와 「다시 넣은 시각」 찍기는 동기화가 뒤에서 한다
                                 if (prepared && prepared.rasterDataUrl) await keepNewFloorDrawing(bldg, item.floorCode);
+                                if (prepared && prepared.dxfFile) {
+                                    uploadFloorDrawingDxf(bldg.id, item.floorCode, prepared.dxfFile);
+                                }
                             } catch (err) {
                                 console.error('Edit drawing compression error:', err);
                                 // 2026-10-14 도면 없는 층을 남기지 않는다: 이번에 새로 만든 층이고 도면·마킹이 없으면 뺀다
@@ -25167,6 +25178,9 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                         if (!up || !up.rasterDataUrl) throw new Error('도면을 그림으로 바꾸지 못했습니다');
                         const key = `${state.currentBuildingId}_${state.currentFloor}`;
                         await setNdtCustomDrawing(key, up.rasterDataUrl, up.pdfDataUrl || null);
+                        if (up.dxfFile) {
+                            uploadFloorDrawingDxf(state.currentBuildingId, `${state.currentFloor}_ndt`, up.dxfFile);
+                        }
                         loadFloorNdtDrawing();
                         window.showToast(isDxf ? 'NDT 전용 도면(DXF)이 등록되었습니다 — 출력 때 도면이 벡터로 들어갑니다.' : 'NDT 전용 도면(PDF)이 등록되었습니다.', 'success');
                     } catch (err) {
@@ -74634,6 +74648,11 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             ? SA.storagePathFloorDrawingPdf(companyId, buildingId, floorCode, scope)
             : '';
     }
+    function storagePathFloorDrawingDxf(companyId, buildingId, floorCode, scope) {
+        return typeof SA.storagePathFloorDrawingDxf === 'function'
+            ? SA.storagePathFloorDrawingDxf(companyId, buildingId, floorCode, scope)
+            : '';
+    }
     function storagePathFloorDrawingTier(companyId, buildingId, floorCode, dim, contentType, scope) {
         return typeof SA.storagePathFloorDrawingTier === 'function'
             ? SA.storagePathFloorDrawingTier(companyId, buildingId, floorCode, dim, contentType, scope)
@@ -75286,7 +75305,8 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
     const AUTO_LOGIN_KEY = 'bsa_auto_login';
 
     function isAutoLoginOn() {
-        try { return localStorage.getItem(AUTO_LOGIN_KEY) === '1'; } catch (_e) { return false; }
+        // 기본값은 켬: 사용자가 직접 끈 경우('0')에만 꺼진다. 예전엔 직접 켜야만 로그인 정보가 기기에 저장돼, 앱을 껐다 켜면 매번 로그인해야 했다
+        try { return localStorage.getItem(AUTO_LOGIN_KEY) !== '0'; } catch (_e) { return true; }
     }
 
     function syncAutoLoginButtons() {
@@ -84579,7 +84599,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                     ${running ? `<div class="bsp-bar op-sync-dl" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct}"><span style="width:${pct}%"></span></div>` : ''}
                     <div class="op-sync-body">${syncMissingPhotosHtml(b.id)}${bsum ? sp.renderPanelHtml(bsum, syncProgressFloorLabel) : ''}</div>
                     <div class="op-sync-actions">
-                        <button type="button" class="btn btn-outline btn-sm" data-op-sync-retry="${idq}"${(bsum && bsum.pending && online) ? '' : ' disabled'}><i class="fa-solid fa-cloud-arrow-up"></i> 지금 다시 올리기</button>
+                        <button type="button" class="btn btn-outline btn-sm" data-op-sync-retry="${idq}"${(online && ((bsum && bsum.pending) || (typeof isSyncParked === 'function' && isSyncParked()))) ? '' : ' disabled'}><i class="fa-solid fa-cloud-arrow-up"></i> 지금 다시 올리기</button>
                         <button type="button" class="btn btn-outline btn-sm" data-op-sync-pushall="${idq}"${(online && countLocalFloorsWithContent(b.id) > 0) ? '' : ' disabled'} title="이 기기에 있는 이 동의 결함·비파괴를 층마다 전부 서버에 다시 올립니다(다른 기기에서 받았는데 내용이 없을 때)"><i class="fa-solid fa-upload"></i> 이 기기 자료 전부 올리기</button>
                         <button type="button" class="btn btn-primary btn-sm" data-op-sync-refresh="${idq}"${(!running && online) ? '' : ' disabled'}><i class="fa-solid fa-cloud-arrow-down"></i> 최신으로 다시 받기</button>
                     </div>
@@ -86306,6 +86326,40 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             if (e && e.code === 'newer-drawing' && !floorDrawingDrawnAt(docId)) { window._cloudSyncedPdfKeys?.add(docId); return true; }
             console.warn('PDF 원본 서버 업로드 실패:', e);
             _drawingUploadFails++;
+            return false;
+        }
+    }
+
+    async function uploadFloorDrawingDxf(buildingId, floorCode, dxfFile) {
+        if (!db || !window.state.companyId || !dxfFile) return false;
+        if (!USE_FIREBASE_STORAGE_FOR_DRAWINGS || !getFirebaseStorage()) return false;
+        const docId = `${buildingId}_${floorCode}`;
+        const docRef = db.collection('safety_app').doc(getCompanyDocId()).collection('floorDrawingDxfs').doc(docId);
+        try {
+            const scope = storageScopeForBuildingId(buildingId);
+            const rawPath = storagePathFloorDrawingDxf(getCompanyDocId(), buildingId, floorCode, scope);
+            if (!rawPath) return false;
+            const targetPath = withUploadVersionSuffix(rawPath);
+            let previousStoragePath = null;
+            try {
+                const prevSnap = await docRef.get();
+                if (prevSnap.exists) previousStoragePath = storagePathFromSnapData(prevSnap.data() || {});
+            } catch (_e) { /* ignore */ }
+            const uploaded = await uploadBlobToFirebaseStorage(targetPath, dxfFile, 'application/dxf');
+            await writeFirestoreStorageMeta(docRef, uploaded, {
+                drawnAt: floorDrawingDrawnAt(docId) || Date.now(),
+                buildingId,
+                floorCode,
+                site: scope.site,
+                round: scope.round,
+                originalName: String(dxfFile.name || '')
+            });
+            if (previousStoragePath && uploaded.storagePath && previousStoragePath !== uploaded.storagePath) {
+                await deleteFirebaseStoragePath(previousStoragePath);
+            }
+            return true;
+        } catch (e) {
+            console.warn('DXF 원본 서버 업로드 실패:', e);
             return false;
         }
     }

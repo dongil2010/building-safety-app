@@ -63,12 +63,61 @@
         });
     }
 
+    function syncNavBar(btn, hideNav) {
+        var label = btn.querySelector('.nav-bar-label');
+        if (label) label.textContent = hideNav ? '숨김' : '표시';
+        btn.setAttribute('aria-label', '하단 내비게이션 바: ' + (hideNav ? '숨김(전체화면)' : '표시'));
+    }
+
+    function wireNavBar() {
+        var doc = root.document;
+        var btn = doc && doc.getElementById('btnToggleNavBar');
+        if (!btn || btn.__bsaWired) return;
+        var p = plugin();
+        if (!p || typeof p.setNavBarMode !== 'function' || typeof p.getNavBarMode !== 'function') { btn.hidden = true; return; }
+        btn.__bsaWired = true;
+        btn.hidden = true;
+        var curHide = false;
+        Promise.resolve(p.getNavBarMode())
+            .then(function (r) {
+                curHide = !!(r && r.hideNav);
+                syncNavBar(btn, curHide);
+                btn.hidden = false;
+            })
+            .catch(function () {
+                btn.hidden = true;
+            });
+        btn.addEventListener('click', function () {
+            var want = !curHide;
+            Promise.resolve(p.setNavBarMode({ hideNav: want })).then(function (r) {
+                curHide = !!(r && r.hideNav);
+                syncNavBar(btn, curHide);
+                if (typeof root.showToast === 'function') {
+                    root.showToast(
+                        curHide
+                            ? '전체화면(하단 바 숨김)으로 바꿨습니다. 아래에서 쓸어 올리면 잠깐 나타납니다.'
+                            : '하단 내비게이션 바를 표시합니다.',
+                        'success',
+                        2200
+                    );
+                }
+            }).catch(function () {
+                if (typeof root.showToast === 'function') root.showToast('화면 모드를 바꾸지 못했습니다.', 'error');
+            });
+        });
+    }
+
+    function wireAll() {
+        wire();
+        wireNavBar();
+    }
+
     var api = { ORDER: ORDER, nextZoom: nextZoom, labelOf: labelOf };
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
     if (root && root.document) {
         root.BSA = root.BSA || {};
         root.BSA.textZoom = api;
-        if (root.document.readyState === 'loading') root.document.addEventListener('DOMContentLoaded', wire);
-        else wire();
+        if (root.document.readyState === 'loading') root.document.addEventListener('DOMContentLoaded', wireAll);
+        else wireAll();
     }
 })(typeof window !== 'undefined' ? window : globalThis);

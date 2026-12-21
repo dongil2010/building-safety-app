@@ -840,6 +840,222 @@
 
     // ───────────────────────── 화면 연결: 모델 보관 + 그린 결과 재사용 ─────────────────────────
 
+    // ───────── 일반 PDF 도면을 벡터 화면으로(2026-12-21) ─────────
+    // 예전에 PDF로 올린 도면은 /BSADxf 표시가 없어 그림(JPEG)으로만 보였다. pdf.js 로 첫 쪽의 선·채움·글자를 읽어
+    // DXF 와 같은 모델을 만들어 준다. 원본 PDF 는 건드리지 않는다. 색은 버리고(선은 검정, 채움은 밝기만) 이미지는 그리지 않는다.
+    // 쪽의 큰 부분이 이미지(스캔 도면)이거나 선이 거의 없으면 null — 지금처럼 그림으로 본다.
+    // 끄기: BSA_PDF_VECTOR.legacyPdfVector = false
+    var LEGACY_MAX_VERTS = 3000000;
+    var LEGACY_MIN_POLYS = 300; // 이보다 선이 적으면 도면이 아니라 문서(성적서·보고서)로 본다
+
+    function mulM(m1, m2) { // m1 먼저, m2 나중: 점 p' = p · m1 · m2 (PDF 행렬 곱 순서)
+        return [
+            m1[0] * m2[0] + m1[1] * m2[2], m1[0] * m2[1] + m1[1] * m2[3],
+            m1[2] * m2[0] + m1[3] * m2[2], m1[2] * m2[1] + m1[3] * m2[3],
+            m1[4] * m2[0] + m1[5] * m2[2] + m2[4], m1[4] * m2[1] + m1[5] * m2[3] + m2[5]
+        ];
+    }
+
+    function pdfBytesFromDataUrl(url) {
+        var i = url.indexOf(',');
+        if (i < 0) return null;
+        var bin = atob(url.slice(i + 1));
+        var out = new Uint8Array(bin.length);
+        for (var k = 0; k < bin.length; k++) out[k] = bin.charCodeAt(k);
+        return out;
+    }
+
+    function grayOfRgb(r, g, b) { // 0~255 입력 → 0~1
+        return Math.max(0, Math.min(1, (0.299 * r + 0.587 * g + 0.114 * b) / 255));
+    }
+
+    async function extractLegacyPdfModel(pdfDataUrl) {
+        var lib = root && root.pdfjsLib;
+        if (!lib || typeof lib.getDocument !== 'function' || !lib.OPS) return null;
+        if (root.BSA_PDF_VECTOR && root.BSA_PDF_VECTOR.legacyPdfVector === false) return null;
+        if (typeof atob !== 'function') return null;
+        var bytes = pdfBytesFromDataUrl(String(pdfDataUrl || ''));
+        if (!bytes || bytes.length < 8) return null;
+        var OPS = lib.OPS;
+        var task = lib.getDocument({ data: bytes, isEvalSupported: false });
+        var doc = null;
+        try {
+            doc = await task.promise;
+            var page = await doc.getPage(1);
+            var vp = page.getViewport({ scale: 1 });
+            var pageW = vp.width, pageH = vp.height;
+            if (!(pageW > 0) || !(pageH > 0)) return null;
+            var pageArea = pageW * pageH;
+            var opList = await page.getOperatorList();
+            var fnArr = opList.fnArray, argArr = opList.argsArray;
+
+            var cap = 1 << 16, coords = new Float32Array(cap), nc = 0;
+            var pcap = 1 << 12, n = 0;
+            var start = new Uint32Array(pcap), count = new Uint32Array(pcap), flags = new Uint8Array(pcap);
+            var width = new Float32Array(pcap), group = new Uint32Array(pcap), shade = new Uint8Array(pcap);
+            function growPolys() {
+                pcap *= 2;
+                var s2 = new Uint32Array(pcap); s2.set(start); start = s2;
+                var c2 = new Uint32Array(pcap); c2.set(count); count = c2;
+                var f2 = new Uint8Array(pcap); f2.set(flags); flags = f2;
+                var w2 = new Float32Array(pcap); w2.set(width); width = w2;
+                var g2 = new Uint32Array(pcap); g2.set(group); group = g2;
+                var h2 = new Uint8Array(pcap); h2.set(shade); shade = h2;
+            }
+
+            var ctm = vp.transform.slice(), stack = [];
+            var lineW = 1, fillGray = 0, groupId = 0, imageArea = 0, minW = Infinity;
+            var subs = []; // 지금 만들고 있는 경로: [{ pts:[x,y,...], closed }]
+            var cur = null, curX = 0, curY = 0;
+
+            function tp(x, y) { // 사용자 좌표 → 쪽 좌표(왼쪽 아래 원점, y 위쪽)
+                return [ctm[0] * x + ctm[2] * y + ctm[4], pageH - (ctm[1] * x + ctm[3] * y + ctm[5])];
+            }
+            function begin(x, y) {
+                var p = tp(x, y);
+                cur = { pts: [p[0], p[1]], closed: false };
+                subs.push(cur);
+                curX = x; curY = y;
+            }
+            function lineTo(x, y) {
+                if (!cur) { begin(x, y); return; }
+                var p = tp(x, y);
+                cur.pts.push(p[0], p[1]);
+                curX = x; curY = y;
+            }
+            function curveTo(x1, y1, x2, y2, x3, y3) {
+                if (!cur) begin(x1, y1);
+                var p0 = tp(curX, curY), p1 = tp(x1, y1), p2 = tp(x2, y2), p3 = tp(x3, y3);
+                var poly = Math.hypot(p1[0] - p0[0], p1[1] - p0[1]) + Math.hypot(p2[0] - p1[0], p2[1] - p1[1]) + Math.hypot(p3[0] - p2[0], p3[1] - p2[1]);
+                var segs = Math.max(4, Math.min(48, Math.ceil(poly / Math.max(pageW, pageH) * 400)));
+                for (var s = 1; s <= segs; s++) {
+                    var t = s / segs, u = 1 - t;
+                    var b0 = u * u * u, b1 = 3 * u * u * t, b2 = 3 * u * t * t, b3 = t * t * t;
+                    cur.pts.push(b0 * p0[0] + b1 * p1[0] + b2 * p2[0] + b3 * p3[0], b0 * p0[1] + b1 * p1[1] + b2 * p2[1] + b3 * p3[1]);
+                }
+                curX = x3; curY = y3;
+            }
+            function closePath() {
+                if (cur && cur.pts.length >= 4) { cur.closed = true; var sx = cur.pts[0], sy = cur.pts[1]; cur.sx = sx; cur.sy = sy; }
+                cur = null;
+            }
+            function addPoly(pts, closed, isFill, w, g) {
+                var cnt = pts.length >> 1;
+                if (cnt < 2) return;
+                if (n >= pcap) growPolys();
+                if (nc + pts.length > cap) { while (nc + pts.length > cap) cap *= 2; var a2 = new Float32Array(cap); a2.set(coords.subarray(0, nc)); coords = a2; }
+                start[n] = nc >> 1; count[n] = cnt;
+                flags[n] = (closed ? 1 : 0) | (isFill ? 2 : 0);
+                width[n] = w; group[n] = isFill ? groupId : 0; shade[n] = isFill ? Math.round(g * 255) : 0;
+                for (var i = 0; i < pts.length; i++) coords[nc++] = pts[i];
+                n++;
+            }
+            var detScale = function () { return Math.sqrt(Math.abs(ctm[0] * ctm[3] - ctm[1] * ctm[2])) || 1; };
+            function paint(doFill, doStroke, close) {
+                if (close) subs.forEach(function (s) { if (s.pts.length >= 4) s.closed = true; });
+                var drawFill = doFill && fillGray < 0.97; // 흰 채움(배경 가림)은 건너뛴다
+                if (drawFill) {
+                    groupId++;
+                    subs.forEach(function (s) { if (s.pts.length >= 6) addPoly(s.pts, true, true, 0, fillGray); });
+                }
+                if (doStroke) {
+                    var w = Math.max(0.05, lineW * detScale());
+                    if (w < minW) minW = w;
+                    subs.forEach(function (s) { addPoly(s.pts, s.closed, false, w, 0); });
+                }
+                subs = []; cur = null;
+                if (nc >> 1 > LEGACY_MAX_VERTS) throw new Error('too-many-vertices');
+            }
+
+            for (var oi = 0; oi < fnArr.length; oi++) {
+                var fn = fnArr[oi], a = argArr[oi];
+                switch (fn) {
+                    case OPS.save: stack.push([ctm.slice(), lineW, fillGray]); break;
+                    case OPS.restore: if (stack.length) { var st = stack.pop(); ctm = st[0]; lineW = st[1]; fillGray = st[2]; } break;
+                    case OPS.transform: ctm = mulM(a, ctm); break;
+                    case OPS.setLineWidth: lineW = a[0]; break;
+                    case OPS.setFillGray: fillGray = Math.max(0, Math.min(1, a[0] > 1 ? a[0] / 255 : a[0])); break;
+                    case OPS.setFillRGBColor: fillGray = grayOfRgb(a[0], a[1], a[2]); break;
+                    case OPS.setFillCMYKColor: { var kk = 1 - Math.min(1, a[3]); fillGray = kk * (1 - Math.min(1, a[0])) * 0.3 + kk * (1 - Math.min(1, a[1])) * 0.59 + kk * (1 - Math.min(1, a[2])) * 0.11; break; }
+                    case OPS.constructPath: {
+                        var sub = a[0], cs = a[1], ci = 0;
+                        for (var si = 0; si < sub.length; si++) {
+                            switch (sub[si]) {
+                                case OPS.moveTo: begin(cs[ci], cs[ci + 1]); ci += 2; break;
+                                case OPS.lineTo: lineTo(cs[ci], cs[ci + 1]); ci += 2; break;
+                                case OPS.curveTo: curveTo(cs[ci], cs[ci + 1], cs[ci + 2], cs[ci + 3], cs[ci + 4], cs[ci + 5]); ci += 6; break;
+                                case OPS.curveTo2: curveTo(curX, curY, cs[ci], cs[ci + 1], cs[ci + 2], cs[ci + 3]); ci += 4; break;
+                                case OPS.curveTo3: curveTo(cs[ci], cs[ci + 1], cs[ci + 2], cs[ci + 3], cs[ci + 2], cs[ci + 3]); ci += 4; break;
+                                case OPS.closePath: closePath(); break;
+                                case OPS.rectangle: {
+                                    var rx = cs[ci], ry = cs[ci + 1], rw = cs[ci + 2], rh = cs[ci + 3]; ci += 4;
+                                    begin(rx, ry); lineTo(rx + rw, ry); lineTo(rx + rw, ry + rh); lineTo(rx, ry + rh); closePath();
+                                    break;
+                                }
+                                default: break;
+                            }
+                        }
+                        break;
+                    }
+                    case OPS.stroke: paint(false, true, false); break;
+                    case OPS.closeStroke: paint(false, true, true); break;
+                    case OPS.fill: case OPS.eoFill: paint(true, false, true); break;
+                    case OPS.fillStroke: case OPS.eoFillStroke: paint(true, true, false); break;
+                    case OPS.closeFillStroke: case OPS.closeEOFillStroke: paint(true, true, true); break;
+                    case OPS.endPath: subs = []; cur = null; break;
+                    case OPS.paintImageXObject: case OPS.paintInlineImageXObject: case OPS.paintJpegXObject:
+                    case OPS.paintImageMaskXObject: case OPS.paintImageXObjectRepeat: {
+                        var ia = Math.abs(ctm[0] * ctm[3] - ctm[1] * ctm[2]);
+                        // 이미지 마스크는 도장·작은 표시가 많아 면적만 센다. 쪽 면적의 일정 비율 이상이면 스캔 도면으로 본다.
+                        if (fn !== OPS.paintImageMaskXObject) imageArea += ia;
+                        break;
+                    }
+                    default: break;
+                }
+            }
+            if (imageArea > pageArea * 0.2) return null; // 스캔·사진 도면
+            if (n < LEGACY_MIN_POLYS) return null;
+
+            var bbox = new Float32Array(n * 4);
+            for (var p = 0; p < n; p++) {
+                var s0 = start[p] * 2, e0 = s0 + count[p] * 2;
+                var x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+                for (var q = s0; q < e0; q += 2) {
+                    var x = coords[q], y = coords[q + 1];
+                    if (x < x0) x0 = x; if (x > x1) x1 = x;
+                    if (y < y0) y0 = y; if (y > y1) y1 = y;
+                }
+                bbox[p * 4] = x0; bbox[p * 4 + 1] = y0; bbox[p * 4 + 2] = x1; bbox[p * 4 + 3] = y1;
+            }
+
+            // 글자(진짜 글꼴 글자만 — 윤곽선으로 그려진 글자는 위 선 자료에 이미 들어 있다)
+            var texts = [];
+            try {
+                var tc = await page.getTextContent();
+                var items = tc.items || [];
+                for (var ti = 0; ti < items.length && texts.length < 60000; ti++) {
+                    var it = items[ti];
+                    var str = String(it.str || '').replace(/[\u0000-\u001f]/g, '');
+                    if (!str.trim() || !it.transform) continue;
+                    var tm = mulM(it.transform, vp.transform);
+                    var fsz = Math.hypot(tm[2], tm[3]);
+                    if (!(fsz > 0) || !isFinite(fsz)) continue;
+                    var ang = -Math.atan2(tm[1], tm[0]) * 180 / Math.PI;
+                    texts.push([Math.round(tm[4] * 100) / 100, Math.round((pageH - tm[5]) * 100) / 100, Math.round(fsz * CAP_RATIO * 1000) / 1000, Math.round(ang * 100) / 100, 0, 0, str]);
+                }
+            } catch (te) { /* 글자 없이 선만 */ }
+
+            return {
+                n: n, coords: coords.subarray(0, nc), start: start.subarray(0, n), count: count.subarray(0, n),
+                flags: flags.subarray(0, n), width: width.subarray(0, n), group: group.subarray(0, n), bbox: bbox,
+                shade: shade.subarray(0, n), lwt: null, lw: isFinite(minW) ? minW : 0.25,
+                pageW: pageW, pageH: pageH, texts: texts, _legacyPdf: true
+            };
+        } finally {
+            try { if (doc && doc.destroy) doc.destroy(); else if (task && task.destroy) task.destroy(); } catch (_e) { /* ignore */ }
+        }
+    }
+
     var MAX_MODELS = 3;
     var models = new Map(); // key → { sig, model|null }
     var inflight = new Map();
@@ -947,6 +1163,13 @@
             } catch (e) {
                 if (typeof console !== 'undefined' && console.warn) console.warn('[DXF 화면] 벡터 자료 읽기 실패 — 그림으로 표시', e);
                 model = null;
+            }
+            // 표시가 없는 일반 PDF 도면: 화면 스레드에서 pdf.js 로 선·글자를 읽어 벡터로 보여 준다(2026-12-21)
+            if (!model && IS_PAGE) {
+                try { model = await extractLegacyPdfModel(pdfDataUrl); } catch (le) {
+                    if (typeof console !== 'undefined' && console.warn) console.warn('[PDF 벡터] 읽기 실패 — 그림으로 표시', le);
+                    model = null;
+                }
             }
             models.delete(key);
             models.set(key, { sig: sig, model: model });
@@ -1151,6 +1374,7 @@
         parsePaths: parsePaths,
         parseTexts: parseTexts,
         buildModelFromPdfBytes: buildModelFromPdfBytes,
+        extractLegacyPdfModel: extractLegacyPdfModel,
         modelFromDataUrl: modelFromDataUrl,
         render: render,
         getModel: getModel,

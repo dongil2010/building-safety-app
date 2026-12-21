@@ -68,6 +68,8 @@
   };
 
   window.prepareFloorDrawingUpload = async function (file) {
+    let dxfFile = null;
+    let dxfName = '';
     // 2026-11-12 캐드 DXF: 브라우저에서 벡터 PDF File로 바꾼 뒤 아래 PDF 길을 그대로 탄다(docs/cad-dxf-작업계획.md)
     if (file && /\.dxf$/i.test(file.name || '')) {
       const conv = window.BSA && window.BSA.dxfToPdf;
@@ -77,7 +79,8 @@
         err.bsaUserMessage = msg;
         throw err;
       }
-      const dxfName = file.name;
+      dxfFile = file;
+      dxfName = file.name;
       file = await conv.dxfFileToPdfFile(file);
       // 2026-11-24 DXF에서 못 그린 객체가 있으면 알린다(조용히 빠지면 도면에 왜 없는지 모른다)
       try {
@@ -114,7 +117,7 @@
         || ((typeof window.resizeDataUrlToMaxDim === 'function')
           ? await window.resizeDataUrlToMaxDim(sourceDataUrl, 4000)
           : await window.compressDrawingImage(file));
-      return { rasterDataUrl, sourceDataUrl, tiers, pdfDataUrl: null, isPdf: false };
+      return { rasterDataUrl, sourceDataUrl, tiers, pdfDataUrl: null, isPdf: false, dxfFile: null, dxfName: '' };
     }
     const pdfDataUrl = await window.fileToPdfDataUrl(file);
     const cacheKey = file && file.name ? String(file.name) : 'upload-pdf';
@@ -123,7 +126,7 @@
       : null;
     const rasterDataUrl = (tiers && tiers['4000'])
       || await window.renderPdfFileToImage(file, 4000, 1400000);
-    return { rasterDataUrl, tiers, pdfDataUrl, isPdf: true };
+    return { rasterDataUrl, tiers, pdfDataUrl, isPdf: true, dxfFile, dxfName };
   };
 
   // 층 도면을 PDF 없는 그림으로 바꿨다는 표시(app.js markFloorPdfRemoved). 이 기기에 옛 PDF가 남아 있어도
@@ -970,7 +973,7 @@
       page.drawRectangle(rect);
 
       if (p.typeCallout && p.typeLabel) {
-        const c1 = (p.col1W != null ? p.col1W : boxW * 0.28) * sx;
+        const c1 = p.col1W != null ? p.col1W * sx : boxW * 0.28;
         page.drawLine({
           start: { x: box.x - boxW / 2 + c1, y: box.y - boxH / 2 },
           end: { x: box.x - boxW / 2 + c1, y: box.y + boxH / 2 },
@@ -1342,25 +1345,24 @@
       .map((item) => window.buildVectorNdtPinDrawPlan(item, measureCtx, items))
       .filter(Boolean);
 
-    // [B78] 도면 기준 크기는 결함위치도 벡터 PDF와 같은 순서(지금 보는 층 기준 → PDF 기준 크기 → 화면 그림)
-    let imgW;
-    let imgH;
-    const stRef = state.floorPlanRef;
-    if (stRef && bldg && stRef.bldgId === bldg.id && stRef.floorCode === floorCode && stRef.w > 0 && stRef.h > 0) {
-      imgW = stRef.w;
-      imgH = stRef.h;
-    } else if (typeof window.getPdfRefPixelSize === 'function') {
-      const size = await window.getPdfRefPixelSize(pdfDataUrl, window.FLOOR_DRAWING_PDF_PREVIEW_DIM || 4000, key);
-      imgW = size.w;
-      imgH = size.h;
-    } else {
-      const dims = window.getFloorPlanRefDimensions(bldg, floorCode);
-      imgW = dims.w;
-      imgH = dims.h;
-    }
-
     if (typeof window.showLoading === 'function') window.showLoading('NDT 벡터 PDF 합성 중...');
     try {
+      // [B78] 도면 기준 크기는 결함위치도 벡터 PDF와 같은 순서(지금 보는 층 기준 → PDF 기준 크기 → 화면 그림)
+      let imgW;
+      let imgH;
+      const stRef = state.floorPlanRef;
+      if (stRef && bldg && stRef.bldgId === bldg.id && stRef.floorCode === floorCode && stRef.w > 0 && stRef.h > 0) {
+        imgW = stRef.w;
+        imgH = stRef.h;
+      } else if (typeof window.getPdfRefPixelSize === 'function') {
+        const size = await window.getPdfRefPixelSize(pdfDataUrl, window.FLOOR_DRAWING_PDF_PREVIEW_DIM || 4000, key);
+        imgW = size.w;
+        imgH = size.h;
+      } else {
+        const dims = window.getFloorPlanRefDimensions(bldg, floorCode);
+        imgW = dims.w;
+        imgH = dims.h;
+      }
       const blob = await window.exportFloorPlanVectorPdf(pdfDataUrl, [], imgW, imgH, { plans });
       // [U44] 건물명_층이름_종목_벡터_YYYYMMDD.pdf — 여러 층·종목 파일을 구분하기 쉽게
       const safe = (v) => String(v == null ? '' : v).replace(/^🏢\s*/, '').replace(/[\\/:*?"<>|]/g, '_').replace(/\s+/g, '').trim();

@@ -11,6 +11,7 @@
     const COMPANY_ASSET_TYPES = {
         floorDrawings: 'floorDrawings',
         floorDrawingPdfs: 'floorDrawingPdfs',
+        floorDrawingDxfs: 'floorDrawingDxfs',
         floorDrawingTiers: 'floorDrawingTiers',
         photos: 'photos'
     };
@@ -88,6 +89,7 @@
     function guessExtFromContentType(contentType, fallback) {
         const t = String(contentType || '').toLowerCase();
         if (t.indexOf('pdf') !== -1) return 'pdf';
+        if (t.indexOf('dxf') !== -1) return 'dxf';
         if (t.indexOf('png') !== -1) return 'png';
         if (t.indexOf('webp') !== -1) return 'webp';
         if (t.indexOf('jpeg') !== -1 || t.indexOf('jpg') !== -1) return 'jpg';
@@ -108,6 +110,7 @@
         if (parts[0] !== 'companies') return false;
         return parts[4] === 'floorDrawings'
             || parts[4] === 'floorDrawingPdfs'
+            || parts[4] === 'floorDrawingDxfs'
             || parts[4] === 'floorDrawingTiers'
             || parts[4] === 'photos';
     }
@@ -144,6 +147,16 @@
             'floorDrawingPdfs',
             sanitizeStoragePathSegment(buildingId) + '_' + sanitizeStoragePathSegment(floorCode),
             'pdf',
+            scope
+        );
+    }
+
+    function storagePathFloorDrawingDxf(companyId, buildingId, floorCode, scope) {
+        return companyScopedAssetPath(
+            companyId,
+            'floorDrawingDxfs',
+            sanitizeStoragePathSegment(buildingId) + '_' + sanitizeStoragePathSegment(floorCode),
+            'dxf',
             scope
         );
     }
@@ -642,6 +655,8 @@
     /** info.failed = 프록시가 오류·시간 초과로 실패했는지(파일이 없어서 빈손인 것과 구분) */
     async function tryProxyFetchDataUrl(url, info) {
         if (_proxyStorageUnavailable) return null;
+        if (typeof root.BSA_BACKEND === 'string' && root.BSA_BACKEND === 'pocketbase') return null;
+        if (typeof url === 'string' && /\/api\/files\/fs_files\//.test(url)) return null;
         const fn = (typeof api.proxyFetch === 'function')
             ? api.proxyFetch
             : (typeof root.fetchStorageImageViaProxy === 'function' ? root.fetchStorageImageViaProxy : null);
@@ -682,12 +697,14 @@
                 || storagePathFromDownloadURL(url);
 
             // Pages 출처는 Storage GET 본문을 못 읽는다. Worker(POST)가 CORS를 붙인다.
+            const isPbFileUrl = (typeof root.BSA_BACKEND === 'string' && root.BSA_BACKEND === 'pocketbase')
+                || (typeof url === 'string' && /\/api\/files\/fs_files\//.test(url));
             const proxyInfo = {};
-            const proxiedFirst = await tryProxyFetchDataUrl(url, proxyInfo);
+            const proxiedFirst = isPbFileUrl ? null : await tryProxyFetchDataUrl(url, proxyInfo);
             if (proxiedFirst) return proxiedFirst;
             // 2026-12-02 B-6: 프록시가 「없음」이라 답했으면 거기서 끝. 프록시가 고장·시간 초과면 직접 내려받기를 시도한다
             // (예전엔 Worker가 502여도 바로 null이라 Worker 장애 동안 사진·도면을 하나도 못 받았다)
-            if (typeof api.proxyFetch === 'function' && !_proxyStorageUnavailable && !proxyInfo.failed) {
+            if (!isPbFileUrl && typeof api.proxyFetch === 'function' && !_proxyStorageUnavailable && !proxyInfo.failed) {
                 return null;
             }
 
@@ -777,6 +794,7 @@
         guessExtFromContentType: guessExtFromContentType,
         storagePathFloorDrawing: storagePathFloorDrawing,
         storagePathFloorDrawingPdf: storagePathFloorDrawingPdf,
+        storagePathFloorDrawingDxf: storagePathFloorDrawingDxf,
         storagePathFloorDrawingTier: storagePathFloorDrawingTier,
         storagePathPhoto: storagePathPhoto,
         parseDataUrl: parseDataUrl,
