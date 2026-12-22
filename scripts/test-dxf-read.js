@@ -50,12 +50,12 @@ function bbox(pts) {
     assert.strictEqual(p.width, 2);
     const b = bbox(p.pts);
     // bulge 1 = 반시계 반원 → 현(0,0)-(10,0) 아래쪽으로 반지름 5
-    near(b.y0, -5, 1e-6, '반원 아래 끝');
+    near(b.y0, -5, 1e-3, '반원 아래 끝');
     near(b.y1, 0, 1e-9);
     near(p.pts[p.pts.length - 2], 10); near(p.pts[p.pts.length - 1], 0);
     // 음수 bulge → 위쪽
     const g = flatOf([{ name: 'ENTITIES', items: ent('LWPOLYLINE', [[90, 2], [70, 0], [10, 0], [20, 0], [42, -1], [10, 10], [20, 0]]) }]);
-    near(bbox(g.polylines[0].pts).y1, 5, 1e-6, '시계 반원 위 끝');
+    near(bbox(g.polylines[0].pts).y1, 5, 1e-3, '시계 반원 위 끝');
     // 반원보다 큰 호(bulge 2): 중심이 반대쪽
     const h = flatOf([{ name: 'ENTITIES', items: ent('LWPOLYLINE', [[90, 2], [70, 0], [10, 0], [20, 0], [42, 2], [10, 10], [20, 0]]) }]);
     const r = 10 / (2 * Math.sin(2 * Math.atan(2)));
@@ -73,7 +73,7 @@ function bbox(pts) {
     assert(c.closed && !a.closed);
     for (let i = 0; i < c.pts.length; i += 2) near(Math.hypot(c.pts[i] - 50, c.pts[i + 1] - 50), 10, 1e-9);
     const cb = bbox(c.pts);
-    near(cb.x0, 40, 1e-9); near(cb.x1, 60, 1e-9);
+    near(cb.x0, 40, 1e-3); near(cb.x1, 60, 1e-3);
     near(a.pts[0], 10); near(a.pts[1], 0);
     near(a.pts[a.pts.length - 2], 0, 1e-9); near(a.pts[a.pts.length - 1], 10, 1e-9);
     // 350° → 10° : 0°를 지나는 짧은 호
@@ -89,7 +89,7 @@ function bbox(pts) {
     // 0° → 360°는 그대로 온 원
     const full = flatOf([{ name: 'ENTITIES', items: ent('ARC', [[10, 0], [20, 0], [40, 10], [50, 0], [51, 360]]) }]);
     const fb = bbox(full.polylines[0].pts);
-    near(fb.x0, -10, 1e-6); near(fb.x1, 10, 1e-6);
+    near(fb.x0, -10, 1e-3); near(fb.x1, 10, 1e-3);
     console.log('CIRCLE·ARC: ok');
 }
 

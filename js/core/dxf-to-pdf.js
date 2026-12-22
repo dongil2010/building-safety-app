@@ -13,7 +13,7 @@
     var META_PREFIX = 'BSA-DXF:';
     var LONG_SIDE_PT = 2384; // A1 긴 변
     var A4_LONG_MM = 297, A4_SHORT_MM = 210;
-    var PAGE_MARGIN_MM = 15; // A4 기준 사방 여백
+    var PAGE_MARGIN_MM = 5; // A4 기준 장변 5mm 여백 + A4 비율 단변 여백 (단변 넘침 시 최소 5mm 보장)
     var FRAME_MARGIN_MM = 1; // 테두리가 있는 도면은 테두리가 여백 역할
     var LINE_W_PT = 0.6; // buildPathContent 기본값(4000px 그림에서 약 1px). 실제 변환은 pickLineWidth
     var MIN_LINE_W_PT = 0.02;

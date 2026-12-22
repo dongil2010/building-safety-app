@@ -639,11 +639,16 @@
             drag: null,
             pointers: new Map(),
             pinch: null,
+            pinchActive: false,
             spaceDown: false,
             hover: null,
             grabHover: null,
             snapMark: null,
             dirtyFrame: false,
+            propsExpanded: false,
+            cfgOpen: false,
+            touchMode: 'pan',
+            sawTouch: false,
             savedJson: '[]',
             savedStateJson: '{"o":[],"hl":[],"ht":[]}'
         };
@@ -677,17 +682,27 @@
     }
 
     // ---------- DOM ----------
-    var root, canvas, ctx2d, propsEl, statusEl, titleEl, floatEl;
+    var root, canvas, ctx2d, propsEl, statusEl, titleEl, cfgPopEl, cfgTitleEl, touchBarEl;
+
+    function isTouchUi() {
+        if (S && S.sawTouch) return true;
+        if (window.BSA && typeof window.BSA.prefersMobileLayout === 'function' && window.BSA.prefersMobileLayout()) return true;
+        try {
+            if (window.matchMedia && window.matchMedia('(pointer: coarse)').matches) return true;
+        } catch (_e) { /* ignore */ }
+        return (window.innerWidth || document.documentElement.clientWidth || 0) <= 760;
+    }
 
     function injectCss() {
         if (document.getElementById('bsaDrawingEditorCss')) return;
         var css = [
             '#bsaDrawingEditor{position:fixed;inset:0;z-index:' + Z_INDEX + ';display:flex;flex-direction:column;background:#e2e8f0;color:#0f172a;font-family:inherit;user-select:none;-webkit-user-select:none;}',
             '#bsaDrawingEditor[hidden]{display:none;}',
-            '#bsaDrawingEditor .bde-top{display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding:6px 10px;background:#0f172a;color:#f8fafc;}',
-            '#bsaDrawingEditor .bde-title{font-weight:700;font-size:14px;margin-right:6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:40vw;}',
-            '#bsaDrawingEditor .bde-top .bde-sp{flex:1;}',
-            '#bsaDrawingEditor button.bde-b{border:1px solid #334155;background:#1e293b;color:#f8fafc;border-radius:7px;padding:6px 10px;font-size:13px;cursor:pointer;white-space:nowrap;}',
+            '#bsaDrawingEditor .bde-top{display:flex;align-items:center;gap:5px;flex-wrap:nowrap;padding:5px 8px;padding-top:max(5px,env(safe-area-inset-top));background:#0f172a;color:#f8fafc;min-height:44px;box-sizing:border-box;overflow:hidden;}',
+            '#bsaDrawingEditor .bde-title{font-weight:700;font-size:13px;margin-right:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:26vw;flex:0 1 auto;min-width:0;}',
+            '#bsaDrawingEditor .bde-top-actions{display:flex;align-items:center;gap:4px;flex:0 0 auto;}',
+            '#bsaDrawingEditor .bde-top .bde-sp{flex:1 1 4px;min-width:2px;}',
+            '#bsaDrawingEditor button.bde-b{border:1px solid #334155;background:#1e293b;color:#f8fafc;border-radius:7px;padding:5px 9px;min-height:34px;font-size:12.5px;line-height:1.2;cursor:pointer;white-space:nowrap;display:inline-flex;align-items:center;justify-content:center;gap:3px;touch-action:manipulation;}',
             '#bsaDrawingEditor button.bde-b:hover{background:#334155;}',
             '#bsaDrawingEditor button.bde-b:disabled{opacity:.4;cursor:default;}',
             '#bsaDrawingEditor button.bde-save{background:#2563eb;border-color:#3b82f6;font-weight:700;}',
@@ -696,47 +711,86 @@
             '#bsaDrawingEditor button.bde-snap-btn:not(.on){color:#94a3b8;}',
             '#bsaDrawingEditor button.bde-scale-btn.on{background:#0f766e;border-color:#2dd4bf;color:#fff;font-weight:700;}',
             '#bsaDrawingEditor button.bde-scale-btn.cal{background:#ea580c;border-color:#fb923c;color:#fff;font-weight:700;}',
-            '#bsaDrawingEditor .bde-opt{display:flex;align-items:center;gap:4px;font-size:12px;color:#cbd5e1;white-space:nowrap;}',
-            '#bsaDrawingEditor .bde-opt input[type=range]{width:72px;}',
-            '#bsaDrawingEditor .bde-opt input.bde-num{width:56px;font-size:12px;padding:2px 4px;border:1px solid #475569;border-radius:5px;background:#1e293b;color:#f8fafc;font-variant-numeric:tabular-nums;}',
+            '#bsaDrawingEditor button.bde-cfg-btn.on{background:#334155;border-color:#60a5fa;color:#fff;font-weight:700;}',
+            '#bsaDrawingEditor .bde-opt{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:12px;color:#cbd5e1;white-space:nowrap;}',
+            '#bsaDrawingEditor .bde-opt-ctrl{display:flex;align-items:center;gap:6px;flex:1;justify-content:flex-end;min-width:0;}',
+            '#bsaDrawingEditor .bde-opt input[type=range]{width:100px;accent-color:#38bdf8;}',
+            '#bsaDrawingEditor .bde-opt input.bde-num{width:60px;font-size:12px;padding:3px 5px;border:1px solid #475569;border-radius:5px;background:#1e293b;color:#f8fafc;font-variant-numeric:tabular-nums;}',
             '#bsaDrawingEditor .bde-opt .bde-unit{font-size:11px;color:#94a3b8;}',
-            '#bsaDrawingEditor .bde-opt select{font-size:12px;border-radius:5px;padding:2px;}',
-            '#bsaDrawingEditor .bde-opt .bde-val{min-width:26px;font-variant-numeric:tabular-nums;color:#f8fafc;}',
+            '#bsaDrawingEditor .bde-opt select{font-size:12px;border-radius:5px;padding:3px 6px;background:#1e293b;color:#f8fafc;border:1px solid #475569;}',
+            '#bsaDrawingEditor .bde-opt .bde-val{min-width:34px;text-align:right;font-variant-numeric:tabular-nums;color:#f8fafc;}',
+            '#bsaDrawingEditor .bde-cfg-pop{position:absolute;top:8px;right:8px;z-index:7;width:300px;max-width:calc(100% - 16px);max-height:calc(100% - 20px);overflow-y:auto;background:rgba(15,23,42,.96);color:#f8fafc;border:1px solid #334155;border-radius:12px;padding:10px 12px;box-shadow:0 12px 32px rgba(15,23,42,.42);display:flex;flex-direction:column;gap:9px;backdrop-filter:blur(8px);}',
+            '#bsaDrawingEditor .bde-cfg-pop[hidden]{display:none;}',
+            '#bsaDrawingEditor .bde-cfg-head{display:flex;align-items:center;justify-content:space-between;gap:8px;border-bottom:1px solid #1e293b;padding-bottom:6px;}',
+            '#bsaDrawingEditor .bde-cfg-title{font-size:12px;font-weight:700;color:#e2e8f0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}',
+            '#bsaDrawingEditor .bde-cfg-close{border:0;background:transparent;color:#94a3b8;font-size:16px;padding:2px 6px;border-radius:6px;cursor:pointer;line-height:1;}',
+            '#bsaDrawingEditor .bde-cfg-close:hover{background:#1e293b;color:#fff;}',
+            '#bsaDrawingEditor .bde-cfg-btns{display:flex;flex-wrap:wrap;gap:6px;}',
+            '#bsaDrawingEditor .bde-cfg-btns button{flex:1 1 auto;}',
             '#bsaDrawingEditor .bde-body{flex:1;min-height:0;display:flex;}',
             '#bsaDrawingEditor .bde-side{width:176px;flex:none;overflow-y:auto;background:#fff;border-right:1px solid #cbd5e1;padding:6px;}',
             '#bsaDrawingEditor .bde-gt{font-size:11px;font-weight:700;color:#64748b;margin:8px 2px 4px;}',
             '#bsaDrawingEditor .bde-grid{display:grid;grid-template-columns:1fr 1fr;gap:4px;}',
-            '#bsaDrawingEditor .bde-tool{display:flex;flex-direction:column;align-items:center;gap:2px;border:1px solid #e2e8f0;background:#f8fafc;border-radius:8px;padding:4px 2px;font-size:11px;cursor:pointer;color:#0f172a;}',
+            '#bsaDrawingEditor .bde-tool{display:flex;flex-direction:column;align-items:center;gap:2px;border:1px solid #e2e8f0;background:#f8fafc;border-radius:8px;padding:4px 2px;font-size:11px;cursor:pointer;color:#0f172a;touch-action:manipulation;}',
             '#bsaDrawingEditor .bde-tool canvas{width:52px;height:36px;}',
             '#bsaDrawingEditor .bde-tool .bde-ic{font-size:18px;line-height:36px;height:36px;}',
             '#bsaDrawingEditor .bde-tool.on{border-color:#2563eb;background:#dbeafe;box-shadow:0 0 0 1px #2563eb inset;}',
             '#bsaDrawingEditor .bde-stage{flex:1;min-width:0;position:relative;overflow:hidden;touch-action:none;}',
             '#bsaDrawingEditor .bde-stage canvas{position:absolute;inset:0;width:100%;height:100%;display:block;}',
-            '#bsaDrawingEditor .bde-props{position:absolute;right:10px;top:10px;background:#fff;border:1px solid #cbd5e1;border-radius:10px;padding:8px 10px;box-shadow:0 6px 20px rgba(15,23,42,.18);font-size:12px;display:flex;flex-direction:column;gap:6px;min-width:190px;}',
+            '#bsaDrawingEditor .bde-props{position:absolute;right:8px;top:8px;z-index:5;background:rgba(255,255,255,.96);border:1px solid #cbd5e1;border-radius:10px;box-shadow:0 6px 20px rgba(15,23,42,.18);font-size:12px;display:flex;flex-direction:column;max-width:min(420px,calc(100% - 16px));backdrop-filter:blur(6px);}',
             '#bsaDrawingEditor .bde-props[hidden]{display:none;}',
-            // 2026-12-13 [U22] 선택한 개체 바로 옆 손가락용 버튼 줄(회전·반전·복제·삭제)
-            '#bsaDrawingEditor .bde-float{position:absolute;z-index:4;display:flex;gap:4px;padding:4px;background:rgba(15,23,42,.92);border-radius:12px;box-shadow:0 6px 18px rgba(15,23,42,.35);}',
-            '#bsaDrawingEditor .bde-float[hidden]{display:none;}',
-            '#bsaDrawingEditor .bde-float button{min-width:44px;height:44px;padding:0 8px;border:0;border-radius:9px;background:transparent;color:#fff;font:inherit;font-size:13px;font-weight:600;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;cursor:pointer;touch-action:manipulation;}',
-            '#bsaDrawingEditor .bde-float button:active{background:rgba(255,255,255,.18);}',
-            '#bsaDrawingEditor .bde-float button .bde-fi{font-size:17px;line-height:1;}',
-            '#bsaDrawingEditor .bde-float button.bde-fdel{color:#fca5a5;}',
+            '#bsaDrawingEditor .bde-props-bar{display:flex;align-items:center;gap:4px;padding:4px 6px;overflow-x:auto;scrollbar-width:none;white-space:nowrap;}',
+            '#bsaDrawingEditor .bde-props-bar::-webkit-scrollbar{display:none;}',
+            '#bsaDrawingEditor .bde-props-sum{font-weight:700;color:#0f172a;font-size:12px;padding:0 4px 0 2px;flex:0 0 auto;}',
+            '#bsaDrawingEditor .bde-props-bar button{border:1px solid #cbd5e1;background:#f1f5f9;color:#0f172a;border-radius:7px;padding:4px 8px;min-height:30px;font-size:12px;font-weight:600;cursor:pointer;flex:0 0 auto;touch-action:manipulation;}',
+            '#bsaDrawingEditor .bde-props-bar button.bde-pexp.on{background:#dbeafe;border-color:#2563eb;color:#1d4ed8;}',
+            '#bsaDrawingEditor .bde-props-bar button.bde-del{color:#b91c1c;border-color:#fca5a5;background:#fef2f2;}',
+            '#bsaDrawingEditor .bde-props-bar button.bde-pclr{color:#475569;background:#fff;}',
+            '#bsaDrawingEditor .bde-props-body{border-top:1px solid #e2e8f0;padding:8px 10px;display:flex;flex-direction:column;gap:6px;max-height:min(44vh,300px);overflow-y:auto;}',
+            '#bsaDrawingEditor .bde-props-body[hidden]{display:none;}',
             '#bsaDrawingEditor .bde-props .bde-row{display:flex;align-items:center;gap:4px;flex-wrap:wrap;}',
-            '#bsaDrawingEditor .bde-props input[type=number]{width:64px;font-size:12px;padding:2px 4px;border:1px solid #cbd5e1;border-radius:5px;}',
-            '#bsaDrawingEditor .bde-props input[type=text]{width:140px;font-size:12px;padding:2px 4px;border:1px solid #cbd5e1;border-radius:5px;}',
-            '#bsaDrawingEditor .bde-props button{border:1px solid #cbd5e1;background:#f1f5f9;border-radius:6px;padding:3px 7px;font-size:12px;cursor:pointer;}',
-            '#bsaDrawingEditor .bde-props button.bde-del{color:#b91c1c;border-color:#fca5a5;background:#fef2f2;}',
-            '#bsaDrawingEditor .bde-status{position:absolute;left:10px;bottom:8px;background:rgba(15,23,42,.78);color:#f8fafc;font-size:12px;padding:4px 9px;border-radius:7px;pointer-events:none;max-width:calc(100% - 20px);}',
-            '#bsaDrawingEditor .bde-busy{position:absolute;inset:0;background:rgba(15,23,42,.45);display:flex;align-items:center;justify-content:center;color:#fff;font-size:15px;font-weight:700;}',
+            '#bsaDrawingEditor .bde-props input[type=number]{width:64px;font-size:12px;padding:3px 5px;border:1px solid #cbd5e1;border-radius:5px;}',
+            '#bsaDrawingEditor .bde-props input[type=text]{width:140px;font-size:12px;padding:3px 5px;border:1px solid #cbd5e1;border-radius:5px;}',
+            '#bsaDrawingEditor .bde-props-body button{border:1px solid #cbd5e1;background:#f1f5f9;color:#0f172a;border-radius:6px;padding:4px 8px;font-size:12px;cursor:pointer;touch-action:manipulation;}',
+            '#bsaDrawingEditor .bde-props-body button.bde-del{color:#b91c1c;border-color:#fca5a5;background:#fef2f2;}',
+            // 모바일 CAD 터치 모드(이동·탭 / 드래그 선택 / 드래그 해제 / 객체 이동) 및 다단계 명령 버튼 바
+            '#bsaDrawingEditor .bde-touchbar{position:absolute;left:50%;bottom:8px;transform:translateX(-50%);z-index:4;display:flex;align-items:center;gap:3px;padding:4px;background:rgba(15,23,42,.9);border:1px solid rgba(148,163,184,.28);border-radius:999px;box-shadow:0 6px 20px rgba(15,23,42,.32);max-width:calc(100% - 14px);overflow-x:auto;scrollbar-width:none;backdrop-filter:blur(6px);}',
+            '#bsaDrawingEditor .bde-touchbar::-webkit-scrollbar{display:none;}',
+            '#bsaDrawingEditor .bde-touchbar[hidden]{display:none;}',
+            '#bsaDrawingEditor .bde-touchbar button{border:0;background:transparent;color:#e2e8f0;border-radius:999px;padding:6px 10px;min-height:32px;font:inherit;font-size:12px;font-weight:600;white-space:nowrap;cursor:pointer;display:inline-flex;align-items:center;gap:4px;touch-action:manipulation;flex:0 0 auto;}',
+            '#bsaDrawingEditor .bde-touchbar button:active{background:rgba(255,255,255,.15);}',
+            '#bsaDrawingEditor .bde-touchbar button.on{background:#2563eb;color:#fff;}',
+            '#bsaDrawingEditor .bde-touchbar button.on.sub{background:#dc2626;color:#fff;}',
+            '#bsaDrawingEditor .bde-touchbar button.on.mv{background:#0d9488;color:#fff;}',
+            '#bsaDrawingEditor .bde-touchbar button.ok{background:#16a34a;color:#fff;}',
+            '#bsaDrawingEditor .bde-touchbar button.danger{color:#fca5a5;}',
+            '#bsaDrawingEditor .bde-touchbar button:disabled{opacity:.38;cursor:default;}',
+            '#bsaDrawingEditor .bde-touchbar .bde-tb-lbl{color:#cbd5e1;font-size:11.5px;font-weight:600;padding:0 6px;white-space:nowrap;}',
+            '#bsaDrawingEditor .bde-status{position:absolute;left:10px;bottom:8px;z-index:3;background:rgba(15,23,42,.78);color:#f8fafc;font-size:11.5px;padding:4px 9px;border-radius:7px;pointer-events:none;max-width:calc(100% - 20px);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}',
+            '#bsaDrawingEditor .bde-status[hidden]{display:none;}',
+            '#bsaDrawingEditor .bde-status.above-tb{left:50%;transform:translateX(-50%);bottom:52px;max-width:calc(100% - 20px);}',
+            '#bsaDrawingEditor .bde-busy{position:absolute;inset:0;z-index:9;background:rgba(15,23,42,.45);display:flex;align-items:center;justify-content:center;color:#fff;font-size:15px;font-weight:700;}',
             '#bsaDrawingEditor .bde-busy[hidden]{display:none;}',
+            '@media (max-width:1024px){',
+            '#bsaDrawingEditor .bde-lbl-lg{display:none;}',
+            '#bsaDrawingEditor .bde-lbl{display:none;}',
+            '}',
             '@media (max-width:760px){',
             '#bsaDrawingEditor .bde-body{flex-direction:column-reverse;}',
-            '#bsaDrawingEditor .bde-side{width:auto;height:96px;border-right:0;border-top:1px solid #cbd5e1;overflow-x:auto;overflow-y:hidden;display:flex;gap:6px;align-items:flex-start;white-space:nowrap;}',
+            '#bsaDrawingEditor .bde-side{width:auto;height:auto;border-right:0;border-top:1px solid #cbd5e1;overflow-x:auto;overflow-y:hidden;display:flex;gap:5px;align-items:center;white-space:nowrap;padding:4px 6px max(4px,env(safe-area-inset-bottom));}',
             '#bsaDrawingEditor .bde-gt{display:none;}',
             '#bsaDrawingEditor .bde-grid{display:flex;gap:4px;}',
-            '#bsaDrawingEditor .bde-tool{width:62px;flex:none;}',
-            '#bsaDrawingEditor .bde-title{max-width:60vw;}',
-            '#bsaDrawingEditor .bde-props{left:8px;right:8px;top:8px;min-width:0;}',
+            '#bsaDrawingEditor .bde-tool{width:58px;flex:none;padding:3px 2px;font-size:10.5px;}',
+            '#bsaDrawingEditor .bde-tool canvas{width:46px;height:28px;}',
+            '#bsaDrawingEditor .bde-tool .bde-ic{font-size:16px;line-height:28px;height:28px;}',
+            '#bsaDrawingEditor .bde-props{left:6px;right:6px;top:6px;max-width:none;}',
+            '#bsaDrawingEditor .bde-cfg-pop{left:6px;right:6px;top:6px;width:auto;max-width:none;}',
+            '}',
+            '@media (max-width:640px){',
+            '#bsaDrawingEditor .bde-title{display:none;}',
+            '#bsaDrawingEditor button.bde-b.bde-hide-xs,#bsaDrawingEditor .bde-hide-xs{display:none;}',
+            '#bsaDrawingEditor .bde-snap-txt{display:none;}',
+            '#bsaDrawingEditor button.bde-b{padding:5px 8px;font-size:12px;}',
             '}'
         ].join('\n');
         var st = document.createElement('style');
@@ -762,6 +816,13 @@
     // 도구 단축키 — e.code(자판 위치)로 봐서 한글 입력 상태(ㄷ·ㅈ·ㅣ·ㅅ)여도 똑같이 바뀐다
     var TOOL_KEYS = { KeyE: 'erase', KeyW: 'wall', KeyL: 'line', KeyB: 'rect', KeyP: 'poly', KeyT: 'text', KeyG: 'guide' };
 
+    function stopOverlayLeak(el) {
+        if (!el) return;
+        ['pointerdown', 'pointerup', 'mousedown', 'touchstart'].forEach(function (ev) {
+            el.addEventListener(ev, function (e) { e.stopPropagation(); });
+        });
+    }
+
     function buildDom() {
         injectCss();
         root = document.createElement('div');
@@ -770,27 +831,36 @@
         root.innerHTML =
             '<div class="bde-top">' +
             '  <span class="bde-title"></span>' +
-            '  <button type="button" class="bde-b" data-act="undo" title="되돌리기 (Ctrl+Z)">↶ 되돌리기</button>' +
-            '  <button type="button" class="bde-b" data-act="redo" title="다시 하기 (Ctrl+Y)">↷</button>' +
-            '  <button type="button" class="bde-b" data-act="fit" title="화면에 맞추기">맞춤</button>' +
-            '  <button type="button" class="bde-b bde-snap-btn" data-act="toggleSnap" title="객체 스냅 켜기/끄기 (단축키 F3 · Alt를 누른 동안 임시 끔)">🧲 스냅: 켜짐</button>' +
-            '  <button type="button" class="bde-b bde-scale-btn" data-act="calibScale" title="도면 위 두 점을 찍어 실제 거리(mm) 기준 축척을 맞춥니다 (벽 두께·문·집기 크기 mm 입력)">📏 축척 설정</button>' +
-            '  <button type="button" class="bde-b" data-act="clearGuides" title="가이드선을 모두 지웁니다(저장 도면에는 원래 안 나갑니다)">가이드 지우기</button>' +
-            '  <label class="bde-opt" title="벽체·선을 끌 때 이 각도 단위로 붙입니다(자유 = 아무 각도). Shift를 누르면 반대로. 그린 뒤 속성 칸에서 각도를 숫자로 바꿀 수 있습니다">각도 <select data-opt="angleStep"><option value="0">자유</option><option value="15">15°</option><option value="45">45°</option><option value="90">90°</option></select></label>' +
-            '  <label class="bde-opt" title="지우개 굵기">지우개 <input type="range" data-opt="eraser" min="1" max="60"></label>' +
-            '  <label class="bde-opt" title="벽체 두께(도면 거리 기준) — 벽을 골라 두었으면 그 벽도 바뀝니다">벽 두께 <input type="range" data-opt="wallTh" min="1" max="60"><input type="number" class="bde-num" data-opt="wallThNum" step="10" min="1"><span class="bde-unit" data-unit="dist">px</span></label>' +
-            '  <label class="bde-opt" title="선 굵기(벽 테두리·선·샘플) — 고른 개체가 있으면 그것도 바뀝니다">선 굵기 <input type="range" data-opt="lw" min="1" max="16"><span class="bde-val" data-val="lw"></span></label>' +
-            '  <label class="bde-opt">벽 속 <select data-opt="wallFill"><option value="white">비움</option><option value="hatch">빗금</option><option value="solid">채움</option></select></label>' +
+            '  <div class="bde-top-actions">' +
+            '    <button type="button" class="bde-b" data-act="undo" title="되돌리기 (Ctrl+Z)">↶<span class="bde-lbl"> 되돌리기</span></button>' +
+            '    <button type="button" class="bde-b" data-act="redo" title="다시 하기 (Ctrl+Y)">↷</button>' +
+            '    <button type="button" class="bde-b" data-act="fit" title="화면에 맞추기 (0)">맞춤</button>' +
+            '    <button type="button" class="bde-b bde-snap-btn" data-act="toggleSnap" title="객체 스냅 켜기/끄기 (단축키 F3 · Alt를 누른 동안 임시 끔)">🧲<span class="bde-snap-txt"> 스냅</span></button>' +
+            '    <button type="button" class="bde-b bde-scale-btn bde-hide-xs" data-act="calibScale" title="도면 위 두 점을 찍어 실제 거리(mm) 기준 축척을 맞춥니다">📏 축척</button>' +
+            '    <button type="button" class="bde-b bde-cfg-btn" data-act="toggleCfg" aria-expanded="false" title="그리기 설정 (축척·각도·벽 두께·선 굵기·지우개·가이드)">⚙<span class="bde-lbl"> 설정</span></button>' +
+            '  </div>' +
             '  <span class="bde-sp"></span>' +
-            '  <button type="button" class="bde-b bde-save" data-act="save">저장 (점검 도면에 반영)</button>' +
+            '  <button type="button" class="bde-b bde-save" data-act="save">저장<span class="bde-lbl-lg"> (점검 도면에 반영)</span></button>' +
             '  <button type="button" class="bde-b" data-act="close">닫기</button>' +
             '</div>' +
             '<div class="bde-body">' +
             '  <div class="bde-side"></div>' +
-            '  <div class="bde-stage"><canvas></canvas>' +
+            '  <div class="bde-stage drawing-editor-stage"><canvas></canvas>' +
+            '    <div class="bde-cfg-pop" hidden>' +
+            '      <div class="bde-cfg-head"><span class="bde-cfg-title"></span><button type="button" class="bde-cfg-close" data-act="closeCfg" aria-label="설정 닫기">✕</button></div>' +
+            '      <div class="bde-cfg-btns">' +
+            '        <button type="button" class="bde-b bde-scale-btn" data-act="calibScale" title="도면 위 두 점을 찍어 실제 거리(mm) 기준 축척을 맞춥니다">📏 축척 설정</button>' +
+            '        <button type="button" class="bde-b" data-act="clearGuides" title="가이드선을 모두 지웁니다(저장 도면에는 원래 안 나갑니다)">가이드 지우기</button>' +
+            '      </div>' +
+            '      <label class="bde-opt" title="벽체·선을 끌 때 이 각도 단위로 붙입니다(자유 = 아무 각도)"><span>각도 붙임</span><span class="bde-opt-ctrl"><select data-opt="angleStep"><option value="0">자유</option><option value="15">15°</option><option value="45">45°</option><option value="90">90°</option></select></span></label>' +
+            '      <label class="bde-opt" title="벽체 두께(도면 거리 기준) — 벽을 골라 두었으면 그 벽도 바뀝니다"><span>벽 두께</span><span class="bde-opt-ctrl"><input type="range" data-opt="wallTh" min="1" max="60"><input type="number" class="bde-num" data-opt="wallThNum" step="10" min="1"><span class="bde-unit" data-unit="dist">px</span></span></label>' +
+            '      <label class="bde-opt"><span>벽 속</span><span class="bde-opt-ctrl"><select data-opt="wallFill"><option value="white">비움</option><option value="hatch">빗금</option><option value="solid">채움</option></select></span></label>' +
+            '      <label class="bde-opt" title="선 굵기(벽 테두리·선·샘플) — 고른 개체가 있으면 그것도 바뀝니다"><span>선 굵기</span><span class="bde-opt-ctrl"><input type="range" data-opt="lw" min="1" max="16"><span class="bde-val" data-val="lw"></span></span></label>' +
+            '      <label class="bde-opt" title="지우개 굵기"><span>지우개</span><span class="bde-opt-ctrl"><input type="range" data-opt="eraser" min="1" max="60"></span></label>' +
+            '    </div>' +
             '    <div class="bde-props" hidden></div>' +
-            '    <div class="bde-float" hidden role="toolbar" aria-label="선택한 개체"></div>' +
-            '    <div class="bde-status"></div>' +
+            '    <div class="bde-touchbar" hidden role="toolbar" aria-label="터치 선택 도구"></div>' +
+            '    <div class="bde-status" hidden></div>' +
             '    <div class="bde-busy" hidden>저장 중…</div>' +
             '  </div>' +
             '</div>';
@@ -800,6 +870,9 @@
         ctx2d = canvas.getContext('2d');
         propsEl = root.querySelector('.bde-props');
         statusEl = root.querySelector('.bde-status');
+        cfgPopEl = root.querySelector('.bde-cfg-pop');
+        cfgTitleEl = root.querySelector('.bde-cfg-title');
+        touchBarEl = root.querySelector('.bde-touchbar');
 
         var side = root.querySelector('.bde-side');
         var html = '<div class="bde-gt">기본</div><div class="bde-grid">';
@@ -832,61 +905,156 @@
         canvas.addEventListener('wheel', onWheel, { passive: false });
         canvas.addEventListener('contextmenu', function (e) { e.preventDefault(); });
         canvas.addEventListener('dblclick', onDblClick);
-        window.addEventListener('resize', function () { if (S) { resizeCanvas(); requestDraw(); } });
+        window.addEventListener('resize', function () { if (S) { resizeCanvas(); syncTouchBar(); requestDraw(); } });
         window.addEventListener('keydown', onKeyDown, true);
         window.addEventListener('keyup', onKeyUp, true);
         propsEl.addEventListener('input', onPropInput);
         propsEl.addEventListener('click', onPropClick);
-        floatEl = root.querySelector('.bde-float');
-        // 버튼 누름이 도면(캔버스) 끌기·선택으로 새지 않게
-        ['pointerdown', 'pointerup', 'mousedown', 'touchstart'].forEach(function (t) {
-            floatEl.addEventListener(t, function (e) { e.stopPropagation(); });
-        });
-        floatEl.addEventListener('click', function (e) {
-            var b = e.target.closest('button[data-a]');
-            if (!b || !S) return;
-            e.preventDefault();
-            act(b.getAttribute('data-a'));
-        });
+        stopOverlayLeak(propsEl);
+        stopOverlayLeak(cfgPopEl);
+        stopOverlayLeak(touchBarEl);
+        touchBarEl.addEventListener('click', onTouchBarClick);
     }
 
-    /**
-     * 2026-12-13 [U22] 갤럭시 탭에서 손가락·S펜으로 문·기둥 기호를 놓을 때 PC 단축키(R·F·Ctrl+D·Del) 없이
-     * 선택한 개체 바로 위(자리가 없으면 아래)에 [90° 회전 · 반전 · 복제 · 삭제] 버튼 줄을 띄운다.
-     * 반전은 기호(문·창 등) 하나를 골랐을 때만. 끄는 중·그리기 도구일 때·캐드 바탕선만 고른 때는 숨긴다.
-     */
-    function syncFloatBar() {
-        if (!floatEl) return;
-        var show = !!S && !S.drag && S.tool === 'select' && S.selSet.size > 0 && !S.cadOp && !S.scaleOp && !S.polyDraft;
-        var list = show ? Array.from(S.selSet).map(function (i) { return S.objs[i]; }).filter(Boolean) : [];
-        if (!list.length) { if (!floatEl.hidden) floatEl.hidden = true; return; }
-        var single = list.length === 1 && S.cadSel.lines.size === 0 && S.cadSel.texts.size === 0 ? list[0] : null;
-        var key = (single && single.t === 'sym') ? 'sym' : 'any';
-        if (floatEl._bdeKey !== key) {
-            floatEl._bdeKey = key;
-            floatEl.innerHTML =
-                '<button type="button" data-a="rotR" title="90° 회전 (R)"><span class="bde-fi">↻</span>90°</button>' +
-                (key === 'sym' ? '<button type="button" data-a="flip" title="좌우 반전 (F)"><span class="bde-fi">⇋</span>반전</button>' : '') +
-                '<button type="button" data-a="dup" title="복제 (Ctrl+D)"><span class="bde-fi">⧉</span>복제</button>' +
-                '<button type="button" data-a="del" class="bde-fdel" title="삭제 (Del)"><span class="bde-fi">🗑</span>삭제</button>';
+    function setCfgOpen(open) {
+        if (!S || !cfgPopEl) return;
+        S.cfgOpen = !!open;
+        cfgPopEl.hidden = !S.cfgOpen;
+        var b = root && root.querySelector('[data-act="toggleCfg"]');
+        if (b) {
+            b.classList.toggle('on', S.cfgOpen);
+            b.setAttribute('aria-expanded', S.cfgOpen ? 'true' : 'false');
         }
-        var gb = groupBounds(list);
-        if (!isFinite(gb.x0) || !isFinite(gb.y0)) { floatEl.hidden = true; return; }
-        var v = S.view;
-        var stage = floatEl.parentNode;
-        var sw = stage.clientWidth, sh = stage.clientHeight;
-        floatEl.hidden = false;
-        var fw = floatEl.offsetWidth || 200, fh = floatEl.offsetHeight || 52;
-        var cx = v.ox + ((gb.x0 + gb.x1) / 2) * v.scale;
-        var top = v.oy + gb.y0 * v.scale;
-        var bottom = v.oy + gb.y1 * v.scale;
-        var gap = 30;   // 회전 손잡이(개체 위 22px)를 가리지 않게
-        var y = top - gap - fh;
-        if (y < 6) y = bottom + 14;
-        if (y + fh > sh - 6) y = Math.max(6, Math.min(sh - fh - 6, top - gap - fh));
-        var x = Math.max(6, Math.min(sw - fw - 6, cx - fw / 2));
-        floatEl.style.left = Math.round(x) + 'px';
-        floatEl.style.top = Math.round(y) + 'px';
+    }
+
+    function setStatusText(txt, forceShow) {
+        if (!statusEl) return;
+        var s = String(txt || '').trim();
+        statusEl.textContent = s;
+        if (!s) { statusEl.hidden = true; return; }
+        // 모바일/터치 유휴 상태에서는 하단 긴 단축키 안내를 숨겨 도면이 가리지 않게 한다
+        var tbVisible = touchBarEl && !touchBarEl.hidden;
+        if (isTouchUi() && !forceShow) {
+            statusEl.hidden = true;
+            return;
+        }
+        statusEl.hidden = false;
+        statusEl.classList.toggle('above-tb', !!tbVisible);
+    }
+
+    function setTouchMode(mode) {
+        if (!S) return;
+        if (mode === 'move' && !hasSelection() && S.gsel < 0) {
+            toast('먼저 이동할 객체를 선택하세요.');
+            return;
+        }
+        S.touchMode = mode;
+        syncTouchBar();
+        var msg = {
+            pan: '이동·탭 모드: 드래그로 화면 이동 · 탭으로 선택/해제',
+            boxAdd: '드래그 선택: 좌→우 포함(파랑) · 우→좌 걸침(초록) · 두 손가락 줌',
+            boxSub: '드래그 해제: 좌→우 포함 해제 · 우→좌 걸침 해제(빨강) · 두 손가락 줌',
+            move: '객체 이동: 화면을 드래그해 선택한 객체 이동 · 두 손가락 줌'
+        }[mode];
+        if (msg) toast(msg);
+    }
+
+    function onTouchBarClick(e) {
+        if (!S) return;
+        var tm = e.target.closest('button[data-tmode]');
+        if (tm) {
+            e.preventDefault();
+            setTouchMode(tm.getAttribute('data-tmode'));
+            return;
+        }
+        var ta = e.target.closest('button[data-ta]');
+        if (!ta) return;
+        e.preventDefault();
+        var a = ta.getAttribute('data-ta');
+        if (a === 'polyFinish') finishPolyDraft(false);
+        else if (a === 'polyClose') finishPolyDraft(true);
+        else if (a === 'polyBack') {
+            if (S.polyDraft && S.polyDraft.pts.length) {
+                S.polyDraft.pts.pop();
+                if (!S.polyDraft.pts.length) S.polyDraft = null;
+                syncTouchBar();
+                requestDraw();
+            }
+        } else if (a === 'polyCancel') {
+            S.polyDraft = null;
+            syncTouchBar();
+            requestDraw();
+        } else if (a === 'cancelOp') {
+            if (S.scaleOp) { S.scaleOp = null; syncScaleButton(); setTool(S.tool); }
+            else if (S.cadOp) { S.cadOp = null; setTool('select'); }
+        }
+    }
+
+    function syncTouchBar() {
+        if (!touchBarEl) return;
+        if (!S) { touchBarEl.hidden = true; return; }
+        if (S.polyDraft && S.polyDraft.pts && S.polyDraft.pts.length) {
+            var nPts = S.polyDraft.pts.length;
+            var pKey = 'poly:' + (nPts >= 3 ? '3' : nPts >= 2 ? '2' : '1');
+            if (touchBarEl._bdeKey !== pKey) {
+                touchBarEl._bdeKey = pKey;
+                touchBarEl.innerHTML =
+                    '<span class="bde-tb-lbl">폴리선</span>' +
+                    (nPts >= 2 ? '<button type="button" class="ok" data-ta="polyFinish">✓ 완료</button>' : '') +
+                    (nPts >= 3 ? '<button type="button" data-ta="polyClose">⬡ 닫기</button>' : '') +
+                    '<button type="button" data-ta="polyBack">↶ 점 취소</button>' +
+                    '<button type="button" class="danger" data-ta="polyCancel">✕ 취소</button>';
+            }
+            touchBarEl.hidden = false;
+            if (statusEl && !statusEl.hidden) statusEl.classList.add('above-tb');
+            return;
+        }
+        if (S.scaleOp) {
+            if (touchBarEl._bdeKey !== 'scale') {
+                touchBarEl._bdeKey = 'scale';
+                touchBarEl.innerHTML =
+                    '<span class="bde-tb-lbl">📏 축척 2점 지정</span>' +
+                    '<button type="button" class="danger" data-ta="cancelOp">✕ 취소</button>';
+            }
+            touchBarEl.hidden = false;
+            if (statusEl && !statusEl.hidden) statusEl.classList.add('above-tb');
+            return;
+        }
+        if (S.cadOp) {
+            var opName = ({ copy: '기준점 복사', move: '기준점 이동', stretch: '스트레치', trim: '트림', extend: '연장' })[S.cadOp.kind] || '작업';
+            var opKey = 'op:' + S.cadOp.kind;
+            if (touchBarEl._bdeKey !== opKey) {
+                touchBarEl._bdeKey = opKey;
+                touchBarEl.innerHTML =
+                    '<span class="bde-tb-lbl">' + opName + '</span>' +
+                    '<button type="button" class="danger" data-ta="cancelOp">✓ 종료</button>';
+            }
+            touchBarEl.hidden = false;
+            if (statusEl && !statusEl.hidden) statusEl.classList.add('above-tb');
+            return;
+        }
+        if (isTouchUi() && S.tool === 'select') {
+            var hasSel = hasSelection() || S.gsel >= 0;
+            if (!hasSel && S.touchMode === 'move') S.touchMode = 'pan';
+            var tKey = 'touch:' + S.touchMode + ':' + (hasSel ? '1' : '0');
+            if (touchBarEl._bdeKey !== tKey) {
+                touchBarEl._bdeKey = tKey;
+                touchBarEl.innerHTML =
+                    '<button type="button" data-tmode="pan" class="' + (S.touchMode === 'pan' ? 'on' : '') + '">✋ 이동·탭</button>' +
+                    '<button type="button" data-tmode="boxAdd" class="' + (S.touchMode === 'boxAdd' ? 'on' : '') + '">⬚ +선택</button>' +
+                    '<button type="button" data-tmode="boxSub" class="' + (S.touchMode === 'boxSub' ? 'on sub' : '') + '"' + (hasSel ? '' : ' disabled') + '>⬚ -해제</button>' +
+                    '<button type="button" data-tmode="move" class="' + (S.touchMode === 'move' ? 'on mv' : '') + '"' + (hasSel ? '' : ' disabled') + '>✥ 이동</button>';
+            }
+            touchBarEl.hidden = false;
+            if (statusEl && !statusEl.hidden) statusEl.classList.add('above-tb');
+            return;
+        }
+        touchBarEl.hidden = true;
+        if (statusEl) statusEl.classList.remove('above-tb');
+    }
+
+    function syncFloatBar() {
+        syncTouchBar();
     }
 
     function drawIcon(cv) {
@@ -1319,16 +1487,17 @@
             c.restore();
         }
 
-        // 창(Window, 파란 실선) / 걸침(Crossing, 초록 점선) 선택 박스
-        if (S.drag && S.drag.kind === 'boxsel') {
+        // 창(Window, 파란 실선) / 걸침(Crossing, 초록 점선) 선택 박스 (PC boxsel + 모바일 touch-box)
+        if (S.drag && (S.drag.kind === 'boxsel' || (S.drag.kind === 'touch-box' && S.drag.moved))) {
             var bs = S.drag.start, bc = S.drag.cur;
             var cross = bc.x < bs.x;
+            var isSub = !!(S.drag.shift || S.drag.remove);
             var bx = Math.min(bs.x, bc.x), by = Math.min(bs.y, bc.y);
             var bw = Math.abs(bc.x - bs.x), bh = Math.abs(bc.y - bs.y);
             c.save();
-            c.strokeStyle = S.drag.shift ? '#dc2626' : (cross ? '#16a34a' : '#2563eb'); // 빼기 = 빨강
-            c.fillStyle = S.drag.shift ? 'rgba(220, 38, 38, 0.12)' : cross ? 'rgba(22, 163, 74, 0.12)' : 'rgba(37, 99, 235, 0.12)';
-            c.lineWidth = 1.5 * px;
+            c.strokeStyle = isSub ? '#dc2626' : (cross ? '#16a34a' : '#2563eb'); // 빼기 = 빨강
+            c.fillStyle = isSub ? 'rgba(220, 38, 38, 0.14)' : cross ? 'rgba(22, 163, 74, 0.13)' : 'rgba(37, 99, 235, 0.13)';
+            c.lineWidth = (isTouchUi() ? 2 : 1.5) * px;
             if (cross) c.setLineDash([6 * px, 4 * px]);
             c.fillRect(bx, by, bw, bh);
             c.strokeRect(bx, by, bw, bh);
@@ -1444,7 +1613,7 @@
         c.fillStyle = '#fff';
         c.strokeStyle = color;
         c.lineWidth = 1.8 * px;
-        var s = 10 * px;
+        var s = (isTouchUi() ? 13 : 10) * px;
         c.fillRect(x - s / 2, y - s / 2, s, s);
         c.strokeRect(x - s / 2, y - s / 2, s, s);
         c.restore();
@@ -1456,7 +1625,7 @@
         c.strokeStyle = color;
         c.lineWidth = 2 * px;
         c.beginPath();
-        c.arc(x, y, 7 * px, 0, Math.PI * 2);
+        c.arc(x, y, (isTouchUi() ? 9.5 : 7) * px, 0, Math.PI * 2);
         c.fill();
         c.stroke();
         c.restore();
@@ -1484,6 +1653,8 @@
         S.sel = -1;
         S.gsel = -1;
         S.picked = false;
+        S.propsExpanded = false;
+        if (S.touchMode === 'move' || S.touchMode === 'boxSub') S.touchMode = 'pan';
     }
     /**
      * 2026-12-17 캐드식 고르기: 클릭·드래그로 고른 것은 계속 쌓이고, Shift면 빠진다. 다 풀기 = Esc.
@@ -1501,6 +1672,11 @@
         (lineIdx || []).forEach(function (i) { S.cadSel.lines[op](i); });
         (textIdx || []).forEach(function (i) { S.cadSel.texts[op](i); });
         syncSingleSel();
+        if (remove && !hasSelection()) {
+            S.picked = false;
+            S.propsExpanded = false;
+            if (S.touchMode === 'move' || S.touchMode === 'boxSub') S.touchMode = 'pan';
+        }
     }
     function hasSelection() {
         return !!(S && (S.selSet.size > 0 || S.cadSel.lines.size > 0 || S.cadSel.texts.size > 0));
@@ -1656,8 +1832,8 @@
         }
         return true;
     }
-    function hitTest(p) {
-        var tol = 7 / S.view.scale;
+    function hitTest(p, tolPx) {
+        var tol = (tolPx || 7) / S.view.scale;
         for (var i = S.objs.length - 1; i >= 0; i--) if (hitObj(S.objs[i], p, tol)) return i;
         return -1;
     }
@@ -1685,8 +1861,8 @@
         return null;
     }
     /** 선택된 개체의 손잡이: { target:'obj'|'cad', h: string } | null */
-    function hitHandle(p) {
-        var r = 11 / S.view.scale;
+    function hitHandle(p, tolPx) {
+        var r = (tolPx || 11) / S.view.scale;
         if (S.selSet.size === 1 && S.cadSel.lines.size === 0 && S.cadSel.texts.size === 0) {
             var h = hitHandleOnObj(S.objs[S.sel], p, r);
             if (h) return { target: 'obj', h: h };
@@ -1724,8 +1900,8 @@
     }
     function gA(g) { return { x: g.x1, y: g.y1 }; }
     function gB(g) { return { x: g.x2, y: g.y2 }; }
-    function hitGuide(p) {
-        var tol = 6 / S.view.scale, best = -1, bd = tol;
+    function hitGuide(p, tolPx) {
+        var tol = (tolPx || 6) / S.view.scale, best = -1, bd = tol;
         S.guides.forEach(function (g, i) { var d = guideDist(g, p); if (d <= bd) { bd = d; best = i; } });
         return best;
     }
@@ -2018,9 +2194,11 @@
         if (S.polyDraft) finishPolyDraft(false);
         var items = collectSelectedClones();
         if (!items.length) return;
+        S.propsExpanded = false;
         S.cadOp = { kind: kind, phase: 'base', base: null, destPt: null, items: items };
         setTool('select');
-        statusEl.textContent = (kind === 'copy' ? '[기준점 복사]' : '[기준점 이동]') + ' 기준점을 클릭하세요 (끝점·중간점·교차점 스냅, Esc 취소)';
+        renderProps();
+        setStatusText((kind === 'copy' ? '[기준점 복사]' : '[기준점 이동]') + ' 기준점을 찍으세요 (스냅 지원)', true);
         requestDraw();
     }
     // ---------- 스트레치 (S) — 캐드 STRETCH: 걸침 창 안의 꼭짓점만 옮기고, 창 밖 점은 그대로 둔다 ----------
@@ -2035,7 +2213,7 @@
         S.cadOp = { kind: 'stretch', phase: 'window', base: null, destPt: null, items: [], box: null };
         root.querySelectorAll('.bde-tool').forEach(function (b) { b.classList.toggle('on', b.getAttribute('data-tool') === 'stretch'); });
         canvas.style.cursor = 'crosshair';
-        statusEl.textContent = '[스트레치] 늘리거나 줄일 부분(옮길 꼭짓점)을 창으로 끌어 감싸세요 — 걸친 개체가 대상 (Esc 취소)';
+        setStatusText('[스트레치] 옮길 꼭짓점을 창으로 끌어 감싸세요', true);
         requestDraw();
     }
     function ptInBox(x, y, b) { return x >= b.x0 && x <= b.x1 && y >= b.y0 && y <= b.y1; }
@@ -2120,7 +2298,7 @@
         op.box = box;
         op.items = collectSelectedClones();
         op.phase = 'base';
-        statusEl.textContent = '[스트레치] ' + totalSelectedCount() + '개 대상 — 기준점을 클릭하세요 (끝점·중간점·교차점 스냅, Esc 취소)';
+        setStatusText('[스트레치] ' + totalSelectedCount() + '개 대상 — 기준점을 찍으세요', true);
         requestDraw();
     }
     function finishStretch(dx, dy) {
@@ -2322,14 +2500,14 @@
         S.cadOp = { kind: kind, phase: 'pick', base: null, destPt: null, items: [], preview: null };
         root.querySelectorAll('.bde-tool').forEach(function (b) { b.classList.toggle('on', b.getAttribute('data-tool') === kind); });
         canvas.style.cursor = 'crosshair';
-        statusEl.textContent = kind === 'trim'
-            ? '[트림] 잘라 낼 토막을 누르세요 — 다른 선과 만나는 곳까지 잘립니다 (계속 누르기, Esc·우클릭 끝)'
-            : '[연장] 늘릴 선의 끝 쪽을 누르세요 — 가장 가까운 선까지 늘어납니다 (계속 누르기, Esc·우클릭 끝)';
+        setStatusText(kind === 'trim'
+            ? '[트림] 잘라 낼 토막을 누르세요 — 교차점까지 잘립니다'
+            : '[연장] 늘릴 선의 끝 쪽을 누르세요 — 가까운 선까지 늘어납니다', true);
         requestDraw();
     }
     /** 누른 자리의 대상 찾기: 그린 개체 먼저, 없으면 기존 CAD 선 */
-    function pickTrimTarget(p) {
-        var tol = 7 / S.view.scale;
+    function pickTrimTarget(p, tolPx) {
+        var tol = (tolPx || 7) / S.view.scale;
         for (var i = S.objs.length - 1; i >= 0; i--) {
             var o = S.objs[i];
             if (o && (o.t === 'line' || o.t === 'wall' || o.t === 'poly' || o.t === 'rect') && hitObj(o, p, tol)) return { idx: i, obj: o };
@@ -2373,8 +2551,8 @@
         return b;
     }
     /** 누른 자리에서 할 일 계산(아직 바꾸지 않음) */
-    function planTrimExtend(kind, p) {
-        var target = pickTrimTarget(p);
+    function planTrimExtend(kind, p, tolPx) {
+        var target = pickTrimTarget(p, tolPx);
         if (!target) return { err: kind === 'trim' ? '자를 선을 눌러 주세요(선·벽·폴리선·네모·기존 CAD 선).' : '늘릴 선을 눌러 주세요(선·벽·열린 폴리선·기존 CAD 선).' };
         var path = pathOfObj(target.obj);
         if (!path) return { err: '이 개체는 자르거나 늘릴 수 없습니다.' };
@@ -2420,9 +2598,9 @@
         renderProps();
         requestDraw();
     }
-    function trimExtendClick(p) {
+    function trimExtendClick(p, tolPx) {
         var kind = S.cadOp.kind;
-        var plan = planTrimExtend(kind, p);
+        var plan = planTrimExtend(kind, p, tolPx);
         if (plan.err) { toast(plan.err); return; }
         applyTrimExtend(plan);
     }
@@ -2498,13 +2676,33 @@
             ht: Array.from(S.hiddenTexts)
         });
     }
-    function restoreSnap(s) {
+    function captureSelSnap() {
+        if (!S) return null;
+        return {
+            objs: Array.from(S.selSet),
+            lines: Array.from(S.cadSel.lines),
+            texts: Array.from(S.cadSel.texts),
+            gsel: S.gsel,
+            picked: !!S.picked
+        };
+    }
+    function restoreSelSnap(ss) {
+        if (!S || !ss) return;
+        S.selSet = new Set(ss.objs || []);
+        S.cadSel.lines = new Set(ss.lines || []);
+        S.cadSel.texts = new Set(ss.texts || []);
+        S.gsel = ss.gsel != null ? ss.gsel : -1;
+        S.picked = !!ss.picked;
+        syncSingleSel();
+    }
+    function restoreSnap(s, selSnap) {
         var d = JSON.parse(s);
         S.objs = d.o || [];
         S.guides = d.g || [];
         S.hiddenLines = new Set(d.hl || []);
         S.hiddenTexts = new Set(d.ht || []);
-        clearSelection();
+        if (selSnap) restoreSelSnap(selSnap);
+        else clearSelection();
         syncHiddenMasks();
     }
     function pushUndo(snap) {
@@ -2568,22 +2766,23 @@
         S.grabHover = null;
         root.querySelectorAll('.bde-tool').forEach(function (b) { b.classList.toggle('on', b.getAttribute('data-tool') === t); });
         canvas.style.cursor = t === 'select' ? 'default' : (t === 'erase' ? 'none' : 'crosshair');
+        syncTouchBar();
         var tips = {
-            select: '클릭·드래그로 계속 더해 고르기(좌→우 포함 / 우→좌 걸침) · Shift+클릭·드래그 빼기 · Esc 모두 풀기 · 잡은 점(□)으로 이동 스냅 · F3 스냅 켜기/끄기 · C 기준점 복사 · M 기준점 이동 · S 스트레치 · TR 트림 · EX 연장 · Del 삭제 · R 회전 · Ctrl+C/V 복사/붙여넣기',
+            select: '클릭·드래그로 계속 더해 고르기(좌→우 포함 / 우→좌 걸침) · Shift+클릭·드래그 빼기 · Esc 모두 풀기 · C 복사 · M 이동 · S 스트레치 · TR 트림 · EX 연장 · Del 삭제 · R 회전',
             line: '시작점~끝점 끌어서 선 그리기 (끝점·중간점·교차점·가이드선 스냅, Alt 스냅 끔)',
             rect: '모서리 두 점을 끌어 사각형 그리기 (Shift 정사각형, 스냅 지원)',
             poly: '점을 차례로 클릭해 폴리선 그리기 — 더블클릭/Enter 완료, C 닫기, Backspace 마지막 점 취소, Esc 종료',
-            wall: '시작점~끝점 끌어 벽체 그리기 (두께·벽 속은 위 설정, 스냅 지원)',
+            wall: '시작점~끝점 끌어 벽체 그리기 (두께·벽 속은 ⚙ 설정, 스냅 지원)',
             text: '글자를 넣을 곳을 누르세요 (더블클릭으로 기존 글자 수정)',
             guide: '끌어서 가이드선(끝없는 보조 점선) 긋기 — 저장 도면에는 안 나감',
-            erase: '끌어서 흰색 지우기 (DXF 도면은 선택·Del로 개체 바로 삭제도 가능)',
+            erase: '끌어서 흰색 지우기 (DXF 도면은 선택·삭제도 가능)',
             wipe: '사각형으로 끌어 그 안의 선을 한 번에 지웁니다'
         };
         if (t.indexOf('sym:') === 0) {
             var sym = SYMBOLS[t.slice(4)];
-            statusEl.textContent = (sym ? sym.label : '') + ' — 도면을 누르면 놓입니다. 놓은 뒤 파란 점으로 크기, 초록 점으로 회전 (R 90° 회전, F 좌우 뒤집기)';
+            setStatusText((sym ? sym.label : '') + ' — 도면을 누르면 놓입니다 (파란 점 크기 · 초록 점 회전)', false);
         } else {
-            statusEl.textContent = tips[t] || '';
+            setStatusText(tips[t] || '', false);
         }
         requestDraw();
     }
@@ -2649,6 +2848,7 @@
     // ---------- 포인터 ----------
     function startMoveDrag(p) {
         var undoSnap = snapshot();
+        var selSnap = captureSelSnap();
         detachCadSelection();
         var items = Array.from(S.selSet).map(function (idx) {
             return { idx: idx, orig: JSON.parse(JSON.stringify(S.objs[idx])) };
@@ -2666,32 +2866,284 @@
             grabPt: grabPt,
             curDelta: { dx: 0, dy: 0 },
             grabSnapped: false,
-            undoSnap: undoSnap
+            undoSnap: undoSnap,
+            selSnap: selSnap
         };
         pushUndo(undoSnap);
         return true;
     }
 
-    function onPointerDown(e) {
-        if (!S) return;
-        canvas.setPointerCapture(e.pointerId);
-        S.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
-        if (S.pointers.size === 2) {
-            // 두 손가락: 하던 그리기는 취소하고 확대·이동
-            if (S.drag && S.drag.undoSnap && S.drag.kind !== 'pan') {
-                restoreSnap(S.drag.undoSnap);
-                S.undo.pop();
-            }
-            S.drag = null;
-            var pts = Array.from(S.pointers.values());
-            S.pinch = { d: Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y), cx: (pts[0].x + pts[1].x) / 2, cy: (pts[0].y + pts[1].y) / 2 };
+    // ---------- 터치·공통 동작 도우미 ----------
+    function handleScaleTap(p, shiftKey, altKey) {
+        if (!S || !S.scaleOp) return;
+        if (!S.scaleOp.p1) {
+            var sp1 = snapPoint(p, -1, null, false, altKey);
+            S.scaleOp.p1 = { x: sp1.x, y: sp1.y };
+            S.scaleOp.p2 = { x: sp1.x, y: sp1.y };
+            setStatusText('[축척 설정] 끝점을 찍으세요', true);
             requestDraw();
             return;
         }
-        if (S.pointers.size > 2) return;
+        var sp2 = snapPoint(p, -1, S.scaleOp.p1, shiftKey, altKey);
+        var pxDist = Math.hypot(sp2.x - S.scaleOp.p1.x, sp2.y - S.scaleOp.p1.y);
+        if (pxDist <= 1 / S.view.scale) { toast('두 점이 너무 가깝습니다.'); return; }
+        S.scaleOp.p2 = { x: sp2.x, y: sp2.y };
+        requestDraw();
+        finishScaleCalib(pxDist);
+    }
+
+    function handleCadOpTap(p, shiftKey, altKey, isTouch) {
+        if (!S || !S.cadOp) return;
+        if (S.cadOp.phase === 'pick') {
+            trimExtendClick(p, isTouch ? 16 : 7);
+            return;
+        }
+        if (S.cadOp.phase === 'base') {
+            var bp = snapPoint(p, -1, null, false, altKey);
+            S.cadOp.base = { x: bp.x, y: bp.y };
+            S.cadOp.destPt = { x: bp.x, y: bp.y };
+            S.cadOp.phase = 'dest';
+            setStatusText(S.cadOp.kind === 'stretch'
+                ? '[스트레치] 옮길 위치를 찍으세요'
+                : (S.cadOp.kind === 'copy'
+                    ? '[기준점 복사] 붙여넣을 위치를 찍으세요 (연속 복사 가능)'
+                    : '[기준점 이동] 옮길 위치를 찍으세요'), true);
+            requestDraw();
+            return;
+        }
+        if (S.cadOp.phase === 'dest') {
+            var dp = snapPoint(p, -1, S.cadOp.base, shiftKey, altKey);
+            var dx = dp.x - S.cadOp.base.x, dy = dp.y - S.cadOp.base.y;
+            if (S.cadOp.kind === 'stretch') {
+                finishStretch(dx, dy);
+            } else if (S.cadOp.kind === 'copy') {
+                pushUndo();
+                var clones = JSON.parse(JSON.stringify(S.cadOp.items));
+                clones.forEach(function (c) { translateObj(c, dx, dy); S.objs.push(c); });
+                toast(clones.length + '개 복사됨 — 계속 찍거나 종료 버튼');
+                requestDraw();
+            } else {
+                pushUndo();
+                detachCadSelection();
+                S.selSet.forEach(function (idx) { if (S.objs[idx]) translateObj(S.objs[idx], dx, dy); });
+                S.cadOp = null;
+                setTool('select');
+                renderProps();
+                requestDraw();
+            }
+        }
+    }
+
+    function handlePolyTap(p, shiftKey, altKey) {
+        if (!S) return;
+        if (!S.polyDraft) {
+            var pa = snapPoint(p, -1, null, false, altKey);
+            S.polyDraft = { pts: [[pa.x, pa.y]], previewPt: pa, lw: S.lw };
+        } else {
+            var pts0 = S.polyDraft.pts;
+            var fromPt = { x: pts0[pts0.length - 1][0], y: pts0[pts0.length - 1][1] };
+            var pq = snapPoint(p, -1, fromPt, shiftKey, altKey);
+            var closeR = (isTouchUi() ? 16 : 9) / S.view.scale;
+            if (pts0.length >= 3 && Math.hypot(pq.x - pts0[0][0], pq.y - pts0[0][1]) <= closeR) {
+                finishPolyDraft(true);
+                return;
+            }
+            if (Math.hypot(pq.x - fromPt.x, pq.y - fromPt.y) > 1 / S.view.scale) {
+                pts0.push([pq.x, pq.y]);
+            }
+        }
+        syncTouchBar();
+        requestDraw();
+    }
+
+    /** 모바일 터치 탭 선택/해제: 빈 공간 탭은 기존 선택 유지(실수로 풀리지 않게), 객체 탭은 선택/해제 토글 */
+    function touchTapPick(p, removeOnly) {
+        if (!S) return;
+        var tolPx = 15;
+        var idx = hitTest(p, tolPx);
+        if (idx >= 0) {
+            var already = S.selSet.has(idx);
+            if (removeOnly) {
+                if (already) applyPick([idx], null, null, true);
+            } else if (already) {
+                applyPick([idx], null, null, true);
+            } else {
+                applyPick([idx], null, null, false);
+            }
+            return;
+        }
+        var V = vecApi();
+        var dxfHit = (S.dxfModel && V && V.hitTestDxfModel)
+            ? V.hitTestDxfModel(S.dxfModel, S.info.refW, S.info.refH, p, tolPx / S.view.scale, S.hiddenLines, S.hiddenTexts)
+            : null;
+        if (dxfHit) {
+            var isTxt = dxfHit.kind === 'text';
+            var cadSet = isTxt ? S.cadSel.texts : S.cadSel.lines;
+            var cadAlready = cadSet.has(dxfHit.index);
+            var lArr = isTxt ? null : [dxfHit.index];
+            var tArr = isTxt ? [dxfHit.index] : null;
+            if (removeOnly) {
+                if (cadAlready) applyPick(null, lArr, tArr, true);
+            } else if (cadAlready) {
+                applyPick(null, lArr, tArr, true);
+            } else {
+                applyPick(null, lArr, tArr, false);
+            }
+            return;
+        }
+        if (!removeOnly) {
+            var gi = hitGuide(p, 16);
+            if (gi >= 0) {
+                if (S.gsel === gi) {
+                    S.gsel = -1;
+                } else {
+                    clearSelection();
+                    S.gsel = gi;
+                }
+            }
+        }
+        // 빈 공간 터치: 기존 선택을 절대 풀지 않는다 (모두 해제는 상단 선택 바 ✕ 버튼으로)
+    }
+
+    function finishBoxSelection(startPt, curPt, remove) {
+        var mode = curPt.x < startPt.x ? 'crossing' : 'window';
+        var box = {
+            x0: Math.min(startPt.x, curPt.x),
+            y0: Math.min(startPt.y, curPt.y),
+            x1: Math.max(startPt.x, curPt.x),
+            y1: Math.max(startPt.y, curPt.y)
+        };
+        var inObjs = [];
+        S.objs.forEach(function (o, i) { if (objInBox(o, box, mode)) inObjs.push(i); });
+        var V = vecApi();
+        var res = (S.dxfModel && V && V.boxSelectDxfModel)
+            ? V.boxSelectDxfModel(S.dxfModel, S.info.refW, S.info.refH, box, mode, S.hiddenLines, S.hiddenTexts)
+            : { lines: [], texts: [] };
+        var hadN = totalSelectedCount();
+        applyPick(inObjs, res.lines, res.texts, !!remove);
+        var nowN = totalSelectedCount();
+        var how = mode === 'window' ? '포함' : '걸침';
+        if (remove) {
+            if (hadN !== nowN) toast((hadN - nowN) + '개 선택 해제 · 남은 ' + nowN + '개');
+            else toast('해제할 선택 객체가 없습니다.');
+        } else if (nowN) {
+            toast(nowN + '개 선택됨 (' + how + ')');
+        }
+    }
+
+    function onPointerDown(e) {
+        if (!S) return;
+        try { canvas.setPointerCapture(e.pointerId); } catch (_e) { /* ignore */ }
+        var isTouch = e.pointerType === 'touch';
+        if (isTouch && !S.sawTouch) {
+            S.sawTouch = true;
+            syncTouchBar();
+        }
+        if (S.cfgOpen) setCfgOpen(false);
+        if (S.propsExpanded) { S.propsExpanded = false; renderProps(); }
+        S.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+        if (S.pointers.size >= 2) {
+            // 두 손가락: 하던 그리기·이동·탭은 취소하고 확대·이동 (선택은 절대 건드리지 않음)
+            S.pinchActive = true;
+            if (S.drag && S.drag.undoSnap && S.drag.kind !== 'pan' && S.drag.kind !== 'touch-pan-or-tap' && S.drag.kind !== 'touch-tap-or-pan') {
+                restoreSnap(S.drag.undoSnap, S.drag.selSnap);
+                S.undo.pop();
+                renderProps();
+            }
+            S.drag = null;
+            S.snapMark = null;
+            S.grabHover = null;
+            if (S.pointers.size === 2) {
+                var pts = Array.from(S.pointers.values());
+                S.pinch = { d: Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y), cx: (pts[0].x + pts[1].x) / 2, cy: (pts[0].y + pts[1].y) / 2 };
+            }
+            requestDraw();
+            return;
+        }
+        if (S.pinchActive) return;
         var p = toDoc(e.clientX, e.clientY);
 
-        // 축척 2점 지정 중
+        // ---------- 모바일/터치 전용 제스처 (드래그 줌·팬 오선택 방지, CAD식 터치·드래그 선택/해제) ----------
+        if (isTouch) {
+            if (S.scaleOp) {
+                S.drag = { kind: 'touch-tap-or-pan', action: 'scale', sx: e.clientX, sy: e.clientY, p: p, ox: S.view.ox, oy: S.view.oy, moved: false };
+                return;
+            }
+            if (S.cadOp) {
+                if (S.cadOp.phase === 'window') {
+                    S.drag = { kind: 'stretchbox', start: p, cur: p };
+                    requestDraw();
+                    return;
+                }
+                S.drag = { kind: 'touch-tap-or-pan', action: 'cadop', sx: e.clientX, sy: e.clientY, p: p, ox: S.view.ox, oy: S.view.oy, moved: false };
+                return;
+            }
+            var tt = S.tool;
+            if (tt === 'select') {
+                if (S.touchMode === 'boxAdd' || S.touchMode === 'boxSub') {
+                    S.drag = { kind: 'touch-box', remove: S.touchMode === 'boxSub', start: p, cur: p, sx: e.clientX, sy: e.clientY, moved: false };
+                    return;
+                }
+                if (S.touchMode === 'move') {
+                    if (hasSelection()) {
+                        S.drag = { kind: 'touch-move-pending', start: p, sx: e.clientX, sy: e.clientY };
+                        return;
+                    }
+                    if (S.gsel >= 0 && S.guides[S.gsel]) {
+                        S.drag = { kind: 'gmove', start: p, orig: JSON.parse(JSON.stringify(S.guides[S.gsel])), undoSnap: snapshot(), selSnap: captureSelSnap() };
+                        pushUndo(S.drag.undoSnap);
+                        requestDraw();
+                        return;
+                    }
+                }
+                // 기본 이동·탭 모드: 선택 개체 손잡이(그립)는 넉넉한 반경으로 바로 조절, 나머지는 끌면 팬·탭하면 선택/해제 토글
+                var th = hitHandle(p, 22);
+                if (th) {
+                    var thUndo = snapshot();
+                    var thSel = captureSelSnap();
+                    if (th.target === 'cad') detachCadSelection();
+                    var thObj = S.objs[S.sel];
+                    if (thObj) {
+                        S.drag = { kind: 'handle', h: th.h, start: p, orig: JSON.parse(JSON.stringify(thObj)), undoSnap: thUndo, selSnap: thSel };
+                        pushUndo(thUndo);
+                        renderProps();
+                        requestDraw();
+                        return;
+                    }
+                }
+                S.drag = { kind: 'touch-pan-or-tap', sx: e.clientX, sy: e.clientY, p: p, ox: S.view.ox, oy: S.view.oy, moved: false };
+                return;
+            }
+            if (tt.indexOf('sym:') === 0) {
+                var sh = hitHandle(p, 22);
+                if (sh) {
+                    var shUndo = snapshot();
+                    var shSel = captureSelSnap();
+                    var shObj = S.objs[S.sel];
+                    if (shObj) {
+                        S.drag = { kind: 'handle', h: sh.h, start: p, orig: JSON.parse(JSON.stringify(shObj)), undoSnap: shUndo, selSnap: shSel };
+                        pushUndo(shUndo);
+                        renderProps();
+                        requestDraw();
+                        return;
+                    }
+                }
+                if (S.sel >= 0 && hitTest(p, 16) === S.sel) {
+                    S.drag = { kind: 'touch-move-pending', start: p, sx: e.clientX, sy: e.clientY };
+                    return;
+                }
+                // 끌면 화면 이동, 가볍게 탭하면 기호 놓기 (핀치 줌 시 오배치 방지)
+                S.drag = { kind: 'touch-tap-or-pan', action: 'placeSym', symKey: tt.slice(4), sx: e.clientX, sy: e.clientY, p: p, ox: S.view.ox, oy: S.view.oy, moved: false };
+                return;
+            }
+            if (tt === 'text' || tt === 'poly') {
+                S.drag = { kind: 'touch-tap-or-pan', action: tt, sx: e.clientX, sy: e.clientY, p: p, ox: S.view.ox, oy: S.view.oy, moved: false };
+                return;
+            }
+            // wall / line / rect / guide / erase / wipe 는 한 손가락 드래그로 바로 그리기 (두 손가락 핀치 시 자동 취소)
+        }
+
+        // 축척 2점 지정 중 (PC)
         if (S.scaleOp) {
             if (e.button === 2) {
                 S.scaleOp = null;
@@ -2703,24 +3155,11 @@
                 S.drag = { kind: 'pan', sx: e.clientX, sy: e.clientY, ox: S.view.ox, oy: S.view.oy };
                 return;
             }
-            if (!S.scaleOp.p1) {
-                var sp1 = snapPoint(p, -1, null, false, e.altKey);
-                S.scaleOp.p1 = { x: sp1.x, y: sp1.y };
-                S.scaleOp.p2 = { x: sp1.x, y: sp1.y };
-                statusEl.textContent = '[축척 설정] 끝점을 클릭하세요 (Shift 직교, Alt 스냅 끔, Esc 취소)';
-                requestDraw();
-                return;
-            }
-            var sp2 = snapPoint(p, -1, S.scaleOp.p1, e.shiftKey, e.altKey);
-            var pxDist = Math.hypot(sp2.x - S.scaleOp.p1.x, sp2.y - S.scaleOp.p1.y);
-            if (pxDist <= 1 / S.view.scale) { toast('두 점이 너무 가깝습니다.'); return; }
-            S.scaleOp.p2 = { x: sp2.x, y: sp2.y };
-            requestDraw();
-            finishScaleCalib(pxDist);
+            handleScaleTap(p, e.shiftKey, e.altKey);
             return;
         }
 
-        // 기준점 복사/이동 중
+        // 기준점 복사/이동/스트레치/트림/연장 중 (PC)
         if (S.cadOp) {
             if (e.button === 2) {
                 S.cadOp = null;
@@ -2731,50 +3170,13 @@
                 S.drag = { kind: 'pan', sx: e.clientX, sy: e.clientY, ox: S.view.ox, oy: S.view.oy };
                 return;
             }
-            if (S.cadOp.phase === 'pick') {
-                trimExtendClick(p);
-                return;
-            }
             if (S.cadOp.phase === 'window') {
                 S.drag = { kind: 'stretchbox', start: p, cur: p };
                 requestDraw();
                 return;
             }
-            if (S.cadOp.phase === 'base') {
-                var bp = snapPoint(p, -1, null, false, e.altKey);
-                S.cadOp.base = { x: bp.x, y: bp.y };
-                S.cadOp.destPt = { x: bp.x, y: bp.y };
-                S.cadOp.phase = 'dest';
-                statusEl.textContent = S.cadOp.kind === 'stretch'
-                    ? '[스트레치] 옮길 위치를 클릭하세요 — 창 안 꼭짓점만 따라옵니다 (Shift 각도 붙임, Alt 스냅 끔, Esc 취소)'
-                    : (S.cadOp.kind === 'copy'
-                        ? '[기준점 복사] 붙여넣을 위치를 클릭하세요 (계속 클릭하면 연속 복사, Esc/우클릭 종료)'
-                        : '[기준점 이동] 옮길 위치를 클릭하세요 (Shift 각도 붙임, Alt 스냅 끔, Esc 취소)');
-                requestDraw();
-                return;
-            }
-            if (S.cadOp.phase === 'dest') {
-                var dp = snapPoint(p, -1, S.cadOp.base, e.shiftKey, e.altKey);
-                var dx = dp.x - S.cadOp.base.x, dy = dp.y - S.cadOp.base.y;
-                if (S.cadOp.kind === 'stretch') {
-                    finishStretch(dx, dy);
-                } else if (S.cadOp.kind === 'copy') {
-                    pushUndo();
-                    var clones = JSON.parse(JSON.stringify(S.cadOp.items));
-                    clones.forEach(function (c) { translateObj(c, dx, dy); S.objs.push(c); });
-                    toast(clones.length + '개 복사됨 — 계속 클릭하거나 Esc로 종료');
-                    requestDraw();
-                } else {
-                    pushUndo();
-                    detachCadSelection();
-                    S.selSet.forEach(function (idx) { if (S.objs[idx]) translateObj(S.objs[idx], dx, dy); });
-                    S.cadOp = null;
-                    setTool('select');
-                    renderProps();
-                    requestDraw();
-                }
-                return;
-            }
+            handleCadOpTap(p, e.shiftKey, e.altKey, false);
+            return;
         }
 
         if (e.button === 1 || e.button === 2 || S.spaceDown) {
@@ -2800,7 +3202,7 @@
         if (t === 'select' || t.indexOf('sym:') === 0) {
             var idx = hitTest(p);
             if (t.indexOf('sym:') === 0 && idx !== S.sel) idx = -1;
-            if (t === 'select' && e.shiftKey && e.pointerType !== 'touch') {
+            if (t === 'select' && e.shiftKey) {
                 // Shift = 빼기. 개체 위에서 눌러도 네모를 끌 수 있고, 끌지 않고 떼면 누른 것 하나만 뺀다
                 var Vs = vecApi();
                 var sHit = (idx < 0 && S.dxfModel && Vs && Vs.hitTestDxfModel)
@@ -2857,14 +3259,9 @@
                     requestDraw();
                     return;
                 }
-                // 마우스는 빈 곳을 눌러도 고른 것이 그대로(캐드처럼 Esc로 푼다). 손가락·펜은 Esc가 없어 빈 곳을 누르면 풀린다
-                if (e.pointerType === 'touch') clearSelection();
+                // 마우스는 빈 곳을 눌러도 고른 것이 그대로(캐드처럼 Esc로 푼다). 펜도 빈 곳 누르면 풀리지 않고 끌면 박스선택
                 renderProps();
-                if (e.pointerType === 'touch') {
-                    S.drag = { kind: 'pan', sx: e.clientX, sy: e.clientY, ox: S.view.ox, oy: S.view.oy };
-                } else {
-                    S.drag = { kind: 'boxsel', start: p, cur: p, shift: false, tapClears: e.pointerType === 'pen' };
-                }
+                S.drag = { kind: 'boxsel', start: p, cur: p, shift: false, tapClears: false };
                 requestDraw();
                 return;
             }
@@ -2873,22 +3270,7 @@
         }
         if (t === 'text') { addText(snapPoint(p, -1, null, false, e.altKey)); return; }
         if (t === 'poly') {
-            if (!S.polyDraft) {
-                var pa = snapPoint(p, -1, null, false, e.altKey);
-                S.polyDraft = { pts: [[pa.x, pa.y]], previewPt: pa, lw: S.lw };
-            } else {
-                var pts0 = S.polyDraft.pts;
-                var fromPt = { x: pts0[pts0.length - 1][0], y: pts0[pts0.length - 1][1] };
-                var pq = snapPoint(p, -1, fromPt, e.shiftKey, e.altKey);
-                if (pts0.length >= 3 && Math.hypot(pq.x - pts0[0][0], pq.y - pts0[0][1]) <= 9 / S.view.scale) {
-                    finishPolyDraft(true);
-                    return;
-                }
-                if (Math.hypot(pq.x - fromPt.x, pq.y - fromPt.y) > 1 / S.view.scale) {
-                    pts0.push([pq.x, pq.y]);
-                }
-            }
-            requestDraw();
+            handlePolyTap(p, e.shiftKey, e.altKey);
             return;
         }
         if (t === 'rect') {
@@ -2927,7 +3309,7 @@
         if (!S) return;
         if (S.pointers.has(e.pointerId)) S.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
         var p = toDoc(e.clientX, e.clientY);
-        S.hover = p;
+        var isTouch = e.pointerType === 'touch';
         if (S.pinch && S.pointers.size === 2) {
             var pts = Array.from(S.pointers.values());
             var d = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
@@ -2939,6 +3321,10 @@
             requestDraw();
             return;
         }
+        if (S.pinchActive) return;
+        if (!isTouch) S.hover = p;
+        else if (S.drag && (S.drag.kind === 'draw' || S.drag.kind === 'rect' || S.drag.kind === 'wipe' || S.drag.kind === 'guide' || S.drag.kind === 'erase' || S.drag.kind === 'handle')) S.hover = p;
+        else S.hover = null;
         if (S.scaleOp && !S.drag) {
             if (!S.scaleOp.p1) {
                 snapPoint(p, -1, null, false, e.altKey);
@@ -2946,7 +3332,7 @@
                 var sq2 = snapPoint(p, -1, S.scaleOp.p1, e.shiftKey, e.altKey);
                 S.scaleOp.p2 = { x: sq2.x, y: sq2.y };
                 var sdNow = Math.hypot(sq2.x - S.scaleOp.p1.x, sq2.y - S.scaleOp.p1.y);
-                statusEl.textContent = '[축척 설정] 잰 길이 ' + fmt(sdNow) + 'px' + (mmPerPx() ? ' (' + fmtDistWithUnit(sdNow) + ')' : '') + ' · 끝점 클릭 (Shift 직교)';
+                setStatusText('[축척 설정] 잰 길이 ' + fmt(sdNow) + 'px' + (mmPerPx() ? ' (' + fmtDistWithUnit(sdNow) + ')' : '') + ' · 끝점 클릭', true);
             }
             requestDraw();
             return;
@@ -2961,20 +3347,21 @@
                 S.cadOp.destPt = { x: dq.x, y: dq.y };
                 var dd = Math.hypot(dq.x - S.cadOp.base.x, dq.y - S.cadOp.base.y);
                 var da = segAngle({ x1: S.cadOp.base.x, y1: S.cadOp.base.y, x2: dq.x, y2: dq.y });
-                statusEl.textContent = ({ copy: '[기준점 복사] ', stretch: '[스트레치] ' }[S.cadOp.kind] || '[기준점 이동] ') + '거리 ' + fmtDistWithUnit(dd) + ' · 각도 ' + fmt(da) + '°';
+                setStatusText(({ copy: '[기준점 복사] ', stretch: '[스트레치] ' }[S.cadOp.kind] || '[기준점 이동] ') + '거리 ' + fmtDistWithUnit(dd) + ' · 각도 ' + fmt(da) + '°', true);
             }
             requestDraw();
             return;
         }
         var g = S.drag;
         if (!g) {
+            if (isTouch) return;
             S.grabHover = null;
             if (S.tool === 'poly' && S.polyDraft && S.polyDraft.pts.length) {
                 var pd = S.polyDraft.pts;
                 var lf = { x: pd[pd.length - 1][0], y: pd[pd.length - 1][1] };
                 var pq = snapPoint(p, -1, lf, e.shiftKey, e.altKey);
                 S.polyDraft.previewPt = pq;
-                statusEl.textContent = '폴리선 점 ' + pd.length + '개 · 다음 각도 ' + fmt(segAngle({ x1: lf.x, y1: lf.y, x2: pq.x, y2: pq.y })) + '° · 길이 ' + fmtDistWithUnit(Math.hypot(pq.x - lf.x, pq.y - lf.y)) + ' (Enter/더블클릭 완료, C 닫기)';
+                setStatusText('폴리선 점 ' + pd.length + '개 · 각도 ' + fmt(segAngle({ x1: lf.x, y1: lf.y, x2: pq.x, y2: pq.y })) + '° · 길이 ' + fmtDistWithUnit(Math.hypot(pq.x - lf.x, pq.y - lf.y)), true);
             } else if (S.tool === 'select' && S.snapEnabled && !S.cadOp && !e.altKey) {
                 if (!hitHandle(p)) {
                     var hIdx = hitTest(p);
@@ -3012,8 +3399,9 @@
             requestDraw();
             return;
         }
-        if (g.kind === 'cadmove-pending') {
-            if (Math.hypot(e.clientX - g.sx, e.clientY - g.sy) >= 4) {
+        if (g.kind === 'cadmove-pending' || g.kind === 'touch-move-pending') {
+            var mvThresh = g.kind === 'touch-move-pending' ? 6 : 4;
+            if (Math.hypot(e.clientX - g.sx, e.clientY - g.sy) >= mvThresh) {
                 if (!startMoveDrag(g.start)) { S.drag = null; return; }
                 g = S.drag;
             } else {
@@ -3021,16 +3409,31 @@
                 return;
             }
         }
-        if (g.kind === 'pan') {
+        if (g.kind === 'touch-pan-or-tap' || g.kind === 'touch-tap-or-pan') {
+            if (!g.moved && Math.hypot(e.clientX - g.sx, e.clientY - g.sy) >= 8) g.moved = true;
+            if (g.moved) {
+                S.view.ox = g.ox + (e.clientX - g.sx);
+                S.view.oy = g.oy + (e.clientY - g.sy);
+            }
+        } else if (g.kind === 'touch-box') {
+            if (!g.moved && Math.hypot(e.clientX - g.sx, e.clientY - g.sy) >= 8) g.moved = true;
+            g.cur = p;
+            if (g.moved) {
+                var crossT = g.cur.x < g.start.x;
+                setStatusText(crossT
+                    ? (g.remove ? '빨간 점선(우→좌): 걸친 객체 선택 해제' : '초록 점선(우→좌): 걸친 객체 모두 선택')
+                    : (g.remove ? '빨간 실선(좌→우): 안쪽 객체 선택 해제' : '파란 실선(좌→우): 완전히 들어온 객체 선택'), true);
+            }
+        } else if (g.kind === 'pan') {
             S.view.ox = g.ox + (e.clientX - g.sx);
             S.view.oy = g.oy + (e.clientY - g.sy);
         } else if (g.kind === 'stretchbox') {
             g.cur = p;
-            statusEl.textContent = '[스트레치] 창에 걸친 꼭짓점이 옮겨집니다 — 손을 떼면 대상 확정';
+            setStatusText('[스트레치] 창에 걸친 꼭짓점이 옮겨집니다 — 손을 떼면 대상 확정', true);
         } else if (g.kind === 'boxsel') {
             g.cur = p;
             var cross = g.cur.x < g.start.x;
-            statusEl.textContent = cross ? '점선(우→좌): 조금이라도 걸치면 ' + (g.shift ? '선택에서 뺌' : '선택에 더함') : '실선(좌→우): 완전히 들어온 것만 ' + (g.shift ? '선택에서 뺌' : '선택에 더함');
+            setStatusText(cross ? '점선(우→좌): 조금이라도 걸치면 ' + (g.shift ? '선택에서 뺌' : '선택에 더함') : '실선(좌→우): 완전히 들어온 것만 ' + (g.shift ? '선택에서 뺌' : '선택에 더함'), true);
         } else if (g.kind === 'move') {
             var rawDx = p.x - g.start.x, rawDy = p.y - g.start.y;
             var origObjs = g.items.map(function (it) { return it.orig; });
@@ -3068,7 +3471,7 @@
             var gq = snapPoint(p, -1, g.start, e.shiftKey, e.altKey);
             g.len = Math.hypot(gq.x - g.start.x, gq.y - g.start.y);
             if (g.len > 0) { g.preview.x2 = gq.x; g.preview.y2 = gq.y; }
-            statusEl.textContent = '가이드선 각도 ' + fmt(segAngle(g.preview)) + '° (Shift: 각도 붙이기 ' + (S.angleStep ? '끔' : '켬') + ', Alt: 안 붙음)';
+            setStatusText('가이드선 각도 ' + fmt(segAngle(g.preview)) + '°', true);
         } else if (g.kind === 'handle') {
             var ob = S.objs[S.sel];
             if (g.h === 'resize') {
@@ -3088,12 +3491,13 @@
                 ob.w = nw; ob.h = nh;
                 _lastSize[ob.k] = [nw, nh];
                 if (mmPerPx()) _lastSizeMm[ob.k] = [toDisplayDist(nw), toDisplayDist(nh)];
-                statusEl.textContent = '크기 폭 ' + fmtDistWithUnit(nw) + ' × 높이 ' + fmtDistWithUnit(nh);
+                setStatusText('크기 ' + fmtDistWithUnit(nw) + ' × ' + fmtDistWithUnit(nh), true);
                 renderProps();
             } else if (g.h === 'rotate') {
                 var ang = (Math.atan2(p.y - ob.y, p.x - ob.x) * 180) / Math.PI + 90;
                 if (!e.shiftKey) ang = Math.round(ang / 15) * 15;
                 ob.rot = ((ang % 360) + 360) % 360;
+                setStatusText('회전 ' + fmt(ob.rot) + '°', true);
                 renderProps();
             } else if (g.h.indexOf('c') === 0 && ob.t === 'rect') {
                 var ci = parseInt(g.h.slice(1), 10);
@@ -3121,6 +3525,7 @@
                 var other = g.h === 'p1' ? { x: ob.x2, y: ob.y2 } : { x: ob.x1, y: ob.y1 };
                 var q = snapPoint(p, S.sel, other, e.shiftKey, e.altKey);
                 if (g.h === 'p1') { ob.x1 = q.x; ob.y1 = q.y; } else { ob.x2 = q.x; ob.y2 = q.y; }
+                setStatusText('각도 ' + fmt(segAngle(ob)) + '° · 길이 ' + fmtDistWithUnit(segLen(ob)), true);
                 renderProps();
             }
         } else if (g.kind === 'erase') {
@@ -3142,11 +3547,11 @@
                 g.preview.w = rw;
                 g.preview.h = rh;
             }
-            if (g.kind === 'rect') statusEl.textContent = '네모 폭 ' + fmtDistWithUnit(g.preview.w) + ' × 높이 ' + fmtDistWithUnit(g.preview.h);
+            if (g.kind === 'rect') setStatusText('네모 ' + fmtDistWithUnit(g.preview.w) + ' × ' + fmtDistWithUnit(g.preview.h), true);
         } else if (g.kind === 'draw') {
             var q2 = snapPoint(p, -1, g.start, e.shiftKey, e.altKey);
             g.preview.x2 = q2.x; g.preview.y2 = q2.y;
-            statusEl.textContent = '각도 ' + fmt(segAngle(g.preview)) + '° · 길이 ' + fmtDistWithUnit(segLen(g.preview)) + ' (Shift: 각도 붙이기 ' + (S.angleStep ? '끔' : '켬') + ')';
+            setStatusText('각도 ' + fmt(segAngle(g.preview)) + '° · 길이 ' + fmtDistWithUnit(segLen(g.preview)), true);
         }
         requestDraw();
     }
@@ -3154,14 +3559,62 @@
     function onPointerUp(e) {
         if (!S) return;
         S.pointers.delete(e.pointerId);
-        if (S.pinch) { if (S.pointers.size < 2) S.pinch = null; return; }
+        var isTouch = e.pointerType === 'touch';
+        if (isTouch) S.hover = null;
+        if (S.pinchActive) {
+            if (S.pointers.size < 2) S.pinch = null;
+            if (S.pointers.size === 0) S.pinchActive = false;
+            S.drag = null;
+            S.snapMark = null;
+            S.grabHover = null;
+            requestDraw();
+            return;
+        }
         var g = S.drag;
         S.drag = null;
         S.snapMark = null;
         S.grabHover = null;
+        if (e.type === 'pointercancel') {
+            if (g && g.undoSnap && g.kind !== 'pan' && g.kind !== 'touch-pan-or-tap' && g.kind !== 'touch-tap-or-pan') {
+                restoreSnap(g.undoSnap, g.selSnap);
+                S.undo.pop();
+            }
+            if (isTouch) setStatusText('', false);
+            renderProps();
+            requestDraw();
+            return;
+        }
         if (!g) return;
         var minLen = 3 / S.view.scale;
-        if (g.kind === 'cadmove-pending') {
+        if (g.kind === 'touch-pan-or-tap') {
+            if (!g.moved) touchTapPick(g.p, false);
+            renderProps();
+            requestDraw();
+            return;
+        }
+        if (g.kind === 'touch-tap-or-pan') {
+            if (!g.moved) {
+                if (g.action === 'scale') handleScaleTap(g.p, false, false);
+                else if (g.action === 'cadop') handleCadOpTap(g.p, false, false, true);
+                else if (g.action === 'placeSym') placeSymbol(g.symKey, snapPoint(g.p, -1, null, false, false));
+                else if (g.action === 'text') addText(snapPoint(g.p, -1, null, false, false));
+                else if (g.action === 'poly') handlePolyTap(g.p, false, false);
+            }
+            requestDraw();
+            return;
+        }
+        if (g.kind === 'touch-box') {
+            if (g.moved) {
+                finishBoxSelection(g.start, g.cur, g.remove);
+            } else {
+                touchTapPick(g.start, g.remove);
+            }
+            setStatusText('', false);
+            renderProps();
+            requestDraw();
+            return;
+        }
+        if (g.kind === 'cadmove-pending' || g.kind === 'touch-move-pending') {
             renderProps();
             requestDraw();
             return;
@@ -3183,25 +3636,7 @@
         if (g.kind === 'boxsel') {
             var bw = Math.abs(g.cur.x - g.start.x), bh = Math.abs(g.cur.y - g.start.y);
             if (bw > minLen || bh > minLen) {
-                var mode = g.cur.x < g.start.x ? 'crossing' : 'window';
-                var box = {
-                    x0: Math.min(g.start.x, g.cur.x),
-                    y0: Math.min(g.start.y, g.cur.y),
-                    x1: Math.max(g.start.x, g.cur.x),
-                    y1: Math.max(g.start.y, g.cur.y)
-                };
-                var inObjs = [];
-                S.objs.forEach(function (o, i) { if (objInBox(o, box, mode)) inObjs.push(i); });
-                var V = vecApi();
-                var res = (S.dxfModel && V && V.boxSelectDxfModel)
-                    ? V.boxSelectDxfModel(S.dxfModel, S.info.refW, S.info.refH, box, mode, S.hiddenLines, S.hiddenTexts)
-                    : { lines: [], texts: [] };
-                var hadN = totalSelectedCount();
-                applyPick(inObjs, res.lines, res.texts, g.shift);
-                var nowN = totalSelectedCount();
-                var how = mode === 'window' ? '포함' : '걸침';
-                if (g.shift) { if (hadN !== nowN) toast((hadN - nowN) + '개 뺌 · 모두 ' + nowN + '개 선택됨'); }
-                else if (nowN) toast(nowN + '개 선택됨 (' + how + ')');
+                finishBoxSelection(g.start, g.cur, g.shift);
             } else if (g.shift) {
                 if (g.hitObj >= 0) applyPick([g.hitObj], null, null, true);
                 else if (g.hitCad) applyPick(null, g.hitCad.kind === 'text' ? null : [g.hitCad.index], g.hitCad.kind === 'text' ? [g.hitCad.index] : null, true);
@@ -3244,6 +3679,7 @@
                 syncSingleSel();
             }
         }
+        if (isTouch && !S.cadOp && !S.scaleOp && !S.polyDraft) setStatusText('', false);
         renderProps();
         requestDraw();
     }
@@ -3297,36 +3733,68 @@
         var o = S && selCnt === 1 && S.selSet.size === 1 ? S.objs[S.sel] : null;
         if (selCnt > 0) S.gsel = -1; // 개체와 가이드선은 하나만 고른다
         var gd = S && !selCnt && S.guides[S.gsel];
+        var exp = !!(S && S.propsExpanded);
+        var expBtn = '<button type="button" class="bde-pexp' + (exp ? ' on' : '') + '" data-a="toggleProps" title="상세 속성 열기/접기">' + (exp ? '접기 ▴' : '속성 ▾') + '</button>';
+        var clrBtn = '<button type="button" class="bde-pclr" data-a="clearSel" title="선택 해제 (Esc)">✕</button>';
         if (gd) {
-            propsEl.innerHTML = '<div class="bde-row"><b>가이드선</b> <span style="color:#64748b">끌어서 옮기기 · 저장 도면에 안 나감</span></div>' +
-                '<div class="bde-row" title="가이드선 각도(오른쪽 0°, 위로 +)">각도 <input type="number" step="1" data-p="gang" value="' + fmt(segAngle(gd)) + '">° <button data-a="gang:0">─ 0°</button><button data-a="gang:90">│ 90°</button></div>' +
-                '<div class="bde-row"><button data-a="gdel" class="bde-del">이 가이드 삭제</button><button data-a="gclear">가이드 모두 지우기</button></div>';
+            var gBar = '<div class="bde-props-bar">' +
+                '<span class="bde-props-sum">가이드선 ' + fmt(segAngle(gd)) + '°</span>' +
+                expBtn +
+                '<button type="button" data-a="gang:0">0°</button>' +
+                '<button type="button" data-a="gang:90">90°</button>' +
+                '<button type="button" data-a="gdel" class="bde-del">삭제</button>' +
+                clrBtn +
+                '</div>';
+            var gBody = exp ? ('<div class="bde-props-body">' +
+                '<div class="bde-row" title="가이드선 각도(오른쪽 0°, 위로 +)">각도 <input type="number" step="1" data-p="gang" value="' + fmt(segAngle(gd)) + '">° <button type="button" data-a="gang:0">─ 0°</button><button type="button" data-a="gang:90">│ 90°</button></div>' +
+                '<div class="bde-row"><button type="button" data-a="gdel" class="bde-del">이 가이드 삭제</button><button type="button" data-a="gclear">가이드 모두 지우기</button></div>' +
+                '</div>') : '';
+            propsEl.innerHTML = gBar + gBody;
             propsEl.hidden = false;
+            syncTouchBar();
             return;
         }
-        if (!selCnt) { propsEl.hidden = true; propsEl.innerHTML = ''; return; }
+        if (!selCnt) { propsEl.hidden = true; propsEl.innerHTML = ''; syncTouchBar(); return; }
         if (!o) {
             // 다중 선택 또는 기존 CAD 도면 개체 선택
             var V = vecApi();
             var label = '선택 ' + selCnt + '개';
+            var shortSum = label;
             var onlyCadText = S.cadSel.texts.size === 1 && S.cadSel.lines.size === 0 && S.selSet.size === 0;
             var onlyCadLine = S.cadSel.lines.size === 1 && S.cadSel.texts.size === 0 && S.selSet.size === 0;
             var cadEnt = (onlyCadLine && S.dxfModel && V)
                 ? V.extractDxfEntityAsObj(S.dxfModel, S.info.refW, S.info.refH, 'line', Array.from(S.cadSel.lines)[0], S.lw)
                 : null;
-            if (onlyCadText) label = '기존 캐드 글자';
-            else if (cadEnt) label = ({ line: '기존 캐드 선', rect: '기존 캐드 네모', poly: '기존 캐드 폴리선', fill: '기존 캐드 채움' })[cadEnt.t] || '기존 캐드 개체';
-            var u = distUnit();
-            var hm = '<div class="bde-row"><b>' + label + '</b></div>';
-            if (cadEnt && cadEnt.t === 'line') hm += '<div class="bde-row" style="color:#64748b">길이 ' + fmtDistWithUnit(segLen(cadEnt)) + ' · 각도 ' + fmt(segAngle(cadEnt)) + '° (점 끌면 바로 편집)</div>';
-            else if (cadEnt && cadEnt.t === 'rect') hm += '<div class="bde-row" style="color:#64748b">폭 ' + fmtDistWithUnit(cadEnt.w) + ' × 높이 ' + fmtDistWithUnit(cadEnt.h) + ' (모서리 끌면 크기조절)</div>';
-            else if (cadEnt && cadEnt.t === 'poly') hm += '<div class="bde-row" style="color:#64748b">꼭짓점 ' + (cadEnt.pts ? cadEnt.pts.length : 0) + '개 ' + (cadEnt.closed ? '(닫힘)' : '(열림)') + '</div>';
-            hm += '<div class="bde-row"><button data-a="cadCopy" title="기준점 찍어 복사 (C)">기준점 복사(C)</button><button data-a="cadMove" title="기준점 찍어 이동 (M)">이동(M)</button></div>';
-            hm += '<div class="bde-row"><button data-a="copy" title="Ctrl+C">복사</button><button data-a="dup" title="Ctrl+D">복제</button><button data-a="rotR" title="90° 회전 (R)">⟳90</button>' +
-                ((S.cadSel.lines.size + S.cadSel.texts.size > 0) ? '<button data-a="detach">꺼내 편집</button>' : '') +
-                '<button data-a="del" class="bde-del">삭제</button></div>';
-            propsEl.innerHTML = hm;
+            if (onlyCadText) { label = '기존 캐드 글자'; shortSum = '캐드 글자'; }
+            else if (cadEnt) {
+                label = ({ line: '기존 캐드 선', rect: '기존 캐드 네모', poly: '기존 캐드 폴리선', fill: '기존 캐드 채움' })[cadEnt.t] || '기존 캐드 개체';
+                if (cadEnt.t === 'line') shortSum = '캐드 선 ' + fmtDistWithUnit(segLen(cadEnt));
+                else if (cadEnt.t === 'rect') shortSum = '캐드 네모 ' + fmtDist(cadEnt.w) + '×' + fmtDist(cadEnt.h);
+                else shortSum = label.replace('기존 ', '');
+            }
+            var mBar = '<div class="bde-props-bar">' +
+                '<span class="bde-props-sum">' + shortSum + '</span>' +
+                expBtn +
+                '<button type="button" data-a="rotR" title="90° 회전 (R)">↻90°</button>' +
+                '<button type="button" data-a="dup" title="복제 (Ctrl+D)">복제</button>' +
+                '<button type="button" data-a="cadMove" title="기준점 찍어 이동 (M)">이동</button>' +
+                '<button type="button" data-a="del" class="bde-del" title="삭제 (Del)">삭제</button>' +
+                clrBtn +
+                '</div>';
+            var mBody = '';
+            if (exp) {
+                mBody = '<div class="bde-props-body"><div class="bde-row"><b>' + label + '</b></div>';
+                if (cadEnt && cadEnt.t === 'line') mBody += '<div class="bde-row" style="color:#64748b">길이 ' + fmtDistWithUnit(segLen(cadEnt)) + ' · 각도 ' + fmt(segAngle(cadEnt)) + '° (점 끌면 바로 편집)</div>';
+                else if (cadEnt && cadEnt.t === 'rect') mBody += '<div class="bde-row" style="color:#64748b">폭 ' + fmtDistWithUnit(cadEnt.w) + ' × 높이 ' + fmtDistWithUnit(cadEnt.h) + ' (모서리 끌면 크기조절)</div>';
+                else if (cadEnt && cadEnt.t === 'poly') mBody += '<div class="bde-row" style="color:#64748b">꼭짓점 ' + (cadEnt.pts ? cadEnt.pts.length : 0) + '개 ' + (cadEnt.closed ? '(닫힘)' : '(열림)') + '</div>';
+                mBody += '<div class="bde-row"><button type="button" data-a="cadCopy" title="기준점 찍어 복사 (C)">기준점 복사(C)</button><button type="button" data-a="cadMove" title="기준점 찍어 이동 (M)">이동(M)</button></div>';
+                mBody += '<div class="bde-row"><button type="button" data-a="copy" title="Ctrl+C">복사</button><button type="button" data-a="dup" title="Ctrl+D">복제</button><button type="button" data-a="rotR" title="90° 회전 (R)">⟳90</button>' +
+                    ((S.cadSel.lines.size + S.cadSel.texts.size > 0) ? '<button type="button" data-a="detach">꺼내 편집</button>' : '') +
+                    '<button type="button" data-a="del" class="bde-del">삭제</button></div></div>';
+            }
+            propsEl.innerHTML = mBar + mBody;
             propsEl.hidden = false;
+            syncTouchBar();
             return;
         }
         var isMm = !!mmPerPx();
@@ -3334,63 +3802,94 @@
         var dStep = isMm ? '10' : '1';
         var lwStep = isMm ? '5' : '0.5';
         var name = o.t === 'sym' ? (SYMBOLS[o.k] ? SYMBOLS[o.k].label : o.k)
-            : ({ wall: '벽체', line: '선', rect: '네모', poly: '폴리선', fill: '채움', erase: '지우개 자국', text: '글자' })[o.t];
-        var h = '<div class="bde-row"><b>' + name + '</b>' +
-            ((o.t === 'sym' && SYMBOLS[o.k] && SYMBOLS[o.k].lockAspect)
-                ? ' <span style="color:#2563eb;font-size:11px;font-weight:600" title="가로·세로 비율 자동 고정 (드래그 중 Shift로 임시 해제)">비율 고정</span>'
-                : '') +
-            '</div>';
+            : ({ wall: '벽체', line: '선', rect: '네모', poly: '폴리선', fill: '채움', erase: '지우개', text: '글자' })[o.t];
+        var sum = name;
+        if (o.t === 'wall' || o.t === 'line') sum += ' ' + fmtDistWithUnit(segLen(o));
+        else if (o.t === 'sym') sum += ' ' + fmtDistWithUnit(o.w);
+        else if (o.t === 'rect') sum += ' ' + fmtDist(o.w) + '×' + fmtDist(o.h);
+        var quick = '';
         if (o.t === 'sym') {
-            h += '<div class="bde-row">폭 <input type="number" step="' + dStep + '" data-p="w" value="' + fmtDist(o.w) + '">' + u + ' 높이 <input type="number" step="' + dStep + '" data-p="h" value="' + fmtDist(o.h) + '">' + u + '</div>';
-            if (isMm && (o.k === 'door1' || o.k === 'door1Both')) {
-                h += '<div class="bde-row"><button data-a="wmm:800">800</button><button data-a="wmm:900">900</button><button data-a="wmm:1000">1000</button><button data-a="wmm:1200">1200mm</button></div>';
-            } else if (isMm && (o.k === 'door2' || o.k === 'door2Both')) {
-                h += '<div class="bde-row"><button data-a="wmm:1600">1600</button><button data-a="wmm:1800">1800</button><button data-a="wmm:2000">2000</button><button data-a="wmm:2400">2400mm</button></div>';
-            }
-            h += '<div class="bde-row">회전 <input type="number" data-p="rot" value="' + fmt(o.rot || 0) + '">° <button data-a="rotL">⟲90</button><button data-a="rotR">⟳90</button>' +
-                (o.k !== 'wipe' ? '<button data-a="flip">좌우 뒤집기</button>' : '') + '</div>';
-            if (SYMBOLS[o.k] && SYMBOLS[o.k].cut) {
-                var cutTip = SYMBOLS[o.k].cutAt === 'center'
-                    ? '문 가운데 기존 벽선을 문 폭만큼 흰색으로 지웁니다. 0이면 끔'
-                    : '문 아래쪽 기존 벽선을 문 폭만큼 흰색으로 지웁니다. 0이면 끔';
-                h += '<div class="bde-row" title="' + cutTip + '">벽 뚫기 <input type="number" step="' + dStep + '" data-p="cut" value="' + fmtDist(o.cut || 0) + '">' + u + '</div>';
-            }
-            if (SYMBOLS[o.k] && SYMBOLS[o.k].leaf) {
-                h += '<div class="bde-row" title="문짝(여닫는 판) 두께. 0이면 가는 한 줄">문짝 두께 <input type="number" step="' + lwStep + '" min="0" data-p="leaf" value="' + fmtDist(o.leaf || 0) + '">' + u + '</div>' +
-                    (isMm
-                        ? '<div class="bde-row"><button data-a="leafmm:0">한 줄</button><button data-a="leafmm:40">40</button><button data-a="leafmm:50">50</button><button data-a="leafmm:80">80mm</button></div>'
-                        : '<div class="bde-row"><button data-a="leaf:0">한 줄</button><button data-a="leaf:0.08">얇게</button><button data-a="leaf:0.16">보통</button><button data-a="leaf:0.3">두껍게</button></div>');
-            }
-            if (o.k !== 'wipe') {
-                h += '<div class="bde-row" title="이 기호의 선 굵기">선 굵기 <input type="number" step="' + lwStep + '" min="0.1" data-p="lw" value="' + fmtDist(o.lw || S.lw) + '">' + u + '</div>';
-            }
-        } else if (o.t === 'rect') {
-            h += '<div class="bde-row">폭 <input type="number" step="' + dStep + '" data-p="w" value="' + fmtDist(o.w) + '">' + u + ' 높이 <input type="number" step="' + dStep + '" data-p="h" value="' + fmtDist(o.h) + '">' + u + '</div>';
-            h += '<div class="bde-row">회전 <input type="number" data-p="rot" value="' + fmt(o.rot || 0) + '">° <button data-a="rotL">⟲90</button><button data-a="rotR">⟳90</button></div>';
-            h += '<div class="bde-row">굵기 <input type="number" step="' + lwStep + '" min="0.1" data-p="lw" value="' + fmtDist(o.lw || S.lw) + '">' + u + ' <button data-a="explode" title="네 변을 각각의 선으로 분해">분해</button></div>';
-        } else if (o.t === 'poly') {
-            h += '<div class="bde-row">꼭짓점 ' + (o.pts ? o.pts.length : 0) + '개 <button data-a="toggleClosed">' + (o.closed ? '열기' : '닫기') + '</button> <button data-a="explode" title="각 변을 개별 선으로 분해">분해</button></div>';
-            h += '<div class="bde-row">굵기 <input type="number" step="' + lwStep + '" min="0.1" data-p="lw" value="' + fmtDist(o.lw || S.lw) + '">' + u + '</div>';
+            quick += '<button type="button" data-a="rotR" title="90° 회전 (R)">↻90°</button>';
+            if (o.k !== 'wipe') quick += '<button type="button" data-a="flip" title="좌우 뒤집기 (F)">⇋</button>';
+            quick += '<button type="button" data-a="dup" title="복제 (Ctrl+D)">복제</button>';
         } else if (o.t === 'wall' || o.t === 'line') {
-            if (o.t === 'wall') {
-                h += '<div class="bde-row">두께 <input type="number" step="' + dStep + '" min="0.5" data-p="th" value="' + fmtDist(o.th) + '">' + u + '</div>';
-                if (isMm) h += '<div class="bde-row"><button data-a="thmm:100">100</button><button data-a="thmm:150">150</button><button data-a="thmm:200">200</button><button data-a="thmm:250">250</button><button data-a="thmm:300">300mm</button></div>';
+            quick += '<button type="button" data-a="ang:0" title="수평(0°)">0°</button>' +
+                '<button type="button" data-a="ang:90" title="수직(90°)">90°</button>' +
+                '<button type="button" data-a="dup" title="복제 (Ctrl+D)">복제</button>';
+        } else if (o.t === 'rect' || o.t === 'text') {
+            quick += '<button type="button" data-a="rotR" title="90° 회전 (R)">↻90°</button>' +
+                '<button type="button" data-a="dup" title="복제 (Ctrl+D)">복제</button>';
+        } else {
+            quick += '<button type="button" data-a="dup" title="복제 (Ctrl+D)">복제</button>';
+        }
+        var bar = '<div class="bde-props-bar">' +
+            '<span class="bde-props-sum">' + sum + '</span>' +
+            expBtn +
+            quick +
+            '<button type="button" data-a="del" class="bde-del" title="삭제 (Del)">삭제</button>' +
+            clrBtn +
+            '</div>';
+        var body = '';
+        if (exp) {
+            var h = '<div class="bde-row"><b>' + name + '</b>' +
+                ((o.t === 'sym' && SYMBOLS[o.k] && SYMBOLS[o.k].lockAspect)
+                    ? ' <span style="color:#2563eb;font-size:11px;font-weight:600" title="가로·세로 비율 자동 고정 (드래그 중 Shift로 임시 해제)">비율 고정</span>'
+                    : '') +
+                '</div>';
+            if (o.t === 'sym') {
+                h += '<div class="bde-row">폭 <input type="number" step="' + dStep + '" data-p="w" value="' + fmtDist(o.w) + '">' + u + ' 높이 <input type="number" step="' + dStep + '" data-p="h" value="' + fmtDist(o.h) + '">' + u + '</div>';
+                if (isMm && (o.k === 'door1' || o.k === 'door1Both')) {
+                    h += '<div class="bde-row"><button type="button" data-a="wmm:800">800</button><button type="button" data-a="wmm:900">900</button><button type="button" data-a="wmm:1000">1000</button><button type="button" data-a="wmm:1200">1200mm</button></div>';
+                } else if (isMm && (o.k === 'door2' || o.k === 'door2Both')) {
+                    h += '<div class="bde-row"><button type="button" data-a="wmm:1600">1600</button><button type="button" data-a="wmm:1800">1800</button><button type="button" data-a="wmm:2000">2000</button><button type="button" data-a="wmm:2400">2400mm</button></div>';
+                }
+                h += '<div class="bde-row">회전 <input type="number" data-p="rot" value="' + fmt(o.rot || 0) + '">° <button type="button" data-a="rotL">⟲90</button><button type="button" data-a="rotR">⟳90</button>' +
+                    (o.k !== 'wipe' ? '<button type="button" data-a="flip">좌우 뒤집기</button>' : '') + '</div>';
+                if (SYMBOLS[o.k] && SYMBOLS[o.k].cut) {
+                    var cutTip = SYMBOLS[o.k].cutAt === 'center'
+                        ? '문 가운데 기존 벽선을 문 폭만큼 흰색으로 지웁니다. 0이면 끔'
+                        : '문 아래쪽 기존 벽선을 문 폭만큼 흰색으로 지웁니다. 0이면 끔';
+                    h += '<div class="bde-row" title="' + cutTip + '">벽 뚫기 <input type="number" step="' + dStep + '" data-p="cut" value="' + fmtDist(o.cut || 0) + '">' + u + '</div>';
+                }
+                if (SYMBOLS[o.k] && SYMBOLS[o.k].leaf) {
+                    h += '<div class="bde-row" title="문짝(여닫는 판) 두께. 0이면 가는 한 줄">문짝 두께 <input type="number" step="' + lwStep + '" min="0" data-p="leaf" value="' + fmtDist(o.leaf || 0) + '">' + u + '</div>' +
+                        (isMm
+                            ? '<div class="bde-row"><button type="button" data-a="leafmm:0">한 줄</button><button type="button" data-a="leafmm:40">40</button><button type="button" data-a="leafmm:50">50</button><button type="button" data-a="leafmm:80">80mm</button></div>'
+                            : '<div class="bde-row"><button type="button" data-a="leaf:0">한 줄</button><button type="button" data-a="leaf:0.08">얇게</button><button type="button" data-a="leaf:0.16">보통</button><button type="button" data-a="leaf:0.3">두껍게</button></div>');
+                }
+                if (o.k !== 'wipe') {
+                    h += '<div class="bde-row" title="이 기호의 선 굵기">선 굵기 <input type="number" step="' + lwStep + '" min="0.1" data-p="lw" value="' + fmtDist(o.lw || S.lw) + '">' + u + '</div>';
+                }
+            } else if (o.t === 'rect') {
+                h += '<div class="bde-row">폭 <input type="number" step="' + dStep + '" data-p="w" value="' + fmtDist(o.w) + '">' + u + ' 높이 <input type="number" step="' + dStep + '" data-p="h" value="' + fmtDist(o.h) + '">' + u + '</div>';
+                h += '<div class="bde-row">회전 <input type="number" data-p="rot" value="' + fmt(o.rot || 0) + '">° <button type="button" data-a="rotL">⟲90</button><button type="button" data-a="rotR">⟳90</button></div>';
+                h += '<div class="bde-row">굵기 <input type="number" step="' + lwStep + '" min="0.1" data-p="lw" value="' + fmtDist(o.lw || S.lw) + '">' + u + ' <button type="button" data-a="explode" title="네 변을 각각의 선으로 분해">분해</button></div>';
+            } else if (o.t === 'poly') {
+                h += '<div class="bde-row">꼭짓점 ' + (o.pts ? o.pts.length : 0) + '개 <button type="button" data-a="toggleClosed">' + (o.closed ? '열기' : '닫기') + '</button> <button type="button" data-a="explode" title="각 변을 개별 선으로 분해">분해</button></div>';
+                h += '<div class="bde-row">굵기 <input type="number" step="' + lwStep + '" min="0.1" data-p="lw" value="' + fmtDist(o.lw || S.lw) + '">' + u + '</div>';
+            } else if (o.t === 'wall' || o.t === 'line') {
+                if (o.t === 'wall') {
+                    h += '<div class="bde-row">두께 <input type="number" step="' + dStep + '" min="0.5" data-p="th" value="' + fmtDist(o.th) + '">' + u + '</div>';
+                    if (isMm) h += '<div class="bde-row"><button type="button" data-a="thmm:100">100</button><button type="button" data-a="thmm:150">150</button><button type="button" data-a="thmm:200">200</button><button type="button" data-a="thmm:250">250</button><button type="button" data-a="thmm:300">300mm</button></div>';
+                }
+                h += '<div class="bde-row" title="시작점(첫 점)을 기준으로 돌리고 늘립니다. 각도는 오른쪽이 0°, 위로 갈수록 +">각도 <input type="number" step="1" data-p="ang" value="' + fmt(segAngle(o)) + '">° 길이 <input type="number" step="' + dStep + '" min="1" data-p="len" value="' + fmtDist(segLen(o)) + '">' + u + '</div>';
+                h += '<div class="bde-row">' + (o.t === 'wall' ? '테두리 ' : '') + '굵기 <input type="number" step="' + lwStep + '" min="0.1" data-p="lw" value="' + fmtDist(o.lw || S.lw) + '">' + u + ' <button type="button" data-a="ang:0">─ 0°</button><button type="button" data-a="ang:90">│ 90°</button></div>';
+                h += '<div class="bde-row" title="이 선(벽은 가운데 선) 방향 그대로 가이드선을 하나 긋습니다"><button type="button" data-a="toGuide">이 선으로 가이드 긋기</button></div>';
             }
-            h += '<div class="bde-row" title="시작점(첫 점)을 기준으로 돌리고 늘립니다. 각도는 오른쪽이 0°, 위로 갈수록 +">각도 <input type="number" step="1" data-p="ang" value="' + fmt(segAngle(o)) + '">° 길이 <input type="number" step="' + dStep + '" min="1" data-p="len" value="' + fmtDist(segLen(o)) + '">' + u + '</div>';
-            h += '<div class="bde-row">' + (o.t === 'wall' ? '테두리 ' : '') + '굵기 <input type="number" step="' + lwStep + '" min="0.1" data-p="lw" value="' + fmtDist(o.lw || S.lw) + '">' + u + ' <button data-a="ang:0">─ 0°</button><button data-a="ang:90">│ 90°</button></div>';
-            h += '<div class="bde-row" title="이 선(벽은 가운데 선) 방향 그대로 가이드선을 하나 긋습니다"><button data-a="toGuide">이 선으로 가이드 긋기</button></div>';
+            if (o.t === 'wall') {
+                h += '<div class="bde-row">벽 속 <button type="button" data-a="fill:white">비움</button><button type="button" data-a="fill:hatch">빗금</button><button type="button" data-a="fill:solid">채움</button></div>';
+            } else if (o.t === 'text') {
+                h += '<div class="bde-row"><input type="text" data-p="text" value="' + String(o.text).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;') + '"></div>';
+                h += '<div class="bde-row">크기 <input type="number" step="' + dStep + '" data-p="size" value="' + fmtDist(o.size) + '">' + u + ' 회전 <input type="number" data-p="rot" value="' + fmt(o.rot || 0) + '">°</div>';
+                h += '<div class="bde-row"><button type="button" data-a="tsize:0.7">작게</button><button type="button" data-a="tsize:1.2">보통</button><button type="button" data-a="tsize:2">크게</button><button type="button" data-a="rotL">⟲90</button><button type="button" data-a="rotR">⟳90</button></div>';
+            }
+            h += '<div class="bde-row"><button type="button" data-a="cadCopy" title="기준점 찍어 복사 (C)">기준점 복사(C)</button><button type="button" data-a="cadMove" title="기준점 찍어 이동 (M)">이동(M)</button></div>';
+            h += '<div class="bde-row"><button type="button" data-a="copy" title="Ctrl+C — 붙여넣기는 Ctrl+V(마우스 자리)">복사</button><button type="button" data-a="dup">복제</button><button type="button" data-a="front">맨 앞</button><button type="button" data-a="del" class="bde-del">삭제</button></div>';
+            body = '<div class="bde-props-body">' + h + '</div>';
         }
-        if (o.t === 'wall') {
-            h += '<div class="bde-row">벽 속 <button data-a="fill:white">비움</button><button data-a="fill:hatch">빗금</button><button data-a="fill:solid">채움</button></div>';
-        } else if (o.t === 'text') {
-            h += '<div class="bde-row"><input type="text" data-p="text" value="' + String(o.text).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;') + '"></div>';
-            h += '<div class="bde-row">크기 <input type="number" step="' + dStep + '" data-p="size" value="' + fmtDist(o.size) + '">' + u + ' 회전 <input type="number" data-p="rot" value="' + fmt(o.rot || 0) + '">°</div>';
-            h += '<div class="bde-row"><button data-a="tsize:0.7">작게</button><button data-a="tsize:1.2">보통</button><button data-a="tsize:2">크게</button><button data-a="rotL">⟲90</button><button data-a="rotR">⟳90</button></div>';
-        }
-        h += '<div class="bde-row"><button data-a="cadCopy" title="기준점 찍어 복사 (C)">기준점 복사(C)</button><button data-a="cadMove" title="기준점 찍어 이동 (M)">이동(M)</button></div>';
-        h += '<div class="bde-row"><button data-a="copy" title="Ctrl+C — 붙여넣기는 Ctrl+V(마우스 자리)">복사</button><button data-a="dup">복제</button><button data-a="front">맨 앞</button><button data-a="del" class="bde-del">삭제</button></div>';
-        propsEl.innerHTML = h;
+        propsEl.innerHTML = bar + body;
         propsEl.hidden = false;
+        syncTouchBar();
     }
     var _propUndoArmed = false;
     function onPropInput(e) {
@@ -3463,6 +3962,19 @@
         act(b.getAttribute('data-a'));
     }
     function act(a) {
+        if (a === 'toggleProps') {
+            if (!S) return;
+            S.propsExpanded = !S.propsExpanded;
+            if (S.propsExpanded && S.cfgOpen) setCfgOpen(false);
+            renderProps();
+            return;
+        }
+        if (a === 'clearSel') {
+            clearSelection();
+            renderProps();
+            requestDraw();
+            return;
+        }
         if (a === 'gclear') { clearGuides(); return; }
         if (a === 'copy') { copySel(false); return; }
         if (a === 'cadCopy') { startCadOp('copy'); return; }
@@ -3615,6 +4127,8 @@
     function onRootClick(e) {
         var tb = e.target.closest('[data-tool]');
         if (tb && S) {
+            if (S.cfgOpen) setCfgOpen(false);
+            if (S.propsExpanded) { S.propsExpanded = false; renderProps(); }
             if (tb.getAttribute('data-tool') === 'stretch') { startStretch(); return; }
             if (tb.getAttribute('data-tool') === 'trim' || tb.getAttribute('data-tool') === 'extend') { startTrimExtend(tb.getAttribute('data-tool')); return; }
             if (S.cadOp) S.cadOp = null; // 하던 기준점 복사·이동·스트레치는 그만두고 고른 도구로
@@ -3624,26 +4138,34 @@
         var ab = e.target.closest('[data-act]');
         if (!ab || !S) return;
         var a = ab.getAttribute('data-act');
+        if (a === 'toggleCfg') {
+            var next = !S.cfgOpen;
+            if (next && S.propsExpanded) { S.propsExpanded = false; renderProps(); }
+            setCfgOpen(next);
+            return;
+        }
+        if (a === 'closeCfg') { setCfgOpen(false); return; }
         if (a === 'undo') doUndo();
         else if (a === 'redo') doRedo();
         else if (a === 'fit') fitView();
         else if (a === 'toggleSnap') toggleSnap();
-        else if (a === 'calibScale') startScaleCalib();
+        else if (a === 'calibScale') { setCfgOpen(false); startScaleCalib(); }
         else if (a === 'clearGuides') clearGuides();
         else if (a === 'save') save();
         else if (a === 'close') close();
     }
     function syncScaleButton() {
         if (!root || !S) return;
-        var b = root.querySelector('[data-act="calibScale"]');
-        if (!b) return;
         var cal = !!S.scaleOp;
-        b.classList.toggle('cal', cal);
-        b.classList.toggle('on', !cal && !!mmPerPx());
-        if (cal) b.textContent = '📏 점 찍는 중…';
-        else if (S.calibMmPerPx > 0) b.textContent = '📏 축척: mm(맞춤)';
-        else if (S.dxfMmPerPx > 0) b.textContent = '📏 축척: mm(DXF)';
-        else b.textContent = '📏 축척 설정(px)';
+        var txt = cal ? '📏 점 찍는 중…'
+            : (S.calibMmPerPx > 0 ? '📏 축척: mm(맞춤)'
+                : (S.dxfMmPerPx > 0 ? '📏 축척: mm(DXF)' : '📏 축척(px)'));
+        root.querySelectorAll('[data-act="calibScale"]').forEach(function (b) {
+            b.classList.toggle('cal', cal);
+            b.classList.toggle('on', !cal && !!mmPerPx());
+            b.textContent = txt;
+        });
+        syncTouchBar();
     }
     function startScaleCalib() {
         if (!S) return;
@@ -3660,7 +4182,7 @@
         S.grabHover = null;
         canvas.style.cursor = 'crosshair';
         syncScaleButton();
-        statusEl.textContent = '[축척 설정] 길이를 아는 구간의 시작점을 클릭하세요 (예: 900mm 문 또는 기둥 간격 · 스냅 지원 · Esc 취소)';
+        setStatusText('[축척 설정] 길이를 아는 구간의 시작점을 찍으세요', true);
         requestDraw();
     }
     async function finishScaleCalib(pxDist) {
@@ -3699,7 +4221,7 @@
         var on = !!S.snapEnabled;
         b.classList.toggle('on', on);
         b.setAttribute('aria-pressed', on ? 'true' : 'false');
-        b.textContent = on ? '🧲 스냅: 켜짐' : '🧲 스냅: 꺼짐';
+        b.innerHTML = '🧲<span class="bde-snap-txt"> ' + (on ? '스냅' : '스냅 끔') + '</span>';
     }
     function toggleSnap() {
         if (!S) return;
@@ -3856,11 +4378,13 @@
         else if (!mod && !e.altKey && (k === 'r' || k === 'R' || e.code === 'KeyR')) act(e.shiftKey ? 'rotL' : 'rotR');
         else if (!mod && !e.altKey && (k === 'f' || k === 'F' || e.code === 'KeyF')) act('flip');
         else if (k === 'Escape') {
+            if (S.cfgOpen) { setCfgOpen(false); return; }
+            if (S.propsExpanded) { S.propsExpanded = false; renderProps(); return; }
             if (S.scaleOp) { S.scaleOp = null; syncScaleButton(); setTool(S.tool); return; }
             if (S.cadOp) { S.cadOp = null; setTool('select'); return; }
             if (S.polyDraft) {
                 if (S.polyDraft.pts.length >= 2) finishPolyDraft(false);
-                else { S.polyDraft = null; requestDraw(); }
+                else { S.polyDraft = null; syncTouchBar(); requestDraw(); }
                 return;
             }
             // ESC: 선택을 풀고 「선택·이동」 도구로 — 편집 창은 닫지 않는다(닫기는 「닫기」 버튼으로만)
@@ -4055,11 +4579,13 @@
         } finally {
             window.hideLoading && window.hideLoading();
         }
-        titleEl.textContent = '도면 편집 — ' + (info.buildingName ? info.buildingName + ' · ' : '') + info.floorLabel + (S.dxf ? ' · DXF 벡터' : '');
+        titleEl.textContent = '도면 편집 — ' + (info.buildingName ? info.buildingName + ' · ' : '') + info.floorLabel + (S.dxf ? ' · DXF' : '');
         titleEl.title = titleEl.textContent;
+        if (cfgTitleEl) cfgTitleEl.textContent = titleEl.textContent;
         root.hidden = false;
         document.documentElement.style.overflow = 'hidden';
         propsEl.hidden = true;
+        setCfgOpen(false);
         syncOptInputs();
         syncSnapButton();
         syncScaleButton();
@@ -4087,11 +4613,13 @@
     function backPress() {
         if (!S) return false;
         if (S.saving) return true;
+        if (S.cfgOpen) { setCfgOpen(false); return true; }
+        if (S.propsExpanded) { S.propsExpanded = false; renderProps(); return true; }
         if (S.scaleOp) { S.scaleOp = null; syncScaleButton(); setTool(S.tool); return true; }
         if (S.cadOp) { S.cadOp = null; setTool('select'); return true; }
         if (S.polyDraft) {
             if (S.polyDraft.pts.length >= 2) finishPolyDraft(false);
-            else { S.polyDraft = null; requestDraw(); }
+            else { S.polyDraft = null; syncTouchBar(); requestDraw(); }
             return true;
         }
         void close();

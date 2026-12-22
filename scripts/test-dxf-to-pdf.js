@@ -13,10 +13,10 @@ const near = (a, b, eps, msg) => assert(Math.abs(a - b) <= (eps || 1e-6), (msg |
         const fit = P.computeFit({ minX: 1000, minY: 2000, maxX: 51000, maxY: 27000 });
         near(Math.max(fit.pageW, fit.pageH), 2384, 1e-9, '긴 변');
         near(fit.pageW / fit.pageH, 297 / 210, 1e-9, 'A4 가로 비율');
-        // 여백: 빠듯한 쪽은 정확히 15mm(기본) / 1mm(테두리 도면), 가운데
+        // 여백: 빠듯한 쪽은 정확히 5mm(기본) / 1mm(테두리 도면), 가운데
         const mm = fit.pageW / 297;
         const lo = P.worldToPdf(fit, 1000, 2000), hi = P.worldToPdf(fit, 51000, 27000);
-        near(lo[0], 15 * mm, 1e-6, '왼쪽 여백'); near(fit.pageW - hi[0], 15 * mm, 1e-6, '오른쪽 여백');
+        near(lo[0], 5 * mm, 1e-6, '왼쪽 여백'); near(fit.pageW - hi[0], 5 * mm, 1e-6, '오른쪽 여백');
         near(lo[1], fit.pageH - hi[1], 1e-6, '위아래 가운데');
         const thinM = P.computeFit({ minX: 0, minY: 0, maxX: 297, maxY: 200 }, { marginMm: 1 });
         near(P.worldToPdf(thinM, 0, 0)[0], thinM.pageW / 297, 1e-6, '테두리 도면 1mm');

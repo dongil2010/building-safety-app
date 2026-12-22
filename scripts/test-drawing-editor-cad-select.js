@@ -10,7 +10,7 @@ const assert = require('assert');
 const { extractFunction } = require('./lib-extract-fn');
 const src = fs.readFileSync(path.join(__dirname, '..', 'js', 'shared', 'drawing-editor.js'), 'utf8').replace(/\r\n/g, '\n');
 const V = require('../js/core/drawing-edit-vector.js');
-const names = ['clearSelection', 'syncSingleSel', 'beginPick', 'applyPick', 'rectCorners', 'eraseBounds', 'objBounds', 'pointInPolyPts', 'segBoxHit', 'objInBox'];
+const names = ['hasSelection', 'clearSelection', 'syncSingleSel', 'beginPick', 'applyPick', 'rectCorners', 'eraseBounds', 'objBounds', 'pointInPolyPts', 'segBoxHit', 'objInBox'];
 const E = new Function('vecApi', `var S = { lw: 1, objs: [], selSet: new Set(), cadSel: { lines: new Set(), texts: new Set() }, sel: -1, gsel: -1 };
 ${names.map((n) => extractFunction(src, `function ${n}(`)).join('\n')}
 return { S, applyPick, clearSelection, objInBox };`)(() => V);
@@ -46,6 +46,6 @@ assert.ok(!E.objInBox(Object.assign({}, wall, { y1: 16, y2: 16 }), box, 'crossin
 
 // 누르는 쪽: Shift는 개체 위에서도 빼기 네모, 빈 곳을 마우스로 눌러도 안 풀림
 const down = extractFunction(src, 'function onPointerDown(');
-assert.ok(/e\.shiftKey && e\.pointerType !== 'touch'\) \{[\s\S]*?kind: 'boxsel'[^}]*shift: true/.test(down));
+assert.ok(/e\.shiftKey[\s\S]{0,400}?kind: 'boxsel'[^}]*shift: true/.test(down));
 assert.ok(!/if \(!e\.shiftKey\) clearSelection/.test(down));
 console.log('test-drawing-editor-cad-select: ok');

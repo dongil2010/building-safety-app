@@ -55,6 +55,6 @@ assert.ok(Date.now() - t0 < 5000, '큰 DXF 읽기 ' + (Date.now() - t0) + 'ms');
 
 // 해치 곡선 점 상한
 const src = require('fs').readFileSync(require('path').join(__dirname, '..', 'js', 'core', 'dxf-read.js'), 'utf8');
-assert.ok(/Math\.max\(8, Math\.min\(2000, ctrl\.length \* 8\)\)/.test(src), '해치 곡선 점 2000개 상한');
+assert.ok(/var limit = Math\.max\(16, maxPts \|\| 2000\)/.test(src), '해치 곡선 점 2000개 상한');
 
 console.log('test-dxf-read-pairs-stream: ok');

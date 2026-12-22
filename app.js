@@ -1,5 +1,5 @@
 // @@app-parts 자동 생성 파일 — 여기를 고치지 말고 app/ 조각을 고친 뒤 `node scripts/app-parts.js join` (CLAUDE.md 「app.js 조각」)
-// @@app-part 01-base.js sha=c6a0270c7415 — 원본은 app/01-base.js (여기 말고 거기서 고칠 것)
+// @@app-part 01-base.js sha=8ef67e1a036e — 원본은 app/01-base.js (여기 말고 거기서 고칠 것)
     /** 2026-12-13 [T26] 오류를 사람이 읽을 한글로(영어 원문이 안내에 그대로 나오지 않게) — js/core/error-ko.js */
     function bsaErrKo(e) {
         if (typeof window.describeErrorKo === 'function') return window.describeErrorKo(e);
@@ -390,10 +390,10 @@ document.addEventListener('DOMContentLoaded', () => {
      * 삭제 전 확인 팝업 — 작업창 전역에서 동일하게 사용.
      * 2026-09-29: 기본 confirm 창 대신 앱 창(js/shared/app-dialog.js). Promise<boolean> — 반드시 await 로 쓴다.
      */
-    window.confirmDelete = function(message) {
+    window.confirmDelete = function(message, opts) {
         const msg = (message && String(message).trim()) || '정말 삭제하시겠습니까?';
         if (window.appDialog && typeof window.appDialog.confirm === 'function') {
-            return window.appDialog.confirm(msg, { title: '삭제 확인', okText: '삭제', danger: true });
+            return window.appDialog.confirm(msg, Object.assign({ title: '삭제 확인', okText: '삭제', danger: true }, opts || {}));
         }
         return Promise.resolve(window.confirm(msg));
     };
@@ -4986,7 +4986,7 @@ document.addEventListener('DOMContentLoaded', () => {
                     return;
                 }
                 if (action === 'purge') {
-                    if (!await window.confirmDelete(`'${bldg.name}'을(를) 영구 삭제할까요?\n도면·결함·첨부파일이 삭제되며 복구할 수 없습니다.`)) return;
+                    if (!await window.confirmDelete(`'${bldg.name}'을(를) 영구 삭제할까요?\n도면·결함·첨부파일이 삭제되며 복구할 수 없습니다.`, { holdMs: 2000 })) return;
                     await window.permanentlyDeleteBuilding(bldg);
                     window.renderBuildingTrashModal();
                 }
@@ -6635,7 +6635,7 @@ document.addEventListener('DOMContentLoaded', () => {
         }
     }
 
-// @@app-part 02-buildings.js sha=7d1c486d0efd — 원본은 app/02-buildings.js (여기 말고 거기서 고칠 것)
+// @@app-part 02-buildings.js sha=acd57e0ed83c — 원본은 app/02-buildings.js (여기 말고 거기서 고칠 것)
     // --- 5. TAB MANAGER (진입 로직은 js/tabs/*.js) ---
     // ---- 마지막 작업 위치 기억·복원 (js/core/last-location.js, 2026-10-28) ----
     // 로그인 직후 복원 시도가 끝나기 전에는 기록·삭제를 하지 않는다(부팅 중 switchTab('tab-home')이 기록을 지우지 않게).
@@ -11358,7 +11358,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             msg += '\n\n지우기 직전 내용은 이 기기에 자동 백업됩니다. 실수로 지웠으면 같은 층에 도면을 다시 넣은 뒤 '
                 + '상태조사표의 「층 도면 삭제 전으로 되살리기」로 마킹·비파괴를 되살릴 수 있습니다(이 기기에서만).';
         }
-        if (!await window.confirmDelete(msg)) return;
+        if (!await window.confirmDelete(msg, { holdMs: 2000 })) return;
 
         // 마킹·비파괴를 지우기 전에 이 층을 기기에 남긴다. 실패해도 삭제는 막지 않는다.
         let drawingDeleteSnaps = [];
@@ -12291,7 +12291,8 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             if (!await window.confirmDelete(
                 `건축물 '${bldg.name}'을(를) 휴지통으로 보낼까요?\n\n` +
                 `· 약 30일간 보관되며 그 안에 복원할 수 있습니다.\n` +
-                `· 30일이 지나면 도면·결함과 함께 영구 삭제됩니다.`
+                `· 30일이 지나면 도면·결함과 함께 영구 삭제됩니다.`,
+                { holdMs: 2000 }
             )) return;
 
             if (window.moveBuildingToTrash(bldg)) {
@@ -21297,7 +21298,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         if (btn) btn.focus();
     };
     window.closeNdtFloorSurveyModal = closeNdtFloorSurveyModal;
-// @@app-part 05-ndt-strength.js sha=d34b3062ed4b — 원본은 app/05-ndt-strength.js (여기 말고 거기서 고칠 것)
+// @@app-part 05-ndt-strength.js sha=c8c0c26ae22a — 원본은 app/05-ndt-strength.js (여기 말고 거기서 고칠 것)
     // --- 콘크리트 강도(반발경도) 추정 엔진 ---
     // 회사에서 쓰던 엑셀(반발경도-고강도포함) 자료를 그대로 옮겼다.
     // 각 행: [R, 0도 보정값, +90도 보정값, +45도 보정값, -45도 보정값, -90도 보정값]
@@ -27328,7 +27329,8 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             // 2026-12-02 이 기기에 받아 둔 층만 센다 — 다른 기기에서 작업한 건물도 0건으로 보일 수 있다
             `· 도면 ${(bldg.floorsList || []).length}개 층 · 결함 ${defectCount}건(이 기기에 받아 둔 층 기준 — 다른 기기에서 넣은 결함은 안 셀 수 있음) · 도면·사진은 휴지통 보관 중에는 그대로 남습니다.\n` +
             `· 약 30일간 보관되며 그 안에 복원할 수 있고, 지나면 도면·결함·사진과 함께 영구 삭제됩니다.` +
-            (sameRoundLeft === 0 ? '\n\n※ 이 회차의 마지막 동입니다. 삭제하면 이 회차가 목록에서 사라집니다.' : '')
+            (sameRoundLeft === 0 ? '\n\n※ 이 회차의 마지막 동입니다. 삭제하면 이 회차가 목록에서 사라집니다.' : ''),
+            { holdMs: 2000 }
         )) return false;
         if (window.moveBuildingToTrash(bldg)) {
             window.showToast(`동 「${label}」${bsaJosaEulReul(label)} 휴지통으로 옮겼습니다. 30일 내 복원 가능`, 'success', 5000);
@@ -27685,7 +27687,8 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             dongHint + '\n\n' +
             `· 약 30일간 보관되며 그 안에 복원할 수 있습니다.\n` +
             `· 다른 회차 데이터는 그대로 둡니다.` +
-            lastRoundHint
+            lastRoundHint,
+            { holdMs: 2000 }
         )) return false;
 
         const memberIds = new Set(members.map((b) => b.id));
@@ -62908,7 +62911,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         }
     }
 
-// @@app-part 13-report-export.js sha=4d1d9b811625 — 원본은 app/13-report-export.js (여기 말고 거기서 고칠 것)
+// @@app-part 13-report-export.js sha=6dea7d0efe11 — 원본은 app/13-report-export.js (여기 말고 거기서 고칠 것)
     // --- REPORT PREVIEW MODAL (Instant Modal Open & Pure White Paper Theme) ---
     window.openReportPreviewModalFunc = async function(opts) {
         const manageLoading = !(opts && opts.skipLoading);
@@ -65957,7 +65960,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
     async function exportHwpxSurveyTableDongs(dongBuildings, homeBldg) {
         const parts = [];
         for (const b of dongBuildings) {
-            if (!(await ensureBuildingFloorsFreshForReport(b, `한글 보고서(${formatDongRowLabel(b)})`))) return;
+            if (!(await ensureBuildingFloorsFreshForReport(b, `한글 보고서(${formatDongRowLabel(b)})`, { strict: true }))) return;
             const one = collectHwpxDongFloors(b);
             parts.push({
                 bldg: b, bldgId: b.id, dongLabel: getBuildingDongLabel(b) || formatDongRowLabel(b),
@@ -66222,7 +66225,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             return;
         }
         // 안 열어 본 층이 빠지거나 옛 값으로 나가지 않게 모든 층을 서버에서 먼저 받는다(2026-09-29)
-        if (!(await ensureBuildingFloorsFreshForReport(bldg, '한글 보고서'))) return;
+        if (!(await ensureBuildingFloorsFreshForReport(bldg, forSummary ? '보고서 요약' : '한글 보고서', { strict: true }))) return;
 
         // "지하 1층"처럼 "지하/지상"과 숫자 사이에 띄어쓰기가 들어간 라벨을 표본 문서와 같은
         // "지하1층" 붙여쓰기 형식으로 맞춘다. 외부 도면이 한 장뿐이면 「외부1」 → 「외부」(여러 동 출력과 같은 함수).
@@ -66737,17 +66740,8 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                 }
                 return t;
             };
-            // 표 칸에 값을 2줄 이상(줄바꿈 \n) 채울 때, 첫 문단을 복제해 다음 줄로 이어붙이는 곳마다
-            // 복제본이 원본과 똑같은 vertpos(보통 0)를 그대로 들고 나가서 여러 줄이 같은 자리에
-            // 겹쳐 보이는 버그가 있었다("변위량" 글자가 사라진 것처럼, 또는 엔터 친 것처럼 보이던 원인).
-            // 문서에서 이미 정상적으로 2줄인 칸들의 규칙(다음 줄 vertpos = 이전 vertpos + vertsize +
-            // spacing)을 그대로 적용해 복제된 줄마다 세로 위치를 다시 계산해준다.
-            const fixClonedParaVertpos = (clonedPara, lineIndex, baseVertsize, baseSpacing) => {
-                const seg = clonedPara.getElementsByTagNameNS(HP_NS, 'lineseg')[0];
-                if (seg) seg.setAttribute('vertpos', String(lineIndex * (baseVertsize + baseSpacing)));
-            };
             // 한글 셀: charPr 자간 속성은 건드리지 않는다(템플릿 값 유지).
-            // 줄바꿈은 BSA.koreanTextWrap(어절·금칙·1.05 버퍼·\\n 보존). 한 문단이면 자간 압축을 막기 위해 문단 분리.
+            // 칸 폭에 맞춘 줄바꿈은 한글이 한다. BSA.koreanTextWrap 은 줄 수 예상과 원래 있던 \\n 보존에 쓴다.
             // 행 높이는 템플릿을 유지하다가 4줄 이상일 때만 내용에 맞게 확장한다.
             const HWPX_CELL_EXPAND_FROM_LINES = 4;
             /** 한글 칸 줄바꿈: js/shared/korean-text-wrap.js (어절·금칙·\\n 보존). */
@@ -66795,22 +66789,25 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             // 1줄로 줄어든 칸의 글자가 위로 뜬 것처럼 보이던 문제 — 한글에서 직접 확인됨).
             const fillCellParas = (subList, paras, rawVal, tc) => {
                 const maxChars = estimateHwpxCellMaxChars(tc, paras);
-                const lines = wrapHwpxCellText(rawVal, maxChars).split('\n');
+                // 줄 수는 행 높이를 정하는 데만 쓴다. 문단은 원래 있던 줄바꿈에서만 나누고, 칸 폭에 맞춘 줄바꿈은 한글에 맡긴다.
+                const lineCount = wrapHwpxCellText(rawVal, maxChars).split('\n').length;
+                const lines = wrapHwpxCellText(rawVal, Number.MAX_SAFE_INTEGER).split('\n');
                 const baseSeg = paras[0].getElementsByTagNameNS(HP_NS, 'lineseg')[0];
                 const baseVertsize = baseSeg ? parseInt(baseSeg.getAttribute('vertsize'), 10) || 0 : 0;
                 const baseSpacing = baseSeg ? parseInt(baseSeg.getAttribute('spacing'), 10) || 0 : 0;
+                // 템플릿 표본 글의 줄 배치 정보(linesegarray)를 지운다. 남아 있으면 한글이 그 줄 수에 새 글을 맞춘다 — 1줄분이면
+                // 긴 글의 자간을 줄여 한 줄에 욱여넣고, 2줄분이면 줄 사이가 두 배로 벌어진다. 없으면 열 때 새로 계산한다(한글 2020 확인).
+                Array.from(paras[0].getElementsByTagNameNS(HP_NS, 'linesegarray')).forEach((arr) => arr.parentNode.removeChild(arr));
                 ensureCellTextNode(paras[0]).textContent = lines[0];
-                if (baseSeg) baseSeg.setAttribute('vertpos', '0');
                 for (let i = paras.length - 1; i >= 1; i--) subList.removeChild(paras[i]);
                 let refNode = paras[0];
                 for (let i = 1; i < lines.length; i++) {
                     const clonedPara = paras[0].cloneNode(true);
                     ensureCellTextNode(clonedPara).textContent = lines[i];
-                    fixClonedParaVertpos(clonedPara, i, baseVertsize, baseSpacing);
                     subList.insertBefore(clonedPara, refNode.nextSibling);
                     refNode = clonedPara;
                 }
-                return { lineCount: lines.length, vertsize: baseVertsize, spacing: baseSpacing };
+                return { lineCount, vertsize: baseVertsize, spacing: baseSpacing };
             };
             // 템플릿 행 높이를 기본으로 유지한다. 줄이거나 미리 키우지 않고,
             // 4줄 이상으로 넘어갈 때만 해당 행(칸들)을 내용 높이에 맞게 확장한다.
@@ -66867,7 +66864,11 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                 const marginTop = marginEl ? (parseInt(marginEl.getAttribute('top'), 10) || 0) : 141;
                 const marginBottom = marginEl ? (parseInt(marginEl.getAttribute('bottom'), 10) || 0) : 141;
                 const firstSeg = paras[0].getElementsByTagNameNS(HP_NS, 'lineseg')[0];
-                if (!firstSeg) return;
+                if (!firstSeg) {
+                    // 줄 배치 정보를 지운 칸(fillCellParas)은 한글이 열 때 다시 배치하므로 정렬 속성만 맞추면 된다.
+                    subList.setAttribute('vertAlign', 'CENTER');
+                    return;
+                }
                 const vertsize = parseInt(firstSeg.getAttribute('vertsize'), 10) || 0;
                 const spacing = parseInt(firstSeg.getAttribute('spacing'), 10) || 0;
                 if (!vertsize) return;
@@ -69617,17 +69618,8 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                 }
                 return t;
             };
-            // 표 칸에 값을 2줄 이상(줄바꿈 \n) 채울 때, 첫 문단을 복제해 다음 줄로 이어붙이는 곳마다
-            // 복제본이 원본과 똑같은 vertpos(보통 0)를 그대로 들고 나가서 여러 줄이 같은 자리에
-            // 겹쳐 보이는 버그가 있었다("변위량" 글자가 사라진 것처럼, 또는 엔터 친 것처럼 보이던 원인).
-            // 문서에서 이미 정상적으로 2줄인 칸들의 규칙(다음 줄 vertpos = 이전 vertpos + vertsize +
-            // spacing)을 그대로 적용해 복제된 줄마다 세로 위치를 다시 계산해준다.
-            const fixClonedParaVertpos = (clonedPara, lineIndex, baseVertsize, baseSpacing) => {
-                const seg = clonedPara.getElementsByTagNameNS(HP_NS, 'lineseg')[0];
-                if (seg) seg.setAttribute('vertpos', String(lineIndex * (baseVertsize + baseSpacing)));
-            };
             // 한글 셀: charPr 자간 속성은 건드리지 않는다(템플릿 값 유지).
-            // 줄바꿈은 BSA.koreanTextWrap(어절·금칙·1.05 버퍼·\\n 보존). 한 문단이면 자간 압축을 막기 위해 문단 분리.
+            // 칸 폭에 맞춘 줄바꿈은 한글이 한다. BSA.koreanTextWrap 은 줄 수 예상과 원래 있던 \\n 보존에 쓴다.
             // 행 높이는 템플릿을 유지하다가 4줄 이상일 때만 내용에 맞게 확장한다.
             const HWPX_CELL_EXPAND_FROM_LINES = 4;
             /** 한글 칸 줄바꿈: js/shared/korean-text-wrap.js (어절·금칙·\\n 보존). */
@@ -69675,22 +69667,25 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             // minMaxChars: 이미 칸 폭에 맞춰 나눈 줄(위치 칸 행·열)을 공용 래퍼가 다시 쪼개지 않게 하는 최소 폭
             const fillCellParas = (subList, paras, rawVal, tc, minMaxChars) => {
                 const maxChars = Math.max(estimateHwpxCellMaxChars(tc, paras), Number(minMaxChars) || 0);
-                const lines = wrapHwpxCellText(rawVal, maxChars).split('\n');
+                // 줄 수는 행 높이를 정하는 데만 쓴다. 문단은 원래 있던 줄바꿈에서만 나누고, 칸 폭에 맞춘 줄바꿈은 한글에 맡긴다.
+                const lineCount = wrapHwpxCellText(rawVal, maxChars).split('\n').length;
+                const lines = wrapHwpxCellText(rawVal, Number.MAX_SAFE_INTEGER).split('\n');
                 const baseSeg = paras[0].getElementsByTagNameNS(HP_NS, 'lineseg')[0];
                 const baseVertsize = baseSeg ? parseInt(baseSeg.getAttribute('vertsize'), 10) || 0 : 0;
                 const baseSpacing = baseSeg ? parseInt(baseSeg.getAttribute('spacing'), 10) || 0 : 0;
+                // 템플릿 표본 글의 줄 배치 정보(linesegarray)를 지운다. 남아 있으면 한글이 그 줄 수에 새 글을 맞춘다 — 1줄분이면
+                // 긴 글의 자간을 줄여 한 줄에 욱여넣고, 2줄분이면 줄 사이가 두 배로 벌어진다. 없으면 열 때 새로 계산한다(한글 2020 확인).
+                Array.from(paras[0].getElementsByTagNameNS(HP_NS, 'linesegarray')).forEach((arr) => arr.parentNode.removeChild(arr));
                 ensureCellTextNode(paras[0]).textContent = lines[0];
-                if (baseSeg) baseSeg.setAttribute('vertpos', '0');
                 for (let i = paras.length - 1; i >= 1; i--) subList.removeChild(paras[i]);
                 let refNode = paras[0];
                 for (let i = 1; i < lines.length; i++) {
                     const clonedPara = paras[0].cloneNode(true);
                     ensureCellTextNode(clonedPara).textContent = lines[i];
-                    fixClonedParaVertpos(clonedPara, i, baseVertsize, baseSpacing);
                     subList.insertBefore(clonedPara, refNode.nextSibling);
                     refNode = clonedPara;
                 }
-                return { lineCount: lines.length, vertsize: baseVertsize, spacing: baseSpacing };
+                return { lineCount, vertsize: baseVertsize, spacing: baseSpacing };
             };
             // 템플릿 행 높이를 기본으로 유지한다. 줄이거나 미리 키우지 않고,
             // 4줄 이상으로 넘어갈 때만 해당 행(칸들)을 내용 높이에 맞게 확장한다.
@@ -69747,7 +69742,11 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                 const marginTop = marginEl ? (parseInt(marginEl.getAttribute('top'), 10) || 0) : 141;
                 const marginBottom = marginEl ? (parseInt(marginEl.getAttribute('bottom'), 10) || 0) : 141;
                 const firstSeg = paras[0].getElementsByTagNameNS(HP_NS, 'lineseg')[0];
-                if (!firstSeg) return;
+                if (!firstSeg) {
+                    // 줄 배치 정보를 지운 칸(fillCellParas)은 한글이 열 때 다시 배치하므로 정렬 속성만 맞추면 된다.
+                    subList.setAttribute('vertAlign', 'CENTER');
+                    return;
+                }
                 const vertsize = parseInt(firstSeg.getAttribute('vertsize'), 10) || 0;
                 const spacing = parseInt(firstSeg.getAttribute('spacing'), 10) || 0;
                 if (!vertsize) return;
@@ -74602,7 +74601,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         e.preventDefault();
         toggleShortcutHelp();
     });
-// @@app-part 15-firebase-sync.js sha=8db9c327f020 — 원본은 app/15-firebase-sync.js (여기 말고 거기서 고칠 것)
+// @@app-part 15-firebase-sync.js sha=60b16bdbc4f3 — 원본은 app/15-firebase-sync.js (여기 말고 거기서 고칠 것)
     // ==========================================================================
     // 🌐 FIREBASE REALTIME SYNC ENGINE (구글 파이어베이스 실시간 1초 동기화)
     // ==========================================================================
@@ -75125,13 +75124,30 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         if (navigator.onLine === false) return;
         const go = async () => {
             try {
+                // 2026-12-22: index.html?ping= 은 sw.js 가 가로채 3초 초과 시 구버전 캐시를 200으로 답하고
+                // 15초 차단을 켜 버려 새로고침해도 구버전에 갇혔다. 캐시하지 않는 web-version.json 으로 연결만 확인한다.
                 const ctl = typeof AbortController === 'function' ? new AbortController() : null;
                 const tm = ctl ? setTimeout(() => ctl.abort(), 6000) : null;
-                const r = await fetch('index.html?ping=' + Date.now(), { cache: 'no-store', signal: ctl ? ctl.signal : undefined });
+                const r = await fetch('web-version.json?ping=' + Date.now(), { cache: 'no-store', signal: ctl ? ctl.signal : undefined });
                 if (tm) clearTimeout(tm);
                 if (!r || !r.ok) return;
             } catch (_) { return; }
             if (navigator.onLine === false) return;
+            try {
+                if (navigator.serviceWorker && navigator.serviceWorker.controller) {
+                    navigator.serviceWorker.controller.postMessage({ type: 'CLEAR_HOST_DOWN' });
+                }
+                if (navigator.serviceWorker && typeof navigator.serviceWorker.getRegistration === 'function') {
+                    await Promise.race([
+                        navigator.serviceWorker.getRegistration().then((reg) => {
+                            if (!reg) return;
+                            if (reg.waiting) reg.waiting.postMessage({ type: 'SKIP_WAITING' });
+                            return reg.update().catch(() => {});
+                        }),
+                        new Promise((resolve) => setTimeout(resolve, 1500))
+                    ]).catch(() => {});
+                }
+            } catch (_) { /* ignore */ }
             try { sessionStorage.removeItem('bsa_web_sha'); } catch (_) { /* ignore */ }
             const url = new URL(window.location.href);
             url.searchParams.set('_r', String(Date.now()));
@@ -83449,7 +83465,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         }
     };
 
-// @@app-part 16-backup-auth-init.js sha=826e4e2dd0bd — 원본은 app/16-backup-auth-init.js (여기 말고 거기서 고칠 것)
+// @@app-part 16-backup-auth-init.js sha=3a14b720f3be — 원본은 app/16-backup-auth-init.js (여기 말고 거기서 고칠 것)
     // ==========================================================================
     // 건물 백업(체크포인트) — 2026-09-27
     // safety_app/{회사}/buildingCheckpoints/{id}          요약 + 이 백업이 쓰는 사진 id(photoIds)
@@ -83504,9 +83520,10 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
     /** 층을 동시에 받는 수. 한 층씩 받으면 층이 많은 건물에서 기다리는 시간이 그대로 쌓인다 */
     const FLOOR_READ_CONCURRENCY = 4;
 
-    async function readFloorBundleStrict(bldg, floorCode) {
+    async function readFloorBundleStrict(bldg, floorCode, opts) {
+        const force = !!(opts && opts.force);
         const memoKey = `${bldg && bldg.id}_${floorCode}`;
-        const memo = _floorBundleMemo && _floorBundleMemo.get(memoKey);
+        const memo = !force && _floorBundleMemo && _floorBundleMemo.get(memoKey);
         if (memo && Date.now() - memo.at < FLOOR_BUNDLE_MEMO_MS) return memo.bundle;
         const ref = getFloorScopeRef(bldg, floorCode);
         if (!ref) throw new Error('로그인 상태를 확인해 주세요.');
@@ -83567,21 +83584,35 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             return { ok: true, skipped: 'recent', failed: [] };
         }
         // 동기화가 도는 중이면 잠깐 기다린다 — 같은 층을 동시에 합치지 않게
-        for (let i = 0; i < 10 && (_syncInFlight || isRemoteSyncing); i++) {
+        const maxWaitLoops = o.strict ? 30 : 10;
+        for (let i = 0; i < maxWaitLoops && (_syncInFlight || isRemoteSyncing); i++) {
             await new Promise((r) => setTimeout(r, 500));
         }
-        const failed = [];
+        let failed = [];
         let merged = 0;
         // 2026-12-06 회차 보관: 보관할 때 내린 층(층 목록에 없는 층 포함)도 받는다
-        const codesAll = Array.from(new Set(buildingFloorCodesForBackup(bldg).concat(
-            typeof archivedFloorCodesOf === 'function' ? archivedFloorCodesOf(bldg.id) : [])));
+        const codeSet = new Set(buildingFloorCodesForBackup(bldg).concat(
+            typeof archivedFloorCodesOf === 'function' ? archivedFloorCodesOf(bldg.id) : []));
+        if (typeof window.getBuildingAvailableFloors === 'function') {
+            (window.getBuildingAvailableFloors(bldg) || []).forEach((f) => {
+                const fc = f && (typeof f === 'object' ? f.floorCode : f);
+                if (fc) codeSet.add(fc);
+            });
+        }
+        if (typeof listNdtFloorCodesForBuilding === 'function') {
+            (listNdtFloorCodesForBuilding(bldg.id) || []).forEach((fc) => {
+                if (fc) codeSet.add(fc);
+            });
+        }
+        codeSet.delete('ROUND_SKETCH_MEMO');
+        const codesAll = Array.from(codeSet);
         // 2026-10-20 회차 손글씨 메모 자리도 같이 받는다(층 목록에는 안 넣음)
         if (typeof pullRoundSketchMemos === 'function') { try { await pullRoundSketchMemos(bldg); } catch (_e) { /* 메모만 실패 */ } }
         let codeDone = 0;
         const tellProgress = (n) => { if (typeof o.onProgress === 'function') { try { o.onProgress(n, codesAll.length); } catch (_e) { /* ignore */ } } };
         await runPool(codesAll, FLOOR_READ_CONCURRENCY, async (code) => {
             try {
-                const bundle = await readFloorBundleStrict(bldg, code);
+                const bundle = await readFloorBundleStrict(bldg, code, { force: !!o.force });
                 if (bundle) {
                     mergeFloorBundleIntoState(bldg, code, bundle);   // 합치기는 동기라 층끼리 안 섞인다
                     merged++;
@@ -83592,6 +83623,28 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             }
             tellProgress(++codeDone);
         });
+        const maxRetries = Math.max(0, Number(o.retries) || 0);
+        for (let attempt = 0; attempt < maxRetries && failed.length > 0; attempt++) {
+            const retryTargets = failed.slice();
+            const nextFailed = [];
+            if (typeof o.onRetry === 'function') {
+                try { o.onRetry(attempt + 1, retryTargets.length); } catch (_e) { /* ignore */ }
+            }
+            await new Promise((r) => setTimeout(r, 600 * (attempt + 1)));
+            await runPool(retryTargets, 2, async (code) => {
+                try {
+                    const bundle = await readFloorBundleStrict(bldg, code, { force: true });
+                    if (bundle) {
+                        mergeFloorBundleIntoState(bldg, code, bundle);
+                        merged++;
+                    }
+                } catch (e) {
+                    console.warn(`[전 층 받기 재시도 ${attempt + 1}] ${code} 층을 받지 못함:`, e);
+                    nextFailed.push(code);
+                }
+            });
+            failed = nextFailed;
+        }
         tellProgress(codesAll.length);
         if (merged && typeof saveStateToLocalStorage === 'function') saveStateToLocalStorage();
         if (!failed.length) {
@@ -84793,7 +84846,52 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         return '를';
     }
 
-    async function ensureBuildingFloorsFreshForReport(bldg, reportLabel) {
+    async function ensureBuildingFloorsFreshForReport(bldg, reportLabel, opts) {
+        const strict = !!(opts && opts.strict);
+        const label = (code) => {
+            try { return stripFloorCodeSuffix(window.getFloorLabelFromCode(code, bldg)) || code; } catch (_e) { return code; }
+        };
+        if (strict) {
+            let res;
+            if (typeof window.showLoading === 'function') {
+                window.showLoading(`${reportLabel}: 전체 층 최신 데이터 받는 중…`);
+            }
+            try {
+                res = await refreshBuildingFloorsFromServer(bldg, {
+                    force: true,
+                    retries: 2,
+                    onProgress: (done, total) => {
+                        if (typeof window.updateLoadingText === 'function') {
+                            window.updateLoadingText(`${reportLabel}: 전체 층 받는 중… (${done}/${total}층)`);
+                        }
+                    },
+                    onRetry: (attempt, left) => {
+                        if (typeof window.updateLoadingText === 'function') {
+                            window.updateLoadingText(`${reportLabel}: 못 받은 ${left}개 층 다시 받는 중… (${attempt}/2)`);
+                        }
+                    }
+                });
+            } catch (e) {
+                res = { ok: false, skipped: null, failed: ['?'] };
+            } finally {
+                if (typeof window.hideLoading === 'function') window.hideLoading();
+            }
+            if (res.ok || (res.skipped === 'nologin' && !window.state.companyId)) return true;
+            let msg;
+            if (res.skipped === 'offline') {
+                msg = '인터넷(서버)에 연결되지 않아 전체 층 데이터를 받을 수 없습니다.\n전체 층이 모두 받아져야 한글 파일을 만들 수 있습니다.\n연결을 확인한 뒤 다시 시도해 주세요.';
+            } else if (res.skipped === 'nologin' || res.skipped === 'nobuilding') {
+                msg = '서버 연결이 아직 준비되지 않아 전체 층 데이터를 받지 못했습니다.\n잠시 후 다시 시도해 주세요.';
+            } else {
+                msg = `다음 층 데이터를 서버에서 받지 못해 한글 파일을 만들지 않았습니다:\n${res.failed.map(label).join(', ')}\n\n전체 층이 모두 받아져야 한글 출력이 가능합니다.\n잠시 후 다시 시도해 주세요.`;
+            }
+            if (typeof window.appAlert === 'function') {
+                await window.appAlert(msg, { title: '전체 층 데이터 미수신' });
+            } else if (typeof window.showToast === 'function') {
+                window.showToast(msg, 'error', 6000);
+            }
+            return false;
+        }
         if (typeof window.updateLoadingText === 'function') window.updateLoadingText('모든 층 최신 데이터 받는 중…');
         let res;
         try {
@@ -84802,9 +84900,6 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             res = { ok: false, skipped: null, failed: ['?'] };
         }
         if (res.ok || res.skipped === 'nologin' || res.skipped === 'nobuilding') return true;
-        const label = (code) => {
-            try { return stripFloorCodeSuffix(window.getFloorLabelFromCode(code, bldg)) || code; } catch (_e) { return code; }
-        };
         const why = res.skipped === 'offline'
             ? '인터넷이 연결되지 않아 다른 기기가 올린 최신 데이터를 받지 못했습니다.'
             : `다음 층을 서버에서 받지 못했습니다: ${res.failed.map(label).join(', ')}`;

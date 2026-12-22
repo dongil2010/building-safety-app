@@ -36,7 +36,7 @@ assert.ok(!/(?<![\w.])window\.confirm\(/.test(app.replace('return Promise.resolv
 assert.ok(!/(?<![\w.])(window\.)?prompt\(/.test(app), '기본 prompt 직접 호출 없음');
 
 // confirmDelete = Promise, 위험 표시
-assert.ok(/window\.confirmDelete = function\(message\) \{[\s\S]{0,300}appDialog\.confirm\(msg, \{ title: '삭제 확인', okText: '삭제', danger: true \}\)/.test(app));
+assert.ok(/window\.confirmDelete = function\(message(?:,\s*opts)?\) \{[\s\S]{0,300}appDialog\.confirm\(msg,\s*(?:Object\.assign\()?\s*\{ title: '삭제 확인', okText: '삭제', danger: true \}/.test(app));
 // 뒤로가기 = 창 취소
 assert.ok(/function handleAppBackPress\(\) \{\s*\/\/[^\n]*\n\s*if \(window\.appDialog && window\.appDialog\.isOpen\(\)\) \{\s*window\.appDialog\.cancel\(\);\s*return true;/.test(app));
 // 결함 창: 확인 창 누르기로 닫히지 않음

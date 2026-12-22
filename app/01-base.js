@@ -389,10 +389,10 @@ document.addEventListener('DOMContentLoaded', () => {
      * 삭제 전 확인 팝업 — 작업창 전역에서 동일하게 사용.
      * 2026-09-29: 기본 confirm 창 대신 앱 창(js/shared/app-dialog.js). Promise<boolean> — 반드시 await 로 쓴다.
      */
-    window.confirmDelete = function(message) {
+    window.confirmDelete = function(message, opts) {
         const msg = (message && String(message).trim()) || '정말 삭제하시겠습니까?';
         if (window.appDialog && typeof window.appDialog.confirm === 'function') {
-            return window.appDialog.confirm(msg, { title: '삭제 확인', okText: '삭제', danger: true });
+            return window.appDialog.confirm(msg, Object.assign({ title: '삭제 확인', okText: '삭제', danger: true }, opts || {}));
         }
         return Promise.resolve(window.confirm(msg));
     };
@@ -1930,7 +1930,8 @@ document.addEventListener('DOMContentLoaded', () => {
             if (!(window.BSA && window.BSA.dxfView && typeof window.BSA.dxfView.ensureModel === 'function')) return Promise.resolve();
             return window.BSA.dxfView.ensureModel(`${bldg.id}_${floorCode}`, pdfUrl).then((model) => {
                 const changed = noteFloorDxfView(bldg.id, floorCode, !!model);
-                if (model) markFloorDxf(bldg, floorCode); // 현장에 기억(서버로 올라가 다른 기기도 바로 안다)
+                // 예전에 PDF로 올린 도면을 벡터로 읽은 경우(_legacyPdf)는 「DXF로 올린 층」 표시를 현장에 남기지 않는다(서버로 올라가 다른 기기·옛 버전에 영향이 없게)
+                if (model && !model._legacyPdf) markFloorDxf(bldg, floorCode); // 현장에 기억(서버로 올라가 다른 기기도 바로 안다)
                 if (model && stillHere() && typeof drawCanvas === 'function') drawCanvas();
                 // DXF인 줄 알고 확대용 그림을 건너뛰었는데 아니었다(일반 PDF로 바뀜) → 다시 고른다
                 if (!model && changed && stillHere() && typeof scheduleFloorDrawingTierSync === 'function') scheduleFloorDrawingTierSync();
@@ -4984,7 +4985,7 @@ document.addEventListener('DOMContentLoaded', () => {
                     return;
                 }
                 if (action === 'purge') {
-                    if (!await window.confirmDelete(`'${bldg.name}'을(를) 영구 삭제할까요?\n도면·결함·첨부파일이 삭제되며 복구할 수 없습니다.`)) return;
+                    if (!await window.confirmDelete(`'${bldg.name}'을(를) 영구 삭제할까요?\n도면·결함·첨부파일이 삭제되며 복구할 수 없습니다.`, { holdMs: 2000 })) return;
                     await window.permanentlyDeleteBuilding(bldg);
                     window.renderBuildingTrashModal();
                 }

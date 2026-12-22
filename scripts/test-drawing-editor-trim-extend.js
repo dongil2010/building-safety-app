@@ -84,6 +84,6 @@ const src = fs.readFileSync(path.join(__dirname, '..', 'js', 'shared', 'drawing-
 assert(/e\.code === 'KeyR' && seqHit\('KeyT'\)\) startTrimExtend\('trim'\)/.test(src), 'T→R 트림');
 assert(/e\.code === 'KeyX' && seqHit\('KeyE'\)\) startTrimExtend\('extend'\)/.test(src), 'E→X 연장');
 assert(/id: 'trim', label: '트림'/.test(src) && /id: 'extend', label: '연장'/.test(src), '팔레트 버튼');
-assert(/S\.cadOp\.phase === 'pick'\) \{\s*trimExtendClick\(p\)/.test(src), '누르면 바로 실행');
+assert(/S\.cadOp\.phase === 'pick'\) \{\s*trimExtendClick\(p/.test(src), '누르면 바로 실행');
 
 console.log('test-drawing-editor-trim-extend: ok');

@@ -91,7 +91,7 @@ function device(opts) {
 
     // 연결: 한글·PDF 보고서 만들기 전, 통계 탭에 들어올 때
     const hwpx = extractFunction(app, 'window.exportHwpxSurveyTable = async function(');
-    assert.ok(/await ensureBuildingFloorsFreshForReport\(bldg, '한글 보고서'\)/.test(hwpx), '한글 보고서 전에 모든 층');
+    assert.ok(/await ensureBuildingFloorsFreshForReport\(bldg,\s*[^,]+,\s*\{\s*strict:\s*true\s*\}\)/.test(hwpx), '한글 보고서 전에 모든 층');
     const preview = extractFunction(app, 'window.openReportPreviewModalFunc = async function(');
     assert.ok(/ensureBuildingFloorsFreshForReport\(window\.state\.currentBuilding, 'PDF 보고서'\)/.test(preview), 'PDF 보고서 전에 모든 층');
     const pdf = extractFunction(app, 'window.exportPDF = async function(');

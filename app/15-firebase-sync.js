@@ -44,6 +44,11 @@
             ? SA.storagePathFloorDrawingPdf(companyId, buildingId, floorCode, scope)
             : '';
     }
+    function storagePathFloorDrawingDxf(companyId, buildingId, floorCode, scope) {
+        return typeof SA.storagePathFloorDrawingDxf === 'function'
+            ? SA.storagePathFloorDrawingDxf(companyId, buildingId, floorCode, scope)
+            : '';
+    }
     function storagePathFloorDrawingTier(companyId, buildingId, floorCode, dim, contentType, scope) {
         return typeof SA.storagePathFloorDrawingTier === 'function'
             ? SA.storagePathFloorDrawingTier(companyId, buildingId, floorCode, dim, contentType, scope)
@@ -516,13 +521,30 @@
         if (navigator.onLine === false) return;
         const go = async () => {
             try {
+                // 2026-12-22: index.html?ping= 은 sw.js 가 가로채 3초 초과 시 구버전 캐시를 200으로 답하고
+                // 15초 차단을 켜 버려 새로고침해도 구버전에 갇혔다. 캐시하지 않는 web-version.json 으로 연결만 확인한다.
                 const ctl = typeof AbortController === 'function' ? new AbortController() : null;
                 const tm = ctl ? setTimeout(() => ctl.abort(), 6000) : null;
-                const r = await fetch('index.html?ping=' + Date.now(), { cache: 'no-store', signal: ctl ? ctl.signal : undefined });
+                const r = await fetch('web-version.json?ping=' + Date.now(), { cache: 'no-store', signal: ctl ? ctl.signal : undefined });
                 if (tm) clearTimeout(tm);
                 if (!r || !r.ok) return;
             } catch (_) { return; }
             if (navigator.onLine === false) return;
+            try {
+                if (navigator.serviceWorker && navigator.serviceWorker.controller) {
+                    navigator.serviceWorker.controller.postMessage({ type: 'CLEAR_HOST_DOWN' });
+                }
+                if (navigator.serviceWorker && typeof navigator.serviceWorker.getRegistration === 'function') {
+                    await Promise.race([
+                        navigator.serviceWorker.getRegistration().then((reg) => {
+                            if (!reg) return;
+                            if (reg.waiting) reg.waiting.postMessage({ type: 'SKIP_WAITING' });
+                            return reg.update().catch(() => {});
+                        }),
+                        new Promise((resolve) => setTimeout(resolve, 1500))
+                    ]).catch(() => {});
+                }
+            } catch (_) { /* ignore */ }
             try { sessionStorage.removeItem('bsa_web_sha'); } catch (_) { /* ignore */ }
             const url = new URL(window.location.href);
             url.searchParams.set('_r', String(Date.now()));
@@ -696,7 +718,8 @@
     const AUTO_LOGIN_KEY = 'bsa_auto_login';
 
     function isAutoLoginOn() {
-        try { return localStorage.getItem(AUTO_LOGIN_KEY) === '1'; } catch (_e) { return false; }
+        // 기본값은 켬: 사용자가 직접 끈 경우('0')에만 꺼진다. 예전엔 직접 켜야만 로그인 정보가 기기에 저장돼, 앱을 껐다 켜면 매번 로그인해야 했다
+        try { return localStorage.getItem(AUTO_LOGIN_KEY) !== '0'; } catch (_e) { return true; }
     }
 
     function syncAutoLoginButtons() {

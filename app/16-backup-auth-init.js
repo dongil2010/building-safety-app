@@ -53,9 +53,10 @@
     /** 층을 동시에 받는 수. 한 층씩 받으면 층이 많은 건물에서 기다리는 시간이 그대로 쌓인다 */
     const FLOOR_READ_CONCURRENCY = 4;
 
-    async function readFloorBundleStrict(bldg, floorCode) {
+    async function readFloorBundleStrict(bldg, floorCode, opts) {
+        const force = !!(opts && opts.force);
         const memoKey = `${bldg && bldg.id}_${floorCode}`;
-        const memo = _floorBundleMemo && _floorBundleMemo.get(memoKey);
+        const memo = !force && _floorBundleMemo && _floorBundleMemo.get(memoKey);
         if (memo && Date.now() - memo.at < FLOOR_BUNDLE_MEMO_MS) return memo.bundle;
         const ref = getFloorScopeRef(bldg, floorCode);
         if (!ref) throw new Error('로그인 상태를 확인해 주세요.');
@@ -116,21 +117,35 @@
             return { ok: true, skipped: 'recent', failed: [] };
         }
         // 동기화가 도는 중이면 잠깐 기다린다 — 같은 층을 동시에 합치지 않게
-        for (let i = 0; i < 10 && (_syncInFlight || isRemoteSyncing); i++) {
+        const maxWaitLoops = o.strict ? 30 : 10;
+        for (let i = 0; i < maxWaitLoops && (_syncInFlight || isRemoteSyncing); i++) {
             await new Promise((r) => setTimeout(r, 500));
         }
-        const failed = [];
+        let failed = [];
         let merged = 0;
         // 2026-12-06 회차 보관: 보관할 때 내린 층(층 목록에 없는 층 포함)도 받는다
-        const codesAll = Array.from(new Set(buildingFloorCodesForBackup(bldg).concat(
-            typeof archivedFloorCodesOf === 'function' ? archivedFloorCodesOf(bldg.id) : [])));
+        const codeSet = new Set(buildingFloorCodesForBackup(bldg).concat(
+            typeof archivedFloorCodesOf === 'function' ? archivedFloorCodesOf(bldg.id) : []));
+        if (typeof window.getBuildingAvailableFloors === 'function') {
+            (window.getBuildingAvailableFloors(bldg) || []).forEach((f) => {
+                const fc = f && (typeof f === 'object' ? f.floorCode : f);
+                if (fc) codeSet.add(fc);
+            });
+        }
+        if (typeof listNdtFloorCodesForBuilding === 'function') {
+            (listNdtFloorCodesForBuilding(bldg.id) || []).forEach((fc) => {
+                if (fc) codeSet.add(fc);
+            });
+        }
+        codeSet.delete('ROUND_SKETCH_MEMO');
+        const codesAll = Array.from(codeSet);
         // 2026-10-20 회차 손글씨 메모 자리도 같이 받는다(층 목록에는 안 넣음)
         if (typeof pullRoundSketchMemos === 'function') { try { await pullRoundSketchMemos(bldg); } catch (_e) { /* 메모만 실패 */ } }
         let codeDone = 0;
         const tellProgress = (n) => { if (typeof o.onProgress === 'function') { try { o.onProgress(n, codesAll.length); } catch (_e) { /* ignore */ } } };
         await runPool(codesAll, FLOOR_READ_CONCURRENCY, async (code) => {
             try {
-                const bundle = await readFloorBundleStrict(bldg, code);
+                const bundle = await readFloorBundleStrict(bldg, code, { force: !!o.force });
                 if (bundle) {
                     mergeFloorBundleIntoState(bldg, code, bundle);   // 합치기는 동기라 층끼리 안 섞인다
                     merged++;
@@ -141,6 +156,28 @@
             }
             tellProgress(++codeDone);
         });
+        const maxRetries = Math.max(0, Number(o.retries) || 0);
+        for (let attempt = 0; attempt < maxRetries && failed.length > 0; attempt++) {
+            const retryTargets = failed.slice();
+            const nextFailed = [];
+            if (typeof o.onRetry === 'function') {
+                try { o.onRetry(attempt + 1, retryTargets.length); } catch (_e) { /* ignore */ }
+            }
+            await new Promise((r) => setTimeout(r, 600 * (attempt + 1)));
+            await runPool(retryTargets, 2, async (code) => {
+                try {
+                    const bundle = await readFloorBundleStrict(bldg, code, { force: true });
+                    if (bundle) {
+                        mergeFloorBundleIntoState(bldg, code, bundle);
+                        merged++;
+                    }
+                } catch (e) {
+                    console.warn(`[전 층 받기 재시도 ${attempt + 1}] ${code} 층을 받지 못함:`, e);
+                    nextFailed.push(code);
+                }
+            });
+            failed = nextFailed;
+        }
         tellProgress(codesAll.length);
         if (merged && typeof saveStateToLocalStorage === 'function') saveStateToLocalStorage();
         if (!failed.length) {
@@ -1148,7 +1185,7 @@
                     ${running ? `<div class="bsp-bar op-sync-dl" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct}"><span style="width:${pct}%"></span></div>` : ''}
                     <div class="op-sync-body">${syncMissingPhotosHtml(b.id)}${bsum ? sp.renderPanelHtml(bsum, syncProgressFloorLabel) : ''}</div>
                     <div class="op-sync-actions">
-                        <button type="button" class="btn btn-outline btn-sm" data-op-sync-retry="${idq}"${(bsum && bsum.pending && online) ? '' : ' disabled'}><i class="fa-solid fa-cloud-arrow-up"></i> 지금 다시 올리기</button>
+                        <button type="button" class="btn btn-outline btn-sm" data-op-sync-retry="${idq}"${(online && ((bsum && bsum.pending) || (typeof isSyncParked === 'function' && isSyncParked()))) ? '' : ' disabled'}><i class="fa-solid fa-cloud-arrow-up"></i> 지금 다시 올리기</button>
                         <button type="button" class="btn btn-outline btn-sm" data-op-sync-pushall="${idq}"${(online && countLocalFloorsWithContent(b.id) > 0) ? '' : ' disabled'} title="이 기기에 있는 이 동의 결함·비파괴를 층마다 전부 서버에 다시 올립니다(다른 기기에서 받았는데 내용이 없을 때)"><i class="fa-solid fa-upload"></i> 이 기기 자료 전부 올리기</button>
                         <button type="button" class="btn btn-primary btn-sm" data-op-sync-refresh="${idq}"${(!running && online) ? '' : ' disabled'}><i class="fa-solid fa-cloud-arrow-down"></i> 최신으로 다시 받기</button>
                     </div>
@@ -1342,7 +1379,52 @@
         return '를';
     }
 
-    async function ensureBuildingFloorsFreshForReport(bldg, reportLabel) {
+    async function ensureBuildingFloorsFreshForReport(bldg, reportLabel, opts) {
+        const strict = !!(opts && opts.strict);
+        const label = (code) => {
+            try { return stripFloorCodeSuffix(window.getFloorLabelFromCode(code, bldg)) || code; } catch (_e) { return code; }
+        };
+        if (strict) {
+            let res;
+            if (typeof window.showLoading === 'function') {
+                window.showLoading(`${reportLabel}: 전체 층 최신 데이터 받는 중…`);
+            }
+            try {
+                res = await refreshBuildingFloorsFromServer(bldg, {
+                    force: true,
+                    retries: 2,
+                    onProgress: (done, total) => {
+                        if (typeof window.updateLoadingText === 'function') {
+                            window.updateLoadingText(`${reportLabel}: 전체 층 받는 중… (${done}/${total}층)`);
+                        }
+                    },
+                    onRetry: (attempt, left) => {
+                        if (typeof window.updateLoadingText === 'function') {
+                            window.updateLoadingText(`${reportLabel}: 못 받은 ${left}개 층 다시 받는 중… (${attempt}/2)`);
+                        }
+                    }
+                });
+            } catch (e) {
+                res = { ok: false, skipped: null, failed: ['?'] };
+            } finally {
+                if (typeof window.hideLoading === 'function') window.hideLoading();
+            }
+            if (res.ok || (res.skipped === 'nologin' && !window.state.companyId)) return true;
+            let msg;
+            if (res.skipped === 'offline') {
+                msg = '인터넷(서버)에 연결되지 않아 전체 층 데이터를 받을 수 없습니다.\n전체 층이 모두 받아져야 한글 파일을 만들 수 있습니다.\n연결을 확인한 뒤 다시 시도해 주세요.';
+            } else if (res.skipped === 'nologin' || res.skipped === 'nobuilding') {
+                msg = '서버 연결이 아직 준비되지 않아 전체 층 데이터를 받지 못했습니다.\n잠시 후 다시 시도해 주세요.';
+            } else {
+                msg = `다음 층 데이터를 서버에서 받지 못해 한글 파일을 만들지 않았습니다:\n${res.failed.map(label).join(', ')}\n\n전체 층이 모두 받아져야 한글 출력이 가능합니다.\n잠시 후 다시 시도해 주세요.`;
+            }
+            if (typeof window.appAlert === 'function') {
+                await window.appAlert(msg, { title: '전체 층 데이터 미수신' });
+            } else if (typeof window.showToast === 'function') {
+                window.showToast(msg, 'error', 6000);
+            }
+            return false;
+        }
         if (typeof window.updateLoadingText === 'function') window.updateLoadingText('모든 층 최신 데이터 받는 중…');
         let res;
         try {
@@ -1351,9 +1433,6 @@
             res = { ok: false, skipped: null, failed: ['?'] };
         }
         if (res.ok || res.skipped === 'nologin' || res.skipped === 'nobuilding') return true;
-        const label = (code) => {
-            try { return stripFloorCodeSuffix(window.getFloorLabelFromCode(code, bldg)) || code; } catch (_e) { return code; }
-        };
         const why = res.skipped === 'offline'
             ? '인터넷이 연결되지 않아 다른 기기가 올린 최신 데이터를 받지 못했습니다.'
             : `다음 층을 서버에서 받지 못했습니다: ${res.failed.map(label).join(', ')}`;
@@ -2875,6 +2954,40 @@
             if (e && e.code === 'newer-drawing' && !floorDrawingDrawnAt(docId)) { window._cloudSyncedPdfKeys?.add(docId); return true; }
             console.warn('PDF 원본 서버 업로드 실패:', e);
             _drawingUploadFails++;
+            return false;
+        }
+    }
+
+    async function uploadFloorDrawingDxf(buildingId, floorCode, dxfFile) {
+        if (!db || !window.state.companyId || !dxfFile) return false;
+        if (!USE_FIREBASE_STORAGE_FOR_DRAWINGS || !getFirebaseStorage()) return false;
+        const docId = `${buildingId}_${floorCode}`;
+        const docRef = db.collection('safety_app').doc(getCompanyDocId()).collection('floorDrawingDxfs').doc(docId);
+        try {
+            const scope = storageScopeForBuildingId(buildingId);
+            const rawPath = storagePathFloorDrawingDxf(getCompanyDocId(), buildingId, floorCode, scope);
+            if (!rawPath) return false;
+            const targetPath = withUploadVersionSuffix(rawPath);
+            let previousStoragePath = null;
+            try {
+                const prevSnap = await docRef.get();
+                if (prevSnap.exists) previousStoragePath = storagePathFromSnapData(prevSnap.data() || {});
+            } catch (_e) { /* ignore */ }
+            const uploaded = await uploadBlobToFirebaseStorage(targetPath, dxfFile, 'application/dxf');
+            await writeFirestoreStorageMeta(docRef, uploaded, {
+                drawnAt: floorDrawingDrawnAt(docId) || Date.now(),
+                buildingId,
+                floorCode,
+                site: scope.site,
+                round: scope.round,
+                originalName: String(dxfFile.name || '')
+            });
+            if (previousStoragePath && uploaded.storagePath && previousStoragePath !== uploaded.storagePath) {
+                await deleteFirebaseStoragePath(previousStoragePath);
+            }
+            return true;
+        } catch (e) {
+            console.warn('DXF 원본 서버 업로드 실패:', e);
             return false;
         }
     }

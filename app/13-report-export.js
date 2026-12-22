@@ -3047,7 +3047,7 @@
     async function exportHwpxSurveyTableDongs(dongBuildings, homeBldg) {
         const parts = [];
         for (const b of dongBuildings) {
-            if (!(await ensureBuildingFloorsFreshForReport(b, `한글 보고서(${formatDongRowLabel(b)})`))) return;
+            if (!(await ensureBuildingFloorsFreshForReport(b, `한글 보고서(${formatDongRowLabel(b)})`, { strict: true }))) return;
             const one = collectHwpxDongFloors(b);
             parts.push({
                 bldg: b, bldgId: b.id, dongLabel: getBuildingDongLabel(b) || formatDongRowLabel(b),
@@ -3312,7 +3312,7 @@
             return;
         }
         // 안 열어 본 층이 빠지거나 옛 값으로 나가지 않게 모든 층을 서버에서 먼저 받는다(2026-09-29)
-        if (!(await ensureBuildingFloorsFreshForReport(bldg, '한글 보고서'))) return;
+        if (!(await ensureBuildingFloorsFreshForReport(bldg, forSummary ? '보고서 요약' : '한글 보고서', { strict: true }))) return;
 
         // "지하 1층"처럼 "지하/지상"과 숫자 사이에 띄어쓰기가 들어간 라벨을 표본 문서와 같은
         // "지하1층" 붙여쓰기 형식으로 맞춘다. 외부 도면이 한 장뿐이면 「외부1」 → 「외부」(여러 동 출력과 같은 함수).
@@ -3827,17 +3827,8 @@
                 }
                 return t;
             };
-            // 표 칸에 값을 2줄 이상(줄바꿈 \n) 채울 때, 첫 문단을 복제해 다음 줄로 이어붙이는 곳마다
-            // 복제본이 원본과 똑같은 vertpos(보통 0)를 그대로 들고 나가서 여러 줄이 같은 자리에
-            // 겹쳐 보이는 버그가 있었다("변위량" 글자가 사라진 것처럼, 또는 엔터 친 것처럼 보이던 원인).
-            // 문서에서 이미 정상적으로 2줄인 칸들의 규칙(다음 줄 vertpos = 이전 vertpos + vertsize +
-            // spacing)을 그대로 적용해 복제된 줄마다 세로 위치를 다시 계산해준다.
-            const fixClonedParaVertpos = (clonedPara, lineIndex, baseVertsize, baseSpacing) => {
-                const seg = clonedPara.getElementsByTagNameNS(HP_NS, 'lineseg')[0];
-                if (seg) seg.setAttribute('vertpos', String(lineIndex * (baseVertsize + baseSpacing)));
-            };
             // 한글 셀: charPr 자간 속성은 건드리지 않는다(템플릿 값 유지).
-            // 줄바꿈은 BSA.koreanTextWrap(어절·금칙·1.05 버퍼·\\n 보존). 한 문단이면 자간 압축을 막기 위해 문단 분리.
+            // 칸 폭에 맞춘 줄바꿈은 한글이 한다. BSA.koreanTextWrap 은 줄 수 예상과 원래 있던 \\n 보존에 쓴다.
             // 행 높이는 템플릿을 유지하다가 4줄 이상일 때만 내용에 맞게 확장한다.
             const HWPX_CELL_EXPAND_FROM_LINES = 4;
             /** 한글 칸 줄바꿈: js/shared/korean-text-wrap.js (어절·금칙·\\n 보존). */
@@ -3885,22 +3876,25 @@
             // 1줄로 줄어든 칸의 글자가 위로 뜬 것처럼 보이던 문제 — 한글에서 직접 확인됨).
             const fillCellParas = (subList, paras, rawVal, tc) => {
                 const maxChars = estimateHwpxCellMaxChars(tc, paras);
-                const lines = wrapHwpxCellText(rawVal, maxChars).split('\n');
+                // 줄 수는 행 높이를 정하는 데만 쓴다. 문단은 원래 있던 줄바꿈에서만 나누고, 칸 폭에 맞춘 줄바꿈은 한글에 맡긴다.
+                const lineCount = wrapHwpxCellText(rawVal, maxChars).split('\n').length;
+                const lines = wrapHwpxCellText(rawVal, Number.MAX_SAFE_INTEGER).split('\n');
                 const baseSeg = paras[0].getElementsByTagNameNS(HP_NS, 'lineseg')[0];
                 const baseVertsize = baseSeg ? parseInt(baseSeg.getAttribute('vertsize'), 10) || 0 : 0;
                 const baseSpacing = baseSeg ? parseInt(baseSeg.getAttribute('spacing'), 10) || 0 : 0;
+                // 템플릿 표본 글의 줄 배치 정보(linesegarray)를 지운다. 남아 있으면 한글이 그 줄 수에 새 글을 맞춘다 — 1줄분이면
+                // 긴 글의 자간을 줄여 한 줄에 욱여넣고, 2줄분이면 줄 사이가 두 배로 벌어진다. 없으면 열 때 새로 계산한다(한글 2020 확인).
+                Array.from(paras[0].getElementsByTagNameNS(HP_NS, 'linesegarray')).forEach((arr) => arr.parentNode.removeChild(arr));
                 ensureCellTextNode(paras[0]).textContent = lines[0];
-                if (baseSeg) baseSeg.setAttribute('vertpos', '0');
                 for (let i = paras.length - 1; i >= 1; i--) subList.removeChild(paras[i]);
                 let refNode = paras[0];
                 for (let i = 1; i < lines.length; i++) {
                     const clonedPara = paras[0].cloneNode(true);
                     ensureCellTextNode(clonedPara).textContent = lines[i];
-                    fixClonedParaVertpos(clonedPara, i, baseVertsize, baseSpacing);
                     subList.insertBefore(clonedPara, refNode.nextSibling);
                     refNode = clonedPara;
                 }
-                return { lineCount: lines.length, vertsize: baseVertsize, spacing: baseSpacing };
+                return { lineCount, vertsize: baseVertsize, spacing: baseSpacing };
             };
             // 템플릿 행 높이를 기본으로 유지한다. 줄이거나 미리 키우지 않고,
             // 4줄 이상으로 넘어갈 때만 해당 행(칸들)을 내용 높이에 맞게 확장한다.
@@ -3957,7 +3951,11 @@
                 const marginTop = marginEl ? (parseInt(marginEl.getAttribute('top'), 10) || 0) : 141;
                 const marginBottom = marginEl ? (parseInt(marginEl.getAttribute('bottom'), 10) || 0) : 141;
                 const firstSeg = paras[0].getElementsByTagNameNS(HP_NS, 'lineseg')[0];
-                if (!firstSeg) return;
+                if (!firstSeg) {
+                    // 줄 배치 정보를 지운 칸(fillCellParas)은 한글이 열 때 다시 배치하므로 정렬 속성만 맞추면 된다.
+                    subList.setAttribute('vertAlign', 'CENTER');
+                    return;
+                }
                 const vertsize = parseInt(firstSeg.getAttribute('vertsize'), 10) || 0;
                 const spacing = parseInt(firstSeg.getAttribute('spacing'), 10) || 0;
                 if (!vertsize) return;
@@ -6707,17 +6705,8 @@
                 }
                 return t;
             };
-            // 표 칸에 값을 2줄 이상(줄바꿈 \n) 채울 때, 첫 문단을 복제해 다음 줄로 이어붙이는 곳마다
-            // 복제본이 원본과 똑같은 vertpos(보통 0)를 그대로 들고 나가서 여러 줄이 같은 자리에
-            // 겹쳐 보이는 버그가 있었다("변위량" 글자가 사라진 것처럼, 또는 엔터 친 것처럼 보이던 원인).
-            // 문서에서 이미 정상적으로 2줄인 칸들의 규칙(다음 줄 vertpos = 이전 vertpos + vertsize +
-            // spacing)을 그대로 적용해 복제된 줄마다 세로 위치를 다시 계산해준다.
-            const fixClonedParaVertpos = (clonedPara, lineIndex, baseVertsize, baseSpacing) => {
-                const seg = clonedPara.getElementsByTagNameNS(HP_NS, 'lineseg')[0];
-                if (seg) seg.setAttribute('vertpos', String(lineIndex * (baseVertsize + baseSpacing)));
-            };
             // 한글 셀: charPr 자간 속성은 건드리지 않는다(템플릿 값 유지).
-            // 줄바꿈은 BSA.koreanTextWrap(어절·금칙·1.05 버퍼·\\n 보존). 한 문단이면 자간 압축을 막기 위해 문단 분리.
+            // 칸 폭에 맞춘 줄바꿈은 한글이 한다. BSA.koreanTextWrap 은 줄 수 예상과 원래 있던 \\n 보존에 쓴다.
             // 행 높이는 템플릿을 유지하다가 4줄 이상일 때만 내용에 맞게 확장한다.
             const HWPX_CELL_EXPAND_FROM_LINES = 4;
             /** 한글 칸 줄바꿈: js/shared/korean-text-wrap.js (어절·금칙·\\n 보존). */
@@ -6765,22 +6754,25 @@
             // minMaxChars: 이미 칸 폭에 맞춰 나눈 줄(위치 칸 행·열)을 공용 래퍼가 다시 쪼개지 않게 하는 최소 폭
             const fillCellParas = (subList, paras, rawVal, tc, minMaxChars) => {
                 const maxChars = Math.max(estimateHwpxCellMaxChars(tc, paras), Number(minMaxChars) || 0);
-                const lines = wrapHwpxCellText(rawVal, maxChars).split('\n');
+                // 줄 수는 행 높이를 정하는 데만 쓴다. 문단은 원래 있던 줄바꿈에서만 나누고, 칸 폭에 맞춘 줄바꿈은 한글에 맡긴다.
+                const lineCount = wrapHwpxCellText(rawVal, maxChars).split('\n').length;
+                const lines = wrapHwpxCellText(rawVal, Number.MAX_SAFE_INTEGER).split('\n');
                 const baseSeg = paras[0].getElementsByTagNameNS(HP_NS, 'lineseg')[0];
                 const baseVertsize = baseSeg ? parseInt(baseSeg.getAttribute('vertsize'), 10) || 0 : 0;
                 const baseSpacing = baseSeg ? parseInt(baseSeg.getAttribute('spacing'), 10) || 0 : 0;
+                // 템플릿 표본 글의 줄 배치 정보(linesegarray)를 지운다. 남아 있으면 한글이 그 줄 수에 새 글을 맞춘다 — 1줄분이면
+                // 긴 글의 자간을 줄여 한 줄에 욱여넣고, 2줄분이면 줄 사이가 두 배로 벌어진다. 없으면 열 때 새로 계산한다(한글 2020 확인).
+                Array.from(paras[0].getElementsByTagNameNS(HP_NS, 'linesegarray')).forEach((arr) => arr.parentNode.removeChild(arr));
                 ensureCellTextNode(paras[0]).textContent = lines[0];
-                if (baseSeg) baseSeg.setAttribute('vertpos', '0');
                 for (let i = paras.length - 1; i >= 1; i--) subList.removeChild(paras[i]);
                 let refNode = paras[0];
                 for (let i = 1; i < lines.length; i++) {
                     const clonedPara = paras[0].cloneNode(true);
                     ensureCellTextNode(clonedPara).textContent = lines[i];
-                    fixClonedParaVertpos(clonedPara, i, baseVertsize, baseSpacing);
                     subList.insertBefore(clonedPara, refNode.nextSibling);
                     refNode = clonedPara;
                 }
-                return { lineCount: lines.length, vertsize: baseVertsize, spacing: baseSpacing };
+                return { lineCount, vertsize: baseVertsize, spacing: baseSpacing };
             };
             // 템플릿 행 높이를 기본으로 유지한다. 줄이거나 미리 키우지 않고,
             // 4줄 이상으로 넘어갈 때만 해당 행(칸들)을 내용 높이에 맞게 확장한다.
@@ -6837,7 +6829,11 @@
                 const marginTop = marginEl ? (parseInt(marginEl.getAttribute('top'), 10) || 0) : 141;
                 const marginBottom = marginEl ? (parseInt(marginEl.getAttribute('bottom'), 10) || 0) : 141;
                 const firstSeg = paras[0].getElementsByTagNameNS(HP_NS, 'lineseg')[0];
-                if (!firstSeg) return;
+                if (!firstSeg) {
+                    // 줄 배치 정보를 지운 칸(fillCellParas)은 한글이 열 때 다시 배치하므로 정렬 속성만 맞추면 된다.
+                    subList.setAttribute('vertAlign', 'CENTER');
+                    return;
+                }
                 const vertsize = parseInt(firstSeg.getAttribute('vertsize'), 10) || 0;
                 const spacing = parseInt(firstSeg.getAttribute('spacing'), 10) || 0;
                 if (!vertsize) return;

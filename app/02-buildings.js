@@ -3762,6 +3762,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
 
             const floorDrawingsMap = {};
             const floorDrawingPdfsMap = {};
+            const floorDrawingDxfsMap = {};
             const floorDrawingTiersMap = {};
             const floorDrawingSourcesMap = {};
             const floorsList = [];
@@ -3795,6 +3796,9 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                                 }
                                 if (prepared && prepared.pdfDataUrl) {
                                     floorDrawingPdfsMap[item.floorCode] = prepared.pdfDataUrl;
+                                }
+                                if (prepared && prepared.dxfFile) {
+                                    floorDrawingDxfsMap[item.floorCode] = prepared.dxfFile;
                                 }
                             } catch (err) {
                                 console.error('Drawing compression error:', err);
@@ -3855,6 +3859,9 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                 try { window.pinSiteFloorScopesBeforeDongChange({ id: '', siteName }); } catch (e) { console.warn('[층 칸] 현장 고정 실패:', e); }
             }
             window.state.buildings.unshift(newBldg);
+            Object.keys(floorDrawingDxfsMap).forEach((fc) => {
+                uploadFloorDrawingDxf(newBuildingId, fc, floorDrawingDxfsMap[fc]);
+            });
             // 여러 동 동시 등록: 나머지 동은 홈 「동 추가」와 같은 구조(같은 회차·도면 없음)로 생성
             const extraDongBldgs = [];
             if (multiDong && extraDongNames.length) {
@@ -4714,7 +4721,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             msg += '\n\n지우기 직전 내용은 이 기기에 자동 백업됩니다. 실수로 지웠으면 같은 층에 도면을 다시 넣은 뒤 '
                 + '상태조사표의 「층 도면 삭제 전으로 되살리기」로 마킹·비파괴를 되살릴 수 있습니다(이 기기에서만).';
         }
-        if (!await window.confirmDelete(msg)) return;
+        if (!await window.confirmDelete(msg, { holdMs: 2000 })) return;
 
         // 마킹·비파괴를 지우기 전에 이 층을 기기에 남긴다. 실패해도 삭제는 막지 않는다.
         let drawingDeleteSnaps = [];
@@ -5361,6 +5368,9 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                                 bldg._drawingReplaceGuard[item.floorCode] = Date.now() + 120000;
                                 // 기기에 저장하고 다음 도면으로 — 서버 올리기와 「다시 넣은 시각」 찍기는 동기화가 뒤에서 한다
                                 if (prepared && prepared.rasterDataUrl) await keepNewFloorDrawing(bldg, item.floorCode);
+                                if (prepared && prepared.dxfFile) {
+                                    uploadFloorDrawingDxf(bldg.id, item.floorCode, prepared.dxfFile);
+                                }
                             } catch (err) {
                                 console.error('Edit drawing compression error:', err);
                                 // 2026-10-14 도면 없는 층을 남기지 않는다: 이번에 새로 만든 층이고 도면·마킹이 없으면 뺀다
@@ -5644,7 +5654,8 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             if (!await window.confirmDelete(
                 `건축물 '${bldg.name}'을(를) 휴지통으로 보낼까요?\n\n` +
                 `· 약 30일간 보관되며 그 안에 복원할 수 있습니다.\n` +
-                `· 30일이 지나면 도면·결함과 함께 영구 삭제됩니다.`
+                `· 30일이 지나면 도면·결함과 함께 영구 삭제됩니다.`,
+                { holdMs: 2000 }
             )) return;
 
             if (window.moveBuildingToTrash(bldg)) {

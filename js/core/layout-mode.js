@@ -11,7 +11,9 @@
     if (!window.BSA.shared) window.BSA.shared = {};
 
     var DESKTOP_LAYOUT_WIDTH = 1280;
-    var MOBILE_VIEWPORT = 'width=device-width, initial-scale=1.0, maximum-scale=5.0, user-scalable=yes, viewport-fit=cover';
+    // 2026-12-22: 모바일·태블릿에서 상단 탭/헤더 핀치 시 앱 화면 전체가 확대되어 툴바가 사라지는 문제 방지
+    // (도면·사진 캔버스는 자체 JS 핀치 줌을 쓰므로 페이지 전체 줌을 꺼도 그대로 동작한다)
+    var MOBILE_VIEWPORT = 'width=device-width, initial-scale=1.0, minimum-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover';
     var PREF_KEY = 'bsa_layout_mode_pref';
     var PREF_LABELS = { auto: '자동', pc: 'PC', tablet: '태블릿' };
 
@@ -194,4 +196,21 @@
         if (!detectTabletEnvironment() && !document.documentElement.classList.contains('layout-tablet')) return;
         applyLayoutMode();
     });
+
+    // 2026-12-22: 접근성 「강제 확대」 등으로 user-scalable=no 가 무시되는 기기에서도
+    // 도면·사진 뷰어 바깥(상단 탭·헤더·목록 등)의 두 손가락 페이지 핀치 줌을 차단한다.
+    var ALLOW_PINCH_SELECTOR = '#canvasContainer, #ndtCanvasContainer, #structCanvasWrap, .canvas-viewport, .photo-zoom-stage, .drawing-editor-stage, .prev-summary-viewer-scroll, canvas';
+    document.addEventListener('touchmove', function (e) {
+        if (!e.touches || e.touches.length < 2) return;
+        if (document.documentElement.classList.contains('layout-desktop')) return;
+        var t = e.target;
+        if (t && typeof t.closest === 'function' && t.closest(ALLOW_PINCH_SELECTOR)) return;
+        if (e.cancelable) e.preventDefault();
+    }, { passive: false });
+    document.addEventListener('gesturestart', function (e) {
+        if (document.documentElement.classList.contains('layout-desktop')) return;
+        var t = e.target;
+        if (t && typeof t.closest === 'function' && t.closest(ALLOW_PINCH_SELECTOR)) return;
+        if (e.cancelable) e.preventDefault();
+    }, { passive: false });
 })();

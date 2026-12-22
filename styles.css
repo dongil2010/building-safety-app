@@ -77,6 +77,19 @@ html, body {
     overscroll-behavior-y: none;
 }
 
+/* 2026-12-22: 모바일·태블릿에서 상단 탭·헤더 두 손가락 드래그 시 앱 전체가 확대되는 것 방지
+   (도면·사진 캔버스는 자체 touch-action: none 으로 핀치 줌 유지, PC 강제 모드 layout-desktop 제외) */
+html:not(.layout-desktop),
+html:not(.layout-desktop) body {
+    touch-action: pan-x pan-y;
+}
+html:not(.layout-desktop) .app-header,
+html:not(.layout-desktop) .main-nav,
+html:not(.layout-desktop) .canvas-toolbar,
+html:not(.layout-desktop) .mobile-canvas-bar {
+    touch-action: pan-x;
+}
+
 body.dragging-pin {
     overflow: hidden !important;
     touch-action: none !important;
@@ -17881,6 +17894,28 @@ html.layout-desktop #mobileBtnMapZoomOut {
     color: #fff;
 }
 .bsa-dialog-danger:hover, .bsa-dialog-danger:focus-visible { background: #b91c1c; border-color: #b91c1c; color: #fff; }
+.bsa-dialog-hold {
+    position: relative;
+    overflow: hidden;
+    user-select: none;
+    -webkit-user-select: none;
+    touch-action: none;
+    min-width: 10.5rem;
+}
+.bsa-dialog-hold-fill {
+    position: absolute;
+    inset: 0 auto 0 0;
+    width: 0%;
+    background: rgba(127, 29, 29, 0.72);
+    pointer-events: none;
+    z-index: 0;
+}
+.bsa-dialog-hold-label {
+    position: relative;
+    z-index: 1;
+    pointer-events: none;
+}
+.bsa-dialog-hold.is-holding { transform: scale(0.98); }
 @media (max-width: 480px) {
     .bsa-dialog-footer .btn { flex: 1 1 0; min-height: 44px; }
 }

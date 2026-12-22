@@ -3879,6 +3879,9 @@
                         if (!up || !up.rasterDataUrl) throw new Error('도면을 그림으로 바꾸지 못했습니다');
                         const key = `${state.currentBuildingId}_${state.currentFloor}`;
                         await setNdtCustomDrawing(key, up.rasterDataUrl, up.pdfDataUrl || null);
+                        if (up.dxfFile) {
+                            uploadFloorDrawingDxf(state.currentBuildingId, `${state.currentFloor}_ndt`, up.dxfFile);
+                        }
                         loadFloorNdtDrawing();
                         window.showToast(isDxf ? 'NDT 전용 도면(DXF)이 등록되었습니다 — 출력 때 도면이 벡터로 들어갑니다.' : 'NDT 전용 도면(PDF)이 등록되었습니다.', 'success');
                     } catch (err) {
@@ -6026,7 +6029,8 @@
             // 2026-12-02 이 기기에 받아 둔 층만 센다 — 다른 기기에서 작업한 건물도 0건으로 보일 수 있다
             `· 도면 ${(bldg.floorsList || []).length}개 층 · 결함 ${defectCount}건(이 기기에 받아 둔 층 기준 — 다른 기기에서 넣은 결함은 안 셀 수 있음) · 도면·사진은 휴지통 보관 중에는 그대로 남습니다.\n` +
             `· 약 30일간 보관되며 그 안에 복원할 수 있고, 지나면 도면·결함·사진과 함께 영구 삭제됩니다.` +
-            (sameRoundLeft === 0 ? '\n\n※ 이 회차의 마지막 동입니다. 삭제하면 이 회차가 목록에서 사라집니다.' : '')
+            (sameRoundLeft === 0 ? '\n\n※ 이 회차의 마지막 동입니다. 삭제하면 이 회차가 목록에서 사라집니다.' : ''),
+            { holdMs: 2000 }
         )) return false;
         if (window.moveBuildingToTrash(bldg)) {
             window.showToast(`동 「${label}」${bsaJosaEulReul(label)} 휴지통으로 옮겼습니다. 30일 내 복원 가능`, 'success', 5000);
@@ -6383,7 +6387,8 @@
             dongHint + '\n\n' +
             `· 약 30일간 보관되며 그 안에 복원할 수 있습니다.\n` +
             `· 다른 회차 데이터는 그대로 둡니다.` +
-            lastRoundHint
+            lastRoundHint,
+            { holdMs: 2000 }
         )) return false;
 
         const memberIds = new Set(members.map((b) => b.id));

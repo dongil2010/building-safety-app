@@ -271,6 +271,9 @@ self.addEventListener('message', (event) => {
     if (event.data && event.data.type === 'SKIP_WAITING') {
         self.skipWaiting();
     }
+    if (event.data && event.data.type === 'CLEAR_HOST_DOWN') {
+        _shellHostDownUntil = 0;
+    }
 });
 
 /** 외부 CDN: 캐시에 있으면 바로 주고, 없으면 받아서 넣는다 (주소에 버전이 박혀 있어 안전) */
@@ -294,27 +297,58 @@ async function cdnCacheFirst(request, event) {
  * 성공하면 그 응답을 셸에 보관하고, 네트워크가 죽었을 때만 보관본을 돌려준다.
  * → 온라인 사용자는 전과 똑같이 매번 최신 코드를 받는다.
  */
+const SHELL_TIMEOUT_MS = 8000;
+const SHELL_FORCE_TIMEOUT_MS = 15000;
+const SHELL_HOST_DOWN_MS = 15000;
+let _shellHostDownUntil = 0;
+
+async function matchShellCache(request, isHtml) {
+    if (isHtml) {
+        const cachedHtml = await caches.match(SHELL_HTML_KEY);
+        if (cachedHtml) return cachedHtml;
+        return null;
+    }
+    const exact = await caches.match(request);
+    if (exact) return exact;
+    // ?v= 가 어긋난 경우(배포 도중 연결이 끊긴 기기)를 위한 마지막 보루.
+    // 버전이 조금 안 맞아도 앱이 뜨는 편이 백지보다 낫다.
+    const loose = await caches.match(request, { ignoreSearch: true });
+    if (loose) return loose;
+    return null;
+}
+
 async function shellNetworkFirst(request, isHtml, event) {
+    // 2026-12-22: 명시적 신버전 새로고침(?_r=)은 서킷 브레이커를 무시하고 네트워크 최신본을 우선 요청한다
+    const isForceReload = isHtml && /[?&]_r=/.test(request.url);
+    if (isForceReload) {
+        _shellHostDownUntil = 0;
+    } else if (Date.now() < _shellHostDownUntil) {
+        // 서버가 무응답이면 파일마다 타임아웃을 기다리지 않고 15초 동안 바로 캐시를 준다
+        const fast = await matchShellCache(request, isHtml);
+        if (fast) return fast;
+    }
+    const timeoutMs = isForceReload ? SHELL_FORCE_TIMEOUT_MS : SHELL_TIMEOUT_MS;
+    const ctrl = typeof AbortController === 'function' ? new AbortController() : null;
+    const timer = ctrl ? setTimeout(() => ctrl.abort(), timeoutMs) : null;
     try {
-        const res = await fetch(request, { cache: 'no-store' });
+        const res = await fetch(request, { cache: 'no-store', signal: ctrl ? ctrl.signal : undefined });
+        if (res && res.status >= 500) throw new Error('HTTP ' + res.status);
+        _shellHostDownUntil = 0;
         if (res && res.ok && res.type === 'basic') {
             const clone = res.clone();
             keepAlive(event, putShell(isHtml ? SHELL_HTML_KEY : request, clone).catch(() => {}));
         }
         return res;
     } catch (e) {
+        _shellHostDownUntil = Date.now() + SHELL_HOST_DOWN_MS;
+        const cached = await matchShellCache(request, isHtml);
+        if (cached) return cached;
         if (isHtml) {
-            const cachedHtml = await caches.match(SHELL_HTML_KEY);
-            if (cachedHtml) return cachedHtml;
             return offlineResponse('오프라인 — 앱을 한 번도 온라인으로 연 적이 없어 띄울 수 없습니다.');
         }
-        const exact = await caches.match(request);
-        if (exact) return exact;
-        // ?v= 가 어긋난 경우(배포 도중 연결이 끊긴 기기)를 위한 마지막 보루.
-        // 버전이 조금 안 맞아도 앱이 뜨는 편이 백지보다 낫다.
-        const loose = await caches.match(request, { ignoreSearch: true });
-        if (loose) return loose;
         return offlineResponse();
+    } finally {
+        if (timer) clearTimeout(timer);
     }
 }
 

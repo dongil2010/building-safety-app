@@ -38,6 +38,7 @@
             okText: opts.okText || '확인',
             cancelText: opts.cancelText || '취소',
             danger: !!danger,
+            holdMs: (kind === 'confirm' && Number(opts.holdMs) > 0) ? Math.min(10000, Math.round(Number(opts.holdMs))) : 0,
             defaultValue: opts.defaultValue == null ? '' : String(opts.defaultValue),
             placeholder: opts.placeholder || '',
             choices: (kind === 'choose' || kind === 'chooseMany') ? normalizeChoices(opts.choices) : [],
@@ -99,7 +100,9 @@
             }
             var btn = t && t.closest ? t.closest('[data-bsa-dialog]') : null;
             if (!btn) return;
-            finish(btn.getAttribute('data-bsa-dialog') === 'ok');
+            var isOk = btn.getAttribute('data-bsa-dialog') === 'ok';
+            if (isOk && current.o.holdMs > 0) return;
+            finish(isOk);
         });
         return el;
     }
@@ -136,6 +139,12 @@
             }).join('') + '</div>';
         }
         var icon = o.danger ? 'fa-triangle-exclamation' : (o.kind === 'alert' ? 'fa-circle-info' : (o.kind === 'prompt' ? 'fa-pen' : 'fa-circle-question'));
+        var holdSec = o.holdMs > 0 ? (o.holdMs / 1000).toFixed(o.holdMs % 1000 ? 1 : 0) : '';
+        var okBtnHtml = o.holdMs > 0
+            ? '<button type="button" class="btn ' + (o.danger ? 'btn-danger bsa-dialog-danger' : 'btn-primary') + ' bsa-dialog-hold" data-bsa-dialog="ok" data-bsa-hold-ms="' + o.holdMs + '">' +
+              '<span class="bsa-dialog-hold-fill" aria-hidden="true"></span>' +
+              '<span class="bsa-dialog-hold-label">' + escapeHtml(o.okText) + ' (' + holdSec + '초 꾹 누르기)</span></button>'
+            : '<button type="button" class="btn ' + (o.danger ? 'btn-danger bsa-dialog-danger' : 'btn-primary') + '" data-bsa-dialog="ok">' + escapeHtml(o.okText) + '</button>';
         el.innerHTML =
             '<div class="modal-card bsa-dialog-card' + (o.danger ? ' is-danger' : '') + '" role="' + (o.kind === 'alert' ? 'alertdialog' : 'dialog') + '"' +
             ' aria-modal="true" aria-labelledby="bsaDialogTitle" aria-describedby="bsaDialogMsg">' +
@@ -143,16 +152,18 @@
             '<div class="modal-body" id="bsaDialogMsg">' + body + '</div>' +
             '<div class="modal-footer bsa-dialog-footer">' +
             (o.kind === 'alert' ? '' : '<button type="button" class="btn btn-outline" data-bsa-dialog="cancel">' + escapeHtml(o.cancelText) + '</button>') +
-            '<button type="button" class="btn ' + (o.danger ? 'btn-danger bsa-dialog-danger' : 'btn-primary') + '" data-bsa-dialog="ok">' + escapeHtml(o.okText) + '</button>' +
+            okBtnHtml +
             '</div></div>';
         if (o.kind === 'chooseMany') bindChooseManyBar(el);
+        if (o.holdMs > 0) bindHoldConfirm(el, o);
         el.hidden = false;
         el.classList.add('open');
         el.setAttribute('aria-hidden', 'false');
         document.documentElement.classList.add('bsa-dialog-open');
         var focusEl = o.kind === 'prompt' ? el.querySelector('.bsa-dialog-input')
             : (o.kind === 'choose' ? el.querySelector('input[name="bsaDialogChoice"]:checked')
-                : (o.kind === 'chooseMany' ? el.querySelector('input[name="bsaDialogCheck"]') : el.querySelector('[data-bsa-dialog="ok"]')));
+                : (o.kind === 'chooseMany' ? el.querySelector('input[name="bsaDialogCheck"]')
+                    : (o.holdMs > 0 ? el.querySelector('[data-bsa-dialog="cancel"]') : el.querySelector('[data-bsa-dialog="ok"]'))));
         setTimeout(function () {
             try { focusEl && focusEl.focus(); if (o.kind === 'prompt' && focusEl.select) focusEl.select(); } catch (_e) { /* ignore */ }
         }, 30);
@@ -279,9 +290,63 @@
         return o.kind === 'confirm' ? false : ((o.kind === 'prompt' || o.kind === 'choose' || o.kind === 'chooseMany') ? null : undefined);
     }
 
+    var holdState = null;
+    function cancelHold() {
+        var h = holdState;
+        if (!h) return;
+        holdState = null;
+        if (h.rafId) cancelAnimationFrame(h.rafId);
+        if (h.fill) h.fill.style.width = '0%';
+        if (h.label) h.label.textContent = h.idleText;
+        if (h.btn) h.btn.classList.remove('is-holding');
+    }
+    function bindHoldConfirm(el, o) {
+        cancelHold();
+        var btn = el.querySelector('[data-bsa-dialog="ok"].bsa-dialog-hold');
+        if (!btn) return;
+        var fill = btn.querySelector('.bsa-dialog-hold-fill');
+        var label = btn.querySelector('.bsa-dialog-hold-label');
+        var holdSec = (o.holdMs / 1000).toFixed(o.holdMs % 1000 ? 1 : 0);
+        var idleText = o.okText + ' (' + holdSec + '초 꾹 누르기)';
+
+        var startHold = function (e) {
+            if (!current || current.o !== o) return;
+            if (e.pointerType === 'mouse' && e.button !== 0) return;
+            e.preventDefault();
+            cancelHold();
+            var start = performance.now();
+            btn.classList.add('is-holding');
+            var h = { rafId: 0, fill: fill, label: label, btn: btn, idleText: idleText };
+            holdState = h;
+            var tick = function (now) {
+                if (holdState !== h || !current || current.o !== o) return;
+                var elapsed = now - start;
+                var ratio = Math.min(1, elapsed / o.holdMs);
+                if (fill) fill.style.width = (ratio * 100).toFixed(2) + '%';
+                var remain = Math.max(0, (o.holdMs - elapsed) / 1000);
+                if (label) label.textContent = o.okText + ' (' + remain.toFixed(1) + '초)';
+                if (ratio >= 1) {
+                    cancelHold();
+                    finish(true);
+                    return;
+                }
+                h.rafId = requestAnimationFrame(tick);
+            };
+            h.rafId = requestAnimationFrame(tick);
+        };
+
+        btn.addEventListener('pointerdown', startHold);
+        btn.addEventListener('pointerup', cancelHold);
+        btn.addEventListener('pointerleave', cancelHold);
+        btn.addEventListener('pointercancel', cancelHold);
+        btn.addEventListener('contextmenu', function (e) { e.preventDefault(); cancelHold(); });
+        window.addEventListener('blur', cancelHold, { once: true });
+    }
+
     function finish(ok) {
         var item = current;
         if (!item) return;
+        cancelHold();
         var el = document.getElementById('bsaAppDialog');
         var value;
         if (item.o.kind === 'confirm') value = !!ok;
@@ -336,6 +401,10 @@
             e.preventDefault();
             e.stopImmediatePropagation();
             if (onToggle) { onToggle.click(); return; }
+            if (current.o.holdMs > 0) {
+                if (onBtn && onBtn.getAttribute('data-bsa-dialog') === 'cancel') finish(false);
+                return;
+            }
             finish(onBtn ? onBtn.getAttribute('data-bsa-dialog') === 'ok' : true);
             return;
         }
