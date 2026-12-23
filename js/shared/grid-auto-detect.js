@@ -51,7 +51,7 @@
     // 도면 글자로 인정하는 축 번호 모양: 1, 12, A, AB, X1, Y3, A-1, 1-1, ①, ⓐ, 가, A'
     // 2026-11-02 프라임(Y'1 · Y′2 · A')도 축 번호: ' ’ ′ ʼ ´ `
     const PR = "['\u2019\u2032\u02BC\u00B4`]";
-    const LABEL_RE = new RegExp('^(?:[A-Za-z]{1,2}' + PR + '?[-_]?\\d{1,3}(?:-\\d{1,2})?' + PR + '?|\\d{1,3}(?:-\\d{1,2})?' + PR + '?|[A-Za-z]{1,2}' + PR + '?|[가-힣]' + PR + '?|[①-⑳]|[ⓐ-ⓩ]|[Ⓐ-Ⓩ])$');
+    const LABEL_RE = new RegExp('^(?:[A-Za-z]{1,2}' + PR + '?[-_]?\\d{1,3}(?:-\\d{1,2})?[A-Za-z]?' + PR + '?|\\d{1,3}(?:-\\d{1,2})?[A-Za-z]?' + PR + '?|[A-Za-z]{1,2}' + PR + '?|[가-힣]' + PR + '?|[①-⑳]|[ⓐ-ⓩ]|[Ⓐ-Ⓩ])$');
 
     function isLabelText(s) {
         return LABEL_RE.test(String(s == null ? '' : s).trim());
@@ -415,7 +415,9 @@
 
     /** 풍선 안 글자(여러 조각이면 읽는 방향 순으로 이어 붙임) → 도면 글자 모양이면 그 글자, 아니면 '' */
     function textInside(texts, b) {
-        const inside = (texts || []).filter((t) => t && Math.hypot(t.x - b.x, t.y - b.y) <= b.r * 1.3);
+        const rawInside = (texts || []).filter((t) => t && Math.hypot(t.x - b.x, t.y - b.y) <= b.r * 1.3);
+        const tightInside = rawInside.filter((t) => Math.hypot(t.x - b.x, t.y - b.y) <= b.r * 1.05);
+        const inside = tightInside.length ? tightInside : rawInside;
         if (!inside.length) return '';
         // 읽는 방향(가로·세로·돌아간 글자 모두)에 따라 위치 순으로 정렬
         const dir = inside.find((t) => Number.isFinite(t.dx) && Number.isFinite(t.dy));
@@ -423,7 +425,10 @@
         const uy = dir ? dir.dy : 0;
         // 번호 글자 조각만(쉼표·마침표가 든 치수 글자, 긴 숫자 제외) 읽는 순서로
         const pieces = inside
-            .filter((t) => /^[A-Za-z0-9'\u2019\u2032\u02BC\u00B4`_\-가-힣①-⑳ⓐ-ⓩⒶ-Ⓩ]{1,3}$/.test(String(t.str).trim()))
+            .filter((t) => {
+                const s = String(t.str).trim();
+                return !/^\d{4,}$/.test(s) && /^[A-Za-z0-9'\u2019\u2032\u02BC\u00B4`_\-가-힣①-⑳ⓐ-ⓩⒶ-Ⓩ]{1,5}$/.test(s);
+            })
             .sort((p, q) => (p.x * ux + p.y * uy) - (q.x * ux + q.y * uy));
         // 이어 붙인 가장 긴 글자부터(Y + 1 → Y1), 같은 길이면 풍선 가운데에 가까운 조합
         for (let n = Math.min(pieces.length, 4); n >= 1; n--) {
@@ -459,7 +464,7 @@
             let best = null;
             list.forEach((q, j) => {
                 if (j === i || used.has(j)) return;
-                if (!/^\d{1,3}(?:-\d{1,2})?$/.test(String(q.str).trim())) return; // 9 · 9-1(가지 번호)
+                if (!/^\d{1,3}(?:-\d{1,2})?[A-Za-z]?$/.test(String(q.str).trim())) return; // 9 · 9-1(가지 번호) · 1A · 1a
                 const qx = Number.isFinite(q.dx) ? q.dx : 1;
                 const qy = Number.isFinite(q.dy) ? q.dy : 0;
                 if (qx * ux + qy * uy < 0.98) return;           // 같은 읽는 방향
@@ -487,7 +492,46 @@
                 th: Math.max(t.th, q.th || 0)
             }));
         });
-        return out;
+        // Pass 2: 「X1」 + 「A」 또는 Pass 1 결과(「X1」) + 「a」처럼 뒤에 붙은 알파벳 한 글자를 잇는다
+        const used2 = new Set();
+        const out2 = [];
+        out.forEach((t, i) => {
+            if (used2.has(i)) return;
+            const s = String(t.str).trim();
+            if (!/^[A-Za-z]{1,2}['’′ʼ´`]?[-_]?\d{1,3}(?:-\d{1,2})?$/.test(s) || !(t.th > 0)) { out2.push(t); return; }
+            const ux = Number.isFinite(t.dx) ? t.dx : 1;
+            const uy = Number.isFinite(t.dy) ? t.dy : 0;
+            const tw = t.tw > 0 ? t.tw : t.th * 0.6 * s.length;
+            let best = null;
+            out.forEach((q, j) => {
+                if (j === i || used2.has(j)) return;
+                if (!/^[A-Za-z]$/.test(String(q.str).trim())) return;
+                const qx = Number.isFinite(q.dx) ? q.dx : 1;
+                const qy = Number.isFinite(q.dy) ? q.dy : 0;
+                if (qx * ux + qy * uy < 0.98) return;
+                const rx = q.x - t.x, ry = q.y - t.y;
+                const along = rx * ux + ry * uy;
+                const perp = Math.abs(-rx * uy + ry * ux);
+                const qw = q.tw > 0 ? q.tw : (q.th || t.th) * 0.6 * String(q.str).trim().length;
+                if (along <= -t.th * 0.5 || along > tw / 2 + qw / 2 + t.th * 0.8) return;
+                if (perp > Math.max(t.th, q.th || 0) * 0.8) return;
+                if (!best || along < best.along) best = { j, q, along, qw };
+            });
+            if (!best) { out2.push(t); return; }
+            used2.add(best.j);
+            const q = best.q;
+            const start = -tw / 2;
+            const end = best.along + best.qw / 2;
+            const mid = (start + end) / 2;
+            out2.push(Object.assign({}, t, {
+                str: s + String(q.str).trim(),
+                x: t.x + ux * mid,
+                y: t.y + uy * mid,
+                tw: end - start,
+                th: Math.max(t.th, q.th || 0)
+            }));
+        });
+        return out2;
     }
 
     /**
@@ -497,7 +541,7 @@
     function pairLeftoverLabels(texts) {
         const list = (texts || []).filter(Boolean);
         const LET = /^[A-Za-z]{1,2}['’′ʼ´`]?$/;
-        const DIG = /^\d{1,3}(?:-\d{1,2})?$/;
+        const DIG = /^\d{1,3}(?:-\d{1,2})?[A-Za-z]?$/;
         const pairs = [];
         list.forEach((t, i) => {
             if (!LET.test(String(t.str).trim()) || !(t.th > 0)) return;
@@ -548,9 +592,11 @@
     function labelOrder(str) {
         const t = String(str == null ? '' : str).trim().replace(/['\u2019\u2032\u02BC\u00B4`]+/g, '');
         if (!t) return null;
-        // 2026-11-27 가지 번호(X9-1 · 1-1)는 X9와 X10 사이로 — 9.01
-        const br = t.match(/(\d+)-(\d{1,2})$/);
-        if (br) return parseInt(br[1], 10) + parseInt(br[2], 10) / 100;
+        // 2026-11-27 가지 번호(X9-1 · 1-1)는 X9와 X10 사이로 — 9.01, 뒤 알파벳(X1A · X1a · Y1b)은 1.01 · 1.02
+        const br = t.match(/(\d+)-(\d{1,2})([A-Za-z])?$/);
+        if (br) return parseInt(br[1], 10) + parseInt(br[2], 10) / 100 + (br[3] ? (br[3].toUpperCase().charCodeAt(0) - 64) / 10000 : 0);
+        const sub = t.match(/(\d+)([A-Za-z])$/);
+        if (sub) return parseInt(sub[1], 10) + (sub[2].toUpperCase().charCodeAt(0) - 64) / 100;
         let m = t.match(/(\d+)(?!.*\d)/);
         if (m) return parseInt(m[1], 10);
         if (/^[A-Za-z]{1,2}$/.test(t)) return t.toUpperCase().split('').reduce((a, c) => a * 26 + (c.charCodeAt(0) - 64), 0);
@@ -572,7 +618,7 @@
         if (/^[A-Za-z]{1,2}'?$/.test(t)) return t.indexOf("'") >= 0 ? "L'" : 'L';
         if (/^[가-힣]'?$/.test(t)) return 'K';
         if (/^[①-⑳]$/.test(t)) return 'C';
-        return t.replace(/\d+(?:-\d{1,2}$)?/g, '#').toUpperCase(); // X9-1도 X9와 같은 계열
+        return t.replace(/\d+(?:-\d{1,2})?[A-Za-z]?(?='?$)/g, '#').toUpperCase(); // X9-1·X1A·X1a도 X1과 같은 계열
     }
 
     /** 위치순 번호 줄을 계열별로 나눈 번호 → 계열 번호 목록(0부터). 글자 없는 표시는 앞 계열을 따른다 */
@@ -641,7 +687,7 @@
                         const ls = String(last.label || '');
                         const ms = String(m.label || '');
                         const letter = /^[A-Za-z]{1,2}['’′ʼ´`]?$/;
-                        const digits = /^\d{1,3}(?:-\d{1,2})?$/;
+                        const digits = /^\d{1,3}(?:-\d{1,2})?[A-Za-z]?$/;
                         let lab = '';
                         if (letter.test(ls) && digits.test(ms)) lab = ls + ms;
                         else if (letter.test(ms) && digits.test(ls)) lab = ms + ls;

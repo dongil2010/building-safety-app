@@ -677,3 +677,58 @@ console.log('test-grid-auto-detect: 17 cases ok');
     assert.strictEqual(cw.length, 1, '조금 어긋난 조각도 한 줄: ' + cw.length);
 }
 console.log('test-grid-auto-detect: 18 cases ok');
+
+// 19) ★ 2026-12-23 뒤에 알파벳 한 글자가 붙은 축 번호(X1A, X1a, Y2A, Y2a, Y1b, Y1B 등)
+{
+    ['X1A', 'X1a', 'Y2A', 'Y2a', 'Y1b', 'Y1B', 'X10A', '1a'].forEach((s) => assert.ok(D.isLabelText(s), '허용해야 함: ' + s));
+    ['X1AB', '10mm', '3600', 'abc1234'].forEach((s) => assert.ok(!D.isLabelText(s), '거부해야 함: ' + s));
+
+    assert.ok(D.labelOrder('X1') < D.labelOrder('X1A'), 'X1 < X1A');
+    assert.strictEqual(D.labelOrder('X1A'), D.labelOrder('X1a'), 'X1A === X1a');
+    assert.ok(D.labelOrder('X1a') < D.labelOrder('X1b'), 'X1a < X1b');
+    assert.ok(D.labelOrder('X1b') < D.labelOrder('X2'), 'X1b < X2');
+
+    assert.strictEqual(D.labelClass('X1'), 'X#');
+    assert.strictEqual(D.labelClass('X1A'), 'X#');
+    assert.strictEqual(D.labelClass('X1a'), 'X#');
+    assert.strictEqual(D.labelClass('Y1b'), 'Y#');
+    assert.strictEqual(D.labelClass('Y2A'), 'Y#');
+
+    // 분리된 글자 합치기: "X1"+"A" -> "X1A", "X"+"1a" -> "X1a", "Y"+"2"+"b" -> "Y2b"
+    const joined = D.joinSplitLabels([
+        { str: 'X1', x: 100, y: 100, dx: 1, dy: 0, tw: 36, th: 30 },
+        { str: 'A', x: 132, y: 100, dx: 1, dy: 0, tw: 18, th: 30 },
+        { str: 'X', x: 300, y: 100, dx: 1, dy: 0, tw: 18, th: 30 },
+        { str: '1a', x: 332, y: 100, dx: 1, dy: 0, tw: 36, th: 30 },
+        { str: 'Y', x: 500, y: 100, dx: 1, dy: 0, tw: 18, th: 30 },
+        { str: '2', x: 520, y: 100, dx: 1, dy: 0, tw: 18, th: 30 },
+        { str: 'b', x: 540, y: 100, dx: 1, dy: 0, tw: 18, th: 30 }
+    ]).map((t) => t.str);
+    assert.deepStrictEqual(joined, ['X1A', 'X1a', 'Y2b'], '분리 글자 합치기: ' + JSON.stringify(joined));
+
+    // 전체 모의 도면: X1, X1A, X2, X3 / Y1, Y1a, Y1b, Y2A, Y3 단일 계열(series === 0)로 인식
+    const segments = [[10, 10, W - 10, 10], [10, H - 10, W - 10, H - 10], [10, 10, 10, H - 10], [W - 10, 10, W - 10, H - 10]];
+    const small = [];
+    const texts = [];
+    const cols = ['X1', 'X1A', 'X2', 'X3'];
+    const colX = [800, 1400, 2200, 3000];
+    cols.forEach((lb, i) => {
+        dashV(colX[i], 300, 2500).forEach((s) => segments.push(s));
+        bubble(colX[i], 220, 45).forEach((s) => small.push(s));
+        texts.push({ str: lb, x: colX[i], y: 220 });
+    });
+    const rows = ['Y1', 'Y1a', 'Y1b', 'Y2A', 'Y3'];
+    const rowY = [500, 950, 1400, 1900, 2400];
+    rows.forEach((lb, i) => {
+        dashH(rowY[i], 300, 3700).forEach((s) => segments.push(s));
+        bubble(220, rowY[i], 45).forEach((s) => small.push(s));
+        texts.push({ str: lb, x: 220, y: rowY[i] });
+    });
+    const res = D.detect({ segments, small: small.concat(segments.filter((s) => Math.hypot(s[2] - s[0], s[3] - s[1]) < 160)), texts }, dims);
+    assert.strictEqual(res.source, 'markers');
+    assert.deepStrictEqual(res.cols.map((l) => l.label), cols, '열 이름');
+    assert.deepStrictEqual(res.rows.map((l) => l.label), rows, '행 이름');
+    assert.ok(res.cols.every((l) => l.series === 0), '열 단일 계열');
+    assert.ok(res.rows.every((l) => l.series === 0), '행 단일 계열');
+}
+console.log('test-grid-auto-detect: 19 cases ok');
