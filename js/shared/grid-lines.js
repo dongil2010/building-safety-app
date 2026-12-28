@@ -1366,6 +1366,88 @@
         return [{ x: r.x1, y: r.y1 }, { x: r.x2, y: r.y1 }, { x: r.x2, y: r.y2 }, { x: r.x1, y: r.y2 }].map((p) => zoneWorldPoint(z, p));
     }
 
+    /**
+     * 다른 구역의 꼭짓점·변(테두리) 및 행·열 선 꼭짓점에 스냅한다.
+     * 우선순위: ① 구역 꼭짓점 / extraVertices ② 행·열 선 꼭짓점 ③ 구역 변(테두리) 위 가장 가까운 점.
+     * 반환: { x, y, kind: 'vertex' | 'edge', dist } | null
+     */
+    function snapPointToGrid(grid, p, opts) {
+        if (!grid || !p || !Number.isFinite(p.x) || !Number.isFinite(p.y)) return null;
+        const o = opts || {};
+        const vTol = o.vertexTol != null ? o.vertexTol : 12;
+        const eTol = o.edgeTol != null ? o.edgeTol : 9;
+        const excludeId = o.excludeZoneId || null;
+        const zones = (grid.zones || []).filter((z) => z && z.rect && (!excludeId || z.id !== excludeId));
+
+        // 1) 구역 꼭짓점 + 추가 후보(예: 다각형 찍기 첫 점)
+        let bestV = null;
+        const tryVertex = (q) => {
+            if (!q || !Number.isFinite(q.x) || !Number.isFinite(q.y)) return;
+            const d = Math.hypot(p.x - q.x, p.y - q.y);
+            if (d <= vTol && (!bestV || d < bestV.dist)) {
+                bestV = { x: q.x, y: q.y, kind: 'vertex', dist: d };
+            }
+        };
+        const outlines = zones.map((z) => zoneOutlineWorld(z));
+        outlines.forEach((pts) => pts.forEach(tryVertex));
+        if (Array.isArray(o.extraVertices)) o.extraVertices.forEach(tryVertex);
+        if (bestV) return bestV;
+
+        // 2) 행·열 선 꼭짓점
+        (grid.groups || []).forEach((g) => {
+            (g.lines || []).forEach((ln) => {
+                (ln.pts || []).forEach(tryVertex);
+            });
+        });
+        if (bestV) return bestV;
+
+        // 3) 구역 변(테두리) 위 투영
+        let bestE = null;
+        outlines.forEach((pts) => {
+            const n = pts.length;
+            if (n < 2) return;
+            for (let i = 0; i < n; i++) {
+                const res = distToSegment(p, pts[i], pts[(i + 1) % n]);
+                if (res.dist <= eTol && (!bestE || res.dist < bestE.dist)) {
+                    bestE = { x: res.q.x, y: res.q.y, kind: 'edge', dist: res.dist };
+                }
+            }
+        });
+        return bestE;
+    }
+
+    /**
+     * 구역을 통째로 옮길 때 이동한 각 꼭짓점을 다른 구역 꼭짓점·변에 스냅한다.
+     * vertex가 edge보다 우선, 같은 종류면 거리가 가장 가까운 후보를 택한다.
+     * 반환: { dx, dy, hit }
+     */
+    function snapZoneMove(grid, movingWorldPts, dx, dy, opts) {
+        if (!grid || !Array.isArray(movingWorldPts) || !movingWorldPts.length) return { dx, dy, hit: null };
+        let best = null;
+        for (let i = 0; i < movingWorldPts.length; i++) {
+            const v = movingWorldPts[i];
+            if (!v) continue;
+            const cand = { x: v.x + dx, y: v.y + dy };
+            const hit = snapPointToGrid(grid, cand, opts);
+            if (!hit) continue;
+            if (!best) {
+                best = { cand, hit };
+            } else {
+                const bestIsV = best.hit.kind === 'vertex';
+                const hitIsV = hit.kind === 'vertex';
+                if ((hitIsV && !bestIsV) || (hitIsV === bestIsV && hit.dist < best.hit.dist)) {
+                    best = { cand, hit };
+                }
+            }
+        }
+        if (!best) return { dx, dy, hit: null };
+        return {
+            dx: dx + (best.hit.x - best.cand.x),
+            dy: dy + (best.hit.y - best.cand.y),
+            hit: best.hit
+        };
+    }
+
     /** 이 점에서 이 그룹 선이 보이나(쓰이나) — 그 자리 구역이 그룹 구역과 같을 때 */
     function groupActiveAt(grid, group, p) {
         if (!grid || !(grid.zones || []).length) return true;
@@ -1828,6 +1910,9 @@
         zoneRemoveVertex,
         rotateZone,
         zoneRotateHandle,
+        zoneOutlineWorld,
+        snapPointToGrid,
+        snapZoneMove,
         zoneLocalPoint,
         zoneWorldPoint,
         rectCenter,

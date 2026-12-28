@@ -6635,7 +6635,7 @@ document.addEventListener('DOMContentLoaded', () => {
         }
     }
 
-// @@app-part 02-buildings.js sha=acd57e0ed83c — 원본은 app/02-buildings.js (여기 말고 거기서 고칠 것)
+// @@app-part 02-buildings.js sha=741873b57606 — 원본은 app/02-buildings.js (여기 말고 거기서 고칠 것)
     // --- 5. TAB MANAGER (진입 로직은 js/tabs/*.js) ---
     // ---- 마지막 작업 위치 기억·복원 (js/core/last-location.js, 2026-10-28) ----
     // 로그인 직후 복원 시도가 끝나기 전에는 기록·삭제를 하지 않는다(부팅 중 switchTab('tab-home')이 기록을 지우지 않게).
@@ -7943,20 +7943,26 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                 const sa = statusBySite.get(a);
                 const sb = statusBySite.get(b);
                 const cmp = HS
-                    ? HS.compareSites({ name: a, date: sa && sa.date }, { name: b, date: sb && sb.date })
+                    ? HS.compareSites({ name: a, date: sa && sa.date }, { name: b, date: sb && sb.date }, todayStr)
                     : a.localeCompare(b, 'ko');
                 return cmp;
             });
-        // 「보고서 작성 중」 배지가 있는 현장을 목록 위로 (같은 그룹 안에서는 기존 순서 유지)
+        // 오늘·예정 점검 현장은 최상단에 유지하고, 그 아래(지난 점검일·미정)에서만 「보고서 작성 중」 배지 현장을 위로 올림
         {
             const rdApi = window.BSA && window.BSA.roundDone;
+            const isUpcomingSite = (k) => {
+                const d = statusBySite.get(k)?.date || '';
+                return !!(todayStr && d && d >= todayStr);
+            };
             const isWipSite = (k) => !!(rdApi && rdApi.latestBadges(siteMap.get(k) || [], getBuildingSurveyRoundKey)
                 .some((x) => x.kind === 'reportWip'));
-            const wipFirst = siteKeys.filter(isWipSite);
-            if (wipFirst.length && wipFirst.length < siteKeys.length) {
-                const rest = siteKeys.filter((k) => !isWipSite(k));
+            const upcoming = siteKeys.filter(isUpcomingSite);
+            const restAll = siteKeys.filter((k) => !isUpcomingSite(k));
+            const wipRest = restAll.filter(isWipSite);
+            if (wipRest.length && wipRest.length < restAll.length) {
+                const nonWipRest = restAll.filter((k) => !isWipSite(k));
                 siteKeys.length = 0;
-                siteKeys.push(...wipFirst, ...rest);
+                siteKeys.push(...upcoming, ...wipRest, ...nonWipRest);
             }
         }
 
@@ -36326,7 +36332,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         refreshDefectQuickPickBar();
     }
 
-// @@app-part 08-defect-presets.js sha=87feb82551fb — 원본은 app/08-defect-presets.js (여기 말고 거기서 고칠 것)
+// @@app-part 08-defect-presets.js sha=467ee85bd876 — 원본은 app/08-defect-presets.js (여기 말고 거기서 고칠 것)
     // --- Dynamic Defect Type Presets & Custom Adding ---
     const STEEL_MEMBER_DEFECTS = [
         '상태양호',
@@ -38182,10 +38188,24 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         return bsaKoreaDateStr();
     }
 
+    function defectHasCrackText(defect) {
+        if (!defect) return false;
+        return [defect.defectType, defect.component, defect.location, defect.size, defect.cause]
+            .some((v) => String(v || '').includes('균열'));
+    }
+
+    function defectFormHasCrackText() {
+        const type = getDefectComboValue(document.getElementById('defectType'), document.getElementById('defectTypeInput')) || '';
+        const comp = getDefectComboValue(document.getElementById('defectComponent'), document.getElementById('defectComponentInput')) || '';
+        const cause = getDefectComboValue(document.getElementById('defectCause'), document.getElementById('defectCauseInput')) || '';
+        const loc = (document.getElementById('defectLocation') || {}).value || '';
+        const size = (document.getElementById('defectSize') || {}).value || '';
+        return [type, comp, cause, loc, size].some((v) => String(v || '').includes('균열'));
+    }
+
     function defectNeedsCrackMonitorUi(defect) {
         if (!defect) return false;
-        const type = String(defect.defectType || '');
-        if (type.includes('균열')) return true;
+        if (defectHasCrackText(defect)) return true;
         // 2026-12-14 [B73] 측정이 쌓인 게이지는 내용을 「균열」 밖 유형으로 바꿔도 끌 수 없게 남겨 두므로(결함창 저장),
         // 게이지 탭·편집·출력에서도 계속 보여야 한다 — 예전엔 도면 배지만 남고 나머지에서 빠졌다
         return crackMonitorHasMeasurements(defect);
@@ -38239,7 +38259,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         const chk = document.getElementById('defectCrackGaugeCheck');
         const rec = { crackGaugeLog: gaugeLog, crackTipLog: tipLog };
         if (!chk) return rec;
-        const want = chk.checked && String(defectType || '').includes('균열');
+        const want = chk.checked && (String(defectType || '').includes('균열') || defectFormHasCrackText());
         if (want && !crackMonitorLogsHaveData(rec)) {
             const g = Object.assign(emptyCrackGaugeLog(), gaugeLog && typeof gaugeLog === 'object' ? gaugeLog : {});
             g.gaugeNo = getNextCrackGaugeLabel();
@@ -38268,15 +38288,14 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             return;
         }
         if (chip) {
-            const type = getDefectComboValue(document.getElementById('defectType'), document.getElementById('defectTypeInput')) || '';
-            chip.style.display = (String(type).includes('균열') || chk.checked) ? '' : 'none';
+            chip.style.display = (defectFormHasCrackText() || chk.checked) ? '' : 'none';
             chip.style.opacity = chk.disabled ? '0.7' : '';
             if (goBtn) goBtn.style.display = (chip.style.display !== 'none' && chk.checked) ? '' : 'none';
         }
     }
     window.syncDefectCrackGaugeCheckUi = syncDefectCrackGaugeCheckUi;
     (function bindDefectCrackGaugeChip() {
-        ['defectType', 'defectTypeInput'].forEach((id) => {
+        ['defectType', 'defectTypeInput', 'defectComponent', 'defectComponentInput', 'defectCause', 'defectCauseInput', 'defectLocation', 'defectSize'].forEach((id) => {
             const el = document.getElementById(id);
             if (el) { el.addEventListener('change', () => syncDefectCrackGaugeCheckUi()); el.addEventListener('input', () => syncDefectCrackGaugeCheckUi()); }
         });
@@ -41478,7 +41497,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         }
     }
 
-// @@app-part 09-settings-input-camera.js sha=e3cf1036daba — 원본은 app/09-settings-input-camera.js (여기 말고 거기서 고칠 것)
+// @@app-part 09-settings-input-camera.js sha=22c4d36e5163 — 원본은 app/09-settings-input-camera.js (여기 말고 거기서 고칠 것)
     // --- 카테고리별 핀/박스 색상 설정 모달 ---
     // 결함 색상은 getDefectColor()가 쓰는 등급·상태 키와 맞춰야 도면에 바로 반영됨
     const STYLE_COLOR_FIELDS = [
@@ -44777,11 +44796,20 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         elements.planCanvas.addEventListener('mousemove', (e) => {
             if (activePointerIsTouch || Date.now() < mapSuppressMouseUntil) return;
             if (isDragging || isMarkingDrag || isAreaDrag || isAreaInkDrag || isDraggingPin || isDraggingPinGroup || pendingDragHit || isDraggingLegend || isResizingLegend || isMarqueeSelecting) return;
+            if (window.BSA_gridEdit && window.BSA_gridEdit.active && !window.BSA_gridEdit.drag && (window.BSA_gridEdit.tool === 'zonePoly' || window.BSA_gridEdit.tool === 'zone')) {
+                gridUpdateHover(e.clientX, e.clientY);
+                return;
+            }
             updateMapHoverCursor(e.clientX, e.clientY);
         });
 
         elements.planCanvas.addEventListener('mouseleave', () => {
             if (isDragging || isMarkingDrag || isAreaDrag || isAreaInkDrag || isDraggingPin || isDraggingPinGroup || pendingDragHit || isDraggingLegend || isResizingLegend || isMarqueeSelecting) return;
+            if (window.BSA_gridEdit && window.BSA_gridEdit.active && (window.BSA_gridEdit.hoverImg || window.BSA_gridEdit.snapHit)) {
+                window.BSA_gridEdit.hoverImg = null;
+                window.BSA_gridEdit.snapHit = null;
+                drawCanvas();
+            }
             elements.planCanvas.style.cursor = getMapCanvasCursor();
         });
 
@@ -48619,7 +48647,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         });
     }
 
-// @@app-part 10-marking.js sha=233d2d16fdba — 원본은 app/10-marking.js (여기 말고 거기서 고칠 것)
+// @@app-part 10-marking.js sha=0e2fd0d68b6b — 원본은 app/10-marking.js (여기 말고 거기서 고칠 것)
     // --- 9. BUTTON CONTROLS & LISTENERS ---
 
     // Main Navigation Tabs Click Listener
@@ -49423,6 +49451,8 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                 zoneId: null, // 고른 구역(null = 구역 밖)
                 zoneRedrawId: null, // 「범위 다시 그리기」 중인 구역
                 polyDraft: null, // 찍고 있는 다각형 구역의 꼭짓점들
+                snapHit: null, // 현재 스냅된 지점({ x, y, kind: 'vertex'|'edge'|'cad' })
+                hoverImg: null, // 다각형/구역 그리기 마우스 호버 좌표(스냅 적용)
                 drag: null,
                 bendArmed: false,
                 lastAddAt: 0,
@@ -49436,17 +49466,53 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         return window.BSA_gridEdit;
     }
 
-    function gridSnap(p) {
-        if ((state.snapToCad === false && !isTouchToolbarUi()) || !window.BSA_PDF_SNAP) return p;
-        const bldg = state.currentBuilding;
-        const fc = state.currentFloor;
-        if (!bldg || !fc) return p;
-        try {
-            const hit = window.BSA_PDF_SNAP.snap(bldg.id, fc, p.x, p.y, SNAP_SCREEN_RADIUS_PX / (state.view.scale || 1));
-            return hit ? { x: hit.x, y: hit.y } : p;
-        } catch (e) {
+    function gridSnap(p, opts) {
+        const ge = gridEditState();
+        const recordHit = !(opts && opts.recordHit === false);
+        if (state.snapToCad === false && !isTouchToolbarUi()) {
+            if (recordHit) ge.snapHit = null;
             return p;
         }
+        const s = state.view.scale || 1;
+        const G = gridLib();
+        const grid = getCurrentFloorGrid(false);
+        if (G && G.snapPointToGrid && grid) {
+            const gHit = G.snapPointToGrid(grid, p, {
+                vertexTol: 12 / s,
+                edgeTol: 9 / s,
+                excludeZoneId: (opts && opts.excludeZoneId) || null,
+                extraVertices: (opts && opts.extraVertices) || null
+            });
+            if (gHit) {
+                if (recordHit) ge.snapHit = { x: gHit.x, y: gHit.y, kind: gHit.kind };
+                return { x: gHit.x, y: gHit.y };
+            }
+        }
+        if (window.BSA_PDF_SNAP) {
+            const bldg = state.currentBuilding;
+            const fc = state.currentFloor;
+            if (bldg && fc) {
+                try {
+                    const hit = window.BSA_PDF_SNAP.snap(bldg.id, fc, p.x, p.y, SNAP_SCREEN_RADIUS_PX / s);
+                    if (hit) {
+                        if (recordHit) ge.snapHit = { x: hit.x, y: hit.y, kind: 'cad' };
+                        return { x: hit.x, y: hit.y };
+                    }
+                } catch (e) { /* ignore */ }
+            }
+        }
+        if (recordHit) ge.snapHit = null;
+        return p;
+    }
+
+    function gridUpdateHover(clientX, clientY) {
+        const ge = gridEditState();
+        if (!state.bgImage) return;
+        const raw = clientToImgCoords(clientX, clientY);
+        const extra = (ge.tool === 'zonePoly' && ge.polyDraft && ge.polyDraft.length >= 3) ? [ge.polyDraft[0]] : null;
+        const sp = gridSnap(raw, { extraVertices: extra });
+        ge.hoverImg = sp;
+        drawCanvas();
     }
 
     function gridChanged(opts) {
@@ -49897,6 +49963,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                     corner: zh.corner,
                     orig: { x1: z.rect.x1, y1: z.rect.y1, x2: z.rect.x2, y2: z.rect.y2 },
                     origPoly: z.poly ? z.poly.map((q) => ({ x: q.x, y: q.y })) : null,
+                    origWorldPts: G.zoneOutlineWorld ? G.zoneOutlineWorld(z) : null,
                     start: p,
                     clientX,
                     clientY,
@@ -49957,14 +50024,37 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             return;
         }
         if (d.kind === 'zoneNew' || d.kind === 'zoneCorner' || d.kind === 'zoneMove') {
-            const zp = gridSnap(clientToImgCoords(clientX, clientY));
+            const raw = clientToImgCoords(clientX, clientY);
             if (d.kind === 'zoneNew') {
-                d.cur = zp;
+                d.cur = gridSnap(raw);
             } else {
-                const z = G.findZone(getCurrentFloorGrid(true), d.zoneId);
-                if (z && d.kind === 'zoneMove') G.moveZone(z, d.orig, d.origPoly, zp.x - d.start.x, zp.y - d.start.y);
-                else if (z && z.poly) G.zoneSetVertex(z, d.corner, zp);
-                else if (z) z.rect = G.resizeZoneCorner(d.orig, z.angle || 0, d.corner, zp);
+                const grid = getCurrentFloorGrid(true);
+                const z = G.findZone(grid, d.zoneId);
+                if (z && d.kind === 'zoneMove') {
+                    let dx = raw.x - d.start.x;
+                    let dy = raw.y - d.start.y;
+                    const snapOn = !(state.snapToCad === false && !isTouchToolbarUi());
+                    if (snapOn && G.snapZoneMove && d.origWorldPts && d.origWorldPts.length) {
+                        const s = state.view.scale || 1;
+                        const sn = G.snapZoneMove(grid, d.origWorldPts, dx, dy, {
+                            vertexTol: 12 / s,
+                            edgeTol: 9 / s,
+                            excludeZoneId: d.zoneId
+                        });
+                        dx = sn.dx;
+                        dy = sn.dy;
+                        ge.snapHit = sn.hit ? { x: sn.hit.x, y: sn.hit.y, kind: sn.hit.kind } : null;
+                    } else {
+                        const zp = gridSnap(raw, { excludeZoneId: d.zoneId });
+                        dx = zp.x - d.start.x;
+                        dy = zp.y - d.start.y;
+                    }
+                    G.moveZone(z, d.orig, d.origPoly, dx, dy);
+                } else {
+                    const zp = gridSnap(raw, { excludeZoneId: d.zoneId });
+                    if (z && z.poly) G.zoneSetVertex(z, d.corner, zp);
+                    else if (z) z.rect = G.resizeZoneCorner(d.orig, z.angle || 0, d.corner, zp);
+                }
             }
             drawCanvas();
             return;
@@ -49999,10 +50089,12 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                 return;
             }
             if (ge.tool === 'zonePoly') {
-                gridPolyAddPoint(gridSnap(d.start), d.isTouch);
+                const extra = (ge.polyDraft && ge.polyDraft.length >= 3) ? [ge.polyDraft[0]] : null;
+                gridPolyAddPoint(gridSnap(d.start, { extraVertices: extra }), d.isTouch);
             } else if (ge.tool === 'col' || ge.tool === 'row') {
                 gridAddLineAt(ge.tool, gridSnap(d.start));
             } else {
+                ge.snapHit = null;
                 ge.sel = null;
                 if (ge.tool === 'select') {
                     const zz = gridLib().zoneAt(getCurrentFloorGrid(true), d.start);
@@ -50013,6 +50105,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             }
             return;
         }
+        ge.snapHit = null;
         if (d.kind === 'zoneNew') {
             finishGridZoneDraw(d);
             return;
@@ -50063,6 +50156,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         const d = ge.drag;
         gridDetachDragListeners();
         ge.drag = null;
+        ge.snapHit = null;
         if (d && d.moved && d.kind !== 'empty') gridChanged();
     }
 
@@ -50943,6 +51037,8 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         }
         gridCancelDrag();
         ge.polyDraft = null;
+        ge.snapHit = null;
+        ge.hoverImg = null;
         if (ge.tool === 'zonePoly') ge.tool = 'select';
         ge.active = !!on;
         ge.bendArmed = false;
@@ -52597,6 +52693,17 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             pts.forEach((q, i) => { if (i) ctx.lineTo(q.x, q.y); else ctx.moveTo(q.x, q.y); });
             ctx.stroke();
             ctx.setLineDash([]);
+            if (ge.hoverImg) {
+                const last = pts[pts.length - 1];
+                ctx.strokeStyle = 'rgba(124, 58, 237, 0.55)';
+                ctx.lineWidth = 1.5 / s;
+                ctx.setLineDash([4 / s, 4 / s]);
+                ctx.beginPath();
+                ctx.moveTo(last.x, last.y);
+                ctx.lineTo(ge.hoverImg.x, ge.hoverImg.y);
+                ctx.stroke();
+                ctx.setLineDash([]);
+            }
             pts.forEach((q, i) => {
                 ctx.beginPath();
                 ctx.arc(q.x, q.y, (i === 0 ? 7 : 5) / s, 0, Math.PI * 2);
@@ -52606,6 +52713,53 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                 ctx.lineWidth = 1.4 / s;
                 ctx.stroke();
             });
+        }
+        if (ge.snapHit) {
+            const sh = ge.snapHit;
+            ctx.save();
+            ctx.translate(sh.x, sh.y);
+            ctx.setLineDash([]);
+            if (sh.kind === 'vertex') {
+                const hs = 7 / s;
+                ctx.fillStyle = 'rgba(255, 255, 255, 0.9)';
+                ctx.strokeStyle = '#10b981';
+                ctx.lineWidth = 2.2 / s;
+                ctx.fillRect(-hs, -hs, hs * 2, hs * 2);
+                ctx.strokeRect(-hs, -hs, hs * 2, hs * 2);
+                ctx.fillStyle = '#10b981';
+                ctx.beginPath();
+                ctx.arc(0, 0, 2.2 / s, 0, Math.PI * 2);
+                ctx.fill();
+            } else if (sh.kind === 'edge') {
+                const r = 6 / s;
+                ctx.fillStyle = 'rgba(255, 255, 255, 0.85)';
+                ctx.strokeStyle = '#06b6d4';
+                ctx.lineWidth = 2 / s;
+                ctx.beginPath();
+                ctx.arc(0, 0, r, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.stroke();
+                ctx.beginPath();
+                ctx.moveTo(-r * 1.4, 0);
+                ctx.lineTo(r * 1.4, 0);
+                ctx.moveTo(0, -r * 1.4);
+                ctx.lineTo(0, r * 1.4);
+                ctx.stroke();
+            } else {
+                const r = 5 / s;
+                ctx.fillStyle = 'rgba(245, 158, 11, 0.25)';
+                ctx.strokeStyle = '#f59e0b';
+                ctx.lineWidth = 2 / s;
+                ctx.beginPath();
+                ctx.moveTo(0, -r);
+                ctx.lineTo(r, 0);
+                ctx.lineTo(0, r);
+                ctx.lineTo(-r, 0);
+                ctx.closePath();
+                ctx.fill();
+                ctx.stroke();
+            }
+            ctx.restore();
         }
         ctx.restore();
     }
@@ -52630,6 +52784,8 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
     function gridPolyCancel() {
         const ge = gridEditState();
         ge.polyDraft = null;
+        ge.snapHit = null;
+        ge.hoverImg = null;
         ge.tool = 'select';
         renderGridPanel();
         drawCanvas();
@@ -52654,6 +52810,8 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         if (!z) return;
         grid.zones.push(z);
         ge.polyDraft = null;
+        ge.snapHit = null;
+        ge.hoverImg = null;
         ge.zoneId = z.id;
         ge.tool = 'select';
         ge.sel = null;

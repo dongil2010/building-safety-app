@@ -802,6 +802,8 @@
                 zoneId: null, // 고른 구역(null = 구역 밖)
                 zoneRedrawId: null, // 「범위 다시 그리기」 중인 구역
                 polyDraft: null, // 찍고 있는 다각형 구역의 꼭짓점들
+                snapHit: null, // 현재 스냅된 지점({ x, y, kind: 'vertex'|'edge'|'cad' })
+                hoverImg: null, // 다각형/구역 그리기 마우스 호버 좌표(스냅 적용)
                 drag: null,
                 bendArmed: false,
                 lastAddAt: 0,
@@ -815,17 +817,53 @@
         return window.BSA_gridEdit;
     }
 
-    function gridSnap(p) {
-        if ((state.snapToCad === false && !isTouchToolbarUi()) || !window.BSA_PDF_SNAP) return p;
-        const bldg = state.currentBuilding;
-        const fc = state.currentFloor;
-        if (!bldg || !fc) return p;
-        try {
-            const hit = window.BSA_PDF_SNAP.snap(bldg.id, fc, p.x, p.y, SNAP_SCREEN_RADIUS_PX / (state.view.scale || 1));
-            return hit ? { x: hit.x, y: hit.y } : p;
-        } catch (e) {
+    function gridSnap(p, opts) {
+        const ge = gridEditState();
+        const recordHit = !(opts && opts.recordHit === false);
+        if (state.snapToCad === false && !isTouchToolbarUi()) {
+            if (recordHit) ge.snapHit = null;
             return p;
         }
+        const s = state.view.scale || 1;
+        const G = gridLib();
+        const grid = getCurrentFloorGrid(false);
+        if (G && G.snapPointToGrid && grid) {
+            const gHit = G.snapPointToGrid(grid, p, {
+                vertexTol: 12 / s,
+                edgeTol: 9 / s,
+                excludeZoneId: (opts && opts.excludeZoneId) || null,
+                extraVertices: (opts && opts.extraVertices) || null
+            });
+            if (gHit) {
+                if (recordHit) ge.snapHit = { x: gHit.x, y: gHit.y, kind: gHit.kind };
+                return { x: gHit.x, y: gHit.y };
+            }
+        }
+        if (window.BSA_PDF_SNAP) {
+            const bldg = state.currentBuilding;
+            const fc = state.currentFloor;
+            if (bldg && fc) {
+                try {
+                    const hit = window.BSA_PDF_SNAP.snap(bldg.id, fc, p.x, p.y, SNAP_SCREEN_RADIUS_PX / s);
+                    if (hit) {
+                        if (recordHit) ge.snapHit = { x: hit.x, y: hit.y, kind: 'cad' };
+                        return { x: hit.x, y: hit.y };
+                    }
+                } catch (e) { /* ignore */ }
+            }
+        }
+        if (recordHit) ge.snapHit = null;
+        return p;
+    }
+
+    function gridUpdateHover(clientX, clientY) {
+        const ge = gridEditState();
+        if (!state.bgImage) return;
+        const raw = clientToImgCoords(clientX, clientY);
+        const extra = (ge.tool === 'zonePoly' && ge.polyDraft && ge.polyDraft.length >= 3) ? [ge.polyDraft[0]] : null;
+        const sp = gridSnap(raw, { extraVertices: extra });
+        ge.hoverImg = sp;
+        drawCanvas();
     }
 
     function gridChanged(opts) {
@@ -1276,6 +1314,7 @@
                     corner: zh.corner,
                     orig: { x1: z.rect.x1, y1: z.rect.y1, x2: z.rect.x2, y2: z.rect.y2 },
                     origPoly: z.poly ? z.poly.map((q) => ({ x: q.x, y: q.y })) : null,
+                    origWorldPts: G.zoneOutlineWorld ? G.zoneOutlineWorld(z) : null,
                     start: p,
                     clientX,
                     clientY,
@@ -1336,14 +1375,37 @@
             return;
         }
         if (d.kind === 'zoneNew' || d.kind === 'zoneCorner' || d.kind === 'zoneMove') {
-            const zp = gridSnap(clientToImgCoords(clientX, clientY));
+            const raw = clientToImgCoords(clientX, clientY);
             if (d.kind === 'zoneNew') {
-                d.cur = zp;
+                d.cur = gridSnap(raw);
             } else {
-                const z = G.findZone(getCurrentFloorGrid(true), d.zoneId);
-                if (z && d.kind === 'zoneMove') G.moveZone(z, d.orig, d.origPoly, zp.x - d.start.x, zp.y - d.start.y);
-                else if (z && z.poly) G.zoneSetVertex(z, d.corner, zp);
-                else if (z) z.rect = G.resizeZoneCorner(d.orig, z.angle || 0, d.corner, zp);
+                const grid = getCurrentFloorGrid(true);
+                const z = G.findZone(grid, d.zoneId);
+                if (z && d.kind === 'zoneMove') {
+                    let dx = raw.x - d.start.x;
+                    let dy = raw.y - d.start.y;
+                    const snapOn = !(state.snapToCad === false && !isTouchToolbarUi());
+                    if (snapOn && G.snapZoneMove && d.origWorldPts && d.origWorldPts.length) {
+                        const s = state.view.scale || 1;
+                        const sn = G.snapZoneMove(grid, d.origWorldPts, dx, dy, {
+                            vertexTol: 12 / s,
+                            edgeTol: 9 / s,
+                            excludeZoneId: d.zoneId
+                        });
+                        dx = sn.dx;
+                        dy = sn.dy;
+                        ge.snapHit = sn.hit ? { x: sn.hit.x, y: sn.hit.y, kind: sn.hit.kind } : null;
+                    } else {
+                        const zp = gridSnap(raw, { excludeZoneId: d.zoneId });
+                        dx = zp.x - d.start.x;
+                        dy = zp.y - d.start.y;
+                    }
+                    G.moveZone(z, d.orig, d.origPoly, dx, dy);
+                } else {
+                    const zp = gridSnap(raw, { excludeZoneId: d.zoneId });
+                    if (z && z.poly) G.zoneSetVertex(z, d.corner, zp);
+                    else if (z) z.rect = G.resizeZoneCorner(d.orig, z.angle || 0, d.corner, zp);
+                }
             }
             drawCanvas();
             return;
@@ -1378,10 +1440,12 @@
                 return;
             }
             if (ge.tool === 'zonePoly') {
-                gridPolyAddPoint(gridSnap(d.start), d.isTouch);
+                const extra = (ge.polyDraft && ge.polyDraft.length >= 3) ? [ge.polyDraft[0]] : null;
+                gridPolyAddPoint(gridSnap(d.start, { extraVertices: extra }), d.isTouch);
             } else if (ge.tool === 'col' || ge.tool === 'row') {
                 gridAddLineAt(ge.tool, gridSnap(d.start));
             } else {
+                ge.snapHit = null;
                 ge.sel = null;
                 if (ge.tool === 'select') {
                     const zz = gridLib().zoneAt(getCurrentFloorGrid(true), d.start);
@@ -1392,6 +1456,7 @@
             }
             return;
         }
+        ge.snapHit = null;
         if (d.kind === 'zoneNew') {
             finishGridZoneDraw(d);
             return;
@@ -1442,6 +1507,7 @@
         const d = ge.drag;
         gridDetachDragListeners();
         ge.drag = null;
+        ge.snapHit = null;
         if (d && d.moved && d.kind !== 'empty') gridChanged();
     }
 
@@ -2322,6 +2388,8 @@
         }
         gridCancelDrag();
         ge.polyDraft = null;
+        ge.snapHit = null;
+        ge.hoverImg = null;
         if (ge.tool === 'zonePoly') ge.tool = 'select';
         ge.active = !!on;
         ge.bendArmed = false;
@@ -3976,6 +4044,17 @@
             pts.forEach((q, i) => { if (i) ctx.lineTo(q.x, q.y); else ctx.moveTo(q.x, q.y); });
             ctx.stroke();
             ctx.setLineDash([]);
+            if (ge.hoverImg) {
+                const last = pts[pts.length - 1];
+                ctx.strokeStyle = 'rgba(124, 58, 237, 0.55)';
+                ctx.lineWidth = 1.5 / s;
+                ctx.setLineDash([4 / s, 4 / s]);
+                ctx.beginPath();
+                ctx.moveTo(last.x, last.y);
+                ctx.lineTo(ge.hoverImg.x, ge.hoverImg.y);
+                ctx.stroke();
+                ctx.setLineDash([]);
+            }
             pts.forEach((q, i) => {
                 ctx.beginPath();
                 ctx.arc(q.x, q.y, (i === 0 ? 7 : 5) / s, 0, Math.PI * 2);
@@ -3985,6 +4064,53 @@
                 ctx.lineWidth = 1.4 / s;
                 ctx.stroke();
             });
+        }
+        if (ge.snapHit) {
+            const sh = ge.snapHit;
+            ctx.save();
+            ctx.translate(sh.x, sh.y);
+            ctx.setLineDash([]);
+            if (sh.kind === 'vertex') {
+                const hs = 7 / s;
+                ctx.fillStyle = 'rgba(255, 255, 255, 0.9)';
+                ctx.strokeStyle = '#10b981';
+                ctx.lineWidth = 2.2 / s;
+                ctx.fillRect(-hs, -hs, hs * 2, hs * 2);
+                ctx.strokeRect(-hs, -hs, hs * 2, hs * 2);
+                ctx.fillStyle = '#10b981';
+                ctx.beginPath();
+                ctx.arc(0, 0, 2.2 / s, 0, Math.PI * 2);
+                ctx.fill();
+            } else if (sh.kind === 'edge') {
+                const r = 6 / s;
+                ctx.fillStyle = 'rgba(255, 255, 255, 0.85)';
+                ctx.strokeStyle = '#06b6d4';
+                ctx.lineWidth = 2 / s;
+                ctx.beginPath();
+                ctx.arc(0, 0, r, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.stroke();
+                ctx.beginPath();
+                ctx.moveTo(-r * 1.4, 0);
+                ctx.lineTo(r * 1.4, 0);
+                ctx.moveTo(0, -r * 1.4);
+                ctx.lineTo(0, r * 1.4);
+                ctx.stroke();
+            } else {
+                const r = 5 / s;
+                ctx.fillStyle = 'rgba(245, 158, 11, 0.25)';
+                ctx.strokeStyle = '#f59e0b';
+                ctx.lineWidth = 2 / s;
+                ctx.beginPath();
+                ctx.moveTo(0, -r);
+                ctx.lineTo(r, 0);
+                ctx.lineTo(0, r);
+                ctx.lineTo(-r, 0);
+                ctx.closePath();
+                ctx.fill();
+                ctx.stroke();
+            }
+            ctx.restore();
         }
         ctx.restore();
     }
@@ -4009,6 +4135,8 @@
     function gridPolyCancel() {
         const ge = gridEditState();
         ge.polyDraft = null;
+        ge.snapHit = null;
+        ge.hoverImg = null;
         ge.tool = 'select';
         renderGridPanel();
         drawCanvas();
@@ -4033,6 +4161,8 @@
         if (!z) return;
         grid.zones.push(z);
         ge.polyDraft = null;
+        ge.snapHit = null;
+        ge.hoverImg = null;
         ge.zoneId = z.id;
         ge.tool = 'select';
         ge.sel = null;

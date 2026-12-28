@@ -3297,11 +3297,20 @@
         elements.planCanvas.addEventListener('mousemove', (e) => {
             if (activePointerIsTouch || Date.now() < mapSuppressMouseUntil) return;
             if (isDragging || isMarkingDrag || isAreaDrag || isAreaInkDrag || isDraggingPin || isDraggingPinGroup || pendingDragHit || isDraggingLegend || isResizingLegend || isMarqueeSelecting) return;
+            if (window.BSA_gridEdit && window.BSA_gridEdit.active && !window.BSA_gridEdit.drag && (window.BSA_gridEdit.tool === 'zonePoly' || window.BSA_gridEdit.tool === 'zone')) {
+                gridUpdateHover(e.clientX, e.clientY);
+                return;
+            }
             updateMapHoverCursor(e.clientX, e.clientY);
         });
 
         elements.planCanvas.addEventListener('mouseleave', () => {
             if (isDragging || isMarkingDrag || isAreaDrag || isAreaInkDrag || isDraggingPin || isDraggingPinGroup || pendingDragHit || isDraggingLegend || isResizingLegend || isMarqueeSelecting) return;
+            if (window.BSA_gridEdit && window.BSA_gridEdit.active && (window.BSA_gridEdit.hoverImg || window.BSA_gridEdit.snapHit)) {
+                window.BSA_gridEdit.hoverImg = null;
+                window.BSA_gridEdit.snapHit = null;
+                drawCanvas();
+            }
             elements.planCanvas.style.cursor = getMapCanvasCursor();
         });
 

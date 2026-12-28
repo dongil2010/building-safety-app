@@ -1854,10 +1854,24 @@
         return bsaKoreaDateStr();
     }
 
+    function defectHasCrackText(defect) {
+        if (!defect) return false;
+        return [defect.defectType, defect.component, defect.location, defect.size, defect.cause]
+            .some((v) => String(v || '').includes('균열'));
+    }
+
+    function defectFormHasCrackText() {
+        const type = getDefectComboValue(document.getElementById('defectType'), document.getElementById('defectTypeInput')) || '';
+        const comp = getDefectComboValue(document.getElementById('defectComponent'), document.getElementById('defectComponentInput')) || '';
+        const cause = getDefectComboValue(document.getElementById('defectCause'), document.getElementById('defectCauseInput')) || '';
+        const loc = (document.getElementById('defectLocation') || {}).value || '';
+        const size = (document.getElementById('defectSize') || {}).value || '';
+        return [type, comp, cause, loc, size].some((v) => String(v || '').includes('균열'));
+    }
+
     function defectNeedsCrackMonitorUi(defect) {
         if (!defect) return false;
-        const type = String(defect.defectType || '');
-        if (type.includes('균열')) return true;
+        if (defectHasCrackText(defect)) return true;
         // 2026-12-14 [B73] 측정이 쌓인 게이지는 내용을 「균열」 밖 유형으로 바꿔도 끌 수 없게 남겨 두므로(결함창 저장),
         // 게이지 탭·편집·출력에서도 계속 보여야 한다 — 예전엔 도면 배지만 남고 나머지에서 빠졌다
         return crackMonitorHasMeasurements(defect);
@@ -1911,7 +1925,7 @@
         const chk = document.getElementById('defectCrackGaugeCheck');
         const rec = { crackGaugeLog: gaugeLog, crackTipLog: tipLog };
         if (!chk) return rec;
-        const want = chk.checked && String(defectType || '').includes('균열');
+        const want = chk.checked && (String(defectType || '').includes('균열') || defectFormHasCrackText());
         if (want && !crackMonitorLogsHaveData(rec)) {
             const g = Object.assign(emptyCrackGaugeLog(), gaugeLog && typeof gaugeLog === 'object' ? gaugeLog : {});
             g.gaugeNo = getNextCrackGaugeLabel();
@@ -1940,15 +1954,14 @@
             return;
         }
         if (chip) {
-            const type = getDefectComboValue(document.getElementById('defectType'), document.getElementById('defectTypeInput')) || '';
-            chip.style.display = (String(type).includes('균열') || chk.checked) ? '' : 'none';
+            chip.style.display = (defectFormHasCrackText() || chk.checked) ? '' : 'none';
             chip.style.opacity = chk.disabled ? '0.7' : '';
             if (goBtn) goBtn.style.display = (chip.style.display !== 'none' && chk.checked) ? '' : 'none';
         }
     }
     window.syncDefectCrackGaugeCheckUi = syncDefectCrackGaugeCheckUi;
     (function bindDefectCrackGaugeChip() {
-        ['defectType', 'defectTypeInput'].forEach((id) => {
+        ['defectType', 'defectTypeInput', 'defectComponent', 'defectComponentInput', 'defectCause', 'defectCauseInput', 'defectLocation', 'defectSize'].forEach((id) => {
             const el = document.getElementById(id);
             if (el) { el.addEventListener('change', () => syncDefectCrackGaugeCheckUi()); el.addEventListener('input', () => syncDefectCrackGaugeCheckUi()); }
         });

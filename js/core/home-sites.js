@@ -96,10 +96,16 @@
         return out.join('\n');
     }
 
-    /** 이른 점검일이 위. 점검일 없는 현장은 맨 아래(그 안에서는 이름순). 같은 날짜는 이름순 */
-    function compareSites(a, b) {
+    /** 오늘·예정(date >= today)이 최상단, 그다음 지난 점검일(이른 순), 점검일 없는 현장은 맨 아래. 같은 날짜는 이름순 */
+    function compareSites(a, b, today) {
         var da = a.date || '';
         var db = b.date || '';
+        var t = validDate(today);
+        if (t) {
+            var ua = !!(da && da >= t);
+            var ub = !!(db && db >= t);
+            if (ua !== ub) return ua ? -1 : 1;
+        }
         if (da && db && da !== db) return da < db ? -1 : 1;
         if (da && !db) return -1;
         if (!da && db) return 1;

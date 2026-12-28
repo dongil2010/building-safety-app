@@ -1306,20 +1306,26 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                 const sa = statusBySite.get(a);
                 const sb = statusBySite.get(b);
                 const cmp = HS
-                    ? HS.compareSites({ name: a, date: sa && sa.date }, { name: b, date: sb && sb.date })
+                    ? HS.compareSites({ name: a, date: sa && sa.date }, { name: b, date: sb && sb.date }, todayStr)
                     : a.localeCompare(b, 'ko');
                 return cmp;
             });
-        // 「보고서 작성 중」 배지가 있는 현장을 목록 위로 (같은 그룹 안에서는 기존 순서 유지)
+        // 오늘·예정 점검 현장은 최상단에 유지하고, 그 아래(지난 점검일·미정)에서만 「보고서 작성 중」 배지 현장을 위로 올림
         {
             const rdApi = window.BSA && window.BSA.roundDone;
+            const isUpcomingSite = (k) => {
+                const d = statusBySite.get(k)?.date || '';
+                return !!(todayStr && d && d >= todayStr);
+            };
             const isWipSite = (k) => !!(rdApi && rdApi.latestBadges(siteMap.get(k) || [], getBuildingSurveyRoundKey)
                 .some((x) => x.kind === 'reportWip'));
-            const wipFirst = siteKeys.filter(isWipSite);
-            if (wipFirst.length && wipFirst.length < siteKeys.length) {
-                const rest = siteKeys.filter((k) => !isWipSite(k));
+            const upcoming = siteKeys.filter(isUpcomingSite);
+            const restAll = siteKeys.filter((k) => !isUpcomingSite(k));
+            const wipRest = restAll.filter(isWipSite);
+            if (wipRest.length && wipRest.length < restAll.length) {
+                const nonWipRest = restAll.filter((k) => !isWipSite(k));
                 siteKeys.length = 0;
-                siteKeys.push(...wipFirst, ...rest);
+                siteKeys.push(...upcoming, ...wipRest, ...nonWipRest);
             }
         }
 
