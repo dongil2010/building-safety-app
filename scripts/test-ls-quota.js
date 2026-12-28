@@ -82,6 +82,10 @@ const big = (n) => 'x'.repeat(n);
     assert.strictEqual(io2.db.get('state:' + other).savedAt, 2000000000000);
     assert.strictEqual(st.getItem(other), null);
 
+    // 더 새 저장본 판단: 시계가 틀렸을 때 찍힌 「미래」 저장본은 새 것으로 치지 않는다(2026-12-28)
+    assert(LQ.isNewerCopy(2000, 1000, 3000) && !LQ.isNewerCopy(1000, 1000, 3000) && !LQ.isNewerCopy(500, 1000, 3000));
+    assert(!LQ.isNewerCopy(3000 + 60001, 1000, 3000) && !LQ.isNewerCopy(undefined, 1000, 3000));
+
     // 저장 시각 읽기는 맨 앞 __savedAt만
     assert.strictEqual(LQ.savedAtOf('{"__savedAt":1700000000123,"x":{"savedAt":1}}'), 1700000000123);
     assert.strictEqual(LQ.savedAtOf('{"x":1}'), 0);
@@ -90,7 +94,7 @@ const big = (n) => 'x'.repeat(n);
     const app = fs.readFileSync(path.join(__dirname, '..', 'app.js'), 'utf8');
     assert(/__savedAt: Date\.now\(\),\n\s*defects: sanitizedDefects/.test(app), '저장 시각이 맨 앞');
     assert(/queueQuotaStateSave\(stateKeyForSave, stateJson\)/.test(app));
-    assert(/await io\.put\('state:' \+ key, entry\);[\s\S]{0,500}back\.raw !== json && !\(Number\(back\.savedAt\) >= entry\.savedAt\)\) return false/.test(app), '예비본은 다시 읽어 확인');
+    assert(/await io\.putState\('state:' \+ key, entry\);[\s\S]{0,800}back\.raw !== json && !\(Number\(back\.savedAt\) >= entry\.savedAt\)\) \{\s*return \{ ok: false/.test(app), '예비본은 다시 읽어 확인');
     assert(/readIdbStateFallbackIfNewer\(getLocalStorageStateKey/.test(app) && /options\.raw/.test(app));
     assert(!/localStorage\.setItem\('bsa\.s357img\./.test(app), 'SAFETY357 그림을 localStorage에 쓰지 않음');
     assert(/window\.bsaStorageReport = function/.test(app));

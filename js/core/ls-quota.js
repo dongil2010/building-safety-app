@@ -79,6 +79,16 @@
     }
 
     /**
+     * 이미 있는 저장본이 새로 쓰려는 것보다 더 새 것인가 — 그렇다면 덮지 않는다(2026-12-28).
+     * 기기 시계가 앞으로 잘못 가 있을 때 찍힌 「미래」 저장본은 새 것으로 치지 않는다
+     * (치면 시계를 바로잡은 뒤의 저장이 모두 막힌다).
+     */
+    function isNewerCopy(existingAt, incomingAt, nowMs) {
+        var at = Number(existingAt) || 0;
+        return at > (Number(incomingAt) || 0) && at <= (Number(nowMs) || Date.now()) + 60000;
+    }
+
+    /**
      * 공간 만들기. io = { put(idbKey, value) → Promise, get(idbKey) → Promise }
      * 반환 { moved:[key], removed:[key], failed:[key], freedChars }
      */
@@ -104,10 +114,15 @@
                 // IndexedDB에 더 새 저장본이 있으면 덮지 않는다(옛 기기 저장본이 새 예비 저장본을 이기면 안 됨)
                 var keepPrev = it.idbKey.indexOf('state:') === 0 && prev && typeof prev === 'object'
                     && Number(prev.savedAt) > savedAtOf(raw);
-                if (!keepPrev) await io.put(it.idbKey, wrapFor(it.key, raw));
+                var isState = it.idbKey.indexOf('state:') === 0;
+                // 저장본은 「더 새 것이 있으면 안 덮기」를 한 번에 하는 쓰기로(읽고 쓰는 사이 다른 저장이 끼어들 수 있다)
+                if (!keepPrev) await (isState && typeof io.putState === 'function' ? io.putState : io.put)(it.idbKey, wrapFor(it.key, raw));
                 var back = await io.get(it.idbKey);
-                var ok = keepPrev ? !!back : unwrap(back) === raw;
+                var ok = keepPrev ? !!back : (unwrap(back) === raw
+                    || (isState && !!back && isNewerCopy(back.savedAt, savedAtOf(raw))));
                 if (!ok) { res.failed.push(it.key); continue; }
+                // 옮기는 사이 그 키에 새 값이 들어왔으면 지우지 않는다
+                if (storage.getItem(it.key) !== raw) continue;
                 storage.removeItem(it.key);
                 res.moved.push(it.key);
                 res.freedChars += it.key.length + raw.length;
@@ -118,11 +133,17 @@
         return res;
     }
 
-    /** 쓰기 — 가득 차면 공간을 만든 뒤 한 번 더. 반환 { ok, retried, error, freed } */
+    /**
+     * 쓰기 — 가득 차면 공간을 만든 뒤 한 번 더. 반환 { ok, retried, error, freed }
+     * opts.superseded(): 공간을 만드는 사이 더 새 저장본이 들어왔으면 true — 옛 값으로 덮지 않고 끝낸다.
+     */
     async function setWithRetry(storage, key, value, io, opts) {
         try { storage.setItem(key, value); return { ok: true, retried: false }; } catch (e) {
             if (!isQuotaError(e)) return { ok: false, retried: false, error: e };
             var freed = await freeSpace(storage, io, Object.assign({ currentStateKey: key }, opts || {}));
+            if (opts && typeof opts.superseded === 'function' && opts.superseded()) {
+                return { ok: true, retried: true, superseded: true, freed: freed };
+            }
             try { storage.setItem(key, value); return { ok: true, retried: true, freed: freed }; } catch (e2) {
                 return { ok: false, retried: true, error: e2, freed: freed };
             }
@@ -137,7 +158,7 @@
 
     var api = {
         isQuotaError: isQuotaError, report: report, formatReport: formatReport, movableKeys: movableKeys,
-        idbKeyFor: idbKeyFor, freeSpace: freeSpace, setWithRetry: setWithRetry, savedAtOf: savedAtOf,
+        idbKeyFor: idbKeyFor, freeSpace: freeSpace, setWithRetry: setWithRetry, savedAtOf: savedAtOf, isNewerCopy: isNewerCopy,
         unwrap: unwrap, capList: capList, STATE_PREFIX: STATE_PREFIX, S357_IMG_PREFIX: S357_IMG_PREFIX
     };
     if (typeof module !== 'undefined' && module.exports) module.exports = api;

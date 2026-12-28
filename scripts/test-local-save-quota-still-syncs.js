@@ -89,8 +89,9 @@ assert.strictEqual(r.calls.toasts.length, 0, '정리 전에는 오류를 띄우�
 // 3) 정리·예비 저장까지 실패했을 때의 알림: 가득/서버에 올리는 중, 2분 간격
 const notifySrc = extractFunction('notifyLocalSaveFailed');
 assert.ok(/가득/.test(notifySrc) && /서버에 올리는 중/.test(notifySrc));
-assert.ok(/nowMs - \(_localStorageSaveFailedAt \|\| 0\)\) <= 120000\) return/.test(notifySrc));
-assert.ok(/if \(!ok\) notifyLocalSaveFailed\(true\)/.test(src));
+assert.ok(/if \(localSaveFailNoticeHeld\(nowMs\)\) return;/.test(notifySrc));
+assert.ok(/_localStorageSaveFailedNotified \? 120000 : 10500/.test(extractFunction('localSaveFailNoticeHeld')));
+// 실제로 실패시키고 알림·재시도를 보는 시험은 test-local-save-fallback-races.js
 
 // 3-1) 2026-12-02 IndexedDB 예비 저장: 다른 탭이 그 사이 더 새 저장본을 써 두면 실패가 아님, 한도를 넘는 저장본은 기기 저장 시도 안 함
 {
@@ -110,7 +111,7 @@ assert.ok(/if \(!ok\) notifyLocalSaveFailed\(true\)/.test(src));
             removeItem() {}, getItem() { return null; }, key() { return null }, length: 0
         };
         const io = {
-            put: async (k, v) => { idb[k] = v; if (otherTabWrites) idb[k] = otherTabWrites; },
+            putState: async (k, v) => { idb[k] = v; if (otherTabWrites) idb[k] = otherTabWrites; },
             get: async (k) => idb[k] || null,
             del: async (k) => { delete idb[k]; }
         };
@@ -121,8 +122,8 @@ assert.ok(/if \(!ok\) notifyLocalSaveFailed\(true\)/.test(src));
             ${underSrc}
             return saveStateUnderQuota;`);
         const fn = f({ BSA: { lsQuota: Object.assign({}, LQ, { setWithRetry: async (...a) => { calls.freed++; return LQ.setWithRetry(...a); } }) } }, localStorage, io, 100);
-        const ok = await fn('k', json);
-        return { ok, calls };
+        const { ok, why } = await fn('k', json);
+        return { ok, why, calls };
     }
     const mk = (t, pad) => '{"__savedAt":' + t + ',"x":"' + 'a'.repeat(pad) + '"}';
     (async () => {
@@ -137,6 +138,7 @@ assert.ok(/if \(!ok\) notifyLocalSaveFailed\(true\)/.test(src));
         // 다른 탭이 더 옛 저장본으로 덮음 → 실패(알림)
         r = await under({ json: mk(1796170000000, 200), otherTabWrites: { raw: mk(1796160000000, 210), savedAt: 1796160000000 } });
         assert.strictEqual(r.ok, false, '옛 저장본이 남으면 실패');
+        assert.ok(/더 옛 저장본/.test(r.why), '실패 이유를 남긴다');
         // 작은 저장본은 예전처럼 기기 저장 먼저
         r = await under({ json: mk(1796170000000, 10) });
         assert.strictEqual(r.ok, true);

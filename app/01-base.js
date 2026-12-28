@@ -3510,72 +3510,130 @@ document.addEventListener('DOMContentLoaded', () => {
 
     // ── 기기 저장 공간 가득 참 처리(2026-10-20) ─────────────────────────────
     const _idbStateFallbackKeys = new Set();
-    let _quotaSavePending = null;   // { key, json } — 가장 최근 것만
+    const _quotaSavePending = new Map();   // 저장 칸(key) → { json, tries } — 칸마다 가장 최근 것만
     let _quotaSaveRunning = false;
+    let _quotaSaveFailStreak = 0;
     function localBackupIo() {
         return {
             put: (k, v) => localBackupPut(k, v),
             get: (k) => localBackupGet(k),
-            del: (k) => localBackupDelete(k)
+            del: (k) => localBackupDelete(k),
+            // 저장본 전용: 더 새 저장본은 덮거나 지우지 않는다
+            putState: (k, entry) => localBackupPutState(k, entry),
+            delState: (k, savedAt) => localBackupDeleteState(k, savedAt)
         };
     }
-    function dropIdbStateFallback(key) {
+    /** 기기(localStorage)에 savedAt 저장본이 들어갔으니 그보다 새롭지 않은 예비 저장본을 치운다 */
+    function dropIdbStateFallback(key, savedAt) {
         _idbStateFallbackKeys.delete(key);
-        localBackupIo().del('state:' + key).catch(() => {});
+        localBackupIo().delState('state:' + key, savedAt).catch(() => {});
     }
     function queueQuotaStateSave(key, json) {
-        _quotaSavePending = { key, json };
+        _quotaSavePending.set(key, { json, tries: 0 });
         if (_quotaSaveRunning) return;
         _quotaSaveRunning = true;
-        (async () => {
-            while (_quotaSavePending) {
-                const job = _quotaSavePending;
-                _quotaSavePending = null;
-                let ok = false;
-                try { ok = await saveStateUnderQuota(job.key, job.json); } catch (e) { console.warn('[저장 공간] 처리 실패:', e); }
-                if (!ok) notifyLocalSaveFailed(true);
+        void runQuotaStateSaves();
+    }
+    async function runQuotaStateSaves() {
+        try {
+            while (_quotaSavePending.size) {
+                const [key, job] = _quotaSavePending.entries().next().value;
+                _quotaSavePending.delete(key);
+                let r;
+                try { r = await saveStateUnderQuota(key, job.json); } catch (e) { r = { ok: false, why: '저장 중 오류', error: e }; }
+                if (r.ok) {
+                    if (_quotaSaveFailStreak) console.info('[저장 공간] 다시 시도해 기기에 저장했습니다:', key);
+                    _quotaSaveFailStreak = 0;
+                    _localStorageSaveFailedNotified = false;
+                    continue;
+                }
+                _quotaSaveFailStreak += 1;
+                console.warn('[저장 공간] 기기 저장 실패(' + _quotaSaveFailStreak + '번째): ' + r.why, {
+                    key, 'K자': Math.round(job.json.length / 1024), savedAt: window.BSA.lsQuota.savedAtOf(job.json), foundSavedAt: r.foundSavedAt
+                }, r.error || '');
+                // 한 번 실패로는 알리지 않고 한 번 더 써 본다(그 사이 더 새 저장이 들어와 있으면 그것으로).
+                // 연달아 실패하면 진짜 실패 — 알린다.
+                if (job.tries > 0 || _quotaSaveFailStreak >= 2) {
+                    const LQ = window.BSA.lsQuota;
+                    notifyLocalSaveFailed(LQ.isQuotaError(r.error));
+                } else if (!_quotaSavePending.has(key)) {
+                    await new Promise((res) => setTimeout(res, 300));
+                    if (!_quotaSavePending.has(key)) _quotaSavePending.set(key, { json: job.json, tries: job.tries + 1 });
+                }
             }
-        })().finally(() => { _quotaSaveRunning = false; });
+        } finally {
+            _quotaSaveRunning = false;
+        }
     }
     /** 기기 저장(localStorage) 한도는 키+값 약 5,242,880자(크롬) — 저장본 하나가 이보다 크면 기기에는 못 쓴다 */
     const LS_STATE_MAX_CHARS = 5100000;
-    /** true = 기기(localStorage 또는 IndexedDB 예비)에 확실히 남김 */
+    /**
+     * 반환 { ok, why, error, foundSavedAt } — ok = 이 저장본(또는 이보다 새 저장본)이
+     * 기기(localStorage 또는 IndexedDB 예비)에 확실히 남아 있음. 실패면 why에 이유.
+     */
     async function saveStateUnderQuota(key, json) {
         const LQ = window.BSA.lsQuota;
         const io = localBackupIo();
+        const savedAt = LQ.savedAtOf(json) || Date.now();
+        // 2026-12-28 이 저장이 차례를 기다리거나 쓰는 사이, 더 새 저장본이 작아져서 기기에 바로 들어갔을 수 있다.
+        // 예전엔 그걸 옛 저장본으로 덮거나 지웠고, 예비본이 치워진 것을 「저장 실패」로 잘못 알렸다(탭 하나로도 생김).
+        const superseded = () => {
+            try {
+                return LQ.isNewerCopy(LQ.savedAtOf(localStorage.getItem(key)), savedAt, Date.now());
+            } catch (_e) { return false; }
+        };
+        if (superseded()) return { ok: true, why: '더 새 저장본이 이미 기기에 있음' };
         // 2026-12-02 저장본 하나가 기기 저장 한도(약 5,000 K자)를 넘으면 기기 저장은 될 수가 없다(123개 건물 7,800 K자) —
         // 저장할 때마다 다른 데이터를 옮기고 다시 써 보는 헛수고 없이 바로 IndexedDB 예비 저장으로
         const fitsLocal = json.length < LS_STATE_MAX_CHARS;
         if (fitsLocal) {
-            const r = await LQ.setWithRetry(localStorage, key, json, io, { currentStateKey: key });
+            const r = await LQ.setWithRetry(localStorage, key, json, io, { currentStateKey: key, superseded });
             if (r.freed && (r.freed.moved.length || r.freed.removed.length)) {
                 console.info('[저장 공간] 정리:', r.freed);
             }
-            if (r.ok) { if (_idbStateFallbackKeys.has(key)) dropIdbStateFallback(key); return true; }
+            if (r.ok) {
+                if (!r.superseded && _idbStateFallbackKeys.has(key)) dropIdbStateFallback(key, savedAt);
+                return { ok: true };
+            }
         }
         // localStorage에 못 쓰면 IndexedDB 예비 저장본(쓰고 → 다시 읽어 확인)
-        const entry = { raw: json, savedAt: LQ.savedAtOf(json) || Date.now(), storageKey: key };
-        await io.put('state:' + key, entry);
+        const entry = { raw: json, savedAt, storageKey: key };
+        await io.putState('state:' + key, entry);
         const back = await io.get('state:' + key);
         // 2026-12-02 같은 앱을 탭 두 개에 열면 다른 탭이 그 사이에 같은 자리에 더 새 저장본을 쓴다 —
         // 내용이 달라도 같거나 더 새 저장본이 남아 있으면 실패가 아니다(예전엔 「저장 공간이 가득」 알림이 자꾸 떴다)
-        if (!back || typeof back.raw !== 'string') return false;
-        if (back.raw !== json && !(Number(back.savedAt) >= entry.savedAt)) return false;
+        if (!back || typeof back.raw !== 'string') {
+            if (superseded()) return { ok: true, why: '더 새 저장본이 이미 기기에 있음' };
+            return { ok: false, why: '쓴 뒤 다시 읽으니 예비 저장본이 없음' };
+        }
+        if (back.raw !== json && !(Number(back.savedAt) >= entry.savedAt)) {
+            return { ok: false, why: '쓴 뒤 다시 읽으니 더 옛 저장본이 있음', foundSavedAt: back.savedAt };
+        }
         _idbStateFallbackKeys.add(key);
+        if (superseded()) {
+            dropIdbStateFallback(key, savedAt);
+            return { ok: true, why: '더 새 저장본이 이미 기기에 있음' };
+        }
         // 확인된 예비 저장본이 있으니 기기의 옛 저장본은 비워 자리를 만들고 한 번 더(되면 예비본 정리)
         try {
             localStorage.removeItem(key);
             if (fitsLocal) {
                 localStorage.setItem(key, json);
-                dropIdbStateFallback(key);
+                dropIdbStateFallback(key, savedAt);
             }
         } catch (_e) { /* 예비 저장본으로 계속 — 다시 열 때 거기서 읽는다 */ }
         console.info('[저장 공간] 기기 저장본을 IndexedDB 예비 저장소에 남겼습니다:', key, Math.round(json.length / 1024) + 'K자');
-        return true;
+        return { ok: true };
+    }
+    /** 저장 실패 알림을 지금은 참을까 — 계속 실패하면 2분마다, 그 사이 성공했다가 또 실패해도 앞 알림(10초)이 떠 있으면 겹치지 않게 */
+    function localSaveFailNoticeHeld(nowMs) {
+        if (!_localStorageSaveFailedAt) return false;
+        const since = Math.abs(nowMs - _localStorageSaveFailedAt);
+        return since <= (_localStorageSaveFailedNotified ? 120000 : 10500);
     }
     function notifyLocalSaveFailed(isQuotaError) {
         const nowMs = Date.now();
-        if (_localStorageSaveFailedNotified && (nowMs - (_localStorageSaveFailedAt || 0)) <= 120000) return;
+        if (localSaveFailNoticeHeld(nowMs)) return;
         _localStorageSaveFailedNotified = true;
         _localStorageSaveFailedAt = nowMs;
         const cloudQueued = !!(db && window.state.companyId && navigator.onLine !== false);
@@ -3755,9 +3813,11 @@ document.addEventListener('DOMContentLoaded', () => {
             const stateKeyForSave = getLocalStorageStateKey(_activeLocalStateCompanyId);
             const cloudContextOk = isLocalDataContextCurrent();
             const stateJson = JSON.stringify(dataToSave);
+            let savedToLocal = false;
             try {
                 localStorage.setItem(stateKeyForSave, stateJson);
-                if (_idbStateFallbackKeys.has(stateKeyForSave)) dropIdbStateFallback(stateKeyForSave);
+                savedToLocal = true;
+                if (_idbStateFallbackKeys.has(stateKeyForSave)) dropIdbStateFallback(stateKeyForSave, dataToSave.__savedAt);
             } catch (lsErr) {
                 const LQ = window.BSA && window.BSA.lsQuota;
                 if (!LQ || !LQ.isQuotaError(lsErr)) throw lsErr;
@@ -3771,7 +3831,8 @@ document.addEventListener('DOMContentLoaded', () => {
             try { if (typeof recordLastLocation === 'function') recordLastLocation(); } catch (_e) { /* ignore */ }
             // 2026-10-19 회사 공통 설정: 이 기기에서 바뀐 칸만 「올릴 칸」으로(js/core/company-settings-merge.js)
             try { if (typeof trackCompanySettingsLocal === 'function') trackCompanySettingsLocal(); } catch (_e) { /* ignore */ }
-            _localStorageSaveFailedNotified = false;
+            // 예비 저장으로 넘긴 것은 아직 성공이 아니다 — 여기서 풀면 2분 제한이 없어져 같은 알림이 겹쳐 떴다(2026-12-28)
+            if (savedToLocal) _localStorageSaveFailedNotified = false;
             if (gaugeSaveStats.inlineLeft > 0 && typeof scheduleGaugePhotoMigrate === 'function') scheduleGaugePhotoMigrate();
             if (window.state.uid) persistUserDefectPinPresetsLocal(window.state.uid);
             if (!_suppressSyncOnSave && cloudContextOk && typeof scheduleSyncToFirebase === 'function') {
@@ -3798,7 +3859,7 @@ document.addEventListener('DOMContentLoaded', () => {
             }
             const nowMs = Date.now();
             // 한 번만 알리면 계속 실패하는 줄 모른다 — 2분마다 다시 알린다
-            if (!_localStorageSaveFailedNotified || (nowMs - (_localStorageSaveFailedAt || 0)) > 120000) {
+            if (!localSaveFailNoticeHeld(nowMs)) {
                 _localStorageSaveFailedNotified = true;
                 _localStorageSaveFailedAt = nowMs;
                 const tail = cloudQueued

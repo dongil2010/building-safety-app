@@ -1140,37 +1140,85 @@
                 const d = req.result;
                 if (!d.objectStoreNames.contains('blobs')) d.createObjectStore('blobs');
             };
-            req.onsuccess = () => resolve(req.result);
+            req.onsuccess = () => {
+                const d = req.result;
+                // 브라우저가 연결을 끊으면(저장소 정리 등) 다음에 다시 연다 — 끊긴 연결을 붙들고 있으면 새로고침 전까지 저장이 다 실패한다
+                const forget = () => { window.__bsaLocalBackupDb = null; };
+                d.onclose = forget;
+                d.onversionchange = () => { try { d.close(); } catch (_e) { /* ignore */ } forget(); };
+                resolve(d);
+            };
             req.onerror = () => reject(req.error);
         });
         window.__bsaLocalBackupDb.catch(() => { window.__bsaLocalBackupDb = null; });
         return window.__bsaLocalBackupDb;
     }
-    async function localBackupGet(key) {
-        const d = await openLocalBackupDb();
+    /**
+     * 예비 저장소 작업 하나. work(store, done) — done(값)이 결과.
+     * 2026-12-28 디스크가 차서 브라우저가 작업을 취소하면 error 없이 abort만 온다. 예전엔 abort를 안 들어서
+     * 저장이 끝나지도 실패하지도 않은 채 멈췄고, 그 뒤 기기 저장이 알림도 없이 모두 밀렸다.
+     */
+    async function runLocalBackupTx(mode, work) {
+        let tx = null;
+        for (let attempt = 0; !tx; attempt++) {
+            const opened = openLocalBackupDb();
+            const d = await opened;
+            try {
+                tx = d.transaction('blobs', mode);
+            } catch (e) {
+                if (window.__bsaLocalBackupDb === opened) window.__bsaLocalBackupDb = null;
+                if (attempt >= 1) throw e;
+            }
+        }
         return new Promise((resolve, reject) => {
-            const req = d.transaction('blobs', 'readonly').objectStore('blobs').get(key);
-            req.onsuccess = () => resolve(req.result || null);
-            req.onerror = () => reject(req.error);
+            let out;
+            let firstError = null;
+            tx.oncomplete = () => resolve(out);
+            tx.onerror = (ev) => { firstError = firstError || (ev && ev.target && ev.target.error) || null; };
+            tx.onabort = () => reject(tx.error || firstError || new Error('예비 저장소 작업이 취소됨'));
+            work(tx.objectStore('blobs'), (v) => { out = v; });
         });
     }
-    async function localBackupDelete(key) {
-        const d = await openLocalBackupDb();
-        return new Promise((resolve, reject) => {
-            const tx = d.transaction('blobs', 'readwrite');
-            tx.objectStore('blobs').delete(key);
-            tx.oncomplete = () => resolve(true);
-            tx.onerror = () => reject(tx.error);
+    function localBackupGet(key) {
+        return runLocalBackupTx('readonly', (store, done) => {
+            const req = store.get(key);
+            req.onsuccess = () => done(req.result || null);
         });
     }
-    async function localBackupPut(key, value) {
-        const d = await openLocalBackupDb();
-        return new Promise((resolve, reject) => {
-            const tx = d.transaction('blobs', 'readwrite');
-            tx.objectStore('blobs').put(value, key);
-            tx.oncomplete = () => resolve(true);
-            tx.onerror = () => reject(tx.error);
+    function localBackupDelete(key) {
+        return runLocalBackupTx('readwrite', (store, done) => { store.delete(key); done(true); });
+    }
+    function localBackupPut(key, value) {
+        return runLocalBackupTx('readwrite', (store, done) => { store.put(value, key); done(true); });
+    }
+    /**
+     * 저장본({ raw, savedAt }) 전용 — 있는 것을 보고 정하는 것까지 한 작업으로 묶는다(다른 창이 끼어들 수 없다).
+     * 더 새 저장본이 이미 있으면 덮거나 지우지 않는다. 있는 것을 못 읽으면(손상) 막지 않고 그대로 쓴다/지운다.
+     * 반환: 실제로 쓰거나 지웠으면 true
+     */
+    function changeLocalBackupState(key, savedAt, change) {
+        return runLocalBackupTx('readwrite', (store, done) => {
+            const req = store.get(key);
+            req.onsuccess = () => {
+                const prev = req.result;
+                const keep = !!(prev && typeof prev.raw === 'string'
+                    && window.BSA.lsQuota.isNewerCopy(prev.savedAt, savedAt, Date.now()));
+                if (!keep) change(store);
+                done(!keep);
+            };
+            req.onerror = (ev) => {
+                ev.preventDefault();
+                ev.stopPropagation();
+                change(store);
+                done(true);
+            };
         });
+    }
+    function localBackupPutState(key, entry) {
+        return changeLocalBackupState(key, entry.savedAt, (store) => { store.put(entry, key); });
+    }
+    function localBackupDeleteState(key, savedAt) {
+        return changeLocalBackupState(key, savedAt, (store) => { store.delete(key); });
     }
 
     /**
