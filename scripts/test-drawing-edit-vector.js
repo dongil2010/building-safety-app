@@ -114,7 +114,7 @@ const near = (a, b, eps, msg) => assert(Math.abs(a - b) <= (eps || 1e-6), (msg |
     assert.strictEqual(flat.texts.length, 2);
     const nt = flat.texts[1];
     assert.strictEqual(nt.text, '사무실');
-    near(nt.h, (10 * 0.72) / 0.5, 1e-9, '글자 높이: 20px → 10점 × 0.72');
+    near(nt.h, (10 * 0.96) / 0.5, 1e-9, '한글 글자 높이: 20px → 10점 × 0.96 (2026-12-28 82e1b31: 화면 dxf-view.js 한글 비율과 같게)');
     assert.strictEqual(nt.hAlign, 1); assert.strictEqual(nt.vAlign, 2);
     near(flat.bounds.minX, 1000); near(flat.bounds.maxX, 200 / 0.5 + 1000);
 
