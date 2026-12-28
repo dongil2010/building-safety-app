@@ -3025,6 +3025,11 @@
         if (isDraggingPin && activeDragPin) return getMapMarkingPartCanvasPoint(activeDragPin, activeDragPart);
         if (isMarkingDrag) return mapImgToCanvasLocal(markPreviewTargetX, markPreviewTargetY);
         if (isAreaDrag) return mapImgToCanvasLocal(areaCurImgX, areaCurImgY);
+        // 행·열 / 구역 편집 중 스냅이 잡히면 CAD 십자선이 스냅 지점으로 바로 이동
+        const ge = window.BSA_gridEdit;
+        if (ge && ge.active && ge.snapHit && Number.isFinite(ge.snapHit.x) && Number.isFinite(ge.snapHit.y)) {
+            return mapImgToCanvasLocal(ge.snapHit.x, ge.snapHit.y);
+        }
         // 터치: 길게 눌러 잡은 뒤(아직 움직이기 전)부터 표시
         if (pendingDragHit && pendingDragArmed && pendingDragIsTouch && pendingDragHit.hitInfo) {
             const hi = pendingDragHit.hitInfo;

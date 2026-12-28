@@ -1373,16 +1373,53 @@
     function drawOverlay(c) {
         var px = 1 / S.view.scale;
         var big = (S.info.refW + S.info.refH) * 4;
-        // 마우스 따라오는 십자선(화면에만, 저장 안 됨). 한 손가락/마우스일 때만, 지우개는 제 동그라미가 있어 제외
-        if (S.hover && !S.pinch && S.pointers.size < 2 && S.tool !== 'erase') {
-            var ch = S.hover;
+        // 마우스 따라오는 십자선(화면에만, 저장 안 됨). 스냅이 걸리면 십자선이 스냅 지점으로 바로 달라붙는다.
+        if (S.hover && !S.pinch && S.pointers.size < 2 && S.tool !== 'erase' && !S.cropActive) {
+            var snapTarget = S.snapMark || (S.grabHover && S.grabHover.snappedToKey && !S.drag ? S.grabHover : null);
+            var ch = snapTarget || S.hover;
             c.save();
-            c.strokeStyle = 'rgba(100,116,139,0.55)';
-            c.lineWidth = 1 * px;
-            c.setLineDash([]);
-            line(c, ch.x - big, ch.y, ch.x + big, ch.y);
-            line(c, ch.x, ch.y - big, ch.x, ch.y + big);
+            if (snapTarget) {
+                var snapCol = snapTarget.kind === 'mid' ? 'rgba(6,182,212,0.75)'
+                    : (snapTarget.kind === 'cross' ? 'rgba(239,68,68,0.75)'
+                        : (snapTarget.snappedToKey ? 'rgba(14,165,233,0.75)' : 'rgba(245,158,11,0.78)'));
+                c.strokeStyle = snapCol;
+                c.lineWidth = 1.2 * px;
+                c.setLineDash([]);
+                line(c, ch.x - big, ch.y, ch.x + big, ch.y);
+                line(c, ch.x, ch.y - big, ch.x, ch.y + big);
+                // 원래 마우스 위치와 스냅 지점이 떨어져 있으면 자석처럼 당겨진 안내 점선 표시
+                if (Math.hypot(S.hover.x - ch.x, S.hover.y - ch.y) > 2 * px) {
+                    c.strokeStyle = snapCol;
+                    c.lineWidth = 1.1 * px;
+                    c.setLineDash([4 * px, 3 * px]);
+                    line(c, S.hover.x, S.hover.y, ch.x, ch.y);
+                }
+            } else {
+                c.strokeStyle = 'rgba(100,116,139,0.55)';
+                c.lineWidth = 1 * px;
+                c.setLineDash([]);
+                line(c, ch.x - big, ch.y, ch.x + big, ch.y);
+                line(c, ch.x, ch.y - big, ch.x, ch.y + big);
+            }
             c.restore();
+            // 기호 놓기 도구: 스냅된 위치(또는 마우스)에 반투명 미리보기 표시
+            if (!S.drag && S.tool && S.tool.indexOf('sym:') === 0) {
+                var symKeyP = S.tool.slice(4);
+                var symDefP = SYMBOLS[symKeyP];
+                if (symDefP) {
+                    var szP = _lastSize[symKeyP] || [symDefP.size[0] * S.unit, symDefP.size[1] * S.unit];
+                    var ghostSym = {
+                        t: 'sym', k: symKeyP, x: ch.x, y: ch.y,
+                        w: szP[0], h: szP[1], rot: 0, flip: false, lw: S.lw,
+                        cut: symDefP.cut ? S.wallTh : 0,
+                        leaf: symDefP.leaf ? (_lastLeaf[symKeyP] != null ? _lastLeaf[symKeyP] : S.lw * 2.5) : 0
+                    };
+                    c.save();
+                    c.globalAlpha = 0.45;
+                    drawObj(hairlineCtx(c, 1 / S.view.scale), ghostSym, S.lw);
+                    c.restore();
+                }
+            }
         }
         // 가이드선: 도면 끝까지 이어지는 점선(화면에만, 저장 안 됨)
         var drawGuide = function (g, on) {

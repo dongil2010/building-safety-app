@@ -41634,7 +41634,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         }
     }
 
-// @@app-part 09-settings-input-camera.js sha=22c4d36e5163 — 원본은 app/09-settings-input-camera.js (여기 말고 거기서 고칠 것)
+// @@app-part 09-settings-input-camera.js sha=859785cd8675 — 원본은 app/09-settings-input-camera.js (여기 말고 거기서 고칠 것)
     // --- 카테고리별 핀/박스 색상 설정 모달 ---
     // 결함 색상은 getDefectColor()가 쓰는 등급·상태 키와 맞춰야 도면에 바로 반영됨
     const STYLE_COLOR_FIELDS = [
@@ -44661,6 +44661,11 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         if (isDraggingPin && activeDragPin) return getMapMarkingPartCanvasPoint(activeDragPin, activeDragPart);
         if (isMarkingDrag) return mapImgToCanvasLocal(markPreviewTargetX, markPreviewTargetY);
         if (isAreaDrag) return mapImgToCanvasLocal(areaCurImgX, areaCurImgY);
+        // 행·열 / 구역 편집 중 스냅이 잡히면 CAD 십자선이 스냅 지점으로 바로 이동
+        const ge = window.BSA_gridEdit;
+        if (ge && ge.active && ge.snapHit && Number.isFinite(ge.snapHit.x) && Number.isFinite(ge.snapHit.y)) {
+            return mapImgToCanvasLocal(ge.snapHit.x, ge.snapHit.y);
+        }
         // 터치: 길게 눌러 잡은 뒤(아직 움직이기 전)부터 표시
         if (pendingDragHit && pendingDragArmed && pendingDragIsTouch && pendingDragHit.hitInfo) {
             const hi = pendingDragHit.hitInfo;
