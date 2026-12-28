@@ -951,9 +951,22 @@ window.parseFloorInfoFromFilename = function(fileName) {
     const nameWithoutExt = fileName.replace(/\.[^/.]+$/, "");
     const cleanName = nameWithoutExt.toUpperCase();
 
-    // 옥상층 / 옥탑층 / 옥탑 지붕층은 파일명에 따라 각각 다른 층으로 인식
+    // 옥상층 / 옥탑층(옥탑1층·2층·3층 구분) / 옥탑 지붕층은 파일명에 따라 각각 다른 층으로 인식
     const roofInfo = window.resolveRoofFloorFromText(nameWithoutExt);
     if (roofInfo) {
+        if (roofInfo.code === 'PH') {
+            const rooftopIdx = typeof window.parseRooftopIndex === 'function'
+                ? window.parseRooftopIndex(nameWithoutExt)
+                : null;
+            if (rooftopIdx) {
+                return {
+                    rank: roofInfo.rank + rooftopIdx / 100,
+                    floorCode: `PH${rooftopIdx}`,
+                    floorLabel: `옥탑${rooftopIdx}층 (PH${rooftopIdx})`,
+                    matched: true
+                };
+            }
+        }
         return { rank: roofInfo.rank, floorCode: roofInfo.code, floorLabel: roofInfo.label, matched: true };
     }
     // 2026-10-26 「지붕층」·「옥상지붕층」도 등록창 선택지·파일명 자동 인식에 넣는다(예전엔 목록에 없어 매번 「새로 등록」으로 들어갔다)
@@ -1075,6 +1088,9 @@ window.FLOOR_CODE_OPTION_LIST = (function() {
     for (let i = 1; i <= 30; i++) list.push(`${i}F`);
     list.push('ROOF');
     list.push('PH');
+    list.push('PH1');
+    list.push('PH2');
+    list.push('PH3');
     list.push('PH_ROOF');
     list.push('지붕층');
     // 2026-10-26 외부 이름 미리 만들어 둔 21개(EXT·외부1~12·정면·배면·좌측면·우측면·북·동·남·서측)를 빼고 한 줄만:
@@ -1125,12 +1141,13 @@ window.buildFloorCodeOptionsHtml = function(selectedCode, existingFloors, select
         return `<option value="${code}" ${sel}>${label}</option>`;
     }).join('');
     if (isCustomSelected) {
-        // 이미 등록된 외부 도면(EXT_n·정면 등)은 목록에서 숨겼어도 그대로 보여 준다
+        // 이미 등록된 외부 도면(EXT_n·정면 등)이나 옥탑N층(PH4…)은 목록에서 숨겼어도 그대로 보여 준다
         const isExtExisting = typeof window.isExteriorFloorCode === 'function' && window.isExteriorFloorCode(selectedCode, '');
+        const isPhIndexed = /^PH\d+$/i.test(String(selectedCode || '').trim());
         const extLabel = (typeof window.getFloorLabelFromCode === 'function') ? window.getFloorLabelFromCode(selectedCode)
             : ((window.BSA && window.BSA.floorIdentity) ? window.BSA.floorIdentity.labelFromCode(selectedCode) : selectedCode);
-        const shownLabel = isExtExisting ? (selectedLabel || extLabel) : `✏️ ${selectedCode} (직접 입력함)`;
-        html += `<option value="${selectedCode}" selected>${shownLabel}</option>`;
+        const shownLabel = (isExtExisting || isPhIndexed) ? (selectedLabel || extLabel) : `📄 ${selectedCode} (도면 이름 그대로)`;
+        html += `<option value="${esc(selectedCode)}" selected>${esc(shownLabel)}</option>`;
     }
     html += `<option value="__CUSTOM_FLOOR__">➕ [층 이름 직접 입력...]</option>`;
     if (ex.length) html += '</optgroup>';

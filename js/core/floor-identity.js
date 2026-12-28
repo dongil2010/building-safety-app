@@ -53,7 +53,7 @@
         if (!raw || isFacilityName(raw)) return false;
         const c = raw.toUpperCase();
         if (c === 'EXT' || c.indexOf('EXT_') === 0 || raw.indexOf('외부') >= 0) return true;
-        if (c === 'ROOF' || c === 'PH' || c === 'PH_ROOF') return true;
+        if (c === 'ROOF' || c === 'PH' || c === 'PH_ROOF' || /^PH\d+$/.test(c)) return true;
         if (/^B[\s_-]*\d+\s*F?$/.test(c)) return true;
         if (/^\d+\s*F$/.test(c)) return true;
         if (/^지하\s*\d+\s*층?$/.test(raw)) return true;

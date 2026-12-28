@@ -6696,7 +6696,7 @@ document.addEventListener('DOMContentLoaded', () => {
         }
     }
 
-// @@app-part 02-buildings.js sha=78bcf0b2091d — 원본은 app/02-buildings.js (여기 말고 거기서 고칠 것)
+// @@app-part 02-buildings.js sha=d6a8a7236f3c — 원본은 app/02-buildings.js (여기 말고 거기서 고칠 것)
     // --- 5. TAB MANAGER (진입 로직은 js/tabs/*.js) ---
     // ---- 마지막 작업 위치 기억·복원 (js/core/last-location.js, 2026-10-28) ----
     // 로그인 직후 복원 시도가 끝나기 전에는 기록·삭제를 하지 않는다(부팅 중 switchTab('tab-home')이 기록을 지우지 않게).
@@ -9954,17 +9954,24 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         const hasDuplicate = groups.some(g => g.entries.length > 1);
 
         let warningHtml = '';
-        if (hasUnmatched || hasDuplicate) {
-            warningHtml = `<div class="add-drawing-preview-warning">
-                ${hasUnmatched ? '⚠️ 파일명에서 층을 못 찾은 파일이 있습니다. 아래 목록에서 층을 고르기 전에는 저장되지 않습니다.' : ''}
-                ${hasDuplicate ? '<br>같은 층으로 묶인 파일은 "이 파일 저장" 버튼으로 고른 파일 하나만 실제로 저장됩니다.' : ''}
+        if (hasUnmatched) {
+            warningHtml += `<div style="font-size:0.78rem; color:#0369a1; background:#eff6ff; border:1px solid #93c5fd; border-radius:6px; padding:0.45rem 0.7rem; margin-bottom:0.4rem;">
+                ℹ️ 목록에 없는 층 이름은 도면 이름 그대로 적용됩니다. (필요하면 오른쪽에서 다른 층으로 바꿀 수 있습니다.)
+            </div>`;
+        }
+        if (hasDuplicate) {
+            warningHtml += `<div class="add-drawing-preview-warning">
+                같은 층으로 묶인 파일은 "이 파일 저장" 버튼으로 고른 파일 하나만 실제로 저장됩니다.
             </div>`;
         }
 
         const singleRowHtml = (item, idx, floorCode) => `
-            <div class="add-drawing-preview-row is-draggable${item.matched === false ? ' is-warning' : ''}" data-floor-code="${escapeHtml(floorCode)}">
+            <div class="add-drawing-preview-row is-draggable" data-floor-code="${escapeHtml(floorCode)}">
                 ${drawingPreviewDragHandleHtml(floorCode, item.floorLabel)}
-                <span class="add-drawing-preview-name" title="${escapeHtml(item.fileName)}">${escapeHtml(item.fileName)}</span>
+                <span class="add-drawing-preview-name" title="${escapeHtml(item.fileName)}">
+                    ${escapeHtml(item.fileName)}
+                    ${item.matched === false ? '<span class="edit-floor-drawing-badge" style="color:#0369a1;">도면 이름 그대로 적용</span>' : ''}
+                </span>
                 <select class="form-control drawing-floor-select" data-idx="${idx}" style="width:auto; font-size:0.78rem; padding:0.2rem 0.4rem;">
                     ${window.buildFloorCodeOptionsHtml(item.floorCode, null, item.floorLabel)}
                 </select>
@@ -9999,10 +10006,10 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         };
 
         preview.innerHTML = `
-            <div class="add-drawing-preview-title">총 ${items.length}개 도면 파일 · 층을 확인해 주세요${groups.length > 1 ? ' · <span class="add-drawing-preview-drag-hint">⠿ 드래그로 순서 변경</span>' : ''}</div>
+            <div class="add-drawing-preview-title">총 ${items.length}개 도면 파일 · 넣은 순서대로 적용됩니다${groups.length > 1 ? ' · <span class="add-drawing-preview-drag-hint">⠿ 드래그로 순서 변경</span>' : ''}</div>
             ${warningHtml}
             <div class="add-drawing-preview-list">
-                ${drawingPreviewDisplayGroups(groups, !!window.drawingPreviewManualOrder).map(groupHtml).join('')}
+                ${groups.map(groupHtml).join('')}
             </div>
         `;
 
@@ -10011,7 +10018,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             bindDrawingPreviewListDrag(listEl, '.add-drawing-preview-row.is-draggable', (floorCodes) => {
                 window.selectedUploadedDrawings = reorderDrawingItemsByFloorOrder(
                     window.selectedUploadedDrawings || [],
-                    floorCodes.slice().reverse()
+                    floorCodes
                 );
                 window.drawingPreviewManualOrder = true;
                 updateNewBuildingFloorsSummary();
@@ -10044,20 +10051,11 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
 
     // 업로드 파일 → 층 코드. 인식 실패는 1F로 몰지 않고 파일 이름 그대로 새 층(중복이면 -2, -3).
     /**
-     * 2026-11-02 도면 파일 이름에서 층을 못 찾은 파일(matched === false)은 파일 이름이 그대로 층 이름·코드가 되어
-     * 상태조사표 번호가 「파일이름-1」로 나왔다. 층을 직접 고르기 전에는 저장하지 않는다.
-     * 막았으면 true(저장 중단). 층을 고르면(applyFloorSelectValue가 matched = true) 풀린다.
+     * 목록에 없는 층 이름(matched === false)도 도면 파일 이름 그대로 새 층으로 바로 적용한다.
+     * 저장을 막지 않고 false를 반환한다.
      */
-    async function blockSaveForUnassignedDrawingFloors(items) {
-        const bad = (items || []).filter((it) => it && it.matched === false);
-        if (!bad.length) return false;
-        const lines = bad.slice(0, 6).map((it) => `· ${it.fileName}`).join('\n') + (bad.length > 6 ? `\n· 외 ${bad.length - 6}개` : '');
-        const msg = `층을 못 찾은 도면이 ${bad.length}개 있습니다.\n\n${lines}\n\n`
-            + `파일 이름은 층 이름·번호가 될 수 없습니다. 각 도면 오른쪽의 층 목록에서 층을 골라 주세요.\n`
-            + `(목록에 없는 층은 「➕ 층 이름 직접 입력」)`;
-        if (typeof window.appAlert === 'function') await window.appAlert(msg, { title: '층을 먼저 고르세요' });
-        else window.showToast?.('층을 못 찾은 도면이 있습니다. 층을 골라 주세요.', 'warning', 5000);
-        return true;
+    async function blockSaveForUnassignedDrawingFloors(_items) {
+        return false;
     }
 
     function assignDrawingUploadItems(files, usedCodes) {
@@ -10150,19 +10148,15 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
 
         window.selectedUploadedDrawings = (window.selectedUploadedDrawings || [])
             .concat(newItems);
-        const hasUnmatched = newItems.some((it) => it.matched === false);
-        if (hasUnmatched) {
-            window.drawingPreviewManualOrder = true;
-        } else if (!window.drawingPreviewManualOrder) {
-            window.selectedUploadedDrawings = window.sortFloorsLowToHigh(window.selectedUploadedDrawings);
-        }
+        // 파일 탐색기에서 선택한(집어넣은) 순서 그대로 유지한다
+        window.drawingPreviewManualOrder = true;
 
         renderNewBuildingDrawingPreview();
         updateNewBuildingFloorsSummary();
 
         const unmatchedCount = newItems.filter(it => it.matched === false).length;
         if (unmatchedCount > 0) {
-            window.showToast(`${unmatchedCount}개 파일은 층을 파일명에서 못 찾았습니다. 목록에서 층을 고르기 전에는 저장되지 않습니다.`, 'warning', 5500);
+            window.showToast(`${unmatchedCount}개 파일은 목록에 없는 이름이라 도면 이름 그대로 적용합니다.`, 'info', 4000);
         }
     }
 
@@ -10904,11 +10898,11 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             // 신규추가 파일 중 같은 층으로 지정된 파일 검사 (저장 시 나중 파일이 이전 파일을 덮어씀)
             const hasUnmatched = newFiles.some(it => it.matched === false);
             const hasDuplicate = editGroups.some(g => g.entries.length > 1);
-            if (hasUnmatched || hasDuplicate || replacingCodes.length > 0) {
+            if (hasUnmatched) {
+                html += `<div style="font-size:0.78rem; color:#0369a1; background:#eff6ff; border:1px solid #93c5fd; border-radius:6px; padding:0.45rem 0.7rem; margin-bottom:0.4rem;">ℹ️ 목록에 없는 층 이름은 도면 이름 그대로 적용됩니다. (필요하면 오른쪽에서 다른 층으로 바꿀 수 있습니다.)</div>`;
+            }
+            if (hasDuplicate || replacingCodes.length > 0) {
                 const warnParts = [];
-                if (hasUnmatched) {
-                    warnParts.push('⚠️ 파일명에서 층을 못 찾은 파일이 있습니다. 아래 목록에서 <b>층을 고르기 전에는 저장되지 않습니다</b>(파일 이름은 층 이름·번호가 될 수 없음).');
-                }
                 if (hasDuplicate) {
                     warnParts.push('같은 층으로 묶인 파일은 "이 파일 저장" 버튼으로 고른 파일 하나만 실제로 저장됩니다.');
                 }
@@ -10919,7 +10913,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             }
 
             if (editGroups.length > 0) {
-                html += `<div class="add-drawing-preview-title">신규 도면 ${newFiles.length}개 · 저장해야 반영됩니다${editGroups.length > 1 ? ' · <span class="add-drawing-preview-drag-hint">⠿ 드래그로 순서 변경</span>' : ''}</div>`;
+                html += `<div class="add-drawing-preview-title">신규 도면 ${newFiles.length}개 · 넣은 순서대로 저장됩니다${editGroups.length > 1 ? ' · <span class="add-drawing-preview-drag-hint">⠿ 드래그로 순서 변경</span>' : ''}</div>`;
                 html += `<div class="add-drawing-preview-list edit-drawing-new-list">`;
             }
 
@@ -10928,13 +10922,17 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                 const willReplace = existingCodeSet.has(g.floorCode);
                 if (g.entries.length === 1) {
                     const { item, idx } = g.entries[0];
-                    const flagged = item.matched === false;
+                    const isFileNameAsFloor = item.matched === false;
                     html += `
-                        <div class="add-drawing-preview-row is-draggable${flagged ? ' is-warning' : ''}" data-floor-code="${escapeHtml(g.floorCode)}" style="background:${flagged ? '#fffbeb' : '#e0f2fe'}; border-color:${flagged ? '#f59e0b' : '#2a2a2a'};">
+                        <div class="add-drawing-preview-row is-draggable" data-floor-code="${escapeHtml(g.floorCode)}" style="background:#e0f2fe; border-color:#2a2a2a;">
                             ${drawingPreviewDragHandleHtml(g.floorCode, item.floorLabel)}
                             <span class="add-drawing-preview-name" title="${escapeHtml(item.fileName)}">
                                 <strong style="color:#1f1f1f;">[신규]</strong> ${escapeHtml(item.fileName)}
-                                ${willReplace ? '<span class="edit-floor-drawing-badge" style="color:#b45309;">기존 도면 교체</span>' : '<span class="edit-floor-drawing-badge">새 층</span>'}
+                                ${willReplace
+                                    ? '<span class="edit-floor-drawing-badge" style="color:#b45309;">기존 도면 교체</span>'
+                                    : (isFileNameAsFloor
+                                        ? '<span class="edit-floor-drawing-badge" style="color:#0369a1;">도면 이름 그대로 적용</span>'
+                                        : '<span class="edit-floor-drawing-badge">새 층</span>')}
                             </span>
                             <select class="form-control edit-drawing-floor-select" data-idx="${idx}" style="width:auto; max-width:11rem; font-size:0.78rem; padding:0.2rem 0.4rem; flex-shrink:0;">
                                 ${window.buildFloorCodeOptionsHtml(item.floorCode, existingFloors, item.floorLabel)}
@@ -11594,18 +11592,14 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         }
 
         window.selectedEditUploadedDrawings = (window.selectedEditUploadedDrawings || []).concat(parsedItems);
-        const hasUnmatched = parsedItems.some((it) => it.matched === false);
-        if (hasUnmatched) {
-            window.editDrawingPreviewManualOrder = true;
-            if (bldg) markFloorOrderManual(bldg, true);
-        } else if (!window.editDrawingPreviewManualOrder) {
-            window.selectedEditUploadedDrawings = window.sortFloorsLowToHigh(window.selectedEditUploadedDrawings);
-        }
+        // 파일 탐색기에서 선택한(집어넣은) 순서 그대로 유지한다
+        window.editDrawingPreviewManualOrder = true;
+        if (bldg) markFloorOrderManual(bldg, true);
         renderEditDrawingPreview();
 
         const unmatchedCount = parsedItems.filter(it => it.matched === false).length;
         if (unmatchedCount > 0) {
-            window.showToast(`${unmatchedCount}개 파일은 층을 파일명에서 못 찾았습니다. 목록에서 층을 고르기 전에는 저장되지 않습니다.`, 'warning', 5500);
+            window.showToast(`${unmatchedCount}개 파일은 목록에 없는 이름이라 도면 이름 그대로 적용합니다.`, 'info', 4000);
         }
     }
 
