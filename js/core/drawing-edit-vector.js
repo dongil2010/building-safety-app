@@ -11,6 +11,9 @@
     'use strict';
 
     var CAP_RATIO = 0.72; // dxf-to-pdf.js와 같다
+    var HANGUL_RE = /[\uAC00-\uD7A3\u3130-\u318F\u1100-\u11FF]/;
+    var HANGUL_RATIO = 0.96; // dxf-view.js 맑은 고딕 한글(asc+desc)과 일치
+    function textHeightRatio(str) { return HANGUL_RE.test(String(str || '')) ? HANGUL_RATIO : CAP_RATIO; }
 
     // ───────── 기하 ─────────
 
@@ -548,13 +551,15 @@
             if (!t) return null;
             var tc = textCenter(t);
             var dc = modelToDocPt(tc[0], tc[1], refW, refH, pw, ph);
+            var str = String(t[6] || '');
             return {
                 t: 'text',
                 x: dc[0],
                 y: dc[1],
-                text: String(t[6] || ''),
-                size: Math.max(2, (t[2] / CAP_RATIO) * kScale),
-                rot: ((-(t[3] || 0)) % 360 + 360) % 360
+                text: str,
+                size: Math.max(2, (t[2] / textHeightRatio(str)) * kScale),
+                rot: ((-(t[3] || 0)) % 360 + 360) % 360,
+                cadText: true
             };
         }
         if (kind !== 'line' || idx < 0 || idx >= model.n) return null;
@@ -836,7 +841,7 @@
                 var t = T.t;
                 flatTexts.push({ x: t[0] / s + ox, y: t[1] / s + oy, h: t[2] / s, rot: t[3] || 0, hAlign: t[4] | 0, vAlign: t[5] | 0, text: String(t[6] || '') });
             } else {
-                flatTexts.push({ x: T.x / s + ox, y: T.y / s + oy, h: (T.size * CAP_RATIO) / s, rot: T.rot || 0, hAlign: 1, vAlign: 2, text: T.text });
+                flatTexts.push({ x: T.x / s + ox, y: T.y / s + oy, h: (T.size * textHeightRatio(T.text)) / s, rot: T.rot || 0, hAlign: 1, vAlign: 2, text: T.text });
             }
         });
         var bounds = { minX: ox, minY: oy, maxX: meta.pageW / s + ox, maxY: meta.pageH / s + oy };

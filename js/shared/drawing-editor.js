@@ -1219,7 +1219,7 @@
         } else if (o.t === 'text') {
             c.translate(o.x, o.y);
             c.rotate(((o.rot || 0) * Math.PI) / 180);
-            c.font = '600 ' + o.size + 'px "Malgun Gothic", "Apple SD Gothic Neo", sans-serif';
+            c.font = (o.cadText ? '' : '600 ') + o.size + 'px "Malgun Gothic", "Apple SD Gothic Neo", sans-serif';
             c.textAlign = 'center';
             c.textBaseline = 'middle';
             c.fillText(o.text, 0, 0);
