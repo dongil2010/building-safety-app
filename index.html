@@ -2376,6 +2376,15 @@
                         </div>
                         <div class="defect-quick-chip-grid dqg-component ndt-quick-chip-grid" id="ndtComponentChips"></div>
                     </div>
+                    <!-- 2026-12-28 탄산화 전용: 증축 등 준공일이 다른 곳. 비우면 건물정보 준공일 -->
+                    <div class="form-group" id="ndtCarbCompletionFieldWrap" style="display: none;">
+                        <label class="form-label" for="ndtCarbCompletionDate">준공년월일 <span class="form-label-hint">(비우면 건물정보 준공일)</span></label>
+                        <div class="ndt-carb-completion-row">
+                            <input type="date" id="ndtCarbCompletionDate" class="form-control" max="9999-12-31" title="탄산화 경과년수·수명 계산용">
+                            <button type="button" id="btnNdtCarbCompletionReset" class="btn btn-sm btn-outline" title="따로 적은 날짜를 지우고 건물정보 준공일을 씁니다" hidden>건물정보 날짜로</button>
+                        </div>
+                        <div id="ndtCarbCompletionHint" class="ndt-carb-completion-hint"></div>
+                    </div>
                     <div class="form-group" id="ndtLocationFieldWrap">
                         <label class="form-label">측정 위치 *</label>
                         <input type="text" id="ndtLocation" class="form-control" placeholder="예: 101동 1F 기둥 C1 하부">

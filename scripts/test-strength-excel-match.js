@@ -207,7 +207,8 @@ function testCallSites() {
     assert.ok(/const autoDays = getConcreteStrengthAgeDays\(b\);/.test(app), '자동 재령은 그 건물의 360일 재령');
     assert.strictEqual((app.match(/resolveStrengthAgeInfo\(pt\.item, ndtBldgOf\(pt\.item\)\)\.days/g) || []).length, 2, '한글 성과표 2곳');
     assert.ok(/strengthAgeDays = \(cat === '강도'\) \? resolveStrengthAgeInfo\(strengthAgeFormItem\)\.days/.test(app), '저장도 같은 재령');
-    assert.ok(/carbAgeDays = \(cat === '탄산화'\) \? getConcreteAgeInDays\(\)/.test(app), '탄산화는 실제 날짜 그대로');
+    assert.ok(/carbAgeDays = \(cat === '탄산화'\) \? getCarbAgeInDays\(\{ carbCompletionDate \}\)/.test(app)
+        && /function getCarbAgeInDays\([\s\S]{0,300}return getConcreteAgeInDays\(/.test(app), '탄산화는 실제 날짜 그대로');
     const stats = fs.readFileSync(path.join(root, 'js', 'tabs', 'stats.js'), 'utf8');
     assert.ok(/refreshStrength\(item, statsBldg\)/.test(stats), '통계도 다시 계산한 값');
 }

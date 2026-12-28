@@ -21496,7 +21496,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         if (btn) btn.focus();
     };
     window.closeNdtFloorSurveyModal = closeNdtFloorSurveyModal;
-// @@app-part 05-ndt-strength.js sha=c8c0c26ae22a — 원본은 app/05-ndt-strength.js (여기 말고 거기서 고칠 것)
+// @@app-part 05-ndt-strength.js sha=567cc41b673b — 원본은 app/05-ndt-strength.js (여기 말고 거기서 고칠 것)
     // --- 콘크리트 강도(반발경도) 추정 엔진 ---
     // 회사에서 쓰던 엑셀(반발경도-고강도포함) 자료를 그대로 옮겼다.
     // 각 행: [R, 0도 보정값, +90도 보정값, +45도 보정값, -45도 보정값, -90도 보정값]
@@ -21764,6 +21764,24 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
     window.refreshStrengthItemResults = refreshStrengthItemResults;
 
     /**
+     * 2026-12-28 증축처럼 같은 건물 안에서도 준공일이 다른 곳 — 탄산화 항목에 따로 적은 준공년월일(YYYY-MM-DD).
+     * 안 적었거나(null) 연도를 치는 중(0002년 등)이면 '' → 건물정보 준공일을 쓴다. 건물 날짜를 항목에 베껴 두지 않으므로
+     * 건물정보를 고치면 따로 안 적은 항목은 모두 같이 바뀐다.
+     */
+    function carbOwnCompletionDate(item) {
+        const v = String((item && item.carbCompletionDate) || '').trim();
+        const m = /^(\d{4})-\d{2}-\d{2}$/.exec(v);
+        return m && Number(m[1]) >= 1900 ? v : '';
+    }
+
+    /** 탄산화 재령일수 — 이 항목 준공년월일 > 건물정보 준공일. 화면·목록·통계·엑셀·PDF·한글이 모두 이 값을 쓴다 */
+    function getCarbAgeInDays(item, bldgArg) {
+        const bldg = bldgArg || window.state.currentBuilding;
+        const own = carbOwnCompletionDate(item);
+        return getConcreteAgeInDays(own && bldg ? Object.assign({}, bldg, { completionDate: own }) : bldg);
+    }
+
+    /**
      * 2026-10-19 「준공일 데이터를 나중에 입력하면 재령일 적용이 안되는 버그」: 탄산화도 저장할 때의 재령으로
      * 수명·잔존수명이 굳어 있었다. 강도와 같이 보여 줄 때·내보낼 때 지금 준공일로 다시 계산한 사본을 쓴다
      * (저장 데이터는 안 바꾼다). 깊이·피복이 없어 계산이 안 되면 저장값 그대로.
@@ -21771,7 +21789,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
     function refreshCarbItemResults(item, bldg) {
         if (!item || item.category !== '탄산화') return item;
         const calcBldg = (bldg && typeof bldg === 'object') ? bldg : window.state.currentBuilding;
-        const ageDays = getConcreteAgeInDays(calcBldg);
+        const ageDays = getCarbAgeInDays(item, calcBldg);
         const calc = calcCarbonation(parseFloat(item.carbDepth), parseFloat(item.carbCover), ageDays !== null ? ageDays / 365 : null);
         if (!calc) return item;
         return Object.assign({}, item, {
@@ -22174,6 +22192,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         const statusGrp = document.getElementById('groupNdtStatus');
         const damageStatusGrp = document.getElementById('groupNdtDamageStatus');
         const commonLocationGrp = document.getElementById('ndtLocationFieldWrap');
+        const carbCompletionWrap = document.getElementById('ndtCarbCompletionFieldWrap');
         const measureGrp = document.getElementById('groupNdtMeasureFields');
         const fireproofGrp = document.getElementById('groupNdtFireproofFields');
         const measuredDepthGrp = document.getElementById('groupNdtMeasuredDepth');
@@ -22203,6 +22222,8 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         if (genericValuesGrp) genericValuesGrp.style.display = (cat === '강도' || cat === '탄산화' || cat === '실측' || cat === '내화피복') ? 'none' : 'block';
         // 강도는 위치를 슬롯별로 따로 입력받으므로, 공용 측정위치 칸은 숨긴다.
         if (commonLocationGrp) commonLocationGrp.style.display = (cat === '강도') ? 'none' : '';
+        // 준공년월일(측정 위치 위)은 탄산화만 쓴다.
+        if (carbCompletionWrap) carbCompletionWrap.style.display = (cat === '탄산화') ? '' : 'none';
         // 부재 실측 전용 필드(설계치수/마감상태/실측 폭·춤/단면적비율)는 실측일 때만 노출.
         // 실측은 기존 1~3회 평균 UI 대신 설계치수와 동일한 폭/춤 입력을 쓰므로 평균값 칸도 숨긴다.
         if (measureGrp) {
@@ -23590,12 +23611,88 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         return { remainMm, rate, lifeYears, remainingLifeYears };
     }
 
+    // ── 2026-12-28 탄산화 준공년월일 칸(측정 위치 위) ──
+    // 따로 적지 않으면 건물정보 준공일을 칸에 보여만 주고(dataset.own 없음) 항목에는 null로 저장한다.
+    function getBuildingCompletionDateForInput() {
+        const bldg = window.state.currentBuilding;
+        const p = (bldg && bldg.completionDate) ? parseYmdParts(bldg.completionDate) : null;
+        return p ? `${String(p.y).padStart(4, '0')}-${String(p.m).padStart(2, '0')}-${String(p.d).padStart(2, '0')}` : '';
+    }
+
+    /** 입력창에 따로 적은 준공년월일. 건물정보 날짜를 보여 주는 중이면 null */
+    function readNdtCarbCompletionInput() {
+        const el = document.getElementById('ndtCarbCompletionDate');
+        if (!el || el.dataset.own !== '1') return null;
+        return carbOwnCompletionDate({ carbCompletionDate: el.value }) || null;
+    }
+
+    function setNdtCarbCompletionInput(item) {
+        const el = document.getElementById('ndtCarbCompletionDate');
+        if (!el) return;
+        const own = carbOwnCompletionDate(item);
+        el.dataset.own = own ? '1' : '';
+        el.value = own || getBuildingCompletionDateForInput();
+        syncNdtCarbCompletionInput();
+    }
+
+    /** 칸·안내 글을 지금 건물정보에 맞춘다(치는 중인 칸은 건드리지 않음) */
+    function syncNdtCarbCompletionInput() {
+        const el = document.getElementById('ndtCarbCompletionDate');
+        if (!el) return;
+        const bldgDate = getBuildingCompletionDateForInput();
+        const isOwn = el.dataset.own === '1';
+        if (!isOwn && document.activeElement !== el) el.value = bldgDate;
+        el.classList.toggle('ndt-carb-completion-follow', !isOwn);
+        const resetBtn = document.getElementById('btnNdtCarbCompletionReset');
+        if (resetBtn) resetBtn.hidden = !isOwn;
+        const hint = document.getElementById('ndtCarbCompletionHint');
+        if (!hint) return;
+        const own = readNdtCarbCompletionInput();
+        const bldgText = bldgDate ? `건물정보 준공일(${bldgDate})` : '건물정보 준공일(미입력)';
+        let text;
+        let warn = false;
+        if (!isOwn) {
+            text = bldgDate ? `${bldgText}을 그대로 씁니다. 다른 곳이면 날짜를 바꿔 주세요.`
+                : '건물정보에 준공일이 없습니다. 여기에 적으면 이 항목에만 쓰입니다.';
+        } else if (!own) {
+            warn = true;
+            text = `연도 네 자리까지 적어 주세요. 지금은 ${bldgText}로 계산합니다.`;
+        } else if (window.state.currentBuilding && !(getCarbAgeInDays({ carbCompletionDate: own }) > 0)) {
+            warn = true;
+            text = '점검일과 같거나 늦은 날짜라 수명을 계산할 수 없습니다.';
+        } else {
+            text = `이 항목만 따로 적은 날짜로 계산합니다. ${bldgText}`;
+        }
+        hint.textContent = text;
+        hint.classList.toggle('is-warn', warn);
+    }
+
+    function initNdtCarbCompletionInput() {
+        const el = document.getElementById('ndtCarbCompletionDate');
+        if (!el || el.dataset.bound) return;
+        el.dataset.bound = '1';
+        el.addEventListener('input', () => {
+            // 비우거나 건물정보와 같은 날짜면 「따로 안 적음」 — 나중에 건물정보를 고치면 같이 바뀐다
+            el.dataset.own = (el.value && el.value !== getBuildingCompletionDateForInput()) ? '1' : '';
+            recalcNdtCarbonation();
+        });
+        // 비운 채 칸을 벗어나면 건물정보 날짜를 다시 보여 준다
+        el.addEventListener('blur', () => window.setTimeout(syncNdtCarbCompletionInput, 0));
+        document.getElementById('btnNdtCarbCompletionReset')?.addEventListener('click', () => {
+            setNdtCarbCompletionInput(null);
+            recalcNdtCarbonation();
+            scheduleNdtAutoApply();
+        });
+    }
+
     function recalcNdtCarbonation() {
+        syncNdtCarbCompletionInput();
         const resultsEl = document.getElementById('ndtCarbResults');
         if (!resultsEl) return;
         const depth = parseFloat(document.getElementById('ndtCarbDepth')?.value);
         const cover = parseFloat(document.getElementById('ndtCarbCover')?.value);
-        const ageDays = getConcreteAgeInDays();
+        const ownCompletion = readNdtCarbCompletionInput();
+        const ageDays = getCarbAgeInDays({ carbCompletionDate: ownCompletion });
         const ageYears = ageDays !== null ? ageDays / 365 : null;
         const calc = calcCarbonation(depth, cover, ageYears);
         // 평균값 칸은 분류마다 뜻이 다르다 — 탄산화일 때만 쓴다(recalcStrengthSlot과 같은 이유).
@@ -23627,7 +23724,10 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                 </tr>
             `;
         } else {
-            html += `<tr><td colspan="2" style="padding:0.4rem; color:var(--text-muted);">건축물 개요에 준공일을 입력하면 수명예측/잔존수명이 계산됩니다.</td></tr>`;
+            const noAgeText = ownCompletion
+                ? '준공년월일이 점검일과 같거나 늦어 수명예측/잔존수명을 계산할 수 없습니다.'
+                : '건축물 개요나 위 준공년월일 칸에 준공일을 입력하면 수명예측/잔존수명이 계산됩니다.';
+            html += `<tr><td colspan="2" style="padding:0.4rem; color:var(--text-muted);">${noAgeText}</td></tr>`;
         }
         resultsEl.innerHTML = html;
 
@@ -24157,6 +24257,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             if (carbDepthElExisting) carbDepthElExisting.value = (existingItem.carbDepth !== undefined && existingItem.carbDepth !== null) ? existingItem.carbDepth : '';
             const carbCoverElExisting = document.getElementById('ndtCarbCover');
             if (carbCoverElExisting) carbCoverElExisting.value = (existingItem.carbCover !== undefined && existingItem.carbCover !== null) ? existingItem.carbCover : '';
+            setNdtCarbCompletionInput(existingItem.category === '탄산화' ? existingItem : null);
             const designWidthElExisting = document.getElementById('ndtDesignWidth');
             if (designWidthElExisting) designWidthElExisting.value = (existingItem.designWidth !== undefined && existingItem.designWidth !== null) ? existingItem.designWidth : '';
             const designDepthElExisting = document.getElementById('ndtDesignDepth');
@@ -24278,6 +24379,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             if (carbDepthElNew) carbDepthElNew.value = '';
             const carbCoverElNew = document.getElementById('ndtCarbCover');
             if (carbCoverElNew) carbCoverElNew.value = '';
+            setNdtCarbCompletionInput(null);
             const designWidthElNew = document.getElementById('ndtDesignWidth');
             if (designWidthElNew) designWidthElNew.value = '';
             const designDepthElNew = document.getElementById('ndtDesignDepth');
@@ -24602,7 +24704,8 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
 
         const carbDepthVal = (cat === '탄산화') ? parseFloat(document.getElementById('ndtCarbDepth')?.value) : NaN;
         const carbCoverVal = (cat === '탄산화') ? parseFloat(document.getElementById('ndtCarbCover')?.value) : NaN;
-        const carbAgeDays = (cat === '탄산화') ? getConcreteAgeInDays() : null;
+        const carbCompletionDate = (cat === '탄산화') ? readNdtCarbCompletionInput() : null; // 따로 안 적었으면 null
+        const carbAgeDays = (cat === '탄산화') ? getCarbAgeInDays({ carbCompletionDate }) : null;
         const carbCalc = (cat === '탄산화') ? calcCarbonation(carbDepthVal, carbCoverVal, carbAgeDays !== null ? carbAgeDays / 365 : null) : null;
 
         const valsArr = (cat === '강도')
@@ -24630,12 +24733,13 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         const carbExtra = (cat === '탄산화') ? {
             carbDepth: !isNaN(carbDepthVal) ? carbDepthVal : null,
             carbCover: !isNaN(carbCoverVal) ? carbCoverVal : null,
+            carbCompletionDate,
             carbAgeDays: carbAgeDays,
             carbRemainMm: carbCalc ? carbCalc.remainMm : null,
             carbRate: carbCalc ? carbCalc.rate : null,
             carbLifeYears: carbCalc ? carbCalc.lifeYears : null,
             carbRemainingLifeYears: carbCalc ? carbCalc.remainingLifeYears : null
-        } : { carbDepth: null, carbCover: null, carbAgeDays: null, carbRemainMm: null, carbRate: null, carbLifeYears: null, carbRemainingLifeYears: null };
+        } : { carbDepth: null, carbCover: null, carbCompletionDate: null, carbAgeDays: null, carbRemainMm: null, carbRate: null, carbLifeYears: null, carbRemainingLifeYears: null };
 
         const measureExtra = (cat === '실측')
             ? {
@@ -25326,6 +25430,7 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         [ndtCarbDepthEl, ndtCarbCoverEl].forEach(el => {
             if (el) el.addEventListener('input', recalcNdtCarbonation);
         });
+        initNdtCarbCompletionInput();
 
         function closeNdtModalLocal() {
             closeNdtModal();
