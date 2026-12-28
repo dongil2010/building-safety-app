@@ -13,7 +13,7 @@ const app = fs.readFileSync(path.join(root, 'app.js'), 'utf8').replace(/\r\n/g, 
 const stateSrc = fs.readFileSync(path.join(root, 'js', 'core', 'state.js'), 'utf8');
 
 (async () => {
-    // ---- 1) 저장 막기 ----
+    // ---- 1) 목록에 없는 파일명도 도면 이름 그대로 저장 허용 (2026-12-28) ----
     const calls = { alert: [], toast: [] };
     const win = {
         appAlert: async (msg, opts) => { calls.alert.push({ msg, opts }); },
@@ -26,24 +26,11 @@ const stateSrc = fs.readFileSync(path.join(root, 'js', 'core', 'state.js'), 'utf
     assert.strictEqual(await ctx.block([]), false, '파일 없음');
     assert.strictEqual(await ctx.block(undefined), false);
     assert.strictEqual(await ctx.block([{ fileName: '1F.pdf', matched: true }, { fileName: 'B1F.pdf' }]), false, '층을 찾았거나 matched 표시가 없는 것은 통과');
-    assert.strictEqual(calls.alert.length, 0);
 
     const items = [{ fileName: '2025년 하반기 빛고을국악전수관 결함위치도외_003.pdf', matched: false, floorCode: '2025년 하반기 빛고을국악전수관 결함위치도외_003' }, { fileName: '1F.pdf', matched: true }];
-    assert.strictEqual(await ctx.block(items), true, '층 못 찾은 파일이 있으면 막음');
-    assert.strictEqual(calls.alert.length, 1);
-    assert.ok(calls.alert[0].msg.includes('결함위치도외_003.pdf') && /층을 못 찾은 도면이 1개/.test(calls.alert[0].msg), '파일 이름과 개수를 보여 줌');
-    // 층을 고르면(applyFloorSelectValue가 matched = true) 통과
-    items[0].matched = true;
-    assert.strictEqual(await ctx.block(items), false);
-    // 많으면 6개까지만 보이고 나머지는 개수
-    const many = Array.from({ length: 9 }, (_, i) => ({ fileName: `f${i}.pdf`, matched: false }));
-    calls.alert.length = 0;
-    assert.strictEqual(await ctx.block(many), true);
-    assert.ok(/외 3개/.test(calls.alert[0].msg));
-    // 알림 창이 없으면 안내 토스트
-    win.appAlert = undefined;
-    assert.strictEqual(await ctx.block(many), true);
-    assert.strictEqual(calls.toast.length, 1);
+    assert.strictEqual(await ctx.block(items), false, '목록에 없는 파일명도 도면 이름 그대로 저장 허용');
+    assert.strictEqual(calls.alert.length, 0);
+    assert.strictEqual(calls.toast.length, 0);
 
     // 저장 단추 두 곳 모두 맨 앞에서 확인
     // 2026-12-04 저장 두 번 막기로 본문이 saveNewBuildingFromModal 로 옮겨감 — 그 맨 앞에서 확인

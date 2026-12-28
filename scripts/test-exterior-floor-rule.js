@@ -64,15 +64,19 @@ const P = (n) => W.parseFloorInfoFromFilename(n);
 });
 assert.strictEqual(P('옥상.pdf').floorCode, 'ROOF');
 assert.strictEqual(P('옥탑.pdf').floorCode, 'PH');
+assert.strictEqual(P('옥탑1층.pdf').floorCode, 'PH1');
+assert.strictEqual(P('옥탑2층.pdf').floorCode, 'PH2');
+assert.strictEqual(P('옥탑 3층.pdf').floorCode, 'PH3');
 assert.strictEqual(P('옥탑지붕층.pdf').floorCode, 'PH_ROOF');
 assert.strictEqual(P('ROOF.pdf').floorCode, 'ROOF');
 assert.strictEqual(P('옥상지붕층.pdf').floorCode, '옥상지붕층');
 assert.strictEqual(P('지붕배수상세.pdf').matched, false, '지붕이 앞에 와도 다른 말이 붙으면 건드리지 않음');
 assert.ok(W.FLOOR_CODE_OPTION_LIST.includes('지붕층'));
-// 5) 등록창 선택지: 외부 이름 21개 숨기고 한 줄
+// 5) 등록창 선택지: 외부 이름 21개 숨기고 한 줄 + 옥탑1~3층(PH1~3) 포함
 ['EXT', 'EXT_1', 'EXT_12', 'EXT_FRONT', 'EXT_BACK', 'EXT_LEFT', 'EXT_RIGHT', 'EXT_N', 'EXT_E', 'EXT_S', 'EXT_W'].forEach((c) => assert.ok(!W.FLOOR_CODE_OPTION_LIST.includes(c), c));
+['PH1', 'PH2', 'PH3'].forEach((c) => assert.ok(W.FLOOR_CODE_OPTION_LIST.includes(c), c));
 assert.ok(W.FLOOR_CODE_OPTION_LIST.includes('__EXT_NEXT__'));
-assert.strictEqual(W.FLOOR_CODE_OPTION_LIST.length, 10 + 30 + 3 + 1 + 1);
+assert.strictEqual(W.FLOOR_CODE_OPTION_LIST.length, 10 + 30 + 6 + 1 + 1);
 // 이미 등록된 외부는 목록에서 숨겨도 선택 항목으로 남는다(✏️ 직접 입력 표시 아님)
 const html = W.buildFloorCodeOptionsHtml('EXT_3');
 assert.ok(html.includes('value="EXT_3" selected') && !html.includes('✏️ EXT_3'));
