@@ -5095,6 +5095,14 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             console.warn('[도면 편집] DXF 자료 읽기 실패 — 그림으로 편집', e);
             dxf = null;
         }
+        const floorDefects = (window.state.defects && window.state.defects[`${bldg.id}_${fc}`]) || [];
+        const markings = floorDefects
+            .filter((d) => d && ((isFinite(Number(d.targetX)) && isFinite(Number(d.targetY))) || (isFinite(Number(d.x)) && isFinite(Number(d.y)))))
+            .map((d) => ({
+                x: isFinite(Number(d.targetX)) ? Number(d.targetX) : Number(d.x),
+                y: isFinite(Number(d.targetY)) ? Number(d.targetY) : Number(d.y),
+                no: d.no != null ? String(d.no) : ''
+            }));
         return {
             buildingId: bldg.id,
             buildingName: bldg.name || '',
@@ -5105,8 +5113,98 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
             candidates,
             hasPdf: !!(typeof window.getFloorPdfDataUrl === 'function' && window.getFloorPdfDataUrl(bldg, fc)),
             dxf,
-            markingCount: ((window.state.defects && window.state.defects[`${bldg.id}_${fc}`]) || []).length
+            markingCount: floorDefects.length,
+            markings
         };
+    }
+
+    /** 저장된 출력 범위(비율 { nx, ny, nw, nh })를 자르기·이동 변환 T(옛 oldW×oldH → 새 newW×newH)에 맞춘다 */
+    function remapStoredCropByTransform(c, T, oldW, oldH, newW, newH) {
+        if (!c || typeof c !== 'object') return c;
+        const x = Number(c.nx), y = Number(c.ny), w = Number(c.nw), h = Number(c.nh);
+        if ([x, y, w, h].some((v) => !isFinite(v)) || !(oldW > 0) || !(oldH > 0) || !(newW > 0) || !(newH > 0)) return c;
+        const MA = window.BSA && window.BSA.markingAlign;
+        if (!MA) return null;
+        const p1 = MA.applyPoint(T, x * oldW, y * oldH);
+        const p2 = MA.applyPoint(T, (x + w) * oldW, (y + h) * oldH);
+        const nx1 = Math.max(0, Math.min(1, Math.min(p1.x, p2.x) / newW));
+        const ny1 = Math.max(0, Math.min(1, Math.min(p1.y, p2.y) / newH));
+        const nx2 = Math.max(0, Math.min(1, Math.max(p1.x, p2.x) / newW));
+        const ny2 = Math.max(0, Math.min(1, Math.max(p1.y, p2.y) / newH));
+        const nw = nx2 - nx1, nh = ny2 - ny1;
+        if (nw < 0.05 || nh < 0.05 || (nx1 <= 0.005 && ny1 <= 0.005 && nw >= 0.99 && nh >= 0.99)) return null;
+        const r = (v) => Math.round(v * 1e5) / 1e5;
+        return Object.assign({}, c, { nx: r(nx1), ny: r(ny1), nw: r(nw), nh: r(nh) });
+    }
+
+    /** 도면 A4 자르기·이동 변환 T에 맞춰 그 층의 모든 좌표(결함·비파괴·구조 부재·가이드·메모·행열 선·출력 범위·축척)를 옮긴다 */
+    function cropFloorCoordinates(buildingId, floorCode, T, oldW, oldH, newW, newH) {
+        const floorKey = `${buildingId}_${floorCode}`;
+        const MA = window.BSA && window.BSA.markingAlign;
+        const moveNdt = typeof floorNdtUsesOwnDrawing === 'function' ? !floorNdtUsesOwnDrawing(floorKey) : true;
+        const n = { defects: 0, ndt: 0, struct: 0, grid: false };
+        if (!MA) return n;
+        ((state.defects && state.defects[floorKey]) || []).forEach((d) => {
+            if (!d || !MA.hasPosition(d)) return;
+            const posAt = Number(d.positionUpdatedAt) || 0;
+            MA.transformDefect(d, T);
+            if (typeof touchDefectPositionUpdatedAt === 'function') touchDefectPositionUpdatedAt(d);
+            d.positionUpdatedAt = posAt + 1;
+            n.defects++;
+        });
+        if (typeof moveFloorExtrasByTransform === 'function') {
+            const extra = moveFloorExtrasByTransform(floorKey, T, { ndt: moveNdt, struct: true });
+            n.ndt = extra.ndt;
+            n.struct = extra.struct;
+        }
+        const GS = window.BSA.guideShapes;
+        if (GS) {
+            GS.listFor(state, floorKey).slice().forEach((g) => {
+                const p1 = MA.applyPoint(T, Number(g.x1), Number(g.y1)), p2 = MA.applyPoint(T, Number(g.x2), Number(g.y2));
+                GS.update(state, floorKey, g.id, { x1: p1.x, y1: p1.y, x2: p2.x, y2: p2.y }, 1);
+            });
+        }
+        const DM = window.BSA.drawingMemo;
+        if (DM) {
+            DM.listFor(state, floorKey).forEach((m) => {
+                const p = MA.applyPoint(T, Number(m.x) || 0, Number(m.y) || 0);
+                DM.updateMemo(state, floorKey, m.id, { x: p.x, y: p.y }, 1);
+            });
+        }
+        const GL = typeof gridLib === 'function' ? gridLib() : null;
+        const rawGrid = state.floorGridLines && state.floorGridLines[floorKey];
+        if (GL && rawGrid) {
+            const grid = GL.normalizeGrid(JSON.parse(JSON.stringify(rawGrid)));
+            if (grid.pendingScale && typeof GL.resolvePendingScale === 'function') {
+                GL.resolvePendingScale(grid, oldW, oldH);
+            }
+            if (!grid.pendingScale && GL.transformGridInPlace(grid, T)) {
+                grid.refW = newW;
+                grid.refH = newH;
+                state.floorGridLines[floorKey] = grid;
+                n.grid = true;
+                n.zones = (grid.zones || []).length;
+            }
+        }
+        const crops = state.floorPrintCrops;
+        if (crops && typeof crops === 'object') {
+            if (crops[floorKey]) crops[floorKey] = remapStoredCropByTransform(crops[floorKey], T, oldW, oldH, newW, newH);
+            if (moveNdt && crops[floorKey + '#ndt']) crops[floorKey + '#ndt'] = remapStoredCropByTransform(crops[floorKey + '#ndt'], T, oldW, oldH, newW, newH);
+        }
+        if (typeof turnEditorGuides === 'function') turnEditorGuides(buildingId, floorCode, T);
+        // 도면 편집기 수동 축척(mm/px)도 자르기 배율에 맞춰 보정
+        try {
+            const scaleKey = `bsaDrawingEditorScale:${buildingId}_${floorCode}`;
+            const oldMmPerPx = parseFloat(localStorage.getItem(scaleKey) || '');
+            const sc = (Math.abs(T.a) + Math.abs(T.d)) / 2;
+            if (isFinite(oldMmPerPx) && oldMmPerPx > 0 && isFinite(sc) && sc > 0) {
+                localStorage.setItem(scaleKey, String(oldMmPerPx / sc));
+            }
+        } catch (_e) { /* 무시 */ }
+        if (!state.floorAlignLog) state.floorAlignLog = {};
+        const entry = MA.makeAlignEntry(T, { d: true, n: moveNdt, m: true }, typeof bsaSyncNow === 'function' ? bsaSyncNow() : Date.now());
+        state.floorAlignLog[floorKey] = (state.floorAlignLog[floorKey] || []).concat([entry]);
+        return n;
     }
 
     /**
@@ -5132,6 +5230,25 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
                 pdfDataUrl: null,
                 isPdf: false
             };
+        }
+        // 자르기·이동이 포함됐으면 새 4000px 도면의 실제 픽셀 크기를 먼저 읽어 1px 오차 없이 변환 행렬을 만든다
+        let cropTransform = null;
+        let cropNewDims = null;
+        let cropSnaps = [];
+        const floorKey = `${buildingId}_${floorCode}`;
+        if (opts && opts.crop && opts.crop.w > 0 && opts.crop.h > 0) {
+            const probeImg = await loadImageForTurn(prepared.rasterDataUrl);
+            const newW = probeImg.naturalWidth || probeImg.width;
+            const newH = probeImg.naturalHeight || probeImg.height;
+            if (newW > 0 && newH > 0) {
+                const sx = newW / opts.crop.w;
+                const sy = newH / opts.crop.h;
+                cropTransform = { a: sx, b: 0, c: 0, d: sy, e: -opts.crop.x * sx, f: -opts.crop.y * sy };
+                cropNewDims = { w: newW, h: newH };
+                if (typeof snapshotBeforeBulkOp === 'function') {
+                    cropSnaps = await snapshotBeforeBulkOp('도면 A4 자르기', [floorKey]);
+                }
+            }
         }
         await invalidateFloorDrawingBeforeReplace(bldg, floorCode, { skipAlignCapture: true, cloudLater: true });
         if (typeof window.unretireNewFloorDrawingContent === 'function') {
@@ -5163,16 +5280,36 @@ ${roundMobile ? '' : `<button type="button" class="icon-btn icon-btn-trash" titl
         // 2026-12-08 서버에 올리기 전에 먼저 이 기기에 저장하고 화면에 띄운다 — 오프라인·느린 통신에서 올리기가
         // 끝나지 않아도 새 도면이 남는다(예전엔 옛 도면을 지운 채 올리기에서 멈춰 도면이 사라졌다)
         await keepNewFloorDrawing(bldg, floorCode);
+        let cropMoved = null;
+        if (cropTransform && cropNewDims) {
+            cropMoved = cropFloorCoordinates(
+                buildingId,
+                floorCode,
+                cropTransform,
+                opts.crop.oldW || cropNewDims.w,
+                opts.crop.oldH || cropNewDims.h,
+                cropNewDims.w,
+                cropNewDims.h
+            );
+            delete defectHistory[floorKey];
+            if (typeof updateUndoRedoButtons === 'function') updateUndoRedoButtons();
+            state.floorPlanRef = null;
+            if (typeof markFloorKeyDirty === 'function') markFloorKeyDirty(floorKey);
+            if (typeof discardStalePendingRemoteAfterLocalPinEdit === 'function') discardStalePendingRemoteAfterLocalPinEdit();
+            saveStateToLocalStorage();
+            if (typeof recordAfterBulkOp === 'function') recordAfterBulkOp(cropSnaps);
+        }
         // 2026-12-17 도면을 돌려 저장할 때: 새 도면을 띄우고 동기화하기 직전에 마킹 좌표를 같이 바꾼다
         if (opts && typeof opts.beforeShow === 'function') opts.beforeShow(bldg);
         if (window.state.currentBuildingId === bldg.id && window.state.currentFloor === floorCode
             && typeof loadFloorDrawing === 'function') {
             loadFloorDrawing(floorCode, { forceClear: true });
         }
+        if (cropMoved && typeof renderDefectListPanel === 'function') renderDefectListPanel();
         // 서버 올리기는 기다리지 않는다 — 「올려야 함」 표시를 보고 동기화가 올린다(오프라인이면 연결된 뒤)
         if (typeof invalidateCloudDrawingFloorCodesCache === 'function') invalidateCloudDrawingFloorCodesCache(bldg);
         if (typeof syncStateToFirebase === 'function') syncStateToFirebase();
-        return { uploaded: false, queued: navigator.onLine !== false };
+        return { uploaded: false, queued: navigator.onLine !== false, cropMoved };
     }
     window.BSA = window.BSA || {};
     window.BSA.drawingEditorBridge = {

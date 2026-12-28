@@ -649,8 +649,11 @@
             cfgOpen: false,
             touchMode: 'pan',
             sawTouch: false,
+            cropActive: false,
+            cropRect: null, // { x, y, w, h, orient: 'landscape'|'portrait', lockA4: true }
+            cropShowMarks: true,
             savedJson: '[]',
-            savedStateJson: '{"o":[],"hl":[],"ht":[]}'
+            savedStateJson: '{"o":[],"hl":[],"ht":[],"cr":null}'
         };
     }
 
@@ -682,7 +685,7 @@
     }
 
     // ---------- DOM ----------
-    var root, canvas, ctx2d, propsEl, statusEl, titleEl, cfgPopEl, cfgTitleEl, touchBarEl;
+    var root, canvas, ctx2d, propsEl, statusEl, titleEl, cfgPopEl, cfgTitleEl, touchBarEl, cropBarEl;
 
     function isTouchUi() {
         if (S && S.sawTouch) return true;
@@ -711,7 +714,20 @@
             '#bsaDrawingEditor button.bde-snap-btn:not(.on){color:#94a3b8;}',
             '#bsaDrawingEditor button.bde-scale-btn.on{background:#0f766e;border-color:#2dd4bf;color:#fff;font-weight:700;}',
             '#bsaDrawingEditor button.bde-scale-btn.cal{background:#ea580c;border-color:#fb923c;color:#fff;font-weight:700;}',
+            '#bsaDrawingEditor button.bde-crop-btn.on{background:#7c3aed;border-color:#a78bfa;color:#fff;font-weight:700;}',
+            '#bsaDrawingEditor button.bde-crop-btn.has{background:#1d4ed8;border-color:#60a5fa;color:#fff;font-weight:700;}',
             '#bsaDrawingEditor button.bde-cfg-btn.on{background:#334155;border-color:#60a5fa;color:#fff;font-weight:700;}',
+            '#bsaDrawingEditor .bde-cropbar{position:absolute;left:50%;top:8px;transform:translateX(-50%);z-index:6;background:rgba(15,23,42,.94);color:#f8fafc;border:1px solid #475569;border-radius:12px;padding:7px 10px;box-shadow:0 10px 28px rgba(15,23,42,.42);display:flex;flex-wrap:wrap;align-items:center;gap:6px;max-width:calc(100% - 16px);font-size:12px;backdrop-filter:blur(8px);}',
+            '#bsaDrawingEditor .bde-cropbar[hidden]{display:none;}',
+            '#bsaDrawingEditor .bde-cropbar button{border:1px solid #475569;background:#1e293b;color:#f8fafc;border-radius:7px;padding:4px 8px;min-height:30px;font-size:12px;font-weight:600;cursor:pointer;white-space:nowrap;touch-action:manipulation;}',
+            '#bsaDrawingEditor .bde-cropbar button:hover{background:#334155;}',
+            '#bsaDrawingEditor .bde-cropbar button.on{background:#2563eb;border-color:#60a5fa;color:#fff;}',
+            '#bsaDrawingEditor .bde-cropbar button.ok{background:#16a34a;border-color:#4ade80;color:#fff;}',
+            '#bsaDrawingEditor .bde-cropbar button.danger{color:#fca5a5;border-color:#7f1d1d;background:#450a0a;}',
+            '#bsaDrawingEditor .bde-cropbar label{display:inline-flex;align-items:center;gap:4px;cursor:pointer;white-space:nowrap;color:#e2e8f0;font-size:12px;}',
+            '#bsaDrawingEditor .bde-cropbar .bde-crop-info{color:#93c5fd;font-weight:600;font-variant-numeric:tabular-nums;white-space:nowrap;}',
+            '#bsaDrawingEditor .bde-cropbar .bde-crop-warn{color:#fca5a5;font-weight:700;white-space:nowrap;}',
+            '#bsaDrawingEditor .bde-cropbar .bde-crop-sep{width:1px;height:18px;background:#334155;flex:none;}',
             '#bsaDrawingEditor .bde-opt{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:12px;color:#cbd5e1;white-space:nowrap;}',
             '#bsaDrawingEditor .bde-opt-ctrl{display:flex;align-items:center;gap:6px;flex:1;justify-content:flex-end;min-width:0;}',
             '#bsaDrawingEditor .bde-opt input[type=range]{width:100px;accent-color:#38bdf8;}',
@@ -836,6 +852,7 @@
             '    <button type="button" class="bde-b" data-act="redo" title="다시 하기 (Ctrl+Y)">↷</button>' +
             '    <button type="button" class="bde-b" data-act="fit" title="화면에 맞추기 (0)">맞춤</button>' +
             '    <button type="button" class="bde-b bde-snap-btn" data-act="toggleSnap" title="객체 스냅 켜기/끄기 (단축키 F3 · Alt를 누른 동안 임시 끔)">🧲<span class="bde-snap-txt"> 스냅</span></button>' +
+            '    <button type="button" class="bde-b bde-crop-btn" data-act="toggleCrop" title="외곽 도면을 A4 비율에 맞춰 자르거나 이동합니다. 저장 시 마킹 위치도 비율에 맞게 자동 보정됩니다">✂<span class="bde-lbl"> A4 자르기</span></button>' +
             '    <button type="button" class="bde-b bde-scale-btn bde-hide-xs" data-act="calibScale" title="도면 위 두 점을 찍어 실제 거리(mm) 기준 축척을 맞춥니다">📏 축척</button>' +
             '    <button type="button" class="bde-b bde-cfg-btn" data-act="toggleCfg" aria-expanded="false" title="그리기 설정 (축척·각도·벽 두께·선 굵기·지우개·가이드)">⚙<span class="bde-lbl"> 설정</span></button>' +
             '  </div>' +
@@ -859,6 +876,7 @@
             '      <label class="bde-opt" title="지우개 굵기"><span>지우개</span><span class="bde-opt-ctrl"><input type="range" data-opt="eraser" min="1" max="60"></span></label>' +
             '    </div>' +
             '    <div class="bde-props" hidden></div>' +
+            '    <div class="bde-cropbar" hidden></div>' +
             '    <div class="bde-touchbar" hidden role="toolbar" aria-label="터치 선택 도구"></div>' +
             '    <div class="bde-status" hidden></div>' +
             '    <div class="bde-busy" hidden>저장 중…</div>' +
@@ -873,6 +891,7 @@
         cfgPopEl = root.querySelector('.bde-cfg-pop');
         cfgTitleEl = root.querySelector('.bde-cfg-title');
         touchBarEl = root.querySelector('.bde-touchbar');
+        cropBarEl = root.querySelector('.bde-cropbar');
 
         var side = root.querySelector('.bde-side');
         var html = '<div class="bde-gt">기본</div><div class="bde-grid">';
@@ -913,7 +932,10 @@
         stopOverlayLeak(propsEl);
         stopOverlayLeak(cfgPopEl);
         stopOverlayLeak(touchBarEl);
+        stopOverlayLeak(cropBarEl);
         touchBarEl.addEventListener('click', onTouchBarClick);
+        cropBarEl.addEventListener('click', onCropBarClick);
+        cropBarEl.addEventListener('change', onCropBarChange);
     }
 
     function setCfgOpen(open) {
@@ -1226,7 +1248,8 @@
     function draw() {
         var c = ctx2d;
         var dpr = window.devicePixelRatio || 1;
-        if (canvas.width !== Math.round(canvas.getBoundingClientRect().width * dpr)) resizeCanvas();
+        var rect = canvas.getBoundingClientRect();
+        if (canvas.width !== Math.round(rect.width * dpr) || canvas.height !== Math.round(rect.height * dpr)) resizeCanvas();
         c.setTransform(1, 0, 0, 1, 0, 0);
         c.fillStyle = '#cbd5e1';
         c.fillRect(0, 0, canvas.width, canvas.height);
@@ -1577,6 +1600,374 @@
                 c.strokeRect(m.x - 6 * px, m.y - 6 * px, 12 * px, 12 * px);
             }
             c.restore();
+        }
+        drawCropOverlay(c, px);
+    }
+
+    // ---------- A4 외곽 자르기 ----------
+    var A4_LANDSCAPE = 297 / 210;
+    var A4_PORTRAIT = 210 / 297;
+    function a4RatioOf(orient) { return orient === 'portrait' ? A4_PORTRAIT : A4_LANDSCAPE; }
+
+    function makeA4CropFit(mode, orient) {
+        var W = S.info.refW, H = S.info.refH;
+        var ori = orient || (W >= H ? 'landscape' : 'portrait');
+        var ratio = a4RatioOf(ori);
+        var w, h;
+        if (mode === 'out') {
+            if (W / H >= ratio) { w = W; h = W / ratio; }
+            else { h = H; w = H * ratio; }
+        } else {
+            // 'in': 도면 안쪽에 들어가는 최대 A4 영역
+            if (W / H >= ratio) { h = H; w = H * ratio; }
+            else { w = W; h = W / ratio; }
+        }
+        return { x: (W - w) / 2, y: (H - h) / 2, w: w, h: h, orient: ori, lockA4: true };
+    }
+
+    function detectContentA4Crop(orient) {
+        var W = S.info.refW, H = S.info.refH;
+        var ori = orient || (S.cropRect ? S.cropRect.orient : (W >= H ? 'landscape' : 'portrait'));
+        var ratio = a4RatioOf(ori);
+        try {
+            var maxSide = 800;
+            var sc = maxSide / Math.max(W, H);
+            var sw = Math.max(2, Math.round(W * sc)), sh = Math.max(2, Math.round(H * sc));
+            var tmp = document.createElement('canvas');
+            tmp.width = sw; tmp.height = sh;
+            var tc = tmp.getContext('2d');
+            tc.fillStyle = '#fff';
+            tc.fillRect(0, 0, sw, sh);
+            tc.drawImage(S.img, 0, 0, sw, sh);
+            tc.save();
+            tc.scale(sw / W, sh / H);
+            S.objs.forEach(function (o) { drawObj(tc, o, S.lw); });
+            tc.restore();
+            var imgData = tc.getImageData(0, 0, sw, sh).data;
+            var bounds = null;
+            if (window.BSA && window.BSA.printCrop && typeof window.BSA.printCrop.inkBounds === 'function') {
+                bounds = window.BSA.printCrop.inkBounds(imgData, sw, sh, { darkBelow: 238, frameBand: 0.08, frameCover: 0.55 });
+            }
+            if (!bounds) {
+                var x0 = sw, y0 = sh, x1 = -1, y1 = -1;
+                for (var py = 0; py < sh; py++) {
+                    for (var px2 = 0; px2 < sw; px2++) {
+                        var idx = (py * sw + px2) * 4;
+                        if ((imgData[idx] * 299 + imgData[idx + 1] * 587 + imgData[idx + 2] * 114) / 1000 < 238) {
+                            if (px2 < x0) x0 = px2; if (px2 > x1) x1 = px2;
+                            if (py < y0) y0 = py; if (py > y1) y1 = py;
+                        }
+                    }
+                }
+                if (x1 > x0 && y1 > y0) bounds = { x: x0, y: y0, w: x1 - x0 + 1, h: y1 - y0 + 1 };
+            }
+            tmp.width = tmp.height = 1;
+            if (!bounds || !(bounds.w > 4) || !(bounds.h > 4)) return makeA4CropFit('in', ori);
+            var bx = bounds.x / sc, by = bounds.y / sc, bw = bounds.w / sc, bh = bounds.h / sc;
+            var pad = Math.max(bw, bh) * 0.035;
+            bx -= pad; by -= pad; bw += pad * 2; bh += pad * 2;
+            var fw = bw, fh = bh;
+            if (fw / fh >= ratio) fh = fw / ratio; else fw = fh * ratio;
+            return { x: bx + (bw - fw) / 2, y: by + (bh - fh) / 2, w: fw, h: fh, orient: ori, lockA4: true };
+        } catch (_e) {
+            return makeA4CropFit('in', ori);
+        }
+    }
+
+    function cropHandles(cr) {
+        var x0 = cr.x, y0 = cr.y, x1 = cr.x + cr.w, y1 = cr.y + cr.h;
+        var xm = (x0 + x1) / 2, ym = (y0 + y1) / 2;
+        return [
+            { id: 'nw', x: x0, y: y0, cur: 'nwse-resize' },
+            { id: 'n', x: xm, y: y0, cur: 'ns-resize' },
+            { id: 'ne', x: x1, y: y0, cur: 'nesw-resize' },
+            { id: 'e', x: x1, y: ym, cur: 'ew-resize' },
+            { id: 'se', x: x1, y: y1, cur: 'nwse-resize' },
+            { id: 's', x: xm, y: y1, cur: 'ns-resize' },
+            { id: 'sw', x: x0, y: y1, cur: 'nesw-resize' },
+            { id: 'w', x: x0, y: ym, cur: 'ew-resize' }
+        ];
+    }
+
+    function hitCropHandle(p, extraPx) {
+        if (!S || !S.cropActive || !S.cropRect) return null;
+        var tol = (extraPx || 14) / S.view.scale;
+        var hs = cropHandles(S.cropRect);
+        for (var i = 0; i < hs.length; i++) {
+            if (Math.hypot(p.x - hs[i].x, p.y - hs[i].y) <= tol) return hs[i];
+        }
+        var cr = S.cropRect;
+        if (p.x >= cr.x && p.x <= cr.x + cr.w && p.y >= cr.y && p.y <= cr.y + cr.h) {
+            return { id: 'move', cur: 'move' };
+        }
+        return null;
+    }
+
+    function applyCropDrag(orig, kind, dx, dy) {
+        var W = S.info.refW, H = S.info.refH;
+        var minSide = Math.max(40, Math.min(W, H) * 0.05);
+        var lock = !!orig.lockA4;
+        var ratio = a4RatioOf(orig.orient);
+        if (kind === 'move') {
+            return Object.assign({}, orig, { x: orig.x + dx, y: orig.y + dy });
+        }
+        var x0 = orig.x, y0 = orig.y, x1 = orig.x + orig.w, y1 = orig.y + orig.h;
+        var nx0 = x0, ny0 = y0, nx1 = x1, ny1 = y1;
+        if (kind.indexOf('w') >= 0) nx0 = Math.min(x1 - minSide, x0 + dx);
+        if (kind.indexOf('e') >= 0) nx1 = Math.max(x0 + minSide, x1 + dx);
+        if (kind.indexOf('n') >= 0) ny0 = Math.min(y1 - minSide, y0 + dy);
+        if (kind.indexOf('s') >= 0) ny1 = Math.max(y0 + minSide, y1 + dy);
+        var w = Math.max(minSide, nx1 - nx0), h = Math.max(minSide, ny1 - ny0);
+        if (lock) {
+            if (kind === 'n' || kind === 's') {
+                w = Math.max(minSide, h * ratio);
+                h = w / ratio;
+                var cxm = (x0 + x1) / 2;
+                nx0 = cxm - w / 2; nx1 = cxm + w / 2;
+                if (kind === 'n') ny0 = y1 - h; else ny1 = y0 + h;
+            } else if (kind === 'w' || kind === 'e') {
+                h = Math.max(minSide, w / ratio);
+                w = h * ratio;
+                var cym = (y0 + y1) / 2;
+                ny0 = cym - h / 2; ny1 = cym + h / 2;
+                if (kind === 'w') nx0 = x1 - w; else nx1 = x0 + w;
+            } else {
+                // 네 모서리: 반대 모서리 고정 + A4 비율 엄격 유지
+                if (w / h >= ratio) h = w / ratio; else w = h * ratio;
+                if (kind === 'nw') { nx0 = x1 - w; ny0 = y1 - h; nx1 = x1; ny1 = y1; }
+                else if (kind === 'ne') { nx0 = x0; ny0 = y1 - h; nx1 = x0 + w; ny1 = y1; }
+                else if (kind === 'sw') { nx0 = x1 - w; ny0 = y0; nx1 = x1; ny1 = y0 + h; }
+                else if (kind === 'se') { nx0 = x0; ny0 = y0; nx1 = x0 + w; ny1 = y0 + h; }
+            }
+        }
+        return Object.assign({}, orig, { x: nx0, y: ny0, w: nx1 - nx0, h: ny1 - ny0 });
+    }
+
+    function countCropOutsideMarkings(cr) {
+        if (!S || !cr || !Array.isArray(S.info.markings) || !S.info.markings.length) return 0;
+        var out = 0;
+        for (var i = 0; i < S.info.markings.length; i++) {
+            var m = S.info.markings[i];
+            if (m.x < cr.x || m.x > cr.x + cr.w || m.y < cr.y || m.y > cr.y + cr.h) out++;
+        }
+        return out;
+    }
+
+    function drawCropOverlay(c, px) {
+        if (!S || !S.cropRect) return;
+        var cr = S.cropRect;
+        var W = S.info.refW, H = S.info.refH;
+        c.save();
+        if (S.cropActive) {
+            // 바깥 영역 어둡게 마스킹(도면 바깥까지 넓게 덮는다)
+            var pad = Math.max(W, H) * 4;
+            c.fillStyle = 'rgba(15, 23, 42, 0.48)';
+            c.beginPath();
+            c.rect(-pad, -pad, W + pad * 2, H + pad * 2);
+            c.rect(cr.x, cr.y, cr.w, cr.h);
+            c.fill('evenodd');
+
+            // 도면 바깥으로 확장된 흰 여백 미리보기(점선 표시)
+            c.strokeStyle = 'rgba(148, 163, 184, 0.8)';
+            c.lineWidth = 1.2 * px;
+            c.setLineDash([4 * px, 4 * px]);
+            c.strokeRect(0, 0, W, H);
+
+            // 3분할 보조선
+            c.strokeStyle = 'rgba(37, 99, 235, 0.35)';
+            c.lineWidth = 1 * px;
+            c.setLineDash([5 * px, 5 * px]);
+            line(c, cr.x + cr.w / 3, cr.y, cr.x + cr.w / 3, cr.y + cr.h);
+            line(c, cr.x + (cr.w * 2) / 3, cr.y, cr.x + (cr.w * 2) / 3, cr.y + cr.h);
+            line(c, cr.x, cr.y + cr.h / 3, cr.x + cr.w, cr.y + cr.h / 3);
+            line(c, cr.x, cr.y + (cr.h * 2) / 3, cr.x + cr.w, cr.y + (cr.h * 2) / 3);
+            c.setLineDash([]);
+
+            // 기존 마킹 위치 미리보기(범위 안 = 주황, 범위 밖 = 빨강 경고)
+            if (S.cropShowMarks && Array.isArray(S.info.markings) && S.info.markings.length) {
+                var rPin = 6 * px;
+                c.font = '700 ' + (10 * px) + 'px sans-serif';
+                c.textAlign = 'left';
+                c.textBaseline = 'middle';
+                for (var mi = 0; mi < S.info.markings.length; mi++) {
+                    var mk = S.info.markings[mi];
+                    var inside = mk.x >= cr.x && mk.x <= cr.x + cr.w && mk.y >= cr.y && mk.y <= cr.y + cr.h;
+                    c.beginPath();
+                    c.arc(mk.x, mk.y, rPin, 0, Math.PI * 2);
+                    c.fillStyle = inside ? 'rgba(249, 115, 22, 0.88)' : 'rgba(239, 68, 68, 0.95)';
+                    c.fill();
+                    c.lineWidth = 1.6 * px;
+                    c.strokeStyle = '#fff';
+                    c.stroke();
+                    if (mk.no) {
+                        c.fillStyle = inside ? '#c2410c' : '#b91c1c';
+                        c.fillText(mk.no, mk.x + rPin + 2 * px, mk.y);
+                    }
+                }
+            }
+
+            // A4 테두리
+            c.strokeStyle = '#2563eb';
+            c.lineWidth = 2.4 * px;
+            c.strokeRect(cr.x, cr.y, cr.w, cr.h);
+
+            // 8개 핸들
+            var hs = cropHandles(cr);
+            var hSz = (isTouchUi() ? 14 : 10) * px;
+            for (var hi = 0; hi < hs.length; hi++) {
+                var hh = hs[hi];
+                c.fillStyle = '#fff';
+                c.strokeStyle = '#2563eb';
+                c.lineWidth = 2 * px;
+                c.fillRect(hh.x - hSz / 2, hh.y - hSz / 2, hSz, hSz);
+                c.strokeRect(hh.x - hSz / 2, hh.y - hSz / 2, hSz, hSz);
+            }
+
+            // 상단 비율 배지
+            var badge = (cr.lockA4 ? (cr.orient === 'portrait' ? 'A4 세로 (210:297)' : 'A4 가로 (297:210)') : '자유 자르기')
+                + ' · ' + Math.round(cr.w) + '×' + Math.round(cr.h);
+            c.save();
+            c.translate(cr.x + cr.w / 2, cr.y - 12 * px);
+            c.scale(px, px);
+            c.font = '700 12px sans-serif';
+            var twC = c.measureText(badge).width + 14;
+            c.fillStyle = 'rgba(37, 99, 235, 0.92)';
+            c.fillRect(-twC / 2, -16, twC, 22);
+            c.fillStyle = '#fff';
+            c.textAlign = 'center';
+            c.textBaseline = 'middle';
+            c.fillText(badge, 0, -5);
+            c.restore();
+        } else {
+            // 자르기 설정된 채 일반 편집 중일 때: 은은한 점선으로 자르기 경계만 표시
+            c.strokeStyle = 'rgba(124, 58, 237, 0.85)';
+            c.lineWidth = 2 * px;
+            c.setLineDash([8 * px, 6 * px]);
+            c.strokeRect(cr.x, cr.y, cr.w, cr.h);
+            c.setLineDash([]);
+        }
+        c.restore();
+    }
+
+    function syncCropBar() {
+        if (!cropBarEl || !root) return;
+        var cropBtn = root.querySelector('[data-act="toggleCrop"]');
+        if (cropBtn) {
+            cropBtn.classList.toggle('on', !!(S && S.cropActive));
+            cropBtn.classList.toggle('has', !!(S && !S.cropActive && S.cropRect));
+        }
+        if (!S || !S.cropActive || !S.cropRect) {
+            cropBarEl.hidden = true;
+            return;
+        }
+        var cr = S.cropRect;
+        var scaleVal = Math.max(S.info.refW, S.info.refH) / Math.max(cr.w, cr.h);
+        var outCnt = countCropOutsideMarkings(cr);
+        var markCount = (S.info.markings && S.info.markings.length) || 0;
+        cropBarEl.innerHTML =
+            '<button type="button" data-ca="land" class="' + (cr.orient !== 'portrait' ? 'on' : '') + '">가로 A4</button>' +
+            '<button type="button" data-ca="port" class="' + (cr.orient === 'portrait' ? 'on' : '') + '">세로 A4</button>' +
+            '<label title="A4 비율(297:210)을 유지한 채 크기 조절"><input type="checkbox" data-ca="lock"' + (cr.lockA4 ? ' checked' : '') + '>A4 고정</label>' +
+            '<span class="bde-crop-sep"></span>' +
+            '<button type="button" data-ca="fitIn" title="현재 도면 안쪽에 딱 맞는 최대 A4 영역">안쪽 맞춤</button>' +
+            '<button type="button" data-ca="fitOut" title="도면 전체가 잘리지 않게 흰 여백을 더해 A4 비율 맞추기">바깥 맞춤</button>' +
+            '<button type="button" data-ca="fitInk" title="도면 외곽 여백을 자동 감지해 A4 비율로 맞추기">내용 자동</button>' +
+            (markCount > 0 ? '<label title="현재 층 마킹 위치를 도면 위에 표시"><input type="checkbox" data-ca="marks"' + (S.cropShowMarks ? ' checked' : '') + '>마킹(' + markCount + ')</label>' : '') +
+            '<span class="bde-crop-sep"></span>' +
+            '<span class="bde-crop-info">배율 ' + scaleVal.toFixed(2) + '×</span>' +
+            (outCnt > 0 ? '<span class="bde-crop-warn" title="자르기 영역 바깥에 있는 마킹 개수">⚠ 범위 밖 ' + outCnt + '개</span>' : '') +
+            '<button type="button" data-ca="done" title="자르기 영역을 유지하고 일반 편집으로 돌아갑니다">영역 유지</button>' +
+            '<button type="button" class="ok" data-ca="saveNow" title="이 A4 영역으로 도면을 자르고 마킹 위치도 맞춰 저장합니다">바로 저장</button>' +
+            '<button type="button" class="danger" data-ca="clear" title="A4 자르기를 취소합니다">해제</button>';
+        cropBarEl.hidden = false;
+    }
+
+    function toggleCropMode(forceOn) {
+        if (!S) return;
+        var next = forceOn != null ? !!forceOn : !S.cropActive;
+        if (next) {
+            if (S.cfgOpen) setCfgOpen(false);
+            if (S.polyDraft) finishPolyDraft(false);
+            S.scaleOp = null;
+            S.cadOp = null;
+            syncScaleButton();
+            clearSelection();
+            renderProps();
+            if (!S.cropRect) S.cropRect = makeA4CropFit('in');
+            S.cropActive = true;
+            setStatusText('[A4 자르기] 파란 테두리 안을 끌어 이동 · 모서리/변 핸들로 A4 비율 크기 조절 · 화살표 미세 이동', true);
+        } else {
+            S.cropActive = false;
+            setStatusText(S.cropRect ? 'A4 자르기 영역이 설정됨 — 「저장」 시 도면 자르기·마킹 보정이 함께 적용됩니다' : '', false);
+        }
+        syncCropBar();
+        syncTouchBar();
+        requestDraw();
+    }
+
+    function onCropBarClick(e) {
+        if (!S || !S.cropRect) return;
+        var b = e.target.closest('button[data-ca]');
+        if (!b) return;
+        var ca = b.getAttribute('data-ca');
+        var cr = S.cropRect;
+        if (ca === 'land' || ca === 'port') {
+            var ori = ca === 'port' ? 'portrait' : 'landscape';
+            var ratio = a4RatioOf(ori);
+            var cx = cr.x + cr.w / 2, cy = cr.y + cr.h / 2;
+            var area = cr.w * cr.h;
+            var nw = Math.sqrt(area * ratio), nh = nw / ratio;
+            S.cropRect = { x: cx - nw / 2, y: cy - nh / 2, w: nw, h: nh, orient: ori, lockA4: cr.lockA4 };
+            syncCropBar();
+            requestDraw();
+        } else if (ca === 'fitIn') {
+            S.cropRect = makeA4CropFit('in', cr.orient);
+            S.cropRect.lockA4 = cr.lockA4;
+            syncCropBar();
+            requestDraw();
+        } else if (ca === 'fitOut') {
+            S.cropRect = makeA4CropFit('out', cr.orient);
+            S.cropRect.lockA4 = cr.lockA4;
+            fitView();
+            syncCropBar();
+            requestDraw();
+        } else if (ca === 'fitInk') {
+            S.cropRect = detectContentA4Crop(cr.orient);
+            S.cropRect.lockA4 = cr.lockA4;
+            syncCropBar();
+            requestDraw();
+        } else if (ca === 'done') {
+            toggleCropMode(false);
+        } else if (ca === 'clear') {
+            S.cropRect = null;
+            S.cropActive = false;
+            syncCropBar();
+            syncTouchBar();
+            setStatusText('', false);
+            requestDraw();
+        } else if (ca === 'saveNow') {
+            save();
+        }
+    }
+
+    function onCropBarChange(e) {
+        if (!S || !S.cropRect) return;
+        var el = e.target;
+        var ca = el.getAttribute('data-ca');
+        if (ca === 'lock') {
+            S.cropRect.lockA4 = !!el.checked;
+            if (S.cropRect.lockA4) {
+                var cr = S.cropRect;
+                var ratio = a4RatioOf(cr.orient);
+                var cx = cr.x + cr.w / 2, cy = cr.y + cr.h / 2;
+                var nh = cr.w / ratio;
+                S.cropRect = Object.assign({}, cr, { x: cx - cr.w / 2, y: cy - nh / 2, h: nh });
+            }
+            syncCropBar();
+            requestDraw();
+        } else if (ca === 'marks') {
+            S.cropShowMarks = !!el.checked;
+            requestDraw();
         }
     }
     function drawGrabSquare(c, x, y, px, state) {
@@ -2731,10 +3122,12 @@
         requestDraw();
     }
     function currentSaveSignature() {
+        var cr = S.cropRect;
         return JSON.stringify({
             o: S.objs,
             hl: Array.from(S.hiddenLines).sort(function (a, b) { return a - b; }),
-            ht: Array.from(S.hiddenTexts).sort(function (a, b) { return a - b; })
+            ht: Array.from(S.hiddenTexts).sort(function (a, b) { return a - b; }),
+            cr: cr ? [Math.round(cr.x), Math.round(cr.y), Math.round(cr.w), Math.round(cr.h)] : null
         });
     }
     // 저장할 것이 바뀌었는지 — 가이드선은 저장 도면에 안 들어가니 개체·숨긴 CAD 목록만 본다
@@ -3063,6 +3456,21 @@
         if (S.pinchActive) return;
         var p = toDoc(e.clientX, e.clientY);
 
+        // A4 자르기 모드: 핸들 조절 / 프레임 이동 / 바깥 클릭 시 화면 이동(PC·터치 공통)
+        if (S.cropActive && S.cropRect) {
+            if (!isTouch && (e.button === 1 || e.button === 2 || S.spaceDown)) {
+                S.drag = { kind: 'pan', sx: e.clientX, sy: e.clientY, ox: S.view.ox, oy: S.view.oy };
+                return;
+            }
+            var ch = hitCropHandle(p, isTouch ? 24 : 14);
+            if (ch) {
+                S.drag = { kind: 'crop', handle: ch.id, start: p, orig: Object.assign({}, S.cropRect) };
+                return;
+            }
+            S.drag = { kind: 'pan', sx: e.clientX, sy: e.clientY, ox: S.view.ox, oy: S.view.oy };
+            return;
+        }
+
         // ---------- 모바일/터치 전용 제스처 (드래그 줌·팬 오선택 방지, CAD식 터치·드래그 선택/해제) ----------
         if (isTouch) {
             if (S.scaleOp) {
@@ -3353,7 +3761,18 @@
             return;
         }
         var g = S.drag;
+        if (g && g.kind === 'crop') {
+            S.cropRect = applyCropDrag(g.orig, g.handle, p.x - g.start.x, p.y - g.start.y);
+            syncCropBar();
+            requestDraw();
+            return;
+        }
         if (!g) {
+            if (!isTouch && S.cropActive && S.cropRect) {
+                var chH = hitCropHandle(p, 14);
+                canvas.style.cursor = chH ? chH.cur : (S.spaceDown ? 'grab' : 'default');
+                return;
+            }
             if (isTouch) return;
             S.grabHover = null;
             if (S.tool === 'poly' && S.polyDraft && S.polyDraft.pts.length) {
@@ -3585,6 +4004,11 @@
             return;
         }
         if (!g) return;
+        if (g.kind === 'crop') {
+            syncCropBar();
+            requestDraw();
+            return;
+        }
         var minLen = 3 / S.view.scale;
         if (g.kind === 'touch-pan-or-tap') {
             if (!g.moved) touchTapPick(g.p, false);
@@ -4128,6 +4552,7 @@
         var tb = e.target.closest('[data-tool]');
         if (tb && S) {
             if (S.cfgOpen) setCfgOpen(false);
+            if (S.cropActive) toggleCropMode(false);
             if (S.propsExpanded) { S.propsExpanded = false; renderProps(); }
             if (tb.getAttribute('data-tool') === 'stretch') { startStretch(); return; }
             if (tb.getAttribute('data-tool') === 'trim' || tb.getAttribute('data-tool') === 'extend') { startTrimExtend(tb.getAttribute('data-tool')); return; }
@@ -4149,6 +4574,7 @@
         else if (a === 'redo') doRedo();
         else if (a === 'fit') fitView();
         else if (a === 'toggleSnap') toggleSnap();
+        else if (a === 'toggleCrop') toggleCropMode();
         else if (a === 'calibScale') { setCfgOpen(false); startScaleCalib(); }
         else if (a === 'clearGuides') clearGuides();
         else if (a === 'save') save();
@@ -4379,6 +4805,7 @@
         else if (!mod && !e.altKey && (k === 'f' || k === 'F' || e.code === 'KeyF')) act('flip');
         else if (k === 'Escape') {
             if (S.cfgOpen) { setCfgOpen(false); return; }
+            if (S.cropActive) { toggleCropMode(false); return; }
             if (S.propsExpanded) { S.propsExpanded = false; renderProps(); return; }
             if (S.scaleOp) { S.scaleOp = null; syncScaleButton(); setTool(S.tool); return; }
             if (S.cadOp) { S.cadOp = null; setTool('select'); return; }
@@ -4394,6 +4821,15 @@
             if (S.cadOp) S.cadOp = null; // 하던 캐드 명령은 그만두고 그 도구로
             setTool(TOOL_KEYS[e.code]);
         } // 한글 입력 상태여도 같은 자판 위치로 동작
+        else if (S.cropActive && S.cropRect && (k === 'ArrowLeft' || k === 'ArrowRight' || k === 'ArrowUp' || k === 'ArrowDown')) {
+            var step = (e.shiftKey ? 25 : 5) / Math.max(0.2, S.view.scale);
+            if (k === 'ArrowLeft') S.cropRect.x -= step;
+            else if (k === 'ArrowRight') S.cropRect.x += step;
+            else if (k === 'ArrowUp') S.cropRect.y -= step;
+            else if (k === 'ArrowDown') S.cropRect.y += step;
+            syncCropBar();
+            requestDraw();
+        }
         else if (k === ' ') { S.spaceDown = true; canvas.style.cursor = 'grab'; }
         else if (k === '0' && !mod) fitView();
         else handled = false;
@@ -4408,30 +4844,47 @@
     // ---------- 내보내기·저장 ----------
     function exportDataUrl() {
         var W = S.info.refW, H = S.info.refH;
+        var cr = S.cropRect;
         var nat = Math.max(S.img.naturalWidth || 0, S.img.naturalHeight || 0);
         var long = Math.max(W, H);
-        // 바탕 그림이 더 선명하면 2배로 내보낸다. 긴 변이 정확히 4000일 때만 — 4000 티어로 줄였을 때 지금 좌표 기준과
-        // 같은 크기가 나와야 마킹이 1픽셀도 안 밀린다.
-        var k = (long === 4000 && nat >= long * 1.6 && W * H * 4 <= 40000000) ? 2 : 1;
+        var outW = W, outH = H, k = 1;
+        if (cr && cr.w > 0 && cr.h > 0) {
+            outW = cr.w >= cr.h ? 4000 : Math.max(100, Math.round(4000 * (cr.w / cr.h)));
+            outH = cr.w >= cr.h ? Math.max(100, Math.round(4000 * (cr.h / cr.w))) : 4000;
+            var srcPxPerDoc = Math.max((S.img.naturalWidth || W) / W, (S.img.naturalHeight || H) / H);
+            k = (Math.max(cr.w, cr.h) * srcPxPerDoc >= 6400 && outW * outH * 4 <= 40000000) ? 2 : 1;
+        } else {
+            // 바탕 그림이 더 선명하면 2배로 내보낸다. 긴 변이 정확히 4000일 때만 — 4000 티어로 줄였을 때 지금 좌표 기준과
+            // 같은 크기가 나와야 마킹이 1픽셀도 안 밀린다.
+            k = (long === 4000 && nat >= long * 1.6 && W * H * 4 <= 40000000) ? 2 : 1;
+        }
         var cv = document.createElement('canvas');
-        cv.width = W * k;
-        cv.height = H * k;
+        cv.width = outW * k;
+        cv.height = outH * k;
         var c = cv.getContext('2d');
         c.fillStyle = '#fff';
         c.fillRect(0, 0, cv.width, cv.height);
         c.imageSmoothingEnabled = true;
         c.imageSmoothingQuality = 'high';
-        c.drawImage(S.img, 0, 0, cv.width, cv.height);
-        c.scale(k, k);
-        // 저장 그림도 그린 선은 모두 1픽셀(그림 픽셀 기준, 2026-11-26)
-        var hc = hairlineCtx(c, 1 / k);
-        S.objs.forEach(function (o) { drawObj(hc, o, S.lw); });
+        if (cr && cr.w > 0 && cr.h > 0) {
+            var sx = (outW * k) / cr.w, sy = (outH * k) / cr.h;
+            c.setTransform(sx, 0, 0, sy, -cr.x * sx, -cr.y * sy);
+            c.drawImage(S.img, 0, 0, W, H);
+            var hcCrop = hairlineCtx(c, 1 / Math.max(sx, sy));
+            S.objs.forEach(function (o) { drawObj(hcCrop, o, S.lw); });
+        } else {
+            c.drawImage(S.img, 0, 0, cv.width, cv.height);
+            c.scale(k, k);
+            // 저장 그림도 그린 선은 모두 1픽셀(그림 픽셀 기준, 2026-11-26)
+            var hc = hairlineCtx(c, 1 / k);
+            S.objs.forEach(function (o) { drawObj(hc, o, S.lw); });
+        }
         var url = cv.toDataURL('image/jpeg', 0.92);
         cv.width = cv.height = 1;
         return url;
     }
 
-    /** DXF 층: 개체를 기록용 캔버스로 그려 캐드 선 자료를 고치고, 옛 좌표계 그대로 벡터 PDF를 다시 만든다 */
+    /** DXF 층: 개체를 기록용 캔버스로 그려 캐드 선 자료를 고치고, 옛 좌표계(또는 자르기 영역)로 벡터 PDF를 다시 만든다 */
     async function buildDxfPdfFile() {
         var V = window.BSA && window.BSA.drawingEditVector;
         var P = window.BSA && window.BSA.dxfToPdf;
@@ -4448,27 +4901,44 @@
             hiddenLines: S.hiddenLines,
             hiddenTexts: S.hiddenTexts
         });
-        var out = await P.convertFlatToPdf(res.flat, { fit: meta, lineWidth: d.model.lw, src: meta.src, unit: meta.unit });
+        var finalFlat = res.flat;
+        var finalFit = meta;
+        if (S.cropRect && S.cropRect.w > 0 && S.cropRect.h > 0 && typeof V.cropEditedFlat === 'function') {
+            var cropped = V.cropEditedFlat(res.flat, meta, S.cropRect, W, H);
+            finalFlat = cropped.flat;
+            finalFit = cropped.fit;
+        }
+        var out = await P.convertFlatToPdf(finalFlat, { fit: finalFit, lineWidth: d.model.lw, src: meta.src, unit: meta.unit });
         if (typeof console !== 'undefined' && console.info) console.info('[도면 편집] DXF 벡터 저장', res.stats, out.info);
-        return new File([out.bytes], d.pdfName, { type: 'application/pdf', lastModified: Date.now() });
+        var pdfName = S.cropRect ? String(d.pdfName || 'floor.pdf').replace(/\.pdf$/i, '') + '_crop_' + Date.now() + '.pdf' : d.pdfName;
+        return new File([out.bytes], pdfName, { type: 'application/pdf', lastModified: Date.now() });
     }
 
     async function save() {
         if (!S || S.saving) return;
         var bridge = window.BSA && window.BSA.drawingEditorBridge;
         if (!bridge) return;
-        if (!S.objs.length && !S.hiddenLines.size && !S.hiddenTexts.size) { window.showToast && window.showToast('바뀐 것이 없습니다.', 'info'); return; }
+        var hasCrop = !!(S.cropRect && S.cropRect.w > 0 && S.cropRect.h > 0);
+        if (!S.objs.length && !S.hiddenLines.size && !S.hiddenTexts.size && !hasCrop) { window.showToast && window.showToast('바뀐 것이 없습니다.', 'info'); return; }
+        var cropNote = '';
+        if (hasCrop) {
+            var oriLabel = S.cropRect.lockA4 ? (S.cropRect.orient === 'portrait' ? '세로 A4(210:297)' : '가로 A4(297:210)') : '지정 영역';
+            var outCnt = countCropOutsideMarkings(S.cropRect);
+            cropNote = '\n· 외곽 도면을 ' + oriLabel + ' 비율에 맞춰 자르고 저장합니다.' +
+                '\n· 마킹 ' + S.info.markingCount + '개(결함·비파괴·구조 부재·행열 선 등)도 자르기·이동 비율에 맞춰 자동 보정됩니다.' +
+                (outCnt > 0 ? '\n· ⚠ 현재 자르기 영역 바깥에 마킹 ' + outCnt + '개가 있습니다.' : '');
+        }
         var msg = S.dxf
             ? ('이 층(' + S.info.floorLabel + ') DXF 도면을 고친 내용으로 바꿀까요?\n\n' +
                 '· 벡터 그대로 저장됩니다 — 지운 곳은 캐드 선이 잘리고, 그린 것은 캐드 선으로 들어갑니다.\n' +
-                '· 확대 선명도·DXF 출력(원래 캐드 좌표)도 그대로입니다.\n' +
-                '· 마킹 ' + S.info.markingCount + '개는 위치 그대로 남습니다.')
+                '· 확대 선명도·DXF 출력(원래 캐드 좌표)도 그대로입니다.' +
+                (hasCrop ? cropNote : ('\n· 마킹 ' + S.info.markingCount + '개는 위치 그대로 남습니다.')))
             : ('이 층(' + S.info.floorLabel + ') 점검 도면을 편집한 그림으로 바꿀까요?\n\n' +
-                '· 마킹 ' + S.info.markingCount + '개는 위치 그대로 남습니다.\n' +
-                '· 다른 기기·보고서에도 바뀐 도면이 쓰입니다.' +
+                (hasCrop ? cropNote.slice(1) : ('· 마킹 ' + S.info.markingCount + '개는 위치 그대로 남습니다.')) +
+                '\n· 다른 기기·보고서에도 바뀐 도면이 쓰입니다.' +
                 (S.info.hasPdf ? '\n· 원래 PDF 도면은 그림 도면으로 바뀝니다(벡터 PDF 출력 대신 그림으로 나감).' : ''));
         var ok = typeof window.appConfirm === 'function'
-            ? await window.appConfirm(msg, { title: '도면 저장', okText: '저장' })
+            ? await window.appConfirm(msg, { title: hasCrop ? 'A4 자르기 및 도면 저장' : '도면 저장', okText: '저장' })
             : window.confirm(msg);
         if (!ok || !S) return;
         S.saving = true;
@@ -4477,7 +4947,10 @@
         try {
             await new Promise(function (r) { setTimeout(r, 30); });
             var payload = S.dxf ? { pdfFile: await buildDxfPdfFile() } : exportDataUrl();
-            var res = await bridge.save(S.info.buildingId, S.info.floorCode, payload);
+            var saveOpts = hasCrop
+                ? { crop: { x: S.cropRect.x, y: S.cropRect.y, w: S.cropRect.w, h: S.cropRect.h, oldW: S.info.refW, oldH: S.info.refH } }
+                : undefined;
+            var res = await bridge.save(S.info.buildingId, S.info.floorCode, payload, saveOpts);
             // 2026-12-14 [B85] 저장하는 사이 창이 닫혔으면(S 비움) 저장은 됐으니 알리고 끝 — 예전엔 여기서 오류가 나
             // 실제로는 저장됐는데 「도면 저장 실패」가 떴다
             if (!S) {
@@ -4486,11 +4959,21 @@
             }
             S.savedJson = JSON.stringify(S.objs);
             S.savedStateJson = currentSaveSignature();
+            var moveSummary = '';
+            if (res && res.cropMoved) {
+                var cm = res.cropMoved;
+                var parts = [];
+                if (cm.defects) parts.push('결함 ' + cm.defects + '개');
+                if (cm.ndt) parts.push('비파괴 ' + cm.ndt + '개');
+                if (cm.struct) parts.push('구조 부재 ' + cm.struct + '개');
+                if (cm.grid) parts.push(cm.zones ? ('행·열 선·구역 ' + cm.zones + '개') : '행·열 선');
+                if (parts.length) moveSummary = ' (' + parts.join(' · ') + ' 위치 보정됨)';
+            }
             window.showToast && window.showToast(res && res.uploaded
-                ? '편집한 도면을 저장했습니다. 점검 도면에 반영됐습니다.'
+                ? '편집한 도면을 저장했습니다.' + moveSummary
                 : (res && res.queued
-                    ? '편집한 도면을 저장했습니다. 점검 도면에 반영됐고, 서버에는 뒤에서 올리는 중입니다.'
-                    : '편집한 도면을 이 기기에 저장했습니다. (서버 올리기는 연결되면 다시 시도)'), res && (res.uploaded || res.queued) ? 'success' : 'warning', 5000);
+                    ? '편집한 도면을 저장했습니다.' + moveSummary + ' 점검 도면에 반영됐고, 서버에는 뒤에서 올리는 중입니다.'
+                    : '편집한 도면을 이 기기에 저장했습니다.' + moveSummary + ' (서버 올리기는 연결되면 다시 시도)'), res && (res.uploaded || res.queued) ? 'success' : 'warning', 5500);
             hide();
         } catch (err) {
             console.error('[도면 편집] 저장 실패', err);
@@ -4546,10 +5029,12 @@
         } catch (_e) { return false; }
     }
 
+    var _opening = false;
     async function open() {
-        if (S) return;
+        if (S || _opening) return;
+        _opening = true;
         var bridge = window.BSA && window.BSA.drawingEditorBridge;
-        if (!bridge) { window.showToast && window.showToast('도면 편집을 불러오지 못했습니다. 화면을 새로고침(앱은 껐다 다시 켜기)한 뒤 다시 시도해 주세요.', 'error'); return; }
+        if (!bridge) { _opening = false; window.showToast && window.showToast('도면 편집을 불러오지 못했습니다. 화면을 새로고침(앱은 껐다 다시 켜기)한 뒤 다시 시도해 주세요.', 'error'); return; }
         var info;
         try {
             window.showLoading && window.showLoading('편집할 도면 불러오는 중…');
@@ -4577,6 +5062,7 @@
             window.showToast && window.showToast(errKoDE(err), 'warning', 5000);
             return;
         } finally {
+            _opening = false;
             window.hideLoading && window.hideLoading();
         }
         titleEl.textContent = '도면 편집 — ' + (info.buildingName ? info.buildingName + ' · ' : '') + info.floorLabel + (S.dxf ? ' · DXF' : '');
@@ -4589,6 +5075,7 @@
         syncOptInputs();
         syncSnapButton();
         syncScaleButton();
+        syncCropBar();
         resizeCanvas();
         fitView();
         setTool('select');
@@ -4614,6 +5101,7 @@
         if (!S) return false;
         if (S.saving) return true;
         if (S.cfgOpen) { setCfgOpen(false); return true; }
+        if (S.cropActive) { toggleCropMode(false); return true; }
         if (S.propsExpanded) { S.propsExpanded = false; renderProps(); return true; }
         if (S.scaleOp) { S.scaleOp = null; syncScaleButton(); setTool(S.tool); return true; }
         if (S.cadOp) { S.cadOp = null; setTool('select'); return true; }

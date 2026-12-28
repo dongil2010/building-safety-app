@@ -846,6 +846,130 @@
         };
     }
 
+    /** Sutherland-Hodgman: 닫힌 다각형(평평한 [x,y,…])을 축 정렬 사각형 [minX,maxX]×[minY,maxY] 안으로 자른다 */
+    function clipPolygonToRect(flatPts, minX, minY, maxX, maxY) {
+        var n = flatPts.length / 2;
+        if (n < 3) return [];
+        var poly = [];
+        for (var i = 0; i < n; i++) poly.push([flatPts[i * 2], flatPts[i * 2 + 1]]);
+        var clipEdge = function (pts, inside, intersect) {
+            if (!pts.length) return [];
+            var out = [];
+            var prev = pts[pts.length - 1];
+            var prevIn = inside(prev);
+            for (var k = 0; k < pts.length; k++) {
+                var cur = pts[k];
+                var curIn = inside(cur);
+                if (curIn) {
+                    if (!prevIn) out.push(intersect(prev, cur));
+                    out.push(cur);
+                } else if (prevIn) {
+                    out.push(intersect(prev, cur));
+                }
+                prev = cur;
+                prevIn = curIn;
+            }
+            return out;
+        };
+        poly = clipEdge(poly, function (p) { return p[0] >= minX; }, function (a, b) {
+            var t = (minX - a[0]) / ((b[0] - a[0]) || 1e-12);
+            return [minX, a[1] + t * (b[1] - a[1])];
+        });
+        poly = clipEdge(poly, function (p) { return p[0] <= maxX; }, function (a, b) {
+            var t = (maxX - a[0]) / ((b[0] - a[0]) || 1e-12);
+            return [maxX, a[1] + t * (b[1] - a[1])];
+        });
+        poly = clipEdge(poly, function (p) { return p[1] >= minY; }, function (a, b) {
+            var t = (minY - a[1]) / ((b[1] - a[1]) || 1e-12);
+            return [a[0] + t * (b[0] - a[0]), minY];
+        });
+        poly = clipEdge(poly, function (p) { return p[1] <= maxY; }, function (a, b) {
+            var t = (maxY - a[1]) / ((b[1] - a[1]) || 1e-12);
+            return [a[0] + t * (b[0] - a[0]), maxY];
+        });
+        if (poly.length < 3) return [];
+        var out = new Array(poly.length * 2);
+        for (var j = 0; j < poly.length; j++) { out[j * 2] = poly[j][0]; out[j * 2 + 1] = poly[j][1]; }
+        return out;
+    }
+
+    /**
+     * 도면 편집기 자르기 영역(cropRect = { x, y, w, h }, 도면 좌표 0..refW × 0..refH)에 맞춰
+     * 펼친 DXF(flat)를 자르고, 새 PDF fit({ s, ox, oy, pageW, pageH, rot })을 돌려준다.
+     * 캐드 실좌표는 그대로 유지되고, 자르기 바깥 선·채움·글자만 깔끔하게 잘린다.
+     */
+    function cropEditedFlat(flat, meta, cropRect, refW, refH) {
+        var s = meta.s, ox = meta.ox, oy = meta.oy;
+        var cadW = meta.pageW / s, cadH = meta.pageH / s;
+        var cx = cropRect.x, cy = cropRect.y, cw = cropRect.w, ch = cropRect.h;
+        var minX = ox + (cx / refW) * cadW;
+        var maxX = ox + ((cx + cw) / refW) * cadW;
+        // 화면 y는 아래로 증가, 캐드·PDF y는 위로 증가
+        var minY = oy + ((refH - (cy + ch)) / refH) * cadH;
+        var maxY = oy + ((refH - cy) / refH) * cadH;
+
+        var longPt = Math.max(meta.pageW, meta.pageH);
+        var newPageW = cw >= ch ? longPt : longPt * (cw / ch);
+        var newPageH = cw >= ch ? longPt * (ch / cw) : longPt;
+        var newS = newPageW / Math.max(1e-9, maxX - minX);
+        var newFit = { s: newS, ox: minX, oy: minY, pageW: newPageW, pageH: newPageH, rot: meta.rot || 0 };
+
+        var rectPoly = makeConvex([[minX, minY], [maxX, minY], [maxX, maxY], [minX, maxY]]);
+        var outPolys = [];
+        (flat.polylines || []).forEach(function (pl) {
+            var pts = pl.pts;
+            if (!pts || pts.length < 4) return;
+            if (pl.fill) {
+                var clipped = clipPolygonToRect(pts, minX, minY, maxX, maxY);
+                if (clipped.length >= 6) {
+                    var nf = Object.assign({}, pl, { pts: clipped, closed: true });
+                    outPolys.push(nf);
+                }
+                return;
+            }
+            var n = pts.length / 2;
+            var segCount = pl.closed ? n : n - 1;
+            var cur = null;
+            for (var si = 0; si < segCount; si++) {
+                var i0 = si, i1 = (si + 1) % n;
+                var x0 = pts[i0 * 2], y0 = pts[i0 * 2 + 1], x1 = pts[i1 * 2], y1 = pts[i1 * 2 + 1];
+                var iv = segInside(rectPoly, x0, y0, x1, y1);
+                if (!iv) {
+                    if (cur && cur.length >= 4) outPolys.push(Object.assign({}, pl, { pts: cur, closed: false }));
+                    cur = null;
+                    continue;
+                }
+                var ax = x0 + (x1 - x0) * iv[0], ay = y0 + (y1 - y0) * iv[0];
+                var bx = x0 + (x1 - x0) * iv[1], by = y0 + (y1 - y0) * iv[1];
+                if (cur && Math.abs(cur[cur.length - 2] - ax) < 1e-6 && Math.abs(cur[cur.length - 1] - ay) < 1e-6) {
+                    cur.push(bx, by);
+                } else {
+                    if (cur && cur.length >= 4) outPolys.push(Object.assign({}, pl, { pts: cur, closed: false }));
+                    cur = [ax, ay, bx, by];
+                }
+                if (iv[1] < 1 - 1e-9) {
+                    if (cur && cur.length >= 4) outPolys.push(Object.assign({}, pl, { pts: cur, closed: false }));
+                    cur = null;
+                }
+            }
+            if (cur && cur.length >= 4) {
+                outPolys.push(Object.assign({}, pl, { pts: cur, closed: false }));
+            }
+        });
+        var outTexts = (flat.texts || []).filter(function (t) {
+            return t && t.x >= minX && t.x <= maxX && t.y >= minY && t.y <= maxY;
+        });
+        return {
+            flat: {
+                polylines: outPolys,
+                texts: outTexts,
+                bounds: { minX: minX, minY: minY, maxX: maxX, maxY: maxY },
+                unit: flat.unit | 0
+            },
+            fit: newFit
+        };
+    }
+
     var api = {
         makeConvex: makeConvex,
         segInside: segInside,
@@ -863,7 +987,8 @@
         boxSelectDxfModel: boxSelectDxfModel,
         extractDxfEntityAsObj: extractDxfEntityAsObj,
         findDxfSnap: findDxfSnap,
-        buildEditedFlat: buildEditedFlat
+        buildEditedFlat: buildEditedFlat,
+        cropEditedFlat: cropEditedFlat
     };
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
     if (root) { root.BSA = root.BSA || {}; root.BSA.drawingEditVector = api; }
