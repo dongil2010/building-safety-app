@@ -47,6 +47,8 @@ ${fn('strengthSlotHasReadings')}
 ${fn('computeStrengthSlotResult')}
 ${fn('refreshStrengthItemResults')}
 ${fn('calcCarbonation')}
+${fn('carbOwnCompletionDate')}
+${fn('getCarbAgeInDays')}
 ${fn('refreshCarbItemResults')}
 return { window, refreshStrengthItemResults, refreshCarbItemResults, calcConcreteStrength };
 `)();

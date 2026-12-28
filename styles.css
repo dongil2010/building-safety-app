@@ -22146,6 +22146,15 @@ html body #tab-ndt.ndt-table-off #ndtSplitBar {
     font-size: 0.8rem;
 }
 
+/* 2026-12-28 탄산화 준공년월일(측정 위치 위) — 건물정보 날짜를 보여 주는 중이면 흐리게 */
+#ndtModal .ndt-carb-completion-row { display: flex; gap: 0.4rem; align-items: stretch; }
+#ndtModal .ndt-carb-completion-row .form-control { flex: 1 1 auto; min-width: 0; }
+#ndtModal .ndt-carb-completion-row .btn { flex: 0 0 auto; white-space: nowrap; }
+#ndtModal .ndt-carb-completion-row .btn[hidden] { display: none; }
+#ndtModal .ndt-carb-completion-follow { color: var(--text-muted, #888); }
+#ndtModal .ndt-carb-completion-hint { margin-top: 0.3rem; font-size: 12px; line-height: 1.45; color: var(--text-muted, #888); }
+#ndtModal .ndt-carb-completion-hint.is-warn { color: #c2410c; font-weight: 700; }
+
 /* 7. 외벽 기울기 / 부재변위 방향 패드 */
 #ndtModal .ndt-side-pad {
     display: grid;
