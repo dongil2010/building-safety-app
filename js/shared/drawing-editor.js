@@ -2485,7 +2485,7 @@
     /** 잡은 점 주변에서 가장 가까운 기준점(끝점·모서리·중간점·문 경첩 등) 찾기 */
     function findNearestGrabPoint(objs, p, maxDist) {
         var best = null, bd = maxDist;
-        var cap = Math.min(objs.length, 16);
+        var cap = Math.min(objs.length, 64);
         for (var i = 0; i < cap; i++) {
             var o = objs[i];
             if (!o) continue;
@@ -2503,7 +2503,7 @@
         S.snapMark = null;
         if (free || !S.snapEnabled) return { dx: dx, dy: dy };
         var best = null, bd = Infinity;
-        var cap = Math.min(objs.length, 8);
+        var cap = Math.min(objs.length, 32);
         for (var i = 0; i < cap; i++) {
             keyPoints(objs[i]).forEach(function (kp) {
                 var pt = { x: kp.x + dx, y: kp.y + dy };
@@ -3891,20 +3891,30 @@
             var cross = g.cur.x < g.start.x;
             setStatusText(cross ? '점선(우→좌): 조금이라도 걸치면 ' + (g.shift ? '선택에서 뺌' : '선택에 더함') : '실선(좌→우): 완전히 들어온 것만 ' + (g.shift ? '선택에서 뺌' : '선택에 더함'), true);
         } else if (g.kind === 'move') {
-            var rawDx = p.x - g.start.x, rawDy = p.y - g.start.y;
             var origObjs = g.items.map(function (it) { return it.orig; });
+            // 객체 기준점(끝점·모서리·중간점)을 스냅으로 잡았으면 그 기준점이 마우스 커서로 바로 오고, 선택 객체 전체가 함께 따라온다
+            var hasKeyGrab = !!(S.snapEnabled && !e.altKey && g.grabPt && g.grabPt.snappedToKey);
+            var rawDx = hasKeyGrab ? (p.x - g.grabPt.x) : (p.x - g.start.x);
+            var rawDy = hasKeyGrab ? (p.y - g.grabPt.y) : (p.y - g.start.y);
             var mv = { dx: rawDx, dy: rawDy };
             g.grabSnapped = false;
             S.snapMark = null;
             if (S.snapEnabled && !e.altKey) {
-                var curGrab = g.grabPt ? { x: g.grabPt.x + rawDx, y: g.grabPt.y + rawDy } : null;
-                var gsGrab = curGrab ? findSnap(curGrab, g.skipSet, -1) : null;
-                if (gsGrab) {
-                    mv = { dx: rawDx + (gsGrab.x - curGrab.x), dy: rawDy + (gsGrab.y - curGrab.y) };
-                    S.snapMark = gsGrab;
+                var gsMouse = findSnap(p, g.skipSet, -1);
+                if (gsMouse && g.grabPt) {
+                    mv = { dx: gsMouse.x - g.grabPt.x, dy: gsMouse.y - g.grabPt.y };
+                    S.snapMark = gsMouse;
                     g.grabSnapped = true;
                 } else {
-                    mv = snapMoveDeltaList(origObjs, rawDx, rawDy, g.skipSet, false);
+                    var curGrab = g.grabPt ? { x: g.grabPt.x + rawDx, y: g.grabPt.y + rawDy } : null;
+                    var gsGrab = curGrab ? findSnap(curGrab, g.skipSet, -1) : null;
+                    if (gsGrab) {
+                        mv = { dx: gsGrab.x - g.grabPt.x, dy: gsGrab.y - g.grabPt.y };
+                        S.snapMark = gsGrab;
+                        g.grabSnapped = true;
+                    } else {
+                        mv = snapMoveDeltaList(origObjs, rawDx, rawDy, g.skipSet, false);
+                    }
                 }
             }
             g.curDelta = mv;
