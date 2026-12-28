@@ -1540,10 +1540,13 @@
             c.setLineDash([5 * px, 4 * px]);
             line(c, S.cadOp.base.x, S.cadOp.base.y, S.cadOp.destPt.x, S.cadOp.destPt.y);
             c.setLineDash([]);
-            c.globalAlpha = 0.6;
+            c.globalAlpha = 0.88;
             c.translate(dxOp, dyOp);
             var hco = hairlineCtx(c, px);
-            S.cadOp.items.forEach(function (it) { drawObj(hco, it, S.lw); });
+            S.cadOp.items.forEach(function (it) {
+                drawObj(hco, it, S.lw);
+                drawSingleObjSelection(c, it, px, false);
+            });
             c.restore();
         }
 
@@ -2122,7 +2125,7 @@
     function objBox(o) {
         if (o.t === 'text') {
             ctx2d.save();
-            ctx2d.font = '600 ' + o.size + 'px "Malgun Gothic", "Apple SD Gothic Neo", sans-serif';
+            ctx2d.font = (o.cadText ? '' : '600 ') + o.size + 'px "Malgun Gothic", "Apple SD Gothic Neo", sans-serif';
             var w = ctx2d.measureText(o.text).width;
             ctx2d.restore();
             return { w: Math.max(w, o.size * 0.6), h: o.size * 1.2 };
@@ -2455,7 +2458,18 @@
         if (o.t === 'line' || o.t === 'wall') {
             return [{ x: o.x1, y: o.y1 }, { x: o.x2, y: o.y2 }, { x: (o.x1 + o.x2) / 2, y: (o.y1 + o.y2) / 2 }];
         }
-        if (o.t === 'text') return [{ x: o.x, y: o.y }];
+        if (o.t === 'text') {
+            var tb = objBox(o);
+            var at = ((o.rot || 0) * Math.PI) / 180, cat = Math.cos(at), sat = Math.sin(at);
+            var outT = [];
+            [-0.5, 0, 0.5].forEach(function (fx) {
+                [-0.5, 0, 0.5].forEach(function (fy) {
+                    var lx = fx * tb.w, ly = fy * tb.h;
+                    outT.push({ x: o.x + lx * cat - ly * sat, y: o.y + lx * sat + ly * cat });
+                });
+            });
+            return outT;
+        }
         if (o.t === 'sym' || o.t === 'rect') {
             var a = ((o.rot || 0) * Math.PI) / 180, ca = Math.cos(a), sa = Math.sin(a);
             var out = [];
@@ -3620,7 +3634,12 @@
                 requestDraw();
                 return;
             }
+            var wasBase = S.cadOp.phase === 'base';
             handleCadOpTap(p, e.shiftKey, e.altKey, false);
+            // 기준점 찍고 그대로 끌어서 놓는 드래그 이동도 지원(짧게 클릭 후 떼면 기존 2회 클릭 방식 유지)
+            if (wasBase && S.cadOp && S.cadOp.phase === 'dest') {
+                S.drag = { kind: 'cadop-drag', sx: e.clientX, sy: e.clientY, moved: false };
+            }
             return;
         }
 
@@ -3645,6 +3664,13 @@
             }
         }
         if (t === 'select' || t.indexOf('sym:') === 0) {
+            // 스냅 잡기점(grabHover) 바로 위를 누르면 얇은 선에서 살짝 벗어나도 즉시 선택 객체 이동으로 진입
+            if (t === 'select' && !e.shiftKey && S.grabHover && hasSelection()
+                && Math.hypot(p.x - S.grabHover.x, p.y - S.grabHover.y) <= 14 / S.view.scale) {
+                startMoveDrag(S.grabHover.snappedToKey ? { x: S.grabHover.x, y: S.grabHover.y } : p);
+                requestDraw();
+                return;
+            }
             var idx = hitTest(p);
             if (t.indexOf('sym:') === 0 && idx !== S.sel) idx = -1;
             if (t === 'select' && e.shiftKey) {
@@ -3798,6 +3824,18 @@
             return;
         }
         var g = S.drag;
+        if (g && g.kind === 'cadop-drag') {
+            if (!g.moved && Math.hypot(e.clientX - g.sx, e.clientY - g.sy) >= 8) g.moved = true;
+            if (S.cadOp && S.cadOp.phase === 'dest' && S.cadOp.base) {
+                var dqDrag = snapPoint(p, -1, S.cadOp.base, e.shiftKey, e.altKey);
+                S.cadOp.destPt = { x: dqDrag.x, y: dqDrag.y };
+                var ddDrag = Math.hypot(dqDrag.x - S.cadOp.base.x, dqDrag.y - S.cadOp.base.y);
+                var daDrag = segAngle({ x1: S.cadOp.base.x, y1: S.cadOp.base.y, x2: dqDrag.x, y2: dqDrag.y });
+                setStatusText(({ copy: '[기준점 복사] ', stretch: '[스트레치] ' }[S.cadOp.kind] || '[기준점 이동] ') + '거리 ' + fmtDistWithUnit(ddDrag) + ' · 각도 ' + fmt(daDrag) + '°', true);
+            }
+            requestDraw();
+            return;
+        }
         if (g && g.kind === 'crop') {
             S.cropRect = applyCropDrag(g.orig, g.handle, p.x - g.start.x, p.y - g.start.y);
             syncCropBar();
@@ -3900,20 +3938,35 @@
             g.grabSnapped = false;
             S.snapMark = null;
             if (S.snapEnabled && !e.altKey) {
-                var gsMouse = findSnap(p, g.skipSet, -1);
-                if (gsMouse && g.grabPt) {
-                    mv = { dx: gsMouse.x - g.grabPt.x, dy: gsMouse.y - g.grabPt.y };
-                    S.snapMark = gsMouse;
-                    g.grabSnapped = true;
-                } else {
-                    var curGrab = g.grabPt ? { x: g.grabPt.x + rawDx, y: g.grabPt.y + rawDy } : null;
-                    var gsGrab = curGrab ? findSnap(curGrab, g.skipSet, -1) : null;
-                    if (gsGrab) {
-                        mv = { dx: gsGrab.x - g.grabPt.x, dy: gsGrab.y - g.grabPt.y };
-                        S.snapMark = gsGrab;
+                if (hasKeyGrab) {
+                    var gsMouse = findSnap(p, g.skipSet, -1);
+                    if (gsMouse && g.grabPt) {
+                        mv = { dx: gsMouse.x - g.grabPt.x, dy: gsMouse.y - g.grabPt.y };
+                        S.snapMark = gsMouse;
                         g.grabSnapped = true;
                     } else {
-                        mv = snapMoveDeltaList(origObjs, rawDx, rawDy, g.skipSet, false);
+                        var curGrab = g.grabPt ? { x: g.grabPt.x + rawDx, y: g.grabPt.y + rawDy } : null;
+                        var gsGrab = curGrab ? findSnap(curGrab, g.skipSet, -1) : null;
+                        if (gsGrab) {
+                            mv = { dx: gsGrab.x - g.grabPt.x, dy: gsGrab.y - g.grabPt.y };
+                            S.snapMark = gsGrab;
+                            g.grabSnapped = true;
+                        } else {
+                            mv = snapMoveDeltaList(origObjs, rawDx, rawDy, g.skipSet, false);
+                        }
+                    }
+                } else {
+                    // 객체 몸통을 잡았을 때: 클릭한 임의 지점이 아니라 객체의 실제 모서리·끝점을 목표 스냅에 우선 정렬
+                    mv = snapMoveDeltaList(origObjs, rawDx, rawDy, g.skipSet, false);
+                    if (S.snapMark) {
+                        g.grabSnapped = true;
+                    } else {
+                        var gsBody = findSnap(p, g.skipSet, -1);
+                        if (gsBody && g.grabPt) {
+                            mv = { dx: gsBody.x - g.grabPt.x, dy: gsBody.y - g.grabPt.y };
+                            S.snapMark = gsBody;
+                            g.grabSnapped = true;
+                        }
                     }
                 }
             }
@@ -4051,6 +4104,13 @@
             return;
         }
         if (!g) return;
+        if (g.kind === 'cadop-drag') {
+            if (g.moved && S.cadOp && S.cadOp.phase === 'dest') {
+                handleCadOpTap(toDoc(e.clientX, e.clientY), e.shiftKey, e.altKey, false);
+            }
+            requestDraw();
+            return;
+        }
         if (g.kind === 'crop') {
             syncCropBar();
             requestDraw();
