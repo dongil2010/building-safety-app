@@ -803,8 +803,18 @@
     function isDryCrack(d) {
         return !!d && d.typeKey === '균열' && !d.leak && !WET_CONTENT_RE.test(String(d.content || ''));
     }
+    /**
+     * 원인 끝의 「추정」「(추정)」「으로 추정」「에 의한 것으로 추정됨」을 뗀다(2026-12-30 사용자).
+     *  「상부 배관 누수 추정」과 「상부 배관 누수」가 다른 원인으로 세어져 의견에 두 번 나오던 것. 문장이 「… 결함으로 판단됨」으로
+     *  끝나므로 하나뿐일 때도 뗀다. 조사표에 적힌 글자는 바꾸지 않는다.
+     */
+    const ESTIMATE_TAIL_RE = /(?:(?:에\s*의한|에\s*따른|인|된)?\s*것으로|으로|로)?\s*(?:[(（\[]\s*추정(?:됨|함)?\s*[)）\]]|추정(?:됨|함|된다|된\s*것)?)\s*\.?$/;
+    function stripEstimate(p) {
+        return p.replace(ESTIMATE_TAIL_RE, '').trim();
+    }
     function causeParts(c) {
-        return String(c || '').split(/\s*[,，]\s*/).map(function (p) { return p.replace(/\s+등$/, '').trim(); })
+        return String(c || '').split(/\s*[,，]\s*/)
+            .map(function (p) { return stripEstimate(p.replace(/\s+등$/, '').trim()).replace(/\s+등$/, ''); })
             .filter(function (p) { return p && p !== '-'; });
     }
     const causeKey = function (p) { return p.replace(/\s+/g, ''); };

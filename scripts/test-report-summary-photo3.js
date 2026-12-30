@@ -304,6 +304,38 @@ assert.ok(/등급/.test(prompt) && /쓰지 않는다/.test(prompt));
     const stain = make([row(1, '슬래브 오염', false, '관리미흡'), row(2, '슬래브 오염', false, '상부 방수층 파손')]);
     assert.ok(/상부 방수층 파손/.test(core.mergedCauseOf(stain[0], stain)));
 }
+// 2026-12-30 끝의 「추정」만 다른 원인은 하나로 센다(사용자: 천장마감재 오염에 「상부 배관 누수 추정, 상부 배관 누수, 상부 방수층 파손」)
+{
+    const make = (content, causes) => core.buildDefects([{ floorLabel: '지상1층', rows: causes.map((c, i) => [String(i + 1), '-', content, '-', '', '○', '', '', c, '사진' + (i + 1)]), photos: Object.fromEntries(causes.map((c, i) => [i + 1, 'img' + i])) }]);
+    const P1 = '상부 배관 누수';
+    const P2 = '상부 방수층 파손';
+    const ds = make('천장 마감재 오염', [P1 + ' 추정', P1, P2]);
+    ds.forEach((d) => {
+        const op = P.newPick(d, '', ds).op;
+        assert.ok(!/추정/.test(op) && op.split(P1).length === 2 && op.split(P2).length === 2, '한 번씩만: ' + op);
+    });
+    assert.strictEqual(P.newPick(ds[0], '', ds).op, '- 천장 마감재 오염은 ' + P1 + ', ' + P2 + ' 등에 의한 결함으로 판단됨.');
+    assert.strictEqual(ds[0].cause, P1 + ' 추정', '조사표에 적힌 원인 글자는 그대로');
+    // 적는 법이 달라도 같은 원인
+    [' 추정', '추정', '(추정)', ' (추정)', '로 추정', '로 추정됨', ' 추정됨.', '에 의한 것으로 추정', '인 것으로 추정됨', ' 추정 등', ' 등 추정', '（추정）'].forEach((tail) => {
+        const one = make('천장 마감재 오염', [P1 + tail]);
+        assert.strictEqual(core.mergedCauseOf(one[0], one), P1, '「' + P1 + tail + '」');
+    });
+    assert.strictEqual(core.mergedCauseOf(make('천장 마감재 오염', ['상부 방수층 파손으로 추정'])[0], []), P2);
+    // 끝이 아닌 곳은 건드리지 않고, 「추정」만 적힌 칸은 빈칸으로 본다
+    assert.strictEqual(core.mergedCauseOf(make('천장 마감재 오염', ['추정 하중 초과'])[0], []), '추정 하중 초과');
+    assert.strictEqual(core.mergedCauseOf(make('천장 마감재 오염', ['추정'])[0], []), '');
+    // 의견 · 부분별 점검결과 · 원인 및 보수방안이 같은 원인
+    const g = core.buildGroups(ds, [ds[0].id]);
+    const part = core.buildPartRows(g)[0].cells[4];
+    assert.strictEqual(part, P1 + ', ' + P2);
+    assert.strictEqual(core.buildCauseRows(g)[0].cells[2], part);
+    assert.ok(core.buildOpinion(ds[0].category, g, {}).includes(part));
+    // 누수 없는 균열 규칙은 「추정」이 붙어 있어도 그대로
+    const cr = make('벽체 균열', ['건조수축 및 재료적 특성', P2 + ' 추정']);
+    assert.strictEqual(core.mergedCauseOf(cr[0], cr), '건조수축 및 재료적 특성');
+    assert.ok(core.mergedCauseOf(cr[1], cr).split(', ').includes(P2), '자기에게 적힌 원인은 그대로');
+}
 // 2026-12-09 설치 항목(모빌렉·옥상 조경·가시설물 설치)은 비구조체가 아니라 하중조사
 {
     const ds = core.buildDefects([
