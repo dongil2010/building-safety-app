@@ -257,6 +257,53 @@ assert.ok(/등급/.test(prompt) && /쓰지 않는다/.test(prompt));
     const op1 = P.newPick(pool[0], 'pw1', pool).op;
     assert.ok(/응력집중/.test(op1) && /건조수축/.test(op1) && /등에 의한 결함으로 판단됨/.test(op1), op1);
 }
+// 2026-12-30 누수 없는 균열에는 다른 균열에서 모은 물 관련 원인(상부 방수층 파손 등)을 넣지 않는다(사용자)
+{
+    // 조사표 한 줄: 번호/위치/조사내용/크기/구조/비구조/진행/누수/원인/비고
+    const row = (no, content, leak, cause) => [String(no), '-', content, '0.2/1.0', '○', '', '', leak ? '○' : '', cause, '사진' + no];
+    const make = (rows) => core.buildDefects([{ floorLabel: '지하1층', rows, photos: Object.fromEntries(rows.map((r) => [r[0], 'img' + r[0]])) }]);
+    const DS = '건조수축 및 재료적 특성';
+    const ds = make([
+        row(1, '슬래브 균열', false, DS),
+        row(2, '슬래브 균열', false, DS + ', 주변부재의 구속'),
+        row(3, '슬래브 균열 및 누수흔적', false, DS + ', 상부 방수층 파손'),
+        row(4, '슬래브 균열', true, DS + ', 결함부위 수분유입'),
+        row(5, '슬래브 균열', false, DS + ', 상부 배관 누수'),
+        row(6, '슬래브 균열', false, '')
+    ]);
+    assert.ok(ds.every((d) => d.typeKey === '균열' && d.category === 'structure'), '모두 구조체 균열로 묶이는 상황');
+    const op = (i) => P.newPick(ds[i], '', ds).op;
+    const WATER = /방수|누수|수분/;
+    assert.strictEqual(op(0), '- 슬래브 균열은 ' + DS + ', 주변부재의 구속 등에 의한 결함으로 판단됨.', '마른 균열: 물 원인만 빠지고 모으기는 그대로');
+    assert.strictEqual(core.mergedCauseOf(ds[5], ds), DS + ', 주변부재의 구속', '자기 원인이 비어도 물 원인은 안 가져옴');
+    assert.ok(/상부 방수층 파손/.test(op(2)), '누수흔적이 적힌 균열은 그대로: ' + op(2));
+    assert.ok(/수분유입/.test(op(3)), '누수 칸에 표시된 균열은 그대로: ' + op(3));
+    // 마른 균열이라도 자기에게 적힌 물 원인은 남고, 남의 물 원인은 안 붙는다
+    assert.ok(/상부 배관 누수/.test(op(4)) && !/방수층|수분유입/.test(op(4)), op(4));
+
+    // 의견 · 부분별 점검결과 · 원인 및 보수방안이 서로 같은 원인
+    const texts = (id) => {
+        const g = core.buildGroups(ds, [id]);
+        return { op: core.buildOpinion('structure', g, {}), part: core.buildPartRows(g)[0].cells[4], cause: core.buildCauseRows(g)[0].cells[2] };
+    };
+    const dry = texts(ds[0].id);
+    assert.ok(!WATER.test(dry.op + dry.part + dry.cause), JSON.stringify(dry));
+    assert.ok(dry.op.includes(dry.part) && dry.part === dry.cause, '세 곳이 같음');
+    assert.ok(/상부 방수층 파손/.test(texts(ds[2].id).part), '누수 있는 대표는 그대로');
+
+    // 모은 원인이 비어 묶음에서 가장 많은 원인으로 넘어갈 때도 물 원인은 안 들어감
+    const few = make([row(1, '슬래브 균열', false, ''), row(2, '슬래브 균열 및 누수흔적', false, '상부 방수층 파손')]);
+    const fg = core.buildGroups(few, [few[0].id]);
+    assert.strictEqual(core.buildPartRows(fg)[0].cells[4], '-');
+    assert.ok(!WATER.test(core.buildOpinion('structure', fg, {})));
+
+    // 물이 샌 것과 상관없는 말은 빼지 않는다
+    const pipe = make([row(1, '벽체 균열', false, DS), row(2, '벽체 균열', false, '배관 관통부 시공미흡, 급격한 수분 증발')]);
+    assert.ok(/배관 관통부 시공미흡/.test(core.mergedCauseOf(pipe[0], pipe)) && /수분 증발/.test(core.mergedCauseOf(pipe[0], pipe)));
+    // 균열이 아닌 결함(오염 …)은 바뀌지 않는다
+    const stain = make([row(1, '슬래브 오염', false, '관리미흡'), row(2, '슬래브 오염', false, '상부 방수층 파손')]);
+    assert.ok(/상부 방수층 파손/.test(core.mergedCauseOf(stain[0], stain)));
+}
 // 2026-12-09 설치 항목(모빌렉·옥상 조경·가시설물 설치)은 비구조체가 아니라 하중조사
 {
     const ds = core.buildDefects([

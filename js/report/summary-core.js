@@ -791,16 +791,38 @@
         if (/개구부|창|문/.test(t)) return '벽체';
         return '';
     }
+
+    /**
+     * 누수가 없는 균열에는 다른 결함에서 모은 물 관련 원인(상부 방수층 파손 등)을 넣지 않는다(2026-12-30 사용자).
+     *  「슬래브 균열 및 누수흔적」도 손상유형은 균열이라, 그 원인이 마른 슬래브 균열의 의견에 섞이던 것.
+     *  누수 있음 = 조사표 누수 표시, 또는 조사내용에 누수·백태 같은 말이 있는 것. 그 결함 자신에게 적힌 원인은 그대로 둔다.
+     *  「배관 관통」「수분 증발에 따른 건조수축」은 물이 샌 원인이 아니라서 빼지 않는다.
+     */
+    const WATER_CAUSE_RE = /방수|누수|수분(?!\s*(?:증발|손실|부족))|습기|결로|지하수|배수|투수|빗물|우수\s*(?:유입|침투)|창호\s*(?:실링|주변\s*밀봉)/;
+    const WET_CONTENT_RE = /누수|백태|결로|침수|물\s*고임|젖음/;
+    function isDryCrack(d) {
+        return !!d && d.typeKey === '균열' && !d.leak && !WET_CONTENT_RE.test(String(d.content || ''));
+    }
+    function causeParts(c) {
+        return String(c || '').split(/\s*[,，]\s*/).map(function (p) { return p.replace(/\s+등$/, '').trim(); })
+            .filter(function (p) { return p && p !== '-'; });
+    }
+    const causeKey = function (p) { return p.replace(/\s+/g, ''); };
+    /** 결함 d의 글에 다른 결함의 원인 하나(part)를 가져와도 되는가 */
+    function canBorrowCause(d, part) {
+        if (!isDryCrack(d) || !WATER_CAUSE_RE.test(part)) return true;
+        return causeParts(d.cause).some(function (p) { return causeKey(p) === causeKey(part); });
+    }
+
     function mergedCauseOf(d, pool) {
         if (!d) return '';
         const key = d.category + '|' + d.typeKey + '|' + causeMemberOf(d);
         const cnt = {};
         const order = [];
         const add = function (c, w) {
-            String(c || '').split(/\s*[,，]\s*/).forEach(function (p) {
-                p = p.replace(/\s+등$/, '').trim();
-                if (!p || p === '-') return;
-                const k = p.replace(/\s+/g, '');
+            causeParts(c).forEach(function (p) {
+                if (!canBorrowCause(d, p)) return;
+                const k = causeKey(p);
                 if (cnt[k] == null) { cnt[k] = { text: p, n: 0, first: order.length }; order.push(k); }
                 cnt[k].n += w;
             });
@@ -817,14 +839,20 @@
             .slice(0, CAUSE_MERGE_MAX).map(function (c) { return c.text; }).join(', ');
     }
 
+    /** 묶음의 대표 결함에 쓸 원인. 모은 원인이 없으면 묶음에서 가장 많은 원인(대표가 마른 균열이면 물 관련 원인은 빼고) */
+    function groupCauseOf(g) {
+        return mergedCauseOf(g.rep, g.items)
+            || causeParts(g.cause).filter(function (p) { return canBorrowCause(g.rep, p); }).join(', ');
+    }
+
     function buildPartRows(groups) {
         return groups.map(function (g) {
             return {
                 key: 'part|' + g.key,
                 // 발생원인은 점검결과 칸에 적힌 그 결함(대표)의 원인추정을 쓴다. 묶음에서 가장 많은 원인을 쓰면
                 // 「바닥 타일 균열」에 벽체 타일의 원인이 붙는 일이 있었다(2026-12-08 사용자). 대표에 원인이 없을 때만 묶음 것.
-                // 2026-12-09: 대표와 같은 부재·손상유형 결함들의 원인을 모아 쓴다(mergedCauseOf)
-                cells: [categoryLabel(g.category), g.typeKey, g.location, g.rep.content, mergedCauseOf(g.rep, g.items) || g.cause || '-', '-']
+                // 2026-12-09: 대표와 같은 부재·손상유형 결함들의 원인을 모아 쓴다(groupCauseOf → mergedCauseOf)
+                cells: [categoryLabel(g.category), g.typeKey, g.location, g.rep.content, groupCauseOf(g) || '-', '-']
             };
         });
     }
@@ -834,7 +862,7 @@
         return groups.map(function (g) {
             return {
                 key: 'cause|' + g.key,
-                cells: [categoryLabel(g.category), g.rep.content, mergedCauseOf(g.rep, g.items) || g.cause || '-', g.repair.short, '-']
+                cells: [categoryLabel(g.category), g.rep.content, groupCauseOf(g) || '-', g.repair.short, '-']
             };
         });
     }
@@ -860,7 +888,7 @@
             lines.push('- ' + cat.short + ' 상태는 전반적으로 양호한 것으로 조사됨.');
             return lines.join('\n');
         }
-        mine.forEach(function (g) { lines.push(opinionLine(g.rep.content, mergedCauseOf(g.rep, g.items) || g.cause)); });
+        mine.forEach(function (g) { lines.push(opinionLine(g.rep.content, groupCauseOf(g))); });
         return lines.join('\n');
     }
 

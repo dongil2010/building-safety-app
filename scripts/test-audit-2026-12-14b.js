@@ -62,8 +62,8 @@ assert.ok(/const pwd = String\(password \|\| ''\);/.test(delAcc) && !/\.trim\(\)
 
 // ---- [B70] 요약 원인 일관 ----
 const sc = read('js/report/summary-core.js');
-assert.ok(/g\.rep\.content, mergedCauseOf\(g\.rep, g\.items\) \|\| g\.cause \|\| '-', g\.repair\.short/.test(sc), '원인 및 보수방안 표');
-assert.ok(/opinionLine\(g\.rep\.content, mergedCauseOf\(g\.rep, g\.items\) \|\| g\.cause\)/.test(sc), '책임기술자 의견');
+assert.ok(/g\.rep\.content, groupCauseOf\(g\) \|\| '-', g\.repair\.short/.test(sc), '원인 및 보수방안 표');
+assert.ok(/opinionLine\(g\.rep\.content, groupCauseOf\(g\)\)/.test(sc), '책임기술자 의견');
 
 // ---- [T32] ----
 assert.ok(/유일한 관리자는 내보낼 수 없습니다/.test(p16) && !/유일한 관리자는 보낼 수/.test(p16));
